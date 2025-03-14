@@ -1,6 +1,10 @@
 const playerSelect = document.getElementById("playerSelect");
 const volumeSlider = document.getElementById("volumeSlider");
 const seekSlider = document.getElementById("seekSlider");
+const silentAudio = document.getElementById("silentAudio");
+let isMediaSessionEnabled = false;
+let isServerPlaying = false;
+let isLocalStatusChange = false;
 let updateInterval;
 let serverPlaylist = [];
 let hasUnstagedChanges = false;
@@ -11,17 +15,29 @@ function getSelectedPlayer() {
 }
 
 function sendCommand(command) {
-    const player = getSelectedPlayer();
-    fetch(`/api/${command}?player=${player}`)
-        .then((response) => response.json())
-        .then((data) => {
-            if (command === "status") {
-                document.getElementById("status").textContent =
-                    `Status: ${data.result}`;
-            }
-        })
-        .catch((error) => console.error("Error:", error));
+    console.log(command)
+  const player = getSelectedPlayer();
+  fetch(`/api/${command}?player=${player}`)
+    .then((response) => response.json())
+    .then((data) => {
+      if (command === "status") {
+        document.getElementById("status").textContent =
+          `Status: ${data.result}`;
+      } else if (command === "play" || command === "play-pause") {
+          console.log("hit play")
+        if (isMediaSessionEnabled && silentAudio.paused) {
+          silentAudio.play().catch(e => console.error("Error playing:", e));
+        }
+      } else if (command === "pause") {
+          console.log("hit pause")
+        if (isMediaSessionEnabled && !silentAudio.paused) {
+          silentAudio.pause();
+        }
+      }
+    })
+    .catch((error) => console.error("Error:", error));
 }
+
 
 function updateMetadata() {
     const player = getSelectedPlayer();
@@ -89,10 +105,39 @@ seekSlider.addEventListener("touchend", () => {
 });
 
 function updateStatus() {
-    sendCommand("status");
-    updateMetadata();
-    updateVolume();
+  sendCommand("status");
+  updateMetadata();
+  updateVolume();
+
+  // Get current player status to sync with silent audio
+  const player = getSelectedPlayer();
+  fetch(`/api/status?player=${player}`)
+    .then((response) => response.json())
+    .then((data) => {
+      // Only update local audio state if the change wasn't initiated locally
+      if (!isLocalStatusChange) {
+        const newIsPlaying = data.result === "Playing";
+
+        // Only update if state changed
+        if (newIsPlaying !== isServerPlaying) {
+          isServerPlaying = newIsPlaying;
+
+          if (isMediaSessionEnabled) {
+            if (isServerPlaying && silentAudio.paused) {
+              silentAudio.play().catch(e => console.error("Error playing:", e));
+            } else if (!isServerPlaying && !silentAudio.paused) {
+              silentAudio.pause();
+            }
+          }
+        }
+      } else {
+        // Reset the local change flag
+        isLocalStatusChange = false;
+      }
+    })
+    .catch((error) => console.error("Error:", error));
 }
+
 
 function updateVolume() {
     const player = getSelectedPlayer();
@@ -256,3 +301,97 @@ updateInterval = setInterval(updateStatus, 2000);
 updateStatus(); // Initial update
 // Fetch the playlist when the page loads
 fetchSyncplayPlaylist();
+
+
+// Add these event listeners to update playbackState
+silentAudio.addEventListener('play', function() {
+  navigator.mediaSession.playbackState = 'playing';
+});
+
+silentAudio.addEventListener('pause', function() {
+  navigator.mediaSession.playbackState = 'paused';
+});
+
+// Initialize media session
+function initMediaSession() {
+  // Set up silent audio for mobile media controls
+  silentAudio.volume = 0.001; // Nearly silent but not completely
+
+  // Try to play on page load (may be blocked by browser)
+  silentAudio.play()
+    .then(() => {
+      isMediaSessionEnabled = true;
+      document.getElementById("interaction-warning").style.display = "none";
+      setupMediaSessionHandlers();
+    })
+    .catch(error => {
+      console.log("Autoplay prevented. User interaction required.");
+      document.getElementById("interaction-warning").style.display = "block";
+
+      // Add event listener for first user interaction
+      document.addEventListener('click', function tryPlayOnInteraction() {
+        silentAudio.play()
+          .then(() => {
+            isMediaSessionEnabled = true;
+            document.getElementById("interaction-warning").style.display = "none";
+            setupMediaSessionHandlers();
+            document.removeEventListener('click', tryPlayOnInteraction);
+          })
+          .catch(e => console.error("Still failed after interaction:", e));
+      }, { once: true });
+    });
+}
+
+function setupMediaSessionHandlers() {
+  if ('mediaSession' in navigator) {
+    // Play handler with async/await
+    navigator.mediaSession.setActionHandler('play', async function() {
+      console.log("media-play was hit!");
+      isLocalStatusChange = true;
+      try {
+        await silentAudio.play();
+        navigator.mediaSession.playbackState = 'playing';
+        sendCommand('play-pause');
+      } catch (error) {
+        console.error("Play failed:", error);
+      }
+    });
+
+    // Pause handler
+    navigator.mediaSession.setActionHandler('pause', function() {
+      console.log("media-pause was hit!");
+      isLocalStatusChange = true;
+      silentAudio.pause();
+      navigator.mediaSession.playbackState = 'paused';
+      sendCommand('play-pause');
+    });
+
+    // Previous/Next track
+    navigator.mediaSession.setActionHandler('previoustrack', function() {
+      sendCommand('previous');
+    });
+
+    navigator.mediaSession.setActionHandler('nexttrack', function() {
+      sendCommand('next');
+    });
+
+    // Set metadata
+    navigator.mediaSession.metadata = new MediaMetadata({
+      title: 'PlayerCTL',
+      artist: 'Web Interface'
+    });
+  }
+}
+
+// Add this to your document.addEventListener('DOMContentLoaded', function() {...}) block
+document.addEventListener('DOMContentLoaded', function() {
+  // Initialize media session
+  initMediaSession();
+
+  // Update status every 2 seconds
+  updateInterval = setInterval(updateStatus, 2000);
+  updateStatus(); // Initial update
+
+  // Fetch the playlist when the page loads
+  fetchSyncplayPlaylist();
+});
