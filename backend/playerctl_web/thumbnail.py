@@ -3,57 +3,53 @@ import json
 import tempfile
 import threading
 import os
-import flask_caching
+import functools
 import urllib.parse
 
 THUMBSIZE = 512
-
-# separate cache, for at most 'CACHE_THRESHOLD' thumbnails
-# keep in mind: more than 1 is needed, for separate mpris-players
-cache = flask_caching.Cache(config={'CACHE_TYPE': 'SimpleCache', 'CACHE_THRESHOLD': 5})
+TIMEOUT = 60
 
 lock = threading.Lock()
 
-def init_flask_cache(app):
-    cache.init_app(app)
-
 def get_ffprobe(infile):
     cmd = ["ffprobe", "-v", "quiet", "-show_streams", "-print_format", "json", infile]
-    try:
-        return json.loads(subprocess.check_output(cmd))
-    except (subprocess.CalledProcessError, json.JSONDecodeError):
-        return None
+    return json.loads(subprocess.check_output(cmd, timeout=TIMEOUT))
 
-def get_pic_and_video_streams(ffprobe):
-    nonpic = []
+def get_pic_streams(ffprobe):
     for s in ffprobe["streams"]:
         if s["codec_type"] == "video":
-            idx = int(s["index"])
             if s.get("disposition", {}).get("attached_pic") == 1:
+                yield int(s["index"])
+
+def get_video_streams(ffprobe):
+    pics = set(get_pic_streams(ffprobe))
+    for s in ffprobe["streams"]:
+        if s["codec_type"] == "video":
+            if (idx := int(s["index"])) not in pics:
                 yield idx
-            else:
-                nonpic.append(idx)
-    yield from nonpic
 
 def get_pic_attachments(ffprobe):
     for s in ffprobe["streams"]:
         if s["codec_type"] == "attachment" and s.get("tags", {}).get("mimetype", "").startswith("image"):
             yield int(s["index"])
 
-def outputoptions():
-    return [
-        "-vf", f"trim=0:180,thumbnail,scale=trunc({THUMBSIZE}*min(1\\,dar)/2)*2:trunc({THUMBSIZE}/max(1\\,dar)/2)*2:flags=lanczos,setsar=1,format=yuv420p",
+def thumbnail_from_videostream(infile, idx, skip_nonkey=True, first_frame_only=False):
+    cmd = [
+        "ffmpeg", "-hide_banner",
+        ] + (["-skip_frame", "nokey"] if skip_nonkey else []) + [
+        "-i", infile, "-map", f"0:{idx}",
+        "-vf", f"{'' if first_frame_only else 'trim=0:180,thumbnail,'}scale=trunc({THUMBSIZE}*min(1\\,dar)/2)*2:trunc({THUMBSIZE}/max(1\\,dar)/2)*2:flags=lanczos,setsar=1,format=yuv420p",
         "-f", "image2pipe",
         "-c:v", "libwebp",
         "-frames:v", "1",
         "-"
     ]
-
-def thumbnail_from_videostream(infile, idx):
-    cmd = ["ffmpeg", "-hide_banner", "-skip_frame", "nokey", "-i", infile, "-map", f"0:{idx}"] + outputoptions()
     try:
-        return subprocess.check_output(cmd)
+        return subprocess.check_output(cmd, timeout=TIMEOUT)
     except subprocess.CalledProcessError:
+        # skipping nonkey frames does not work on all videos
+        if skip_nonkey:
+            return thumbnail_from_videostream(infile, idx, skip_nonkey=False, first_frame_only=first_frame_only)
         return None
 
 def thumbnail_from_attachment(infile, idx):
@@ -61,13 +57,12 @@ def thumbnail_from_attachment(infile, idx):
         tmpfile = os.path.join(tmpdirname, "tmp")
         try:
             cmd = ["ffmpeg", "-hide_banner", f"-dump_attachment:{idx}", tmpfile, "-i", infile, "-f", "ffmetadata", "-"]
-            subprocess.check_output(cmd)
-            cmd = ["ffmpeg", "-hide_banner", "-i", tmpfile] + outputoptions()
-            return subprocess.check_output(cmd)
+            subprocess.check_output(cmd, timeout=TIMEOUT)
+            return thumbnail_from_videostream(tmpfile, "v:0", first_frame_only=True)
         except subprocess.CalledProcessError:
             return None
 
-@cache.memoize(timeout=300)
+@functools.lru_cache(maxsize=5)
 def _generate_thumbnail(url):
     if not url:
         return None
@@ -79,11 +74,21 @@ def _generate_thumbnail(url):
     for idx in get_pic_attachments(ffprobe):
         if blob := thumbnail_from_attachment(infile, idx):
             return blob
-    for idx in get_pic_and_video_streams(ffprobe):
+    for idx in get_pic_streams(ffprobe):
+        if blob := thumbnail_from_videostream(infile, idx, first_frame_only=True):
+            return blob
+    for idx in get_video_streams(ffprobe):
         if blob := thumbnail_from_videostream(infile, idx):
             return blob
-    return None
+    raise Exception(f"thumbnail generation failed for {url}" + (f" ({infile})" if url != infile else ""))
 
 def generate(url):
     with lock:
         return _generate_thumbnail(url)
+
+if __name__ == '__main__':
+    import sys
+    url, outfile = sys.argv[1], sys.argv[2]
+    if blob := generate(url):
+        with open(outfile, "wb") as f:
+            f.write(blob)

@@ -12,8 +12,6 @@ IGNORE_LIST = ["kdeconnect"]
 app = Flask(__name__)
 cache = Cache(app, config={'CACHE_TYPE': 'simple'})
 
-thumbnail.init_flask_cache(app)
-
 @cache.memoize(timeout=1)
 def run_playerctl_cached(command, args=[], player=None):
     return run_playerctl(command, args, player)
@@ -112,9 +110,10 @@ def get_thumbnail_url(player):
     for field in ["mpris:artUrl", "xesam:url"]:
         if url := run_playerctl_cached("metadata", [field], player=player):
             return url
-    return f"https://fakeimg.pl/{thumbnail.THUMBSIZE}x{int(thumbnail.THUMBSIZE*9/16)}/?text=%20"
 
 def generate_thumbnail_hash(url):
+    if not url:
+        return
     return base64.urlsafe_b64encode(hashlib.md5(url.encode("utf8")).digest()).decode("utf8")
 
 @app.route('/thumb/<string:hash_>.webp')
@@ -122,13 +121,18 @@ def get_thumbnail(hash_):
     player = request.args.get('player')
     url = get_thumbnail_url(player)
     urlhash = generate_thumbnail_hash(url)
-    if hash_ != urlhash:
+    if urlhash and hash_ != urlhash:
         return redirect(url_for("get_thumbnail", hash_=urlhash, player=player))
-    if blob := thumbnail.generate(url):
+    try:
+        assert url
+        blob = thumbnail.generate(url)
+        assert blob
         response = make_response(blob)
         response.headers.set('Content-Type', 'image/webp')
         return response
-    return jsonify({"error": "could not generate thumbnail"}), 500
+    except Exception as e:
+        app.logger.info('Error: %s', e)
+        return redirect(f"https://fakeimg.pl/{thumbnail.THUMBSIZE}x{int(thumbnail.THUMBSIZE*9/16)}/?text=%20")
 
 @app.route('/api/metadata')
 def get_metadata():
