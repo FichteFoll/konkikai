@@ -36,7 +36,7 @@ def get_pic_attachments(ffprobe):
 def thumbnail_from_videostream(infile, idx, skip_nonkey=True, first_frame_only=False):
     cmd = [
         "ffmpeg", "-hide_banner",
-        ] + (["-skip_frame", "nokey"] if skip_nonkey else []) + [
+        ] + (["-skip_frame", "nokey", "-err_detect", "explode", "-xerror"] if skip_nonkey else []) + [
         "-i", infile, "-map", f"0:{idx}",
         "-vf", f"{'' if first_frame_only else 'trim=0:180,thumbnail,'}scale=trunc({THUMBSIZE}*min(1\\,dar)/2)*2:trunc({THUMBSIZE}/max(1\\,dar)/2)*2:flags=lanczos,setsar=1,format=yuv420p",
         "-f", "image2pipe",
