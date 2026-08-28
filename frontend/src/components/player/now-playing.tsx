@@ -1,6 +1,5 @@
 import { Cover } from "@/components/player/cover";
 import { SeekBar } from "@/components/player/seek-bar";
-import { Transport } from "@/components/player/transport";
 import { VolumeControl } from "@/components/player/volume-control";
 import type { MediaItem, PlaybackStatus, SkipSeconds } from "@/lib/player/types";
 
@@ -11,13 +10,7 @@ export function NowPlaying({
   position,
   volume,
   muted,
-  skipSeconds,
   showRemaining,
-  onPlayPause,
-  onPrevious,
-  onNext,
-  onSkipBack,
-  onSkipForward,
   onSeek,
   onVolume,
   onToggleMute,
@@ -30,22 +23,14 @@ export function NowPlaying({
   position: number;
   volume: number;
   muted: boolean;
-  skipSeconds: SkipSeconds;
   showRemaining: boolean;
-  onPlayPause: () => void;
-  onPrevious: () => void;
-  onNext: () => void;
-  onSkipBack: () => void;
-  onSkipForward: () => void;
   onSeek: (seconds: number) => void;
   onVolume: (value: number) => void;
   onToggleMute: () => void;
   onToggleRemaining: () => void;
 }) {
-  const disabled = !track;
   const art = (thumbnail || track?.thumbnail || "").trim() || null;
 
-  // Fallback placeholder item so Cover still mounts when we only have art URL
   const displayTrack: MediaItem = track ?? {
     id: "pending",
     title: "…",
@@ -78,16 +63,6 @@ export function NowPlaying({
         onSeek={onSeek}
         showRemaining={showRemaining}
         onToggleRemaining={onToggleRemaining}
-      />
-      <Transport
-        status={status}
-        skipSeconds={skipSeconds}
-        disabled={disabled}
-        onPlayPause={onPlayPause}
-        onPrevious={onPrevious}
-        onNext={onNext}
-        onSkipBack={onSkipBack}
-        onSkipForward={onSkipForward}
       />
       <VolumeControl
         volume={volume}

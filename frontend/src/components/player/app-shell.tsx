@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Plus, Settings } from "lucide-react";
 import { toast } from "sonner";
 import { NowPlaying } from "@/components/player/now-playing";
+import { Transport } from "@/components/player/transport";
 import { PlayerSwitcher } from "@/components/player/player-switcher";
 import { Playlist } from "@/components/player/playlist";
 import { AddSheet } from "@/components/player/add-sheet";
@@ -156,7 +157,7 @@ export function AppShell() {
   const currentId = playlist[currentIndex]?.id ?? null;
 
   return (
-    <div className="mx-auto grid min-h-dvh w-full max-w-6xl grid-cols-1 md:grid-cols-12">
+    <div className="mx-auto grid min-h-dvh w-full max-w-6xl grid-cols-1 pb-[5.75rem] md:grid-cols-12 md:pb-[5.75rem]">
       <audio ref={audioRef} className="hidden" playsInline preload="auto" />
 
       <section className="flex flex-col gap-6 px-4 pb-6 pt-safe md:col-span-5 md:h-dvh md:overflow-y-auto md:px-6">
@@ -209,13 +210,7 @@ export function AppShell() {
           position={position}
           volume={liveRuntime.volume}
           muted={liveRuntime.muted}
-          skipSeconds={skipSeconds}
           showRemaining={showRemaining}
-          onPlayPause={playPause}
-          onPrevious={previous}
-          onNext={next}
-          onSkipBack={() => seekRelative(-skipSeconds)}
-          onSkipForward={() => seekRelative(skipSeconds)}
           onSeek={seekAbsolute}
           onVolume={setVolume}
           onToggleMute={toggleMute}
@@ -292,6 +287,24 @@ export function AppShell() {
         onKeepAwake={setKeepAwake}
         onMediaSessionEnabled={setMediaSessionEnabled}
       />
+
+      {/* Always-reachable transport (play/pause etc.) */}
+      <div className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-background/95 backdrop-blur-md supports-[backdrop-filter]:bg-background/80 pb-safe">
+        <div className="mx-auto w-full max-w-6xl px-4 py-2.5 md:grid md:grid-cols-12 md:px-0">
+          <div className="md:col-span-5 md:px-6">
+          <Transport
+            status={liveRuntime.status}
+            skipSeconds={skipSeconds}
+            disabled={!track}
+            onPlayPause={playPause}
+            onPrevious={previous}
+            onNext={next}
+            onSkipBack={() => seekRelative(-skipSeconds)}
+            onSkipForward={() => seekRelative(skipSeconds)}
+          />
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
