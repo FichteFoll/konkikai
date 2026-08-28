@@ -194,12 +194,6 @@ export function AppShell() {
           </p>
         ) : null}
 
-        {mediaSessionEnabled && !mediaSessionReady ? (
-          <p className="text-xs text-muted-foreground">
-            Tap once to enable lock-screen media controls (or turn them off in Settings).
-          </p>
-        ) : null}
-
         <NowPlaying
           track={track}
           thumbnail={
@@ -233,9 +227,6 @@ export function AppShell() {
             Add
           </Button>
         </div>
-        <p className="mb-4 text-sm text-muted-foreground">
-          Hold the grip to drag · swipe left = play next · swipe right = last
-        </p>
         <Playlist
           items={playlist}
           currentId={currentId}

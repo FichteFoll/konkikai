@@ -137,6 +137,37 @@ export function SettingsSheet({
             />
           </label>
         </section>
+
+        <section className="mt-6 space-y-3">
+          <p className="text-xs font-medium tracking-widest text-muted-foreground uppercase">
+            How to use
+          </p>
+          <ul className="space-y-2 rounded-xl bg-secondary/60 px-3 py-3 text-sm text-muted-foreground">
+            <li>
+              <span className="font-medium text-foreground">Drag</span> — hold the grip on the
+              left of a row, then move to reorder.
+            </li>
+            <li>
+              <span className="font-medium text-foreground">Swipe left</span> on a row — queue that
+              item to play next.
+            </li>
+            <li>
+              <span className="font-medium text-foreground">Swipe right</span> — move it to the end
+              of the playlist.
+            </li>
+            <li>
+              <span className="font-medium text-foreground">Tap a title</span> — play that item now.
+            </li>
+            <li>
+              <span className="font-medium text-foreground">⋯ menu</span> — edit the original
+              Syncplay line or remove the row.
+            </li>
+            <li>
+              <span className="font-medium text-foreground">Transport bar</span> — play/pause and
+              skip stay fixed at the bottom while you scroll.
+            </li>
+          </ul>
+        </section>
       </SheetContent>
     </Sheet>
   );
