@@ -16,10 +16,16 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { GripVertical, ListEnd, ListPlus, Trash2 } from "lucide-react";
+import { GripVertical, ListEnd, ListPlus, MoreVertical, Pencil, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatTime } from "@/lib/player/format";
 import type { MediaItem } from "@/lib/player/types";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 
 const SWIPE_THRESHOLD = 72;
 
@@ -30,6 +36,7 @@ function SortableRow({
   playing,
   onPlay,
   onRemove,
+  onEdit,
   onPlayNext,
   onMoveToEnd,
 }: {
@@ -39,6 +46,7 @@ function SortableRow({
   playing: boolean;
   onPlay: (index: number) => void;
   onRemove: (id: string) => void;
+  onEdit: (item: MediaItem) => void;
   onPlayNext: (id: string) => void;
   onMoveToEnd: (id: string) => void;
 }) {
@@ -122,7 +130,6 @@ function SortableRow({
     resetSwipe();
   };
 
-  // DnD transform on the outer shell (vertical reorder); horizontal swipe only on the sheet
   const outerStyle = {
     transform: CSS.Transform.toString(transform),
     transition: swiping ? undefined : transition,
@@ -136,6 +143,11 @@ function SortableRow({
   const showPlayNext = offsetX < -24;
   const showMoveEnd = offsetX > 24;
 
+  const sub =
+    item.subtitle ||
+    item.artist ||
+    [item.year, item.duration > 0 ? formatTime(item.duration) : ""].filter(Boolean).join(" · ");
+
   return (
     <li
       ref={setNodeRef}
@@ -145,7 +157,6 @@ function SortableRow({
         isDragging && "z-10 opacity-95 shadow-lg",
       )}
     >
-      {/* Static action rails — stay pinned to the row edges while the sheet slides */}
       <div
         className="pointer-events-none absolute inset-y-0 left-0 flex w-16 flex-col items-center justify-center gap-0.5 bg-secondary/80 text-muted-foreground"
         aria-hidden
@@ -163,7 +174,6 @@ function SortableRow({
         <span className="text-[9px] font-semibold tracking-wide uppercase">Next</span>
       </div>
 
-      {/* Sliding foreground sheet (grip + title + delete) */}
       <div
         style={sheetStyle}
         className={cn(
@@ -206,29 +216,111 @@ function SortableRow({
                 </span>
               ) : null}
             </div>
-            {(item.artist || item.year || item.duration > 0) ? (
-              <p className="truncate text-xs text-muted-foreground">
-                {[item.artist, item.year, item.duration > 0 ? formatTime(item.duration) : ""]
-                  .filter(Boolean)
-                  .join(" · ")}
+            {sub ? (
+              <p className="truncate text-xs text-muted-foreground" title={item.source}>
+                {sub}
               </p>
             ) : null}
           </div>
 
-          <button
-            type="button"
-            aria-label={`Remove ${item.title}`}
-            onClick={(e) => {
-              e.stopPropagation();
-              onRemove(item.id);
-            }}
-            className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground opacity-80 transition-opacity hover:bg-secondary hover:text-foreground"
-          >
-            <Trash2 className="size-4" />
-          </button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                aria-label={`Options for ${item.title}`}
+                className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground opacity-80 transition-opacity hover:bg-secondary hover:text-foreground"
+                onClick={(e) => e.stopPropagation()}
+                onPointerDown={(e) => e.stopPropagation()}
+              >
+                <MoreVertical className="size-4" />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-44">
+              <DropdownMenuItem
+                onSelect={() => onEdit(item)}
+                className="gap-2"
+              >
+                <Pencil className="size-3.5" />
+                Edit path
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onSelect={() => onRemove(item.id)}
+                className="gap-2 text-destructive focus:text-destructive"
+              >
+                <Trash2 className="size-3.5" />
+                Remove
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       </div>
     </li>
+  );
+}
+
+function EditPathDialog({
+  item,
+  onSave,
+  onClose,
+}: {
+  item: MediaItem;
+  onSave: (next: string) => void;
+  onClose: () => void;
+}) {
+  const [value, setValue] = useState(item.source);
+  useEffect(() => {
+    setValue(item.source);
+  }, [item]);
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center">
+      <button
+        type="button"
+        className="absolute inset-0 bg-black/50"
+        aria-label="Close"
+        onClick={onClose}
+      />
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="edit-path-title"
+        className="relative z-10 w-full max-w-lg rounded-t-2xl border border-border bg-background p-4 shadow-xl sm:rounded-2xl"
+      >
+        <h2 id="edit-path-title" className="text-lg font-semibold tracking-tight">
+          Edit playlist entry
+        </h2>
+        <p className="mt-1 text-xs text-muted-foreground">
+          Original Syncplay line (filename or URL). Display title is derived from this.
+        </p>
+        <textarea
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          rows={3}
+          className="mt-3 w-full resize-y rounded-xl border border-border bg-secondary/40 px-3 py-2 font-mono text-sm outline-none focus:ring-2 focus:ring-playing/40"
+          autoFocus
+          spellCheck={false}
+        />
+        <div className="mt-3 flex justify-end gap-2">
+          <button
+            type="button"
+            className="rounded-full px-4 py-2 text-sm text-muted-foreground hover:bg-secondary"
+            onClick={onClose}
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="rounded-full bg-foreground px-4 py-2 text-sm font-medium text-background"
+            onClick={() => {
+              onSave(value);
+              onClose();
+            }}
+          >
+            Save
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -241,6 +333,7 @@ export function Playlist({
   onReorder,
   onPlayNext,
   onMoveToEnd,
+  onUpdateItem,
 }: {
   items: MediaItem[];
   currentId: string | null;
@@ -250,9 +343,11 @@ export function Playlist({
   onReorder: (from: number, to: number) => void;
   onPlayNext: (id: string) => void;
   onMoveToEnd: (id: string) => void;
+  onUpdateItem: (id: string, nextRaw: string) => void;
 }) {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [dndReady, setDndReady] = useState(false);
+  const [editing, setEditing] = useState<MediaItem | null>(null);
   const ids = useMemo(() => items.map((item) => item.id), [items]);
 
   const sensors = useSensors(
@@ -301,6 +396,7 @@ export function Playlist({
           playing={playing}
           onPlay={onPlay}
           onRemove={onRemove}
+          onEdit={setEditing}
           onPlayNext={onPlayNext}
           onMoveToEnd={onMoveToEnd}
         />
@@ -308,20 +404,32 @@ export function Playlist({
     </ul>
   );
 
-  if (!dndReady) return list;
-
   return (
-    <DndContext
-      sensors={sensors}
-      collisionDetection={closestCenter}
-      onDragStart={(event) => setActiveId(String(event.active.id))}
-      onDragEnd={onDragEnd}
-      onDragCancel={() => setActiveId(null)}
-    >
-      <SortableContext items={ids} strategy={verticalListSortingStrategy}>
-        {list}
-      </SortableContext>
-      {activeId ? <span className="sr-only">Dragging playlist item</span> : null}
-    </DndContext>
+    <>
+      {dndReady ? (
+        <DndContext
+          sensors={sensors}
+          collisionDetection={closestCenter}
+          onDragStart={(event) => setActiveId(String(event.active.id))}
+          onDragEnd={onDragEnd}
+          onDragCancel={() => setActiveId(null)}
+        >
+          <SortableContext items={ids} strategy={verticalListSortingStrategy}>
+            {list}
+          </SortableContext>
+          {activeId ? <span className="sr-only">Dragging playlist item</span> : null}
+        </DndContext>
+      ) : (
+        list
+      )}
+
+      {editing ? (
+        <EditPathDialog
+          item={editing}
+          onClose={() => setEditing(null)}
+          onSave={(next) => onUpdateItem(editing.id, next)}
+        />
+      ) : null}
+    </>
   );
 }

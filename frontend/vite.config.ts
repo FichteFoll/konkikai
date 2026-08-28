@@ -97,7 +97,12 @@ function flaskProxyPlugin(targetBase = "http://127.0.0.1:5000"): Plugin {
             const resHeaders = cleanHeaders(
               proxyRes.headers as http.IncomingHttpHeaders,
             );
-            res.writeHead(proxyRes.statusCode ?? 502, resHeaders);
+            // HTTP/2 forbids status messages (RFC7540 §8.1.2.4). Prefer
+            // statusCode + setHeader over writeHead(code, message, headers).
+            res.statusCode = proxyRes.statusCode ?? 502;
+            for (const [key, value] of Object.entries(resHeaders)) {
+              if (value !== undefined) res.setHeader(key, value);
+            }
             proxyRes.pipe(res);
           },
         );

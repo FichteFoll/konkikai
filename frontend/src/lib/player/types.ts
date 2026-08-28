@@ -14,6 +14,8 @@ export interface MediaItem {
   source: string;
   kind: MediaKind;
   year?: string;
+  /** Second line: domain for URLs, etc. */
+  subtitle?: string;
   /** Absolute or same-origin URL from PlayerCTL-Web /thumb/... */
   thumbnail?: string;
 }

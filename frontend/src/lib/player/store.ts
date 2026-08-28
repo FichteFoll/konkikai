@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { playerctlApi } from "./api";
-import { clamp, parseMediaInput } from "./format";
+import { clamp, parseMediaInput, isResolvableVideoUrl } from "./format";
 import { PLAYERS, PREFERRED_PLAYERS, newItemId } from "./library";
 import type {
   MediaItem,
@@ -61,6 +61,8 @@ export interface PlayerStoreState {
   moveToEnd: (id: string) => void;
   addToPlaylist: (input: string) => MediaItem | null;
   removeFromPlaylist: (id: string) => void;
+  /** Replace original playlist line (id) with a new raw string. */
+  updatePlaylistItem: (id: string, nextRaw: string) => void;
   setSkipSeconds: (value: SkipSeconds) => void;
   setTheme: (theme: ThemePreference) => void;
   setKeepAwake: (value: boolean) => void;
@@ -95,17 +97,89 @@ function normalizeStatus(raw: string | null | undefined): PlaybackStatus {
 }
 
 function pathToMediaItem(path: string, _index?: number): MediaItem {
-  const { title, source, year } = parseMediaInput(path);
+  const parsed = parseMediaInput(path);
+  const audio = /\.(mp3|flac|m4a|aac|ogg|opus|wav)(\?|$)/i.test(parsed.source);
   return {
-    // Stable id (path only) so dnd-kit identity survives reorder
+    // Stable id = original playlist line (filename or URL)
     id: path,
-    title: title || path,
-    artist: "",
+    title: parsed.title || path,
+    artist: parsed.subtitle || "",
     duration: 0,
-    source: source || path,
-    kind: /\.(mp3|flac|m4a|aac|ogg|wav)(\?|$)/i.test(path) ? "audio" : "video",
-    year,
+    source: path, // always the original unmangled line
+    kind: audio ? "audio" : "video",
+    year: parsed.year,
+    subtitle: parsed.subtitle,
   };
+}
+
+/** Failed resolve attempts — do not retry until process reload. */
+const failedTitleKeys = new Set<string>();
+const inFlightTitleKeys = new Set<string>();
+let titleResolveInFlight: Promise<void> | null = null;
+
+function titleResolveKey(source: string) {
+  return source.trim();
+}
+
+function isPlaceholderTitle(title: string) {
+  return /^(YouTube|Vimeo|X|Reddit) video$/i.test(title);
+}
+
+/** Preserve yt-dlp titles across Syncplay playlist polls. */
+function mergeResolvedTitles(
+  next: MediaItem[],
+  prev: MediaItem[],
+): MediaItem[] {
+  const prevTitle = new Map(prev.map((i) => [i.source, i.title]));
+  return next.map((item) => {
+    const was = prevTitle.get(item.source);
+    if (was && !isPlaceholderTitle(was) && isPlaceholderTitle(item.title)) {
+      return { ...item, title: was };
+    }
+    return item;
+  });
+}
+
+/** Resolve allowlisted http(s) titles once via Flask → yt-dlp -J. */
+async function resolvePlaylistTitles() {
+  if (titleResolveInFlight) return titleResolveInFlight;
+
+  titleResolveInFlight = (async () => {
+    const items = usePlayerStore.getState().playlist;
+    const pending = items.filter((item) => {
+      if (!isResolvableVideoUrl(item.source)) return false;
+      const key = titleResolveKey(item.source);
+      if (failedTitleKeys.has(key) || inFlightTitleKeys.has(key)) return false;
+      return isPlaceholderTitle(item.title);
+    });
+
+    for (const item of pending) {
+      const key = titleResolveKey(item.source);
+      inFlightTitleKeys.add(key);
+      try {
+        const res = await playerctlApi.resolveTitle(item.source);
+        if (res.title) {
+          usePlayerStore.setState((s) => ({
+            playlist: s.playlist.map((row) =>
+              titleResolveKey(row.source) === key
+                ? { ...row, title: res.title! }
+                : row,
+            ),
+          }));
+        } else {
+          failedTitleKeys.add(key);
+        }
+      } catch {
+        failedTitleKeys.add(key);
+      } finally {
+        inFlightTitleKeys.delete(key);
+      }
+    }
+  })().finally(() => {
+    titleResolveInFlight = null;
+  });
+
+  return titleResolveInFlight;
 }
 
 function ensureRuntime(
@@ -373,7 +447,25 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     const item = playlist[playlist.length - 1]!;
     set({ playlistPaths: paths, playlist });
     void playerctlApi.setSyncplayPlaylist(paths);
+    void resolvePlaylistTitles();
     return item;
+  },
+
+  updatePlaylistItem: (id, nextRaw) => {
+    const state = get();
+    const index = state.playlist.findIndex((item) => item.id === id);
+    if (index < 0) return;
+    const trimmed = nextRaw.trim();
+    if (!trimmed) {
+      get().removeFromPlaylist(id);
+      return;
+    }
+    const paths = [...state.playlistPaths];
+    paths[index] = trimmed;
+    const playlist = paths.map((p, i) => pathToMediaItem(p, i));
+    set({ playlistPaths: paths, playlist });
+    void playerctlApi.setSyncplayPlaylist(paths);
+    void resolvePlaylistTitles();
   },
 
   removeFromPlaylist: (id) => {
@@ -437,13 +529,18 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
         playerctlApi.syncplayCurrent(),
       ]);
       const paths = Array.isArray(pl.playlist) ? pl.playlist.map(String) : [];
-      const playlist = paths.map((p, i) => pathToMediaItem(p, i));
+      const prev = get().playlist;
+      const playlist = mergeResolvedTitles(
+        paths.map((p, i) => pathToMediaItem(p, i)),
+        prev,
+      );
       let currentIndex = 0;
       if (cur.current_item) {
         const idx = paths.findIndex((p) => p === cur.current_item);
         if (idx >= 0) currentIndex = idx;
       }
       set({ playlistPaths: paths, playlist, currentIndex, backendOnline: true });
+      void resolvePlaylistTitles();
       pollFailures = 0;
     } catch {
       pollFailures += 1;

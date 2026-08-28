@@ -159,6 +159,10 @@ export const playerctlApi = {
       root,
       path,
     }),
+
+  /** Server-side yt-dlp -J title lookup (avoids browser CORS on oEmbed). */
+  resolveTitle: (url: string) =>
+    getJson<{ title: string | null; url: string }>("/api/resolve_title", { url }),
 };
 
 export type MediaListEntry = {

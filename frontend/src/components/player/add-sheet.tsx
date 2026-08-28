@@ -21,23 +21,6 @@ import { Input } from "@/components/ui/input";
 import { playerctlApi, type MediaListEntry } from "@/lib/player/api";
 import { cn } from "@/lib/utils";
 
-const CLIPBOARD_MS = 2500;
-
-function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const t = window.setTimeout(() => reject(new Error("timeout")), ms);
-    promise.then(
-      (v) => {
-        window.clearTimeout(t);
-        resolve(v);
-      },
-      (e) => {
-        window.clearTimeout(t);
-        reject(e);
-      },
-    );
-  });
-}
 
 export function AddSheet({
   open,
@@ -130,27 +113,23 @@ export function AddSheet({
     setPasting(true);
     try {
       if (!navigator.clipboard?.readText) {
-        toast.error("Clipboard API unavailable — paste with the keyboard into the field");
+        toast.error("Clipboard unavailable — paste with the keyboard into the field");
         return;
       }
-      // Desktop Chromium can hang forever on the permission prompt; bound it.
-      const text = await withTimeout(navigator.clipboard.readText(), CLIPBOARD_MS);
+      const text = await navigator.clipboard.readText();
       if (!text.trim()) {
         toast.error("Clipboard is empty");
         return;
       }
       setValue(text.trim());
       toast("Pasted");
-    } catch (e) {
-      const msg =
-        e instanceof Error && e.message === "timeout"
-          ? "Clipboard timed out — paste with Ctrl+V / ⌘V into the field"
-          : "Clipboard blocked — paste with the keyboard into the field";
-      toast.error(msg);
+    } catch {
+      toast.error("Clipboard blocked — paste with the keyboard into the field");
     } finally {
       setPasting(false);
     }
   };
+
 
   const segments = relPath ? relPath.split("/").filter(Boolean) : [];
 

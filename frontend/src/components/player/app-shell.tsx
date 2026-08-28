@@ -52,6 +52,7 @@ export function AppShell() {
   const moveToEnd = usePlayerStore((s) => s.moveToEnd);
   const addToPlaylist = usePlayerStore((s) => s.addToPlaylist);
   const removeFromPlaylist = usePlayerStore((s) => s.removeFromPlaylist);
+  const updatePlaylistItem = usePlayerStore((s) => s.updatePlaylistItem);
   const setSkipSeconds = usePlayerStore((s) => s.setSkipSeconds);
   const setTheme = usePlayerStore((s) => s.setTheme);
   const setKeepAwake = usePlayerStore((s) => s.setKeepAwake);
@@ -265,6 +266,10 @@ export function AppShell() {
           onMoveToEnd={(id) => {
             moveToEnd(id);
             toast("Moved to end");
+          }}
+          onUpdateItem={(id, next) => {
+            updatePlaylistItem(id, next);
+            toast("Updated");
           }}
         />
       </section>

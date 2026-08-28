@@ -4,7 +4,7 @@ import base64
 import playerctl_web.thumbnail as thumbnail
 from urllib.parse import unquote
 from flask import Flask, render_template, jsonify, request, redirect, make_response, url_for
-from playerctl_web import syncplay_connection, media_browser
+from playerctl_web import syncplay_connection, media_browser, resolve_title
 from flask_caching import Cache
 
 IGNORE_LIST = ["kdeconnect"]
@@ -12,6 +12,7 @@ IGNORE_LIST = ["kdeconnect"]
 app = Flask(__name__)
 cache = Cache(app, config={'CACHE_TYPE': 'simple'})
 media_browser.register_media_browser(app)
+resolve_title.register_title_resolver(app)
 
 @cache.memoize(timeout=1)
 def run_playerctl_cached(command, args=[], player=None):
