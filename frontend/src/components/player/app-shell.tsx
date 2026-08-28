@@ -1,0 +1,292 @@
+import { useEffect, useMemo, useState } from "react";
+import { Plus, Settings } from "lucide-react";
+import { toast } from "sonner";
+import { NowPlaying } from "@/components/player/now-playing";
+import { PlayerSwitcher } from "@/components/player/player-switcher";
+import { Playlist } from "@/components/player/playlist";
+import { AddSheet } from "@/components/player/add-sheet";
+import { SettingsSheet } from "@/components/player/settings-sheet";
+import { Button } from "@/components/ui/button";
+import {
+  getActiveTrack,
+  getDisplayPosition,
+  startPlayerBackendSync,
+  usePlayerStore,
+} from "@/lib/player/store";
+import { useClock } from "@/lib/player/use-clock";
+import { useMediaSession } from "@/lib/player/use-media-session";
+import { readStoredTheme, useThemeEffect } from "@/lib/player/use-theme";
+import { useWakeLock } from "@/lib/player/use-wake-lock";
+import type { PlayerId } from "@/lib/player/types";
+import { playerctlApi } from "@/lib/player/api";
+
+export function AppShell() {
+  const [mounted, setMounted] = useState(false);
+  const [addOpen, setAddOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+
+  const selectedPlayer = usePlayerStore((s) => s.selectedPlayer);
+  const availablePlayers = usePlayerStore((s) => s.availablePlayers);
+  const playlist = usePlayerStore((s) => s.playlist);
+  const currentIndex = usePlayerStore((s) => s.currentIndex);
+  const skipSeconds = usePlayerStore((s) => s.skipSeconds);
+  const theme = usePlayerStore((s) => s.theme);
+  const keepAwake = usePlayerStore((s) => s.keepAwake);
+  const mediaSessionReady = usePlayerStore((s) => s.mediaSessionReady);
+  const mediaSessionEnabled = usePlayerStore((s) => s.mediaSessionEnabled);
+  const showRemaining = usePlayerStore((s) => s.showRemaining);
+  const players = usePlayerStore((s) => s.players);
+  const backendOnline = usePlayerStore((s) => s.backendOnline);
+
+  const selectPlayer = usePlayerStore((s) => s.selectPlayer);
+  const playPause = usePlayerStore((s) => s.playPause);
+  const previous = usePlayerStore((s) => s.previous);
+  const next = usePlayerStore((s) => s.next);
+  const seekRelative = usePlayerStore((s) => s.seekRelative);
+  const seekAbsolute = usePlayerStore((s) => s.seekAbsolute);
+  const setVolume = usePlayerStore((s) => s.setVolume);
+  const toggleMute = usePlayerStore((s) => s.toggleMute);
+  const setPlaylistIndex = usePlayerStore((s) => s.setPlaylistIndex);
+  const reorderPlaylist = usePlayerStore((s) => s.reorderPlaylist);
+  const playNext = usePlayerStore((s) => s.playNext);
+  const moveToEnd = usePlayerStore((s) => s.moveToEnd);
+  const addToPlaylist = usePlayerStore((s) => s.addToPlaylist);
+  const removeFromPlaylist = usePlayerStore((s) => s.removeFromPlaylist);
+  const setSkipSeconds = usePlayerStore((s) => s.setSkipSeconds);
+  const setTheme = usePlayerStore((s) => s.setTheme);
+  const setKeepAwake = usePlayerStore((s) => s.setKeepAwake);
+  const setMediaSessionEnabled = usePlayerStore((s) => s.setMediaSessionEnabled);
+  const toggleRemaining = usePlayerStore((s) => s.toggleRemaining);
+  const tick = usePlayerStore((s) => s.tick);
+
+  const liveRuntime = players[selectedPlayer] ?? {
+    status: "Stopped" as const,
+    position: 0,
+    volume: 0.7,
+    muted: false,
+    thumbnail: undefined as string | undefined,
+  };
+  const track = getActiveTrack({ selectedPlayer, playlist, currentIndex, players });
+  const clock = useClock(mounted && liveRuntime.status === "Playing");
+  const position = mounted
+    ? getDisplayPosition(usePlayerStore.getState(), clock)
+    : liveRuntime.position;
+  const audioRef = useMediaSession();
+
+  useThemeEffect(theme);
+  useWakeLock(keepAwake);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  useEffect(() => {
+    const stored = readStoredTheme();
+    if (stored !== usePlayerStore.getState().theme) setTheme(stored);
+  }, [setTheme]);
+
+  useEffect(() => {
+    const id = window.setInterval(() => tick(), 400);
+    return () => window.clearInterval(id);
+  }, [tick]);
+
+  useEffect(() => {
+    return startPlayerBackendSync();
+  }, []);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (event.code === "Space") {
+        event.preventDefault();
+        playPause();
+      } else if (event.key === "ArrowLeft") {
+        event.preventDefault();
+        seekRelative(-skipSeconds);
+      } else if (event.key === "ArrowRight") {
+        event.preventDefault();
+        seekRelative(skipSeconds);
+      } else if (event.key === "ArrowUp") {
+        event.preventDefault();
+        setVolume(Math.min(1, liveRuntime.volume + 0.05));
+      } else if (event.key === "ArrowDown") {
+        event.preventDefault();
+        setVolume(Math.max(0, liveRuntime.volume - 0.05));
+      } else if (event.key === "n" || event.key === "N") {
+        next();
+      } else if (event.key === "p" || event.key === "P") {
+        previous();
+      } else if (event.key === "m" || event.key === "M") {
+        toggleMute();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [
+    playPause,
+    seekRelative,
+    skipSeconds,
+    setVolume,
+    liveRuntime.volume,
+    next,
+    previous,
+    toggleMute,
+  ]);
+
+  const statuses = useMemo(() => {
+    const out: Record<string, string> = {};
+    for (const id of availablePlayers) {
+      out[id] = players[id]?.status ?? "Stopped";
+    }
+    if (!out[selectedPlayer]) {
+      out[selectedPlayer] = players[selectedPlayer]?.status ?? "Stopped";
+    }
+    return out;
+  }, [availablePlayers, players, selectedPlayer]);
+
+  const currentId = playlist[currentIndex]?.id ?? null;
+
+  return (
+    <div className="mx-auto grid min-h-dvh w-full max-w-6xl grid-cols-1 md:grid-cols-12">
+      <audio ref={audioRef} className="hidden" playsInline preload="auto" />
+
+      <section className="flex flex-col gap-6 px-4 pb-6 pt-safe md:col-span-5 md:h-dvh md:overflow-y-auto md:px-6">
+        <header className="flex items-center justify-between gap-3">
+          <div>
+            <p className="text-xs font-medium tracking-widest text-muted-foreground uppercase">
+              Remote
+            </p>
+            <h1 className="text-xl font-semibold tracking-tight">PlayerCTL</h1>
+          </div>
+          <div className="flex items-center gap-2">
+            <PlayerSwitcher
+              value={selectedPlayer as PlayerId}
+              players={availablePlayers}
+              statuses={statuses}
+              onChange={selectPlayer}
+            />
+            <Button
+              type="button"
+              variant="secondary"
+              size="icon"
+              aria-label="Settings"
+              onClick={() => setSettingsOpen(true)}
+            >
+              <Settings className="size-4" />
+            </Button>
+          </div>
+        </header>
+
+        {!backendOnline ? (
+          <p className="rounded-lg bg-secondary px-3 py-2 text-xs text-muted-foreground">
+            Backend offline — is PlayerCTL-Web running on port 5000? Set{" "}
+            <code className="font-mono">VITE_PLAYERCTL_API</code> if needed.
+          </p>
+        ) : null}
+
+        {mediaSessionEnabled && !mediaSessionReady ? (
+          <p className="text-xs text-muted-foreground">
+            Tap once to enable lock-screen media controls (or turn them off in Settings).
+          </p>
+        ) : null}
+
+        <NowPlaying
+          track={track}
+          thumbnail={
+            liveRuntime.thumbnail ||
+            playerctlApi.pendingThumb(selectedPlayer)
+          }
+          status={liveRuntime.status}
+          position={position}
+          volume={liveRuntime.volume}
+          muted={liveRuntime.muted}
+          skipSeconds={skipSeconds}
+          showRemaining={showRemaining}
+          onPlayPause={playPause}
+          onPrevious={previous}
+          onNext={next}
+          onSkipBack={() => seekRelative(-skipSeconds)}
+          onSkipForward={() => seekRelative(skipSeconds)}
+          onSeek={seekAbsolute}
+          onVolume={setVolume}
+          onToggleMute={toggleMute}
+          onToggleRemaining={toggleRemaining}
+        />
+      </section>
+
+      <section className="flex min-h-0 flex-col px-4 pb-safe md:col-span-7 md:h-dvh md:overflow-y-auto md:border-l md:border-border md:px-6 md:pt-safe">
+        <div className="mb-4 flex items-end justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold tracking-tight">
+              Syncplay Playlist
+              <span className="ml-2 font-mono text-sm font-normal text-muted-foreground tabular-nums">
+                {playlist.length}
+              </span>
+            </h2>
+          </div>
+          <Button type="button" variant="secondary" onClick={() => setAddOpen(true)}>
+            <Plus className="size-4" />
+            Add
+          </Button>
+        </div>
+        <p className="mb-4 text-sm text-muted-foreground">
+          Hold the grip to drag · swipe left = play next · swipe right = last
+        </p>
+        <Playlist
+          items={playlist}
+          currentId={currentId}
+          playing={
+            (selectedPlayer === "mpv" || selectedPlayer.startsWith("mpv")) &&
+            liveRuntime.status === "Playing"
+          }
+          onPlay={(index) => {
+            setPlaylistIndex(index);
+            if (typeof navigator !== "undefined" && "vibrate" in navigator) {
+              navigator.vibrate(10);
+            }
+          }}
+          onRemove={(id) => {
+            removeFromPlaylist(id);
+            toast("Removed from playlist");
+          }}
+          onReorder={reorderPlaylist}
+          onPlayNext={(id) => {
+            playNext(id);
+            toast("Queued next");
+          }}
+          onMoveToEnd={(id) => {
+            moveToEnd(id);
+            toast("Moved to end");
+          }}
+        />
+      </section>
+
+      <AddSheet
+        open={addOpen}
+        onOpenChange={setAddOpen}
+        onAdd={(value) => Boolean(addToPlaylist(value))}
+      />
+      <SettingsSheet
+        open={settingsOpen}
+        onOpenChange={setSettingsOpen}
+        theme={theme}
+        skipSeconds={skipSeconds}
+        keepAwake={keepAwake}
+        mediaSessionEnabled={mediaSessionEnabled}
+        mediaSessionReady={mediaSessionReady}
+        onTheme={setTheme}
+        onSkip={setSkipSeconds}
+        onKeepAwake={setKeepAwake}
+        onMediaSessionEnabled={setMediaSessionEnabled}
+      />
+    </div>
+  );
+}

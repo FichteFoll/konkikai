@@ -1,0 +1,167 @@
+/**
+ * Backend base URL resolution.
+ *
+ * Preferred setup (HTTPS Vite + HTTP Flask):
+ *   VITE_PLAYERCTL_API=   (empty or unset)
+ *   → use window.location.origin (e.g. https://192.168.1.20:8080)
+ *   → browser hits Vite; Vite proxies /api and /thumb to http://127.0.0.1:5000
+ *
+ * Never use https://…:5000 unless Flask itself is configured for TLS.
+ * Flask’s default server is HTTP-only; TLS bytes there log as "Bad request version".
+ *
+ * Direct to Flask (no proxy), HTTP only:
+ *   VITE_PLAYERCTL_API=http://127.0.0.1:5000
+ *   or VITE_PLAYERCTL_API=http://192.168.1.20:5000
+ */
+const envRaw =
+  typeof import.meta !== "undefined"
+    ? (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env
+        ?.VITE_PLAYERCTL_API
+    : undefined;
+const envIsSet = typeof envRaw === "string";
+
+export const API_BASE = envIsSet ? String(envRaw).replace(/\/$/, "") : "";
+
+function resolveBase(): string {
+  // Explicit non-empty env wins (must be http://…:5000 for stock Flask)
+  if (envIsSet && API_BASE) {
+    return API_BASE;
+  }
+
+  // Empty env or unset → same origin so the Vite proxy handles /api and /thumb.
+  // This keeps protocol as https://host:8080 while Flask stays on http://127.0.0.1:5000.
+  if (typeof window !== "undefined" && window.location?.origin) {
+    return window.location.origin;
+  }
+
+  return "http://127.0.0.1:5000";
+}
+
+function url(path: string, query?: Record<string, string | number | undefined>): string {
+  const base = resolveBase();
+  const u = new URL(path.startsWith("/") ? path : `/${path}`, base.endsWith("/") ? base : `${base}/`);
+  if (query) {
+    for (const [k, v] of Object.entries(query)) {
+      if (v !== undefined && v !== "") u.searchParams.set(k, String(v));
+    }
+  }
+  return u.toString();
+}
+
+async function getJson<T>(path: string, query?: Record<string, string | number | undefined>): Promise<T> {
+  const res = await fetch(url(path, query), { headers: { Accept: "application/json" } });
+  if (!res.ok) throw new Error(`${res.status} ${path}`);
+  return res.json() as Promise<T>;
+}
+
+async function postJson<T>(path: string, body: unknown): Promise<T> {
+  const res = await fetch(url(path), {
+    method: "POST",
+    headers: { Accept: "application/json", "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(`${res.status} ${path}`);
+  return res.json() as Promise<T>;
+}
+
+export type PlayerMetadata = {
+  title?: string;
+  artist?: string;
+  length?: number;
+  position?: number;
+  thumbnail?: string | null;
+  error?: string;
+};
+
+export const playerctlApi = {
+  get base() {
+    return resolveBase();
+  },
+
+  players: () => getJson<string[]>("/api/players"),
+
+  status: (player: string) =>
+    getJson<{ result: string | null }>("/api/status", { player }),
+
+  metadata: (player: string) => getJson<PlayerMetadata>("/api/metadata", { player }),
+
+  volume: (player: string) => getJson<{ volume: number }>("/api/volume", { player }),
+
+  setVolume: (player: string, level: number) =>
+    getJson<{ result: string }>(`/api/volume/${Math.min(1, Math.max(0, level)).toFixed(2)}`, {
+      player,
+    }),
+
+  play: (player: string) => getJson<{ result: unknown }>("/api/play", { player }),
+  pause: (player: string) => getJson<{ result: unknown }>("/api/pause", { player }),
+  playPause: (player: string) => getJson<{ result: unknown }>("/api/play-pause", { player }),
+  next: (player: string) => getJson<{ result: unknown }>("/api/next", { player }),
+  previous: (player: string) => getJson<{ result: unknown }>("/api/previous", { player }),
+
+  seek: (player: string, seconds: number) =>
+    getJson<{ result: string }>(`/api/seek/${Math.trunc(seconds)}`, { player }),
+
+  seekAbsolute: (player: string, position: number) =>
+    getJson<{ result: string }>(`/api/seek_absolute/${Math.max(0, Math.floor(position))}`, {
+      player,
+    }),
+
+  syncplayPlaylist: () => getJson<{ playlist: string[] }>("/api/syncplay_playlist"),
+
+  syncplayCurrent: () => getJson<{ current_item: string | null }>("/api/syncplay_current"),
+
+  setSyncplayPlaylist: (playlist: string[]) =>
+    postJson<{ message?: string; error?: string }>("/api/syncplay_playlist", { playlist }),
+
+  setSyncplayIndex: (index: number) =>
+    postJson<{ message?: string; error?: string }>("/api/syncplay_set_index", { index }),
+
+  thumbUrl(path: string | undefined | null): string | undefined {
+    if (path == null) return undefined;
+    const trimmed = String(path).trim();
+    if (!trimmed || trimmed === "None" || trimmed === "null") return undefined;
+
+    if (/^https?:\/\//i.test(trimmed)) {
+      try {
+        const u = new URL(trimmed);
+        // Flask is HTTP-only: never leave https:// on :5000
+        if (u.port === "5000" || u.port === "") {
+          u.protocol = "http:";
+        }
+        // Prefer same-origin so Vite can proxy /thumb (and phone never hits :5000)
+        if (typeof window !== "undefined" && (u.port === "5000" || u.pathname.startsWith("/thumb"))) {
+          return `${window.location.origin}${u.pathname}${u.search}`;
+        }
+        return u.toString();
+      } catch {
+        return trimmed;
+      }
+    }
+
+    const withSlash = trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
+    return `${resolveBase()}${withSlash}`;
+  },
+
+  pendingThumb(player: string): string {
+    const q = encodeURIComponent(player);
+    return `${resolveBase()}/thumb/_pending.webp?player=${q}`;
+  },
+
+  /** Absolute roots the server is allowed to list (Syncplay media dirs). */
+  mediaRoots: () => getJson<{ roots: string[] }>("/api/media/roots"),
+
+  /**
+   * List one directory under a media root.
+   * `path` is relative to that root ("" = root). Server must refuse path escape.
+   */
+  mediaList: (root: number, path = "") =>
+    getJson<{ path: string; entries: MediaListEntry[] }>("/api/media/list", {
+      root,
+      path,
+    }),
+};
+
+export type MediaListEntry = {
+  name: string;
+  type: "dir" | "file";
+};

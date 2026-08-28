@@ -1,0 +1,143 @@
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
+import { Button } from "@/components/ui/button";
+import { isWakeLockSupported } from "@/lib/player/use-wake-lock";
+import type { SkipSeconds, ThemePreference } from "@/lib/player/types";
+import { cn } from "@/lib/utils";
+
+export function SettingsSheet({
+  open,
+  onOpenChange,
+  theme,
+  skipSeconds,
+  keepAwake,
+  mediaSessionEnabled,
+  mediaSessionReady,
+  onTheme,
+  onSkip,
+  onKeepAwake,
+  onMediaSessionEnabled,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  theme: ThemePreference;
+  skipSeconds: SkipSeconds;
+  keepAwake: boolean;
+  mediaSessionEnabled: boolean;
+  mediaSessionReady: boolean;
+  onTheme: (theme: ThemePreference) => void;
+  onSkip: (value: SkipSeconds) => void;
+  onKeepAwake: (value: boolean) => void;
+  onMediaSessionEnabled: (value: boolean) => void;
+}) {
+  const wakeOk = isWakeLockSupported();
+  const secure =
+    typeof window !== "undefined" ? window.isSecureContext : false;
+
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent side="bottom" className="max-h-[85dvh] overflow-y-auto">
+        <SheetHeader>
+          <SheetTitle>Settings</SheetTitle>
+          <SheetDescription>Remote preferences for this device.</SheetDescription>
+        </SheetHeader>
+
+        <section className="mt-6 space-y-3">
+          <p className="text-xs font-medium tracking-widest text-muted-foreground uppercase">
+            Appearance
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {(["system", "light", "dark"] as ThemePreference[]).map((t) => (
+              <Button
+                key={t}
+                type="button"
+                size="sm"
+                variant={theme === t ? "default" : "secondary"}
+                onClick={() => onTheme(t)}
+                className="capitalize"
+              >
+                {t}
+              </Button>
+            ))}
+          </div>
+        </section>
+
+        <section className="mt-6 space-y-3">
+          <p className="text-xs font-medium tracking-widest text-muted-foreground uppercase">
+            Skip amount
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {([5, 10, 30] as SkipSeconds[]).map((s) => (
+              <Button
+                key={s}
+                type="button"
+                size="sm"
+                variant={skipSeconds === s ? "default" : "secondary"}
+                onClick={() => onSkip(s)}
+              >
+                {s}s
+              </Button>
+            ))}
+          </div>
+        </section>
+
+        <section className="mt-6 space-y-3">
+          <p className="text-xs font-medium tracking-widest text-muted-foreground uppercase">
+            Power
+          </p>
+
+          <label className="flex cursor-pointer items-start justify-between gap-4 rounded-xl bg-secondary/60 px-3 py-3">
+            <span className="min-w-0">
+              <span className="block text-sm font-medium">Lock-screen media controls</span>
+              <span className="mt-0.5 block text-xs text-muted-foreground">
+                Plays a near-silent audio loop so the OS shows media keys. Uses a little extra
+                battery — turn off when you do not need them.
+                {mediaSessionEnabled && mediaSessionReady
+                  ? " · Active"
+                  : mediaSessionEnabled
+                    ? " · Waiting for a tap to start"
+                    : ""}
+              </span>
+            </span>
+            <input
+              type="checkbox"
+              className="mt-1 size-4 accent-[var(--playing)]"
+              checked={mediaSessionEnabled}
+              onChange={(e) => onMediaSessionEnabled(e.target.checked)}
+            />
+          </label>
+
+          <label
+            className={cn(
+              "flex items-start justify-between gap-4 rounded-xl bg-secondary/60 px-3 py-3",
+              wakeOk ? "cursor-pointer" : "opacity-70",
+            )}
+          >
+            <span className="min-w-0">
+              <span className="block text-sm font-medium">Keep screen awake</span>
+              <span className="mt-0.5 block text-xs text-muted-foreground">
+                {wakeOk
+                  ? "Uses the Screen Wake Lock API while this page is visible."
+                  : secure
+                    ? "Wake Lock is not available in this browser."
+                    : "Requires HTTPS (or localhost). Plain http://LAN-IP is not a secure context — use a cert or open via localhost."}
+              </span>
+            </span>
+            <input
+              type="checkbox"
+              className="mt-1 size-4 accent-[var(--playing)]"
+              checked={keepAwake}
+              disabled={!wakeOk}
+              onChange={(e) => onKeepAwake(e.target.checked)}
+            />
+          </label>
+        </section>
+      </SheetContent>
+    </Sheet>
+  );
+}

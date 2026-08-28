@@ -1,0 +1,25 @@
+/** Player instance name from playerctl (e.g. "mpv", "spotify", "chromium.instance123"). */
+export type PlayerId = string;
+
+export type PlaybackStatus = "Playing" | "Paused" | "Stopped";
+export type ThemePreference = "system" | "light" | "dark";
+export type SkipSeconds = 5 | 10 | 30;
+export type MediaKind = "video" | "audio";
+
+export interface MediaItem {
+  id: string;
+  title: string;
+  artist: string;
+  duration: number;
+  source: string;
+  kind: MediaKind;
+  year?: string;
+  /** Absolute or same-origin URL from PlayerCTL-Web /thumb/... */
+  thumbnail?: string;
+}
+
+export interface PlayerInfo {
+  id: PlayerId;
+  label: string;
+  detail: string;
+}
