@@ -59,7 +59,6 @@ export function AppShell() {
   const setKeepAwake = usePlayerStore((s) => s.setKeepAwake);
   const setMediaSessionEnabled = usePlayerStore((s) => s.setMediaSessionEnabled);
   const toggleRemaining = usePlayerStore((s) => s.toggleRemaining);
-  const tick = usePlayerStore((s) => s.tick);
 
   const liveRuntime = players[selectedPlayer] ?? {
     status: "Stopped" as const,
@@ -87,10 +86,6 @@ export function AppShell() {
     if (stored !== usePlayerStore.getState().theme) setTheme(stored);
   }, [setTheme]);
 
-  useEffect(() => {
-    const id = window.setInterval(() => tick(), 400);
-    return () => window.clearInterval(id);
-  }, [tick]);
 
   useEffect(() => {
     return startPlayerBackendSync();

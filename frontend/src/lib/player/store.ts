@@ -1,6 +1,13 @@
 import { create } from "zustand";
 import { playerctlApi } from "./api";
 import { clamp, parseMediaInput, isResolvableVideoUrl } from "./format";
+import {
+  displayFromAniparse,
+  displayFromRegex,
+  joinSubParts,
+  type AniparsePayload,
+} from "./aniparse-display";
+
 import { PLAYERS, PREFERRED_PLAYERS, newItemId } from "./library";
 import type {
   MediaItem,
@@ -98,17 +105,33 @@ function normalizeStatus(raw: string | null | undefined): PlaybackStatus {
 
 function pathToMediaItem(path: string, _index?: number): MediaItem {
   const parsed = parseMediaInput(path);
-  const audio = /\.(mp3|flac|m4a|aac|ogg|opus|wav)(\?|$)/i.test(parsed.source);
+  const audio = /\.(mp3|flac|m4a|aac|ogg|opus|wav)(\?|$)/i.test(path);
+  // URLs: host subtitle from parseMediaInput; never aniparse.
+  // Local files: start with regex; aniparse may refine later.
+  let title = parsed.title || path;
+  let subtitle = parsed.subtitle;
+  let episodeLabel: string | undefined;
+  if (!parsed.isUrl) {
+    const local = displayFromRegex(parsed.title || path);
+    // title null → keep basename (parsed.title)
+    if (local.title) title = local.title;
+    episodeLabel = local.episodeLabel;
+    const parts = [...local.subParts];
+    // URLs already set host subtitle; local regex only adds year
+    if (!parsed.isUrl) {
+      subtitle = joinSubParts(parts) || undefined;
+    }
+  }
   return {
-    // Stable id = original playlist line (filename or URL)
     id: path,
-    title: parsed.title || path,
-    artist: parsed.subtitle || "",
+    title,
+    artist: subtitle || "",
     duration: 0,
-    source: path, // always the original unmangled line
+    source: path,
     kind: audio ? "audio" : "video",
     year: parsed.year,
-    subtitle: parsed.subtitle,
+    episodeLabel,
+    subtitle,
   };
 }
 
@@ -130,17 +153,90 @@ function mergeResolvedTitles(
   next: MediaItem[],
   prev: MediaItem[],
 ): MediaItem[] {
-  const prevTitle = new Map(prev.map((i) => [i.source, i.title]));
+  const prevBySource = new Map(prev.map((i) => [i.source, i]));
   return next.map((item) => {
-    const was = prevTitle.get(item.source);
-    if (was && !isPlaceholderTitle(was) && isPlaceholderTitle(item.title)) {
-      return { ...item, title: was };
+    const was = prevBySource.get(item.source);
+    if (!was) return item;
+    let out = item;
+    if (
+      was.title &&
+      !isPlaceholderTitle(was.title) &&
+      isPlaceholderTitle(item.title)
+    ) {
+      out = { ...out, title: was.title };
     }
-    return item;
+    // Keep aniparse enrichments across Syncplay polls
+    if (was.episodeLabel && !item.episodeLabel) {
+      out = { ...out, episodeLabel: was.episodeLabel };
+    }
+    if (was.subtitle && was.subtitle !== item.subtitle && !isResolvableVideoUrl(item.source)) {
+      // Prefer longer/richer subtitle from prior enrich
+      if ((was.subtitle?.length ?? 0) >= (item.subtitle?.length ?? 0)) {
+        out = { ...out, subtitle: was.subtitle, artist: was.subtitle };
+      }
+    }
+    if (was.title && !isPlaceholderTitle(was.title) && item.title === item.source.split(/[/\\]/).pop()) {
+      out = { ...out, title: was.title };
+    }
+    return out;
   });
 }
 
 /** Resolve allowlisted http(s) titles once via Flask → yt-dlp -J. */
+
+const aniparseDone = new Set<string>();
+const aniparseInFlight = new Set<string>();
+let aniparseBatch: Promise<void> | null = null;
+
+async function enrichPlaylistWithAniparse() {
+  if (aniparseBatch) return aniparseBatch;
+  aniparseBatch = (async () => {
+    const items = usePlayerStore.getState().playlist;
+    for (const item of items) {
+      if (isResolvableVideoUrl(item.source)) continue; // YouTube etc.
+      if (/^https?:\/\//i.test(item.source)) continue;
+      const key = item.source;
+      if (aniparseDone.has(key) || aniparseInFlight.has(key)) continue;
+      aniparseInFlight.add(key);
+      try {
+        const basename = key.split(/[/\\]/).pop() || key;
+        const payload = (await playerctlApi.parseMedia(basename)) as AniparsePayload;
+        aniparseDone.add(key);
+        if (!payload.available) {
+          // Library missing — stop trying for this session
+          aniparseDone.add("__unavailable__");
+          return;
+        }
+        if (aniparseDone.has("__unavailable__")) return;
+        const disp = displayFromAniparse(payload, basename);
+        if (!disp || !disp.title) continue;
+        // Episode title only on the sub line (when series is the main title).
+        const subtitle = joinSubParts(disp.subParts) || undefined;
+        usePlayerStore.setState((s) => ({
+          playlist: s.playlist.map((row) =>
+            row.source === key
+              ? {
+                  ...row,
+                  title: disp.title!,
+                  episodeLabel: disp.episodeLabel ?? row.episodeLabel,
+                  subtitle,
+                  artist: subtitle || "",
+                }
+              : row,
+          ),
+        }));
+      } catch {
+        aniparseDone.add(key); // don't hammer 501/errors
+      } finally {
+        aniparseInFlight.delete(key);
+      }
+    }
+  })().finally(() => {
+    aniparseBatch = null;
+  });
+  return aniparseBatch;
+}
+
 async function resolvePlaylistTitles() {
   if (titleResolveInFlight) return titleResolveInFlight;
 
@@ -448,6 +544,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     set({ playlistPaths: paths, playlist });
     void playerctlApi.setSyncplayPlaylist(paths);
     void resolvePlaylistTitles();
+    void enrichPlaylistWithAniparse();
     return item;
   },
 
@@ -466,6 +563,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     set({ playlistPaths: paths, playlist });
     void playerctlApi.setSyncplayPlaylist(paths);
     void resolvePlaylistTitles();
+    void enrichPlaylistWithAniparse();
   },
 
   removeFromPlaylist: (id) => {
@@ -541,6 +639,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
       }
       set({ playlistPaths: paths, playlist, currentIndex, backendOnline: true });
       void resolvePlaylistTitles();
+    void enrichPlaylistWithAniparse();
       pollFailures = 0;
     } catch {
       pollFailures += 1;
@@ -604,23 +703,12 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
   },
 
   tick: () => {
-    const state = get();
-    // Smooth local advance between polls while Playing
-    if (state.players[state.selectedPlayer]?.status === "Playing") {
-      set((s) => {
-        const id = s.selectedPlayer;
-        const runtime = s.players[id];
-        if (!runtime || runtime.status !== "Playing") return s;
-        const position = getDisplayPosition(s);
-        return {
-          players: {
-            ...s.players,
-            [id]: { ...runtime, position },
-          },
-        };
-      });
-    }
+    // Intentionally empty. Display position is derived in the UI via
+    // getDisplayPosition(..., Date.now()) + useClock. Writing position into
+    // the store on an interval caused continuous React re-renders and a severe
+    // memory leak in Chromium while media was playing.
   },
+
 }));
 
 /** Call once from the shell to start backend polling. */

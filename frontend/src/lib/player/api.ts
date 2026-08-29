@@ -163,6 +163,19 @@ export const playerctlApi = {
   /** Server-side yt-dlp -J title lookup (avoids browser CORS on oEmbed). */
   resolveTitle: (url: string) =>
     getJson<{ title: string | null; url: string }>("/api/resolve_title", { url }),
+
+  /**
+   * Optional aniparse on the server. 501 / available:false → use local regex.
+   * Pass a basename only — never URLs with credentials.
+   */
+  parseMedia: (name: string) =>
+    getJson<{
+      available: boolean;
+      name?: string;
+      parsed?: Record<string, unknown> | null;
+      confidence?: number | null;
+      error?: string;
+    }>("/api/parse_media", { name }),
 };
 
 export type MediaListEntry = {

@@ -221,15 +221,22 @@ function SortableRow({
           onPointerCancel={resetSwipe}
         >
           <div className="min-w-0 flex-1 py-1.5 text-left">
-            <div className="flex items-baseline gap-2">
+            <div className="flex min-w-0 items-baseline gap-1.5 overflow-hidden">
+              {/* Title shrinks/truncates; EP stays immediately after it (not row-right). */}
               <span
                 className={cn(
-                  "truncate text-sm font-medium",
+                  "min-w-0 truncate text-sm font-medium",
                   active ? "text-foreground" : "text-foreground/90",
                 )}
+                title={item.title}
               >
                 {item.title}
               </span>
+              {item.episodeLabel ? (
+                <span className="shrink-0 font-mono text-xs font-semibold tabular-nums text-muted-foreground">
+                  {item.episodeLabel}
+                </span>
+              ) : null}
               {playing && active ? (
                 <span className="shrink-0 text-[10px] font-medium tracking-widest text-playing uppercase">
                   Now
