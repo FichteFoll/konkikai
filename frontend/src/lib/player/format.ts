@@ -20,8 +20,7 @@ const MEDIA_EXT =
 
 /**
  * Hosts we will ask the server to resolve via yt-dlp.
- * Add entries here when supporting more platforms — keep in sync with
- * resolve_title.py ALLOWED_HOST_SUFFIXES on the backend.
+ * Keep in sync with resolve_title.py ALLOWED_HOST_SUFFIXES.
  */
 export const RESOLVABLE_HOST_RULES: { match: (host: string) => boolean; label: string }[] = [
   {
@@ -60,7 +59,6 @@ export function hostnameOf(input: string): string | null {
   }
 }
 
-/** http(s) URL on an allowlisted host — safe to call /api/resolve_title. */
 export function isResolvableVideoUrl(input: string): boolean {
   const raw = input.trim();
   if (!/^https?:\/\//i.test(raw)) return false;
@@ -80,11 +78,108 @@ export function platformLabel(input: string): string | undefined {
   return RESOLVABLE_HOST_RULES.find((r) => r.match(host))?.label;
 }
 
+/**
+ * Pull a season/episode token out of a release-style filename.
+ * Title stays the full basename; this is only for the second line.
+ */
+export function formatEpisodeLabel(n: number): string {
+  // Always EP08-style (zero-padded), independent of source formatting.
+  return `EP${String(n).padStart(2, "0")}`;
+}
+
+/**
+ * Pull an episode number from a release-style filename.
+ * Intentionally imperfect — anime naming is chaotic. Prefer clear patterns;
+ * skip resolution/hash-looking tokens. Does not use anitopy/trackma.
+ */
+export function extractEpisode(name: string): string | undefined {
+  // Drop extension so trailing patterns are easier
+  const s = name.replace(MEDIA_EXT, "");
+
+  // S01E09 / s1e9 / S01.E09
+  let m = s.match(/\b[Ss](\d{1,2})[.\s_-]?[Ee](\d{1,3})\b/);
+  if (m) return formatEpisodeLabel(Number(m[2]));
+
+  // 1x09
+  m = s.match(/\b(\d{1,2})x(\d{1,3})\b/i);
+  if (m) return formatEpisodeLabel(Number(m[2]));
+
+  // Episode 9 / Ep09 / EP 09 / E09
+  m = s.match(/\b(?:Episodes?|EP|Ep|E)\s*0*(\d{1,3})\b/i);
+  if (m) return formatEpisodeLabel(Number(m[1]));
+
+  // " - 04 - Title" / " - 04 -" (very common fansub style)
+  m = s.match(/[-–—]\s*(\d{1,3})\s*[-–—]/);
+  if (m) {
+    const n = Number(m[1]);
+    if (n >= 1 && n <= 1899) return formatEpisodeLabel(n);
+  }
+
+  // Underscore/dot fansubs: _05_ or -05- not part of a long hex hash
+  m = s.match(/(?:^|[\s\[(])[_.,-]+(\d{2,3})[_.,-]+(?:[\s\])\-]|$)/);
+  if (m) {
+    const n = Number(m[1]);
+    if (n >= 1 && n <= 999) return formatEpisodeLabel(n);
+  }
+
+  // "Show 07v2" / "Show_07v2" (versioned episode, not 1080p)
+  m = s.match(/(?:^|[\s._-])(\d{1,3})v\d{1,2}(?:[\s._\-\[]|$)/i);
+  if (m) {
+    const n = Number(m[1]);
+    if (n >= 1 && n <= 999) return formatEpisodeLabel(n);
+  }
+
+  // "Show 05 (1280x720…)" or "Show 05 [480p]" — number before bracket tag
+  m = s.match(/(?:^|[\s._-])(\d{1,3})(?=\s*[\[(])/);
+  if (m) {
+    const n = Number(m[1]);
+    // reject typical resolutions mistaken as episode
+    if (n >= 1 && n <= 999 && n !== 480 && n !== 720 && n !== 1080 && n !== 2160) {
+      return formatEpisodeLabel(n);
+    }
+  }
+
+  // Coalgirls-style: _Phantom_-_…_05_(1280x720
+  m = s.match(/_(\d{2,3})_(?=[\[(])/);
+  if (m) {
+    const n = Number(m[1]);
+    if (n >= 1 && n <= 999) return formatEpisodeLabel(n);
+  }
+
+  return undefined;
+}
+
+export function extractYear(name: string): string | undefined {
+  // Prefer (2010) or [2010]; avoid matching resolution like 1080
+  const paren = name.match(/[(\[]((?:19|20)\d{2})[)\]]/);
+  if (paren) return paren[1];
+  // Bare year only if clearly bounded (not part of 1080p / 2160p)
+  const bare = name.match(/(?:^|[^\d])((?:19|20)\d{2})(?=[^\d]|$)/);
+  if (bare && !/1080|2160|480|720/.test(bare[0]!)) {
+    // reject if it's clearly a resolution fragment
+    const y = bare[1]!;
+    if (y === "1080" || y === "2160") return undefined;
+    return y;
+  }
+  return undefined;
+}
+
+/** Secondary-line bits when there is no stronger signal (e.g. URL host). */
+export function formatFileMetaLine(opts: {
+  episode?: string;
+  year?: string;
+}): string | undefined {
+  const parts = [opts.episode, opts.year].filter(Boolean);
+  return parts.length ? parts.join(" · ") : undefined;
+}
+
 export type ParsedMedia = {
   title: string;
   source: string;
+  /** Prefer host for URLs; else episode/year for local files. */
   subtitle?: string;
   year?: string;
+  episode?: string;
   isUrl: boolean;
   isMediaFile: boolean;
 };
@@ -101,8 +196,8 @@ function hostLabel(hostname: string): string {
 
 /**
  * Conservative display parsing.
- * URLs: strip user:pass, domain as subtitle; never title a YT link "watch".
- * Local media files: full basename, no bracket stripping.
+ * - URLs: domain on subtitle (beats episode/year).
+ * - Local media: full basename as title; episode + year on subtitle only.
  */
 export function parseMediaInput(input: string): ParsedMedia {
   const source = input.trim();
@@ -148,13 +243,18 @@ export function parseMediaInput(input: string): ParsedMedia {
 
   const base = source.split(/[/\\]/).pop() || source;
   const isMediaFile = MEDIA_EXT.test(base);
+  const episode = extractEpisode(base);
+  const year = extractYear(base);
+  // Host-style signal doesn't exist for local files — episode/year are fine here.
+  const subtitle = formatFileMetaLine({ episode, year });
 
   if (isMediaFile) {
-    const yearMatch = base.match(/(?:^|[^\d])((?:19|20)\d{2})(?:[^\d]|$)/);
     return {
       title: base,
       source,
-      year: yearMatch?.[1],
+      subtitle,
+      year,
+      episode,
       isUrl: false,
       isMediaFile: true,
     };
@@ -163,6 +263,9 @@ export function parseMediaInput(input: string): ParsedMedia {
   return {
     title: base || source,
     source,
+    subtitle,
+    year,
+    episode,
     isUrl: false,
     isMediaFile: false,
   };

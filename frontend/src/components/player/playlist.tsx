@@ -69,7 +69,15 @@ function SortableRow({
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
     const target = event.target as HTMLElement;
-    if (target.closest("button")) return;
+    // Never start a play/swipe gesture from chrome (menu, grip lives outside this div)
+    if (
+      target.closest("button") ||
+      target.closest("[role='menu']") ||
+      target.closest("[role='menuitem']") ||
+      target.closest("[data-radix-collection-item]")
+    ) {
+      return;
+    }
     startRef.current = { x: event.clientX, y: event.clientY, active: true };
     axisRef.current = null;
   };
@@ -102,9 +110,20 @@ function SortableRow({
 
   const onPointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
     const start = startRef.current;
-    if (!start?.active) return;
+    if (!start?.active) {
+      resetSwipe();
+      return;
+    }
 
-    if (axisRef.current === "h") {
+    const target = event.target as HTMLElement;
+    const fromChrome = Boolean(
+      target.closest("button") ||
+        target.closest("[role='menu']") ||
+        target.closest("[role='menuitem']") ||
+        target.closest("[data-radix-collection-item]"),
+    );
+
+    if (!fromChrome && axisRef.current === "h") {
       if (offsetX <= -SWIPE_THRESHOLD) {
         onPlayNext(item.id);
         if (typeof navigator !== "undefined" && "vibrate" in navigator) navigator.vibrate(12);
@@ -113,6 +132,7 @@ function SortableRow({
         if (typeof navigator !== "undefined" && "vibrate" in navigator) navigator.vibrate(12);
       }
     } else if (
+      !fromChrome &&
       axisRef.current === null &&
       Math.abs(event.clientX - start.x) < 6 &&
       Math.abs(event.clientY - start.y) < 6
@@ -143,10 +163,10 @@ function SortableRow({
   const showPlayNext = offsetX < -24;
   const showMoveEnd = offsetX > 24;
 
-  const sub =
-    item.subtitle ||
-    item.artist ||
-    [item.year, item.duration > 0 ? formatTime(item.duration) : ""].filter(Boolean).join(" · ");
+  // Prefer domain / episode·year (parseMediaInput). Year alone is fallback only.
+  const meta = item.subtitle || item.artist || item.year || "";
+  const dur = item.duration > 0 ? formatTime(item.duration) : "";
+  const sub = [meta, dur].filter(Boolean).join(" · ");
 
   return (
     <li
@@ -230,7 +250,11 @@ function SortableRow({
                 aria-label={`Options for ${item.title}`}
                 className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground opacity-80 transition-opacity hover:bg-secondary hover:text-foreground"
                 onClick={(e) => e.stopPropagation()}
-                onPointerDown={(e) => e.stopPropagation()}
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  resetSwipe();
+                }}
+                onPointerUp={(e) => e.stopPropagation()}
               >
                 <MoreVertical className="size-4" />
               </button>
