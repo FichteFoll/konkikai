@@ -147,7 +147,7 @@ export function AppShell() {
 
   return (
     <div className="mx-auto grid min-h-dvh w-full max-w-6xl grid-cols-1 pb-[5.75rem] md:h-dvh md:max-h-dvh md:grid-cols-12 md:overflow-hidden md:pb-0">
-      <audio ref={audioRef} className="hidden" playsInline preload="auto" />
+      <audio ref={audioRef} className="hidden" playsInline loop preload="auto" />
 
       <section className="flex flex-col gap-6 px-4 pb-6 pt-safe md:col-span-5 md:min-h-0 md:overflow-y-auto md:overscroll-contain md:px-6 md:pb-28">
         <header className="flex items-center justify-between gap-3">
