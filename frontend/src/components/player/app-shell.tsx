@@ -10,11 +10,9 @@ import { SettingsSheet } from "@/components/player/settings-sheet";
 import { Button } from "@/components/ui/button";
 import {
   getActiveTrack,
-  getDisplayPosition,
   startPlayerBackendSync,
   usePlayerStore,
 } from "@/lib/player/store";
-import { useClock } from "@/lib/player/use-clock";
 import { useMediaSession } from "@/lib/player/use-media-session";
 import { readStoredTheme, useThemeEffect } from "@/lib/player/use-theme";
 import { useWakeLock } from "@/lib/player/use-wake-lock";
@@ -68,10 +66,6 @@ export function AppShell() {
     thumbnail: undefined as string | undefined,
   };
   const track = getActiveTrack({ selectedPlayer, playlist, currentIndex, players });
-  const clock = useClock(mounted && liveRuntime.status === "Playing");
-  const position = mounted
-    ? getDisplayPosition(usePlayerStore.getState(), clock)
-    : liveRuntime.position;
   const audioRef = useMediaSession();
 
   useThemeEffect(theme);
@@ -196,7 +190,6 @@ export function AppShell() {
             playerctlApi.pendingThumb(selectedPlayer)
           }
           status={liveRuntime.status}
-          position={position}
           volume={liveRuntime.volume}
           muted={liveRuntime.muted}
           showRemaining={showRemaining}

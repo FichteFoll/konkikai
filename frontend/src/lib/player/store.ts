@@ -627,20 +627,28 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
         playerctlApi.syncplayCurrent(),
       ]);
       const paths = Array.isArray(pl.playlist) ? pl.playlist.map(String) : [];
-      const prev = get().playlist;
-      const playlist = mergeResolvedTitles(
-        paths.map((p, i) => pathToMediaItem(p, i)),
-        prev,
-      );
       let currentIndex = 0;
       if (cur.current_item) {
         const idx = paths.findIndex((p) => p === cur.current_item);
         if (idx >= 0) currentIndex = idx;
       }
-      set({ playlistPaths: paths, playlist, currentIndex, backendOnline: true });
-      void resolvePlaylistTitles();
-    void enrichPlaylistWithAniparse();
-      pollFailures = 0;
+      const prev = get();
+      const pathsEqual =
+        prev.playlistPaths.length === paths.length &&
+        prev.playlistPaths.every((p, i) => p === paths[i]);
+      if (pathsEqual && prev.currentIndex === currentIndex) {
+        if (!prev.backendOnline) set({ backendOnline: true });
+        pollFailures = 0;
+      } else {
+        const playlist = mergeResolvedTitles(
+          paths.map((p, i) => pathToMediaItem(p, i)),
+          prev.playlist,
+        );
+        set({ playlistPaths: paths, playlist, currentIndex, backendOnline: true });
+        void resolvePlaylistTitles();
+        void enrichPlaylistWithAniparse();
+        pollFailures = 0;
+      }
     } catch {
       pollFailures += 1;
       if (pollFailures >= 3) set({ backendOnline: false });
@@ -662,11 +670,34 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
       const status = normalizeStatus(statusRes.result);
       const position = meta ? Number(meta.position) || 0 : get().players[id]?.position ?? 0;
       const duration = meta ? Number(meta.length) || 0 : get().players[id]?.duration ?? 0;
-      const volume = vol && typeof vol.volume === "number" ? clamp(vol.volume, 0, 1) : get().players[id]?.volume ?? 0.7;
+      const volume =
+        vol && typeof vol.volume === "number"
+          ? clamp(vol.volume, 0, 1)
+          : (get().players[id]?.volume ?? 0.7);
+      const thumb =
+        playerctlApi.thumbUrl(
+          meta && "thumbnail" in meta ? (meta as { thumbnail?: string }).thumbnail : undefined,
+        ) ?? undefined;
 
       set((s) => {
         const players = ensureRuntime(s.players, id);
         const prev = players[id]!;
+        const nextThumb = thumb ?? prev.thumbnail ?? playerctlApi.pendingThumb(id);
+        // Skip store write if nothing visible changed (stops React re-renders)
+        const predicted =
+          prev.status === "Playing" && prev.startedAt != null
+            ? prev.basePosition + (Date.now() - prev.startedAt) / 1000
+            : prev.position;
+        const posDrift = Math.abs(predicted - position);
+        const same =
+          prev.status === status &&
+          posDrift < 1.25 &&
+          Math.abs(prev.duration - duration) < 0.5 &&
+          Math.abs(prev.volume - volume) < 0.01 &&
+          prev.thumbnail === nextThumb;
+        if (same) {
+          return s.backendOnline ? s : { ...s, backendOnline: true };
+        }
         return {
           backendOnline: true,
           players: {
@@ -679,16 +710,10 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
               startedAt: status === "Playing" ? Date.now() : null,
               duration,
               volume,
-              muted: volume <= 0 ? true : prev.muted && volume > 0 ? false : prev.muted,
-              volumeBeforeMute: volume > 0 ? volume : prev.volumeBeforeMute,
+              muted: prev.muted,
               title: meta?.title ?? prev.title,
               artist: meta?.artist ?? prev.artist,
-              // Prefer metadata URL; otherwise a pending URL that Flask will redirect
-              // to the real hash (guarantees a /thumb/ request in the network tab).
-              thumbnail:
-                playerctlApi.thumbUrl(meta && "thumbnail" in meta ? meta.thumbnail : undefined) ??
-                prev.thumbnail ??
-                playerctlApi.pendingThumb(id),
+              thumbnail: nextThumb,
             },
           },
         };
@@ -702,7 +727,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     }
   },
 
-  tick: () => {
+  tick: () => () => {
     // Intentionally empty. Display position is derived in the UI via
     // getDisplayPosition(..., Date.now()) + useClock. Writing position into
     // the store on an interval caused continuous React re-renders and a severe
@@ -732,17 +757,18 @@ export function startPlayerBackendSync() {
   void store.refreshSelected();
   void store.refreshPlaylist();
 
+  // Poll gently — status drives the seek bar base; playlist/players change rarely.
   const statusTimer = window.setInterval(() => {
     void usePlayerStore.getState().refreshSelected();
-  }, 1500);
+  }, 2500);
 
   const playlistTimer = window.setInterval(() => {
     void usePlayerStore.getState().refreshPlaylist();
-  }, 5000);
+  }, 10000);
 
   const playersTimer = window.setInterval(() => {
     void usePlayerStore.getState().refreshPlayers();
-  }, 10000);
+  }, 20000);
 
   return () => {
     window.clearInterval(statusTimer);

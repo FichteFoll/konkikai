@@ -1,13 +1,12 @@
 import { Cover } from "@/components/player/cover";
 import { SeekBar } from "@/components/player/seek-bar";
 import { VolumeControl } from "@/components/player/volume-control";
-import type { MediaItem, PlaybackStatus, SkipSeconds } from "@/lib/player/types";
+import type { MediaItem, PlaybackStatus } from "@/lib/player/types";
 
 export function NowPlaying({
   track,
   thumbnail,
   status,
-  position,
   volume,
   muted,
   showRemaining,
@@ -17,10 +16,8 @@ export function NowPlaying({
   onToggleRemaining,
 }: {
   track: MediaItem | null;
-  /** Live /thumb/… URL — always prefer this over track.thumbnail */
   thumbnail?: string | null;
   status: PlaybackStatus;
-  position: number;
   volume: number;
   muted: boolean;
   showRemaining: boolean;
@@ -58,7 +55,6 @@ export function NowPlaying({
         </p>
       </div>
       <SeekBar
-        position={position}
         duration={track?.duration ?? 0}
         onSeek={onSeek}
         showRemaining={showRemaining}

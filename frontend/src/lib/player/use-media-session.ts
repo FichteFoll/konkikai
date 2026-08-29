@@ -5,20 +5,39 @@ function isFirefox() {
   return typeof navigator !== "undefined" && /firefox/i.test(navigator.userAgent);
 }
 
+/**
+ * Lock-screen / headset controls via a near-silent looping audio element.
+ * Keep updates sparse — MediaMetadata + setPositionState are expensive in Chromium.
+ */
 export function useMediaSession() {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const selectedPlayer = usePlayerStore((s) => s.selectedPlayer);
   const status = usePlayerStore((s) => s.players[s.selectedPlayer]?.status ?? "Stopped");
-  const playlist = usePlayerStore((s) => s.playlist);
-  const currentIndex = usePlayerStore((s) => s.currentIndex);
-  const players = usePlayerStore((s) => s.players);
+  const title = usePlayerStore((s) => {
+    const t = getActiveTrack({
+      selectedPlayer: s.selectedPlayer,
+      playlist: s.playlist,
+      currentIndex: s.currentIndex,
+      players: s.players,
+    });
+    return t?.title ?? "";
+  });
+  const artist = usePlayerStore((s) => {
+    const t = getActiveTrack({
+      selectedPlayer: s.selectedPlayer,
+      playlist: s.playlist,
+      currentIndex: s.currentIndex,
+      players: s.players,
+    });
+    return t?.artist ?? "";
+  });
+  const duration = usePlayerStore((s) => s.players[s.selectedPlayer]?.duration ?? 0);
+  const thumbnail = usePlayerStore((s) => s.players[s.selectedPlayer]?.thumbnail);
   const ready = usePlayerStore((s) => s.mediaSessionReady);
   const enabled = usePlayerStore((s) => s.mediaSessionEnabled);
   const setReady = usePlayerStore((s) => s.setMediaSessionReady);
 
-  const track = getActiveTrack({ selectedPlayer, playlist, currentIndex, players });
-
-  // Silent audio + Media Session only while the user leaves the toggle on
+  // Silent audio lifecycle
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio) return;
@@ -40,6 +59,8 @@ export function useMediaSession() {
     }
 
     audio.volume = 0.001;
+    audio.loop = true;
+    // Prefer fully silent asset; quiet_tone is a fallback for Firefox autoplay rules
     audio.src = isFirefox() ? "/audio/quiet_tone.mp3" : "/audio/silent.mp3";
 
     const enable = async () => {
@@ -63,27 +84,29 @@ export function useMediaSession() {
     const audio = audioRef.current;
     if (!audio || !enabled || !ready) return;
     if (status === "Playing") {
-      audio.play().catch(() => undefined);
-    } else {
+      if (audio.paused) void audio.play().catch(() => undefined);
+    } else if (!audio.paused) {
       audio.pause();
     }
   }, [enabled, ready, status]);
 
+  // Metadata + action handlers only when identity changes (not every position tick)
   useEffect(() => {
     if (!enabled || !("mediaSession" in navigator)) return;
     const store = usePlayerStore.getState();
 
-    const artwork = track?.thumbnail
-      ? [{ src: track.thumbnail, sizes: "512x512", type: "image/webp" as const }]
+    const artwork = thumbnail
+      ? [{ src: thumbnail, sizes: "512x512", type: "image/webp" as const }]
       : [];
 
     navigator.mediaSession.metadata = new MediaMetadata({
-      title: track?.title ?? "PlayerCTL",
-      artist: track?.artist || "PlayerCTL",
-      album: track?.year ?? "Remote",
+      title: title || "PlayerCTL",
+      artist: artist || "PlayerCTL",
+      album: "Remote",
       artwork,
     });
-    navigator.mediaSession.playbackState = status === "Playing" ? "playing" : "paused";
+    navigator.mediaSession.playbackState =
+      status === "Playing" ? "playing" : status === "Paused" ? "paused" : "none";
 
     navigator.mediaSession.setActionHandler("play", () => store.play());
     navigator.mediaSession.setActionHandler("pause", () => store.pause());
@@ -98,20 +121,30 @@ export function useMediaSession() {
     navigator.mediaSession.setActionHandler("seekto", (details) => {
       if (typeof details.seekTime === "number") store.seekAbsolute(details.seekTime);
     });
+  }, [enabled, title, artist, thumbnail, status]);
 
-    const duration = track?.duration ?? 0;
-    if (duration > 0) {
+  // Position state at low frequency only
+  useEffect(() => {
+    if (!enabled || !("mediaSession" in navigator) || duration <= 0) return;
+
+    const push = () => {
       try {
+        const pos = getDisplayPosition(usePlayerStore.getState());
         navigator.mediaSession.setPositionState({
           duration,
           playbackRate: 1,
-          position: Math.min(duration, getDisplayPosition(store)),
+          position: Math.min(duration, Math.max(0, pos)),
         });
       } catch {
-        /* browsers may reject while paused */
+        /* ignore */
       }
-    }
-  }, [enabled, track, status]);
+    };
+
+    push();
+    if (status !== "Playing") return;
+    const id = window.setInterval(push, 2000);
+    return () => window.clearInterval(id);
+  }, [enabled, status, duration, title]);
 
   return audioRef;
 }

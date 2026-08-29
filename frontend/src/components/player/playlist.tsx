@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import {
   DndContext,
   closestCenter,
@@ -29,7 +29,57 @@ import {
 
 const SWIPE_THRESHOLD = 72;
 
-function SortableRow({
+
+/** Mount Radix menu only while open — avoids per-row provider cost on every parent render. */
+function RowMenu({
+  title,
+  onEdit,
+  onRemove,
+  onResetSwipe,
+}: {
+  title: string;
+  onEdit: () => void;
+  onRemove: () => void;
+  onResetSwipe: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <DropdownMenu open={open} onOpenChange={setOpen}>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          aria-label={`Options for ${title}`}
+          className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground opacity-80 transition-opacity hover:bg-secondary hover:text-foreground"
+          onClick={(e) => e.stopPropagation()}
+          onPointerDown={(e) => {
+            e.stopPropagation();
+            onResetSwipe();
+          }}
+          onPointerUp={(e) => e.stopPropagation()}
+        >
+          <MoreVertical className="size-4" />
+        </button>
+      </DropdownMenuTrigger>
+      {open ? (
+        <DropdownMenuContent align="end" className="w-44">
+          <DropdownMenuItem onSelect={onEdit} className="gap-2">
+            <Pencil className="size-3.5" />
+            Edit path
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            onSelect={onRemove}
+            className="gap-2 text-destructive focus:text-destructive"
+          >
+            <Trash2 className="size-3.5" />
+            Remove
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      ) : null}
+    </DropdownMenu>
+  );
+}
+
+const SortableRow = memo(function SortableRow({
   item,
   index,
   active,
@@ -250,44 +300,17 @@ function SortableRow({
             ) : null}
           </div>
 
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <button
-                type="button"
-                aria-label={`Options for ${item.title}`}
-                className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground opacity-80 transition-opacity hover:bg-secondary hover:text-foreground"
-                onClick={(e) => e.stopPropagation()}
-                onPointerDown={(e) => {
-                  e.stopPropagation();
-                  resetSwipe();
-                }}
-                onPointerUp={(e) => e.stopPropagation()}
-              >
-                <MoreVertical className="size-4" />
-              </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-44">
-              <DropdownMenuItem
-                onSelect={() => onEdit(item)}
-                className="gap-2"
-              >
-                <Pencil className="size-3.5" />
-                Edit path
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                onSelect={() => onRemove(item.id)}
-                className="gap-2 text-destructive focus:text-destructive"
-              >
-                <Trash2 className="size-3.5" />
-                Remove
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <RowMenu
+            title={item.title}
+            onEdit={() => onEdit(item)}
+            onRemove={() => onRemove(item.id)}
+            onResetSwipe={resetSwipe}
+          />
         </div>
       </div>
     </li>
   );
-}
+});
 
 function EditPathDialog({
   item,
@@ -355,7 +378,7 @@ function EditPathDialog({
   );
 }
 
-export function Playlist({
+export const Playlist = memo(function Playlist({
   items,
   currentId,
   playing,
@@ -463,4 +486,4 @@ export function Playlist({
       ) : null}
     </>
   );
-}
+});
