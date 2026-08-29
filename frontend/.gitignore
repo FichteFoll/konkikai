@@ -1,0 +1,33 @@
+# Dependencies
+node_modules/
+
+# build
+.output/
+
+# Local SSL Certificates & Keys (CRITICAL to keep out of Git)
+*.key
+*.crt
+*.pem
+
+# Build & Tooling Artifacts
+/artifacts/
+/dist/
+/build/
+/.vercel/
+/.tanstack/
+/screenshots/
+.grok/
+
+# Logs & Temp Files
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+/tmp/
+.DS_Store
+Thumbs.db
+
+# Environment & Local Overrides
+.env
+.env.local
+.env.*.local
