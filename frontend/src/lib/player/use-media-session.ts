@@ -102,7 +102,8 @@ export function useMediaSession() {
     navigator.mediaSession.metadata = new MediaMetadata({
       title: title || "PlayerCTL",
       artist: artist || "PlayerCTL",
-      album: "Remote",
+      // Unique marker so we can hide *this* MPRIS instance without hiding other browser tabs
+      album: "PlayerCTL Remote",
       artwork,
     });
     navigator.mediaSession.playbackState =

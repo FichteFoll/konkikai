@@ -278,6 +278,87 @@ async function resolvePlaylistTitles() {
   return titleResolveInFlight;
 }
 
+
+/**
+ * playerctl --list-all includes dormant Chromium MPRIS stubs that error on
+ * `playerctl metadata`. Real tabs (YouTube, ARTE, …) succeed once media is active.
+ * We only show players that currently answer metadata — re-probed on each refresh.
+ */
+function pickSelectedPlayer(names: string[], current: string): string {
+  if (names.includes(current)) return current;
+  if (names.includes("mpv")) return "mpv";
+  const mpvLike = names.find((n) => n === "mpv" || n.startsWith("mpv."));
+  if (mpvLike) return mpvLike;
+  if (names.length) return names[0]!;
+  return current || "mpv";
+}
+
+function looksLikeOurMediaSession(meta: {
+  title?: string | null;
+  artist?: string | null;
+  album?: string | null;
+} | null): boolean {
+  if (!meta) return false;
+  const album = (meta.album || "").trim();
+  if (album === "PlayerCTL Remote") return true;
+  const title = (meta.title || "").trim();
+  const artist = (meta.artist || "").trim();
+  return title === "PlayerCTL" && (artist === "PlayerCTL" || artist === "");
+}
+
+/** true if /api/metadata returns usable data (not 4xx/5xx / error body). */
+async function playerMetadataReachable(name: string): Promise<boolean> {
+  try {
+    const meta = await playerctlApi.metadata(name);
+    if (!meta || typeof meta !== "object") return false;
+    if ("error" in meta && (meta as { error?: string }).error) return false;
+    // Our own media-session instance — hide even if reachable
+    if (looksLikeOurMediaSession(meta)) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function filterReachablePlayers(names: string[]): Promise<string[]> {
+  const flags = await Promise.all(names.map((n) => playerMetadataReachable(n)));
+  return names.filter((_, i) => flags[i]);
+}
+
+const SETTINGS_KEY = "playerctl-web-settings-v1";
+
+type PersistedSettings = {
+  skipSeconds?: SkipSeconds;
+  theme?: ThemePreference;
+  keepAwake?: boolean;
+  mediaSessionEnabled?: boolean;
+  showRemaining?: boolean;
+  selectedPlayer?: string;
+};
+
+function loadPersistedSettings(): PersistedSettings {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = localStorage.getItem(SETTINGS_KEY);
+    if (!raw) return {};
+    return JSON.parse(raw) as PersistedSettings;
+  } catch {
+    return {};
+  }
+}
+
+function persistSettings(patch: PersistedSettings) {
+  if (typeof window === "undefined") return;
+  try {
+    const next = { ...loadPersistedSettings(), ...patch };
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(next));
+  } catch {
+    /* private mode / quota */
+  }
+}
+
+const persisted = loadPersistedSettings();
+
 function ensureRuntime(
   players: Record<string, PlayerRuntime>,
   id: string,
@@ -343,17 +424,17 @@ export function getDisplayPosition(
 }
 
 export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
-  selectedPlayer: "mpv",
+  selectedPlayer: persisted.selectedPlayer ?? "mpv",
   availablePlayers: PREFERRED_PLAYERS.slice(),
   playlist: [],
   playlistPaths: [],
   currentIndex: 0,
-  skipSeconds: 10,
-  theme: "dark",
-  keepAwake: false,
+  skipSeconds: persisted.skipSeconds ?? 10,
+  theme: persisted.theme ?? "dark",
+  keepAwake: persisted.keepAwake ?? false,
   mediaSessionReady: false,
-  mediaSessionEnabled: true,
-  showRemaining: false,
+  mediaSessionEnabled: persisted.mediaSessionEnabled ?? true,
+  showRemaining: persisted.showRemaining ?? false,
   backendOnline: true,
   players: Object.fromEntries(
     PLAYERS.map((p) => [p.id, emptyRuntime()]),
@@ -374,6 +455,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
         },
       };
     });
+    persistSettings({ selectedPlayer: id });
     void get().refreshSelected();
   },
 
@@ -580,30 +662,53 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     void playerctlApi.setSyncplayPlaylist(paths);
   },
 
-  setSkipSeconds: (value) => set({ skipSeconds: value }),
-  setTheme: (theme) => set({ theme }),
-  setKeepAwake: (value) => set({ keepAwake: value }),
-  toggleRemaining: () => set((s) => ({ showRemaining: !s.showRemaining })),
+  setSkipSeconds: (value) => {
+    set({ skipSeconds: value });
+    persistSettings({ skipSeconds: value });
+  },
+  setTheme: (theme) => {
+    set({ theme });
+    persistSettings({ theme });
+  },
+  setKeepAwake: (value) => {
+    set({ keepAwake: value });
+    persistSettings({ keepAwake: value });
+  },
+  toggleRemaining: () =>
+    set((s) => {
+      const showRemaining = !s.showRemaining;
+      persistSettings({ showRemaining });
+      return { showRemaining };
+    }),
   setMediaSessionReady: (value) => set({ mediaSessionReady: value }),
-  setMediaSessionEnabled: (value) => set({ mediaSessionEnabled: value, mediaSessionReady: value ? get().mediaSessionReady : false }),
+  setMediaSessionEnabled: (value) => {
+    set({
+      mediaSessionEnabled: value,
+      mediaSessionReady: value ? get().mediaSessionReady : false,
+    });
+    persistSettings({ mediaSessionEnabled: value });
+  },
 
   refreshPlayers: async () => {
     if (playersInFlight) return;
     playersInFlight = true;
     try {
       const list = await playerctlApi.players();
-      const names = (Array.isArray(list) ? list : [])
+      const all = (Array.isArray(list) ? list : [])
         .map((n) => String(n).trim())
         .filter(Boolean);
-      if (names.length === 0) return;
+      // Drop dormant MPRIS stubs ("No player could handle this command") and
+      // this page’s media-session instance (album "PlayerCTL Remote").
+      const names = await filterReachablePlayers(all);
       set((s) => {
         let players = { ...s.players };
         for (const name of names) players = ensureRuntime(players, name);
-        const selected = names.includes(s.selectedPlayer)
-          ? s.selectedPlayer
-          : names[0]!;
+        const selected = pickSelectedPlayer(names, s.selectedPlayer);
+        if (selected !== s.selectedPlayer) {
+          persistSettings({ selectedPlayer: selected });
+        }
         return {
-          availablePlayers: names,
+          availablePlayers: names.length ? names : PREFERRED_PLAYERS.slice(),
           selectedPlayer: selected,
           players,
           backendOnline: true,
@@ -668,6 +773,11 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
         playerctlApi.volume(id).catch(() => null),
       ]);
       const status = normalizeStatus(statusRes.result);
+      if (looksLikeOurMediaSession(meta)) {
+        pollInFlight = false;
+        void get().refreshPlayers();
+        return;
+      }
       const position = meta ? Number(meta.position) || 0 : get().players[id]?.position ?? 0;
       const duration = meta ? Number(meta.length) || 0 : get().players[id]?.duration ?? 0;
       const volume =
@@ -739,40 +849,55 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
 /** Call once from the shell to start backend polling. */
 export function startPlayerBackendSync() {
   const store = usePlayerStore.getState();
-  // Seed a /thumb/_pending URL immediately so Cover mounts an <img> before the
-  // first metadata poll completes (Flask redirects to the real hash).
-  const id = store.selectedPlayer;
-  usePlayerStore.setState((s) => {
-    const players = ensureRuntime(s.players, id);
-    const runtime = players[id]!;
-    if (runtime.thumbnail) return s;
-    return {
-      players: {
-        ...players,
-        [id]: { ...runtime, thumbnail: playerctlApi.pendingThumb(id) },
-      },
-    };
-  });
   void store.refreshPlayers();
   void store.refreshSelected();
   void store.refreshPlaylist();
 
-  // Poll gently — status drives the seek bar base; playlist/players change rarely.
-  const statusTimer = window.setInterval(() => {
-    void usePlayerStore.getState().refreshSelected();
-  }, 2500);
+  let statusTimer = 0;
+  let playlistTimer = 0;
+  let playersTimer = 0;
 
-  const playlistTimer = window.setInterval(() => {
-    void usePlayerStore.getState().refreshPlaylist();
-  }, 10000);
-
-  const playersTimer = window.setInterval(() => {
-    void usePlayerStore.getState().refreshPlayers();
-  }, 20000);
-
-  return () => {
+  const clearTimers = () => {
     window.clearInterval(statusTimer);
     window.clearInterval(playlistTimer);
     window.clearInterval(playersTimer);
+    statusTimer = playlistTimer = playersTimer = 0;
+  };
+
+  const armTimers = () => {
+    clearTimers();
+    // Hidden tabs: no polling (saves CPU/battery; resume refreshes immediately)
+    if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+      return;
+    }
+    statusTimer = window.setInterval(() => {
+      void usePlayerStore.getState().refreshSelected();
+    }, 3000);
+    playlistTimer = window.setInterval(() => {
+      void usePlayerStore.getState().refreshPlaylist();
+    }, 12000);
+    playersTimer = window.setInterval(() => {
+      void usePlayerStore.getState().refreshPlayers();
+    }, 60_000);
+  };
+
+  armTimers();
+
+  const onVisibility = () => {
+    if (document.visibilityState === "visible") {
+      const s = usePlayerStore.getState();
+      void s.refreshSelected();
+      void s.refreshPlaylist();
+      armTimers();
+    } else {
+      clearTimers();
+    }
+  };
+  document.addEventListener("visibilitychange", onVisibility);
+
+  return () => {
+    clearTimers();
+    document.removeEventListener("visibilitychange", onVisibility);
   };
 }
+
