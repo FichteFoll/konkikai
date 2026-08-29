@@ -69,61 +69,72 @@ function cleanHeaders(
 /**
  * Proxy /api and /thumb to Flask before TanStack Start / Nitro handle them.
  */
+function makeFlaskProxyHandler(
+  targetBase: string,
+): Connect.NextHandleFunction {
+  return (req, res, next) => {
+    const url = req.url ?? "";
+    if (!url.startsWith("/api") && !url.startsWith("/thumb")) {
+      next();
+      return;
+    }
+
+    const dest = new URL(url, targetBase);
+    const headers = cleanHeaders(req.headers);
+    headers.host = dest.host;
+
+    const proxyReq = http.request(
+      {
+        protocol: dest.protocol,
+        hostname: dest.hostname,
+        port: dest.port || 80,
+        path: dest.pathname + dest.search,
+        method: req.method,
+        headers,
+      },
+      (proxyRes) => {
+        const resHeaders = cleanHeaders(
+          proxyRes.headers as http.IncomingHttpHeaders,
+        );
+        // HTTP/2 forbids status messages (RFC7540 §8.1.2.4).
+        res.statusCode = proxyRes.statusCode ?? 502;
+        for (const [key, value] of Object.entries(resHeaders)) {
+          if (value !== undefined) res.setHeader(key, value);
+        }
+        proxyRes.pipe(res);
+      },
+    );
+
+    proxyReq.on("error", (err) => {
+      console.error("[flask-proxy]", err.message);
+      if (!res.headersSent) {
+        res.statusCode = 502;
+        res.setHeader("Content-Type", "application/json");
+        res.end(
+          JSON.stringify({
+            error: "Flask proxy failed",
+            detail: err.message,
+          }),
+        );
+      }
+    });
+
+    req.pipe(proxyReq);
+  };
+}
+
+/**
+ * Proxy /api and /thumb to Flask for both `vite dev` and `vite preview`.
+ * (Production static hosting still needs a reverse proxy or VITE_PLAYERCTL_API.)
+ */
 function flaskProxyPlugin(targetBase = "http://127.0.0.1:5000"): Plugin {
+  const handler = makeFlaskProxyHandler(targetBase);
   return {
     name: "playerctl-flask-proxy",
     configureServer(server) {
-      const handler: Connect.NextHandleFunction = (req, res, next) => {
-        const url = req.url ?? "";
-        if (!url.startsWith("/api") && !url.startsWith("/thumb")) {
-          next();
-          return;
-        }
-
-        const dest = new URL(url, targetBase);
-        const headers = cleanHeaders(req.headers);
-        headers.host = dest.host;
-
-        const proxyReq = http.request(
-          {
-            protocol: dest.protocol,
-            hostname: dest.hostname,
-            port: dest.port || 80,
-            path: dest.pathname + dest.search,
-            method: req.method,
-            headers,
-          },
-          (proxyRes) => {
-            const resHeaders = cleanHeaders(
-              proxyRes.headers as http.IncomingHttpHeaders,
-            );
-            // HTTP/2 forbids status messages (RFC7540 §8.1.2.4). Prefer
-            // statusCode + setHeader over writeHead(code, message, headers).
-            res.statusCode = proxyRes.statusCode ?? 502;
-            for (const [key, value] of Object.entries(resHeaders)) {
-              if (value !== undefined) res.setHeader(key, value);
-            }
-            proxyRes.pipe(res);
-          },
-        );
-
-        proxyReq.on("error", (err) => {
-          console.error("[flask-proxy]", err.message);
-          if (!res.headersSent) {
-            res.statusCode = 502;
-            res.setHeader("Content-Type", "application/json");
-            res.end(
-              JSON.stringify({
-                error: "Flask proxy failed",
-                detail: err.message,
-              }),
-            );
-          }
-        });
-
-        req.pipe(proxyReq);
-      };
-
+      server.middlewares.use(handler);
+    },
+    configurePreviewServer(server) {
       server.middlewares.use(handler);
     },
   };
@@ -175,6 +186,12 @@ export default defineConfig({
       "/api": { target: "http://127.0.0.1:5000", changeOrigin: true },
       "/thumb": { target: "http://127.0.0.1:5000", changeOrigin: true },
     },
+  },
+  preview: {
+    host: "0.0.0.0",
+    port: 8080,
+    strictPort: true,
+    https,
   },
   plugins: [
     flaskProxyPlugin(),
