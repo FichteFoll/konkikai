@@ -183,6 +183,9 @@ async function enrichPlaylistWithAniparse() {
   if (aniparseBatch) return aniparseBatch;
   aniparseBatch = (async () => {
     const items = usePlayerStore.getState().playlist;
+    type Pending = { key: string; basename: string };
+    const pending: Pending[] = [];
+
     for (const item of items) {
       if (isResolvableVideoUrl(item.source)) continue;
       if (/^https?:\/\//i.test(item.source)) continue;
@@ -190,44 +193,78 @@ async function enrichPlaylistWithAniparse() {
       if (aniparseDone.has(key) || aniparseInFlight.has(key)) continue;
 
       const basename = key.split(/[/\\]/).pop() || key;
-      // Already looks enriched (series title ≠ raw basename)
       if (item.title && item.title !== basename && item.episodeLabel) {
         aniparseDone.add(key);
         continue;
       }
+      pending.push({ key, basename });
+    }
 
-      aniparseInFlight.add(key);
-      try {
-        const payload = (await playerctlApi.parseMedia(basename)) as AniparsePayload;
-        if (!payload.available) {
+    if (pending.length === 0) return;
+
+    for (const p of pending) aniparseInFlight.add(p.key);
+
+    try {
+      // Chunk in case of very large playlists (server also caps at 200)
+      const CHUNK = 150;
+      for (let i = 0; i < pending.length; i += CHUNK) {
+        const chunk = pending.slice(i, i + CHUNK);
+        const names = chunk.map((p) => p.basename);
+        let batch: Awaited<ReturnType<typeof playerctlApi.parseMediaBatch>>;
+        try {
+          batch = await playerctlApi.parseMediaBatch(names);
+        } catch {
+          // Soft fail — leave keys out of aniparseDone so a later poll retries
+          continue;
+        }
+
+        if (!batch.available) {
           aniparseDone.add("__unavailable__");
           return;
         }
-        const disp = displayFromAniparse(payload, basename);
-        if (!disp?.title) {
-          // Soft fail — allow a later poll to retry (parser/network blip)
-          continue;
+
+        const results = batch.results ?? {};
+        const updates = new Map<
+          string,
+          { title: string; episodeLabel?: string; subtitle?: string }
+        >();
+
+        for (const { key, basename } of chunk) {
+          const entry = results[basename];
+          if (!entry) continue;
+          const payload = {
+            available: true as const,
+            parsed: entry.parsed,
+            confidence: entry.confidence,
+          };
+          const disp = displayFromAniparse(payload, basename);
+          if (!disp?.title) continue;
+          aniparseDone.add(key);
+          updates.set(key, {
+            title: disp.title,
+            episodeLabel: disp.episodeLabel,
+            subtitle: joinSubParts(disp.subParts) || undefined,
+          });
         }
-        aniparseDone.add(key);
-        const subtitle = joinSubParts(disp.subParts) || undefined;
+
+        if (updates.size === 0) continue;
+
         usePlayerStore.setState((s) => ({
-          playlist: s.playlist.map((row) =>
-            row.source === key
-              ? {
-                  ...row,
-                  title: disp.title!,
-                  episodeLabel: disp.episodeLabel ?? row.episodeLabel,
-                  subtitle,
-                  artist: subtitle || "",
-                }
-              : row,
-          ),
+          playlist: s.playlist.map((row) => {
+            const u = updates.get(row.source);
+            if (!u) return row;
+            return {
+              ...row,
+              title: u.title,
+              episodeLabel: u.episodeLabel ?? row.episodeLabel,
+              subtitle: u.subtitle,
+              artist: u.subtitle || "",
+            };
+          }),
         }));
-      } catch {
-        // Don't mark done — retry next playlist refresh
-      } finally {
-        aniparseInFlight.delete(key);
       }
+    } finally {
+      for (const p of pending) aniparseInFlight.delete(p.key);
     }
   })().finally(() => {
     aniparseBatch = null;

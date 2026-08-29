@@ -190,6 +190,23 @@ export const playerctlApi = {
       confidence?: number | null;
       error?: string;
     }>("/api/parse_media", { name }),
+
+  /** Batch parse — one round-trip for a whole playlist chunk (max 200 server-side). */
+  parseMediaBatch: (names: string[]) =>
+    postJson<{
+      available: boolean;
+      results?: Record<
+        string,
+        {
+          name?: string;
+          parsed?: Record<string, unknown> | null;
+          confidence?: number | null;
+        }
+      >;
+      count?: number;
+      truncated?: boolean;
+      error?: string;
+    }>("/api/parse_media", { names }),
 };
 
 export type MediaListEntry = {

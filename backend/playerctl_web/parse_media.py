@@ -1,13 +1,16 @@
 """
 Optional aniparse integration for PlayerCTL-Web.
 
-GET /api/parse_media?name=<basename or path>
-  - Never intended for https:// URLs with credentials (frontend strips those first).
-  - If aniparse is missing → 501 { "available": false }.
-  - Returns the full aniparse dict under "parsed" plus a coarse "confidence" hint
-    when the library exposes one.
+    from parse_media import register_parse_media
+    register_parse_media(app)
 
-Frontend owns display decisions (series title truncation, EP label, sub fields).
+GET  /api/parse_media?name=<basename>
+POST /api/parse_media  JSON { "names": ["a.mkv", "b.mkv", ...] }
+  - Local filenames only (URLs rejected).
+  - If aniparse is missing → 501 { "available": false }.
+  - Batch response: { available, results: { "<basename>": { name, parsed, confidence } } }
+
+Frontend owns display decisions (series title, EP label, sub fields).
 """
 
 from __future__ import annotations
@@ -30,10 +33,12 @@ except ImportError:  # pragma: no cover
     _aniparse = None  # type: ignore
     ANIPARSE_AVAILABLE = False
 
+# Hard cap so a huge Syncplay list cannot DoS the process in one request
+MAX_BATCH = 200
+
 
 def _basename(raw: str) -> str:
     raw = unquote((raw or "").strip())
-    # Reject obvious URLs — frontend should not send these; belt-and-suspenders.
     low = raw.lower()
     if low.startswith(("http://", "https://", "ftp://")):
         return ""
@@ -44,20 +49,18 @@ def _basename(raw: str) -> str:
 
 
 def _confidence(parsed: dict[str, Any]) -> float | None:
-    """Best-effort confidence extraction across aniparse versions."""
     for key in ("_confidence", "confidence", "score", "probability"):
         val = parsed.get(key)
         if isinstance(val, (int, float)):
             return float(val)
         if isinstance(val, dict):
-            # nested aggregate
             for sub in ("overall", "total", "value"):
                 if isinstance(val.get(sub), (int, float)):
                     return float(val[sub])
     return None
 
 
-@lru_cache(maxsize=512)
+@lru_cache(maxsize=2048)
 def _parse_cached(name: str) -> dict[str, Any] | None:
     if not ANIPARSE_AVAILABLE or not name:
         return None
@@ -69,7 +72,6 @@ def _parse_cached(name: str) -> dict[str, Any] | None:
             return result.to_dict()  # type: ignore[no-any-return]
         if isinstance(result, dict):
             return result
-        # dataclass / object fallback
         if hasattr(result, "__dict__"):
             return dict(result.__dict__)
     except Exception as e:  # noqa: BLE001
@@ -77,9 +79,18 @@ def _parse_cached(name: str) -> dict[str, Any] | None:
     return None
 
 
+def _entry_for(name: str) -> dict[str, Any]:
+    parsed = _parse_cached(name)
+    return {
+        "name": name,
+        "parsed": parsed,
+        "confidence": _confidence(parsed or {}),
+    }
+
+
 def register_parse_media(app: Flask) -> None:
     @app.get("/api/parse_media")
-    def parse_media():
+    def parse_media_get():
         if not ANIPARSE_AVAILABLE:
             return (
                 jsonify(
@@ -105,12 +116,44 @@ def register_parse_media(app: Flask) -> None:
                 400,
             )
 
-        parsed = _parse_cached(name)
+        return jsonify({"available": True, **_entry_for(name)})
+
+    @app.post("/api/parse_media")
+    def parse_media_post():
+        if not ANIPARSE_AVAILABLE:
+            return (
+                jsonify(
+                    {
+                        "available": False,
+                        "error": "aniparse not installed",
+                        "hint": "pip install aniparse",
+                    }
+                ),
+                501,
+            )
+
+        body = request.get_json(silent=True) or {}
+        raw_list = body.get("names") or body.get("paths") or []
+        if not isinstance(raw_list, list):
+            return jsonify({"available": True, "error": "names must be a list"}), 400
+
+        results: dict[str, Any] = {}
+        seen: set[str] = set()
+        for raw in raw_list[:MAX_BATCH]:
+            if not isinstance(raw, str):
+                continue
+            name = _basename(raw)
+            if not name or name in seen:
+                continue
+            seen.add(name)
+            # Key by the basename we actually parsed (frontend maps source → basename)
+            results[name] = _entry_for(name)
+
         return jsonify(
             {
                 "available": True,
-                "name": name,
-                "parsed": parsed,
-                "confidence": _confidence(parsed or {}),
+                "results": results,
+                "count": len(results),
+                "truncated": len(raw_list) > MAX_BATCH,
             }
         )

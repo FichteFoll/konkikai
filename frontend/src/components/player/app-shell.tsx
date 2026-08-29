@@ -86,17 +86,31 @@ export function AppShell() {
   }, []);
 
   useEffect(() => {
+    let lastSpaceAt = 0;
     const onKey = (event: KeyboardEvent) => {
+      // Ignore key-repeat (holding space) and focused form/controls —
+      // otherwise Space both activates a focused <button> *and* playPause().
+      if (event.repeat) return;
       const target = event.target as HTMLElement | null;
-      if (
-        target &&
-        (target.tagName === "INPUT" ||
-          target.tagName === "TEXTAREA" ||
-          target.isContentEditable)
-      ) {
-        return;
+      if (target) {
+        const tag = target.tagName;
+        if (
+          tag === "INPUT" ||
+          tag === "TEXTAREA" ||
+          tag === "SELECT" ||
+          tag === "BUTTON" ||
+          tag === "A" ||
+          target.isContentEditable ||
+          target.closest("button, a, input, textarea, select, [role='button'], [role='menuitem']")
+        ) {
+          return;
+        }
       }
-      if (event.code === "Space") {
+      if (event.code === "Space" || event.key === " ") {
+        // Debounce: rapid Space + flaky extensions has taken tabs down before
+        const now = Date.now();
+        if (now - lastSpaceAt < 250) return;
+        lastSpaceAt = now;
         event.preventDefault();
         playPause();
       } else if (event.key === "ArrowLeft") {
@@ -107,10 +121,16 @@ export function AppShell() {
         seekRelative(skipSeconds);
       } else if (event.key === "ArrowUp") {
         event.preventDefault();
-        setVolume(Math.min(1, liveRuntime.volume + 0.05));
+        const vol = usePlayerStore.getState().players[
+          usePlayerStore.getState().selectedPlayer
+        ]?.volume ?? 0.7;
+        setVolume(Math.min(1, vol + 0.05));
       } else if (event.key === "ArrowDown") {
         event.preventDefault();
-        setVolume(Math.max(0, liveRuntime.volume - 0.05));
+        const vol = usePlayerStore.getState().players[
+          usePlayerStore.getState().selectedPlayer
+        ]?.volume ?? 0.7;
+        setVolume(Math.max(0, vol - 0.05));
       } else if (event.key === "n" || event.key === "N") {
         next();
       } else if (event.key === "p" || event.key === "P") {
@@ -121,16 +141,7 @@ export function AppShell() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [
-    playPause,
-    seekRelative,
-    skipSeconds,
-    setVolume,
-    liveRuntime.volume,
-    next,
-    previous,
-    toggleMute,
-  ]);
+  }, [playPause, seekRelative, skipSeconds, setVolume, next, previous, toggleMute]);
 
   const statuses = useMemo(() => {
     const out: Record<string, string> = {};
