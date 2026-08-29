@@ -146,10 +146,10 @@ export function AppShell() {
   const currentId = playlist[currentIndex]?.id ?? null;
 
   return (
-    <div className="mx-auto grid min-h-dvh w-full max-w-6xl grid-cols-1 pb-[5.75rem] md:grid-cols-12 md:pb-[5.75rem]">
+    <div className="mx-auto grid min-h-dvh w-full max-w-6xl grid-cols-1 pb-[5.75rem] md:h-dvh md:max-h-dvh md:grid-cols-12 md:overflow-hidden md:pb-0">
       <audio ref={audioRef} className="hidden" playsInline preload="auto" />
 
-      <section className="flex flex-col gap-6 px-4 pb-6 pt-safe md:col-span-5 md:h-dvh md:overflow-y-auto md:px-6">
+      <section className="flex flex-col gap-6 px-4 pb-6 pt-safe md:col-span-5 md:min-h-0 md:overflow-y-auto md:overscroll-contain md:px-6 md:pb-28">
         <header className="flex items-center justify-between gap-3">
           <div>
             <p className="text-xs font-medium tracking-widest text-muted-foreground uppercase">
@@ -200,7 +200,7 @@ export function AppShell() {
         />
       </section>
 
-      <section className="flex min-h-0 flex-col px-4 pb-safe md:col-span-7 md:h-dvh md:overflow-y-auto md:border-l md:border-border md:px-6 md:pt-safe">
+      <section className="flex flex-col px-4 pb-4 pt-4 md:col-span-7 md:min-h-0 md:overflow-y-auto md:overscroll-contain md:border-l md:border-border md:px-6 md:pb-28 md:pt-safe">
         <div className="mb-4 flex items-end justify-between gap-3">
           <div>
             <h2 className="text-lg font-semibold tracking-tight">
@@ -268,7 +268,10 @@ export function AppShell() {
       />
 
       {/* Always-reachable transport (play/pause etc.) */}
-      <div className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-background/95 backdrop-blur-md supports-[backdrop-filter]:bg-background/80 pb-safe">
+      <div
+        className="fixed inset-x-0 bottom-0 z-50 border-t border-border bg-background pb-safe"
+        style={{ transform: "translateZ(0)" }}
+      >
         <div className="mx-auto w-full max-w-6xl px-4 py-2.5 md:grid md:grid-cols-12 md:px-0">
           <div className="md:col-span-5 md:px-6">
           <Transport

@@ -157,26 +157,16 @@ function mergeResolvedTitles(
   return next.map((item) => {
     const was = prevBySource.get(item.source);
     if (!was) return item;
-    let out = item;
-    if (
-      was.title &&
-      !isPlaceholderTitle(was.title) &&
-      isPlaceholderTitle(item.title)
-    ) {
-      out = { ...out, title: was.title };
+    const basename = item.source.split(/[/\\]/).pop() || item.source;
+    let out = { ...item };
+    // Prefer any previously enriched series title over raw filename
+    if (was.title && was.title !== basename) {
+      out.title = was.title;
     }
-    // Keep aniparse enrichments across Syncplay polls
-    if (was.episodeLabel && !item.episodeLabel) {
-      out = { ...out, episodeLabel: was.episodeLabel };
-    }
-    if (was.subtitle && was.subtitle !== item.subtitle && !isResolvableVideoUrl(item.source)) {
-      // Prefer longer/richer subtitle from prior enrich
-      if ((was.subtitle?.length ?? 0) >= (item.subtitle?.length ?? 0)) {
-        out = { ...out, subtitle: was.subtitle, artist: was.subtitle };
-      }
-    }
-    if (was.title && !isPlaceholderTitle(was.title) && item.title === item.source.split(/[/\\]/).pop()) {
-      out = { ...out, title: was.title };
+    if (was.episodeLabel) out.episodeLabel = was.episodeLabel;
+    if (was.subtitle) {
+      out.subtitle = was.subtitle;
+      out.artist = was.subtitle;
     }
     return out;
   });
@@ -189,28 +179,36 @@ const aniparseInFlight = new Set<string>();
 let aniparseBatch: Promise<void> | null = null;
 
 async function enrichPlaylistWithAniparse() {
+  if (aniparseDone.has("__unavailable__")) return;
   if (aniparseBatch) return aniparseBatch;
   aniparseBatch = (async () => {
     const items = usePlayerStore.getState().playlist;
     for (const item of items) {
-      if (isResolvableVideoUrl(item.source)) continue; // YouTube etc.
+      if (isResolvableVideoUrl(item.source)) continue;
       if (/^https?:\/\//i.test(item.source)) continue;
       const key = item.source;
       if (aniparseDone.has(key) || aniparseInFlight.has(key)) continue;
+
+      const basename = key.split(/[/\\]/).pop() || key;
+      // Already looks enriched (series title ≠ raw basename)
+      if (item.title && item.title !== basename && item.episodeLabel) {
+        aniparseDone.add(key);
+        continue;
+      }
+
       aniparseInFlight.add(key);
       try {
-        const basename = key.split(/[/\\]/).pop() || key;
         const payload = (await playerctlApi.parseMedia(basename)) as AniparsePayload;
-        aniparseDone.add(key);
         if (!payload.available) {
-          // Library missing — stop trying for this session
           aniparseDone.add("__unavailable__");
           return;
         }
-        if (aniparseDone.has("__unavailable__")) return;
         const disp = displayFromAniparse(payload, basename);
-        if (!disp || !disp.title) continue;
-        // Episode title only on the sub line (when series is the main title).
+        if (!disp?.title) {
+          // Soft fail — allow a later poll to retry (parser/network blip)
+          continue;
+        }
+        aniparseDone.add(key);
         const subtitle = joinSubParts(disp.subParts) || undefined;
         usePlayerStore.setState((s) => ({
           playlist: s.playlist.map((row) =>
@@ -226,7 +224,7 @@ async function enrichPlaylistWithAniparse() {
           ),
         }));
       } catch {
-        aniparseDone.add(key); // don't hammer 501/errors
+        // Don't mark done — retry next playlist refresh
       } finally {
         aniparseInFlight.delete(key);
       }
@@ -306,14 +304,13 @@ function looksLikeOurMediaSession(meta: {
   return title === "PlayerCTL" && (artist === "PlayerCTL" || artist === "");
 }
 
-/** true if /api/metadata returns usable data (not 4xx/5xx / error body). */
-async function playerMetadataReachable(name: string): Promise<boolean> {
+/** true if combined /api/status succeeds (same 400 gate as old metadata). */
+async function playerReachable(name: string): Promise<boolean> {
   try {
-    const meta = await playerctlApi.metadata(name);
-    if (!meta || typeof meta !== "object") return false;
-    if ("error" in meta && (meta as { error?: string }).error) return false;
-    // Our own media-session instance — hide even if reachable
-    if (looksLikeOurMediaSession(meta)) return false;
+    const snap = await playerctlApi.status(name);
+    if (!snap || typeof snap !== "object") return false;
+    if (snap.error) return false;
+    if (looksLikeOurMediaSession(snap)) return false;
     return true;
   } catch {
     return false;
@@ -321,7 +318,7 @@ async function playerMetadataReachable(name: string): Promise<boolean> {
 }
 
 async function filterReachablePlayers(names: string[]): Promise<string[]> {
-  const flags = await Promise.all(names.map((n) => playerMetadataReachable(n)));
+  const flags = await Promise.all(names.map((n) => playerReachable(n)));
   return names.filter((_, i) => flags[i]);
 }
 
@@ -587,14 +584,18 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
       return;
     }
     const paths = [...state.playlistPaths];
-    const [moved] = paths.splice(from, 1);
-    paths.splice(to, 0, moved!);
+    const items = [...state.playlist];
+    const [movedPath] = paths.splice(from, 1);
+    const [movedItem] = items.splice(from, 1);
+    if (movedPath == null || movedItem == null) return;
+    paths.splice(to, 0, movedPath);
+    items.splice(to, 0, movedItem);
     let currentIndex = state.currentIndex;
     if (currentIndex === from) currentIndex = to;
     else if (from < currentIndex && to >= currentIndex) currentIndex -= 1;
     else if (from > currentIndex && to <= currentIndex) currentIndex += 1;
-    const playlist = paths.map((p, i) => pathToMediaItem(p, i));
-    set({ playlistPaths: paths, playlist, currentIndex });
+    // Keep existing MediaItem objects (aniparse titles, episode labels, …)
+    set({ playlistPaths: paths, playlist: items, currentIndex });
     void playerctlApi.setSyncplayPlaylist(paths);
   },
 
@@ -641,7 +642,13 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     }
     const paths = [...state.playlistPaths];
     paths[index] = trimmed;
-    const playlist = paths.map((p, i) => pathToMediaItem(p, i));
+    const playlist = mergeResolvedTitles(
+      paths.map((p, i) => pathToMediaItem(p, i)),
+      state.playlist,
+    );
+    // Edited row must re-parse
+    aniparseDone.delete(trimmed);
+    aniparseDone.delete(state.playlistPaths[index]!);
     set({ playlistPaths: paths, playlist });
     void playerctlApi.setSyncplayPlaylist(paths);
     void resolvePlaylistTitles();
@@ -767,33 +774,24 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     pollInFlight = true;
     const id = get().selectedPlayer;
     try {
-      const [statusRes, meta, vol] = await Promise.all([
-        playerctlApi.status(id).catch(() => ({ result: null as string | null })),
-        playerctlApi.metadata(id).catch(() => null),
-        playerctlApi.volume(id).catch(() => null),
-      ]);
-      const status = normalizeStatus(statusRes.result);
-      if (looksLikeOurMediaSession(meta)) {
+      const snap = await playerctlApi.status(id);
+      const status = normalizeStatus(snap.result);
+      if (looksLikeOurMediaSession(snap)) {
         pollInFlight = false;
         void get().refreshPlayers();
         return;
       }
-      const position = meta ? Number(meta.position) || 0 : get().players[id]?.position ?? 0;
-      const duration = meta ? Number(meta.length) || 0 : get().players[id]?.duration ?? 0;
+      const position = Number(snap.position) || 0;
+      const duration = Number(snap.length) || 0;
       const volume =
-        vol && typeof vol.volume === "number"
-          ? clamp(vol.volume, 0, 1)
-          : (get().players[id]?.volume ?? 0.7);
+        typeof snap.volume === "number" ? clamp(snap.volume, 0, 1) : (get().players[id]?.volume ?? 0.7);
       const thumb =
-        playerctlApi.thumbUrl(
-          meta && "thumbnail" in meta ? (meta as { thumbnail?: string }).thumbnail : undefined,
-        ) ?? undefined;
+        playerctlApi.thumbUrl(snap.thumbnail) ?? undefined;
 
       set((s) => {
         const players = ensureRuntime(s.players, id);
         const prev = players[id]!;
         const nextThumb = thumb ?? prev.thumbnail ?? playerctlApi.pendingThumb(id);
-        // Skip store write if nothing visible changed (stops React re-renders)
         const predicted =
           prev.status === "Playing" && prev.startedAt != null
             ? prev.basePosition + (Date.now() - prev.startedAt) / 1000
@@ -821,8 +819,8 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
               duration,
               volume,
               muted: prev.muted,
-              title: meta?.title ?? prev.title,
-              artist: meta?.artist ?? prev.artist,
+              title: snap.title ?? prev.title,
+              artist: snap.artist ?? prev.artist,
               thumbnail: nextThumb,
             },
           },
@@ -837,11 +835,8 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     }
   },
 
-  tick: () => () => {
-    // Intentionally empty. Display position is derived in the UI via
-    // getDisplayPosition(..., Date.now()) + useClock. Writing position into
-    // the store on an interval caused continuous React re-renders and a severe
-    // memory leak in Chromium while media was playing.
+  tick: () => {
+    // Intentionally empty — position is derived in the seek bar via getDisplayPosition.
   },
 
 }));

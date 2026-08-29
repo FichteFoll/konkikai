@@ -1,21 +1,12 @@
-import { memo, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import {
-  DndContext,
-  closestCenter,
-  KeyboardSensor,
-  PointerSensor,
-  TouchSensor,
-  useSensor,
-  useSensors,
-  type DragEndEvent,
-} from "@dnd-kit/core";
-import {
-  SortableContext,
-  sortableKeyboardCoordinates,
-  useSortable,
-  verticalListSortingStrategy,
-} from "@dnd-kit/sortable";
-import { CSS } from "@dnd-kit/utilities";
+  memo,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import { GripVertical, ListEnd, ListPlus, MoreVertical, Pencil, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatTime } from "@/lib/player/format";
@@ -29,8 +20,7 @@ import {
 
 const SWIPE_THRESHOLD = 72;
 
-
-/** Mount Radix menu only while open — avoids per-row provider cost on every parent render. */
+/** Mount Radix menu only while open. */
 function RowMenu({
   title,
   onEdit,
@@ -44,7 +34,7 @@ function RowMenu({
 }) {
   const [open, setOpen] = useState(false);
   return (
-    <DropdownMenu open={open} onOpenChange={setOpen}>
+    <DropdownMenu open={open} onOpenChange={setOpen} modal={false}>
       <DropdownMenuTrigger asChild>
         <button
           type="button"
@@ -79,31 +69,31 @@ function RowMenu({
   );
 }
 
-const SortableRow = memo(function SortableRow({
+const PlaylistRow = memo(function PlaylistRow({
   item,
   index,
   active,
   playing,
+  dimmed,
   onPlay,
   onRemove,
   onEdit,
   onPlayNext,
   onMoveToEnd,
+  onGripPointerDown,
 }: {
   item: MediaItem;
   index: number;
   active: boolean;
   playing: boolean;
+  dimmed?: boolean;
   onPlay: (index: number) => void;
   onRemove: (id: string) => void;
   onEdit: (item: MediaItem) => void;
   onPlayNext: (id: string) => void;
   onMoveToEnd: (id: string) => void;
+  onGripPointerDown: (index: number, event: ReactPointerEvent<HTMLButtonElement>) => void;
 }) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
-    id: item.id,
-  });
-
   const [offsetX, setOffsetX] = useState(0);
   const [swiping, setSwiping] = useState(false);
   const startRef = useRef<{ x: number; y: number; active: boolean } | null>(null);
@@ -119,7 +109,6 @@ const SortableRow = memo(function SortableRow({
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
     const target = event.target as HTMLElement;
-    // Never start a play/swipe gesture from chrome (menu, grip lives outside this div)
     if (
       target.closest("button") ||
       target.closest("[role='menu']") ||
@@ -200,32 +189,21 @@ const SortableRow = memo(function SortableRow({
     resetSwipe();
   };
 
-  const outerStyle = {
-    transform: CSS.Transform.toString(transform),
-    transition: swiping ? undefined : transition,
-  };
-
-  const sheetStyle = {
+  const sheetStyle: CSSProperties = {
     transform: offsetX ? `translate3d(${offsetX}px, 0, 0)` : undefined,
     transition: swiping ? undefined : "transform 160ms ease",
   };
 
   const showPlayNext = offsetX < -24;
   const showMoveEnd = offsetX > 24;
-
-  // Prefer domain / episode·year (parseMediaInput). Year alone is fallback only.
   const meta = item.subtitle || item.artist || item.year || "";
   const dur = item.duration > 0 ? formatTime(item.duration) : "";
   const sub = [meta, dur].filter(Boolean).join(" · ");
 
   return (
     <li
-      ref={setNodeRef}
-      style={outerStyle}
-      className={cn(
-        "group relative overflow-hidden rounded-xl",
-        isDragging && "z-10 opacity-95 shadow-lg",
-      )}
+      data-playlist-index={index}
+      className={cn("group relative overflow-hidden rounded-xl", dimmed && "opacity-40")}
     >
       <div
         className="pointer-events-none absolute inset-y-0 left-0 flex w-16 flex-col items-center justify-center gap-0.5 bg-secondary/80 text-muted-foreground"
@@ -248,8 +226,7 @@ const SortableRow = memo(function SortableRow({
         style={sheetStyle}
         className={cn(
           "relative z-10 flex items-center gap-1 px-1 py-1.5",
-          active && !isDragging ? "bg-secondary" : "bg-background",
-          isDragging && "bg-surface",
+          active && !dimmed ? "bg-secondary" : "bg-background",
         )}
       >
         <button
@@ -257,8 +234,7 @@ const SortableRow = memo(function SortableRow({
           className="inline-flex size-11 shrink-0 touch-none items-center justify-center rounded-lg text-muted-foreground active:bg-secondary/80"
           aria-label="Drag to reorder"
           style={{ touchAction: "none" }}
-          {...attributes}
-          {...listeners}
+          onPointerDown={(e) => onGripPointerDown(index, e)}
         >
           <GripVertical className="size-5" />
         </button>
@@ -272,7 +248,6 @@ const SortableRow = memo(function SortableRow({
         >
           <div className="min-w-0 flex-1 py-1.5 text-left">
             <div className="flex min-w-0 items-baseline gap-1.5 overflow-hidden">
-              {/* Title shrinks/truncates; EP stays immediately after it (not row-right). */}
               <span
                 className={cn(
                   "min-w-0 truncate text-sm font-medium",
@@ -352,19 +327,18 @@ function EditPathDialog({
           rows={3}
           className="mt-3 w-full resize-y rounded-xl border border-border bg-secondary/40 px-3 py-2 font-mono text-sm outline-none focus:ring-2 focus:ring-playing/40"
           autoFocus
-          spellCheck={false}
         />
-        <div className="mt-3 flex justify-end gap-2">
+        <div className="mt-4 flex justify-end gap-2">
           <button
             type="button"
-            className="rounded-full px-4 py-2 text-sm text-muted-foreground hover:bg-secondary"
+            className="rounded-lg px-3 py-2 text-sm text-muted-foreground hover:bg-secondary"
             onClick={onClose}
           >
             Cancel
           </button>
           <button
             type="button"
-            className="rounded-full bg-foreground px-4 py-2 text-sm font-medium text-background"
+            className="rounded-lg bg-foreground px-3 py-2 text-sm font-medium text-background"
             onClick={() => {
               onSave(value);
               onClose();
@@ -378,6 +352,11 @@ function EditPathDialog({
   );
 }
 
+/**
+ * Pointer-driven reorder (no dnd-kit).
+ * Overlay position updates via DOM (no React per-frame); insert index only
+ * setState when the slot changes — list length does not affect drag FPS.
+ */
 export const Playlist = memo(function Playlist({
   items,
   currentId,
@@ -399,34 +378,177 @@ export const Playlist = memo(function Playlist({
   onMoveToEnd: (id: string) => void;
   onUpdateItem: (id: string, nextRaw: string) => void;
 }) {
-  const [activeId, setActiveId] = useState<string | null>(null);
-  const [dndReady, setDndReady] = useState(false);
   const [editing, setEditing] = useState<MediaItem | null>(null);
-  const ids = useMemo(() => items.map((item) => item.id), [items]);
+  const [dragFrom, setDragFrom] = useState<number | null>(null);
+  const [insertIndex, setInsertIndex] = useState<number | null>(null);
 
-  const sensors = useSensors(
-    useSensor(PointerSensor, {
-      activationConstraint: { distance: 6 },
-    }),
-    useSensor(TouchSensor, {
-      activationConstraint: { delay: 180, tolerance: 8 },
-    }),
-    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
-  );
+  const listRef = useRef<HTMLUListElement>(null);
+  const overlayRef = useRef<HTMLDivElement>(null);
+  const dragFromRef = useRef<number | null>(null);
+  const insertRef = useRef<number | null>(null);
+  const rowTopsRef = useRef<number[]>([]);
+  const rowHeightRef = useRef(52);
 
-  useEffect(() => {
-    setDndReady(true);
-  }, []);
-
-  const onDragEnd = (event: DragEndEvent) => {
-    setActiveId(null);
-    const { active, over } = event;
-    if (!over || active.id === over.id) return;
-    const from = items.findIndex((item) => item.id === active.id);
-    const to = items.findIndex((item) => item.id === over.id);
-    if (from < 0 || to < 0) return;
-    onReorder(from, to);
+  const cacheRowMetrics = () => {
+    const root = listRef.current;
+    if (!root) return;
+    const rows = root.querySelectorAll<HTMLElement>("[data-playlist-index]");
+    const tops: number[] = [];
+    let heightSum = 0;
+    rows.forEach((el) => {
+      const r = el.getBoundingClientRect();
+      tops.push(r.top + r.height / 2);
+      heightSum += r.height;
+    });
+    rowTopsRef.current = tops;
+    if (rows.length) rowHeightRef.current = heightSum / rows.length;
   };
+
+  const insertIndexFromY = (clientY: number) => {
+    const tops = rowTopsRef.current;
+    if (tops.length === 0) return 0;
+    for (let i = 0; i < tops.length; i++) {
+      if (clientY < tops[i]!) return i;
+    }
+    return tops.length;
+  };
+
+  /**
+   * Slide neighbors via direct DOM transforms (only when insert slot changes).
+   * Does not re-render 70 rows on every pointermove — same cost model as indicator-only.
+   */
+  const applyRowShifts = (from: number, insert: number) => {
+    const root = listRef.current;
+    if (!root) return;
+    const h = rowHeightRef.current;
+    const rows = root.querySelectorAll<HTMLElement>("[data-playlist-index]");
+    rows.forEach((el) => {
+      const i = Number(el.dataset.playlistIndex);
+      let y = 0;
+      if (i === from) {
+        el.style.opacity = "0.35";
+        el.style.transform = "";
+        el.style.transition = "opacity 80ms ease";
+        return;
+      }
+      // Moving down: rows between source and gap shift up into the hole
+      if (from < insert && i > from && i < insert) y = -h;
+      // Moving up: rows between gap and source shift down
+      else if (from > insert && i >= insert && i < from) y = h;
+      el.style.opacity = "";
+      el.style.transition = "transform 140ms ease";
+      el.style.transform = y ? `translate3d(0, ${y}px, 0)` : "";
+    });
+  };
+
+  const clearRowShifts = () => {
+    const root = listRef.current;
+    if (!root) return;
+    root.querySelectorAll<HTMLElement>("[data-playlist-index]").forEach((el) => {
+      el.style.transform = "";
+      el.style.opacity = "";
+      el.style.transition = "";
+    });
+  };
+
+  const endDrag = useCallback(() => {
+    const from = dragFromRef.current;
+    let indicator = insertRef.current;
+    dragFromRef.current = null;
+    insertRef.current = null;
+    setDragFrom(null);
+    setInsertIndex(null);
+    clearRowShifts();
+    if (overlayRef.current) overlayRef.current.style.display = "none";
+
+    document.documentElement.style.overscrollBehavior = "";
+    document.body.style.overflow = "";
+    document.body.style.touchAction = "";
+
+    if (from == null || indicator == null) return;
+    let to = indicator;
+    if (from < indicator) to = indicator - 1;
+    if (to === from || to < 0 || to >= items.length) return;
+    onReorder(from, to);
+  }, [items.length, onReorder]);
+
+  const onGripPointerDown = useCallback(
+    (index: number, event: ReactPointerEvent<HTMLButtonElement>) => {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      event.stopPropagation();
+
+      dragFromRef.current = index;
+      insertRef.current = index;
+      setDragFrom(index);
+      setInsertIndex(index);
+      cacheRowMetrics();
+      applyRowShifts(index, index);
+
+      document.documentElement.style.overscrollBehavior = "none";
+      document.body.style.overflow = "hidden";
+      document.body.style.touchAction = "none";
+
+      const overlay = overlayRef.current;
+      const item = items[index];
+      if (overlay && item) {
+        overlay.style.display = "flex";
+        overlay.style.transform = `translate3d(${event.clientX + 8}px, ${event.clientY - 20}px, 0)`;
+        const titleEl = overlay.querySelector("[data-overlay-title]");
+        const epEl = overlay.querySelector("[data-overlay-ep]");
+        if (titleEl) titleEl.textContent = item.title;
+        if (epEl) epEl.textContent = item.episodeLabel ?? "";
+      }
+
+      const pointerId = event.pointerId;
+      const target = event.currentTarget;
+      try {
+        target.setPointerCapture(pointerId);
+      } catch {
+        /* ignore */
+      }
+
+      const onMove = (e: PointerEvent) => {
+        if (overlayRef.current) {
+          overlayRef.current.style.transform = `translate3d(${e.clientX + 8}px, ${e.clientY - 20}px, 0)`;
+        }
+        // Auto-scroll list container near viewport edges; re-measure without transforms
+        if (e.clientY < 72 || e.clientY > window.innerHeight - 72) {
+          const scroller = listRef.current?.closest(".overflow-y-auto") as HTMLElement | null;
+          if (scroller) {
+            scroller.scrollTop += e.clientY < 72 ? -14 : 14;
+            const from = dragFromRef.current;
+            const ins = insertRef.current ?? from ?? 0;
+            clearRowShifts();
+            cacheRowMetrics();
+            if (from != null) applyRowShifts(from, ins);
+          }
+        }
+        const next = insertIndexFromY(e.clientY);
+        if (next !== insertRef.current) {
+          insertRef.current = next;
+          setInsertIndex(next);
+          const from = dragFromRef.current;
+          if (from != null) applyRowShifts(from, next);
+        }
+      };
+
+      const onUp = () => {
+        target.releasePointerCapture(pointerId);
+        target.removeEventListener("pointermove", onMove);
+        target.removeEventListener("pointerup", onUp);
+        target.removeEventListener("pointercancel", onUp);
+        endDrag();
+      };
+
+      target.addEventListener("pointermove", onMove);
+      target.addEventListener("pointerup", onUp);
+      target.addEventListener("pointercancel", onUp);
+
+      if (typeof navigator !== "undefined" && "vibrate" in navigator) navigator.vibrate(8);
+    },
+    [items, endDrag],
+  );
 
   if (items.length === 0) {
     return (
@@ -439,43 +561,45 @@ export const Playlist = memo(function Playlist({
     );
   }
 
-  const list = (
-    <ul className="flex flex-col gap-0.5">
-      {items.map((item, index) => (
-        <SortableRow
-          key={item.id}
-          item={item}
-          index={index}
-          active={item.id === currentId}
-          playing={playing}
-          onPlay={onPlay}
-          onRemove={onRemove}
-          onEdit={setEditing}
-          onPlayNext={onPlayNext}
-          onMoveToEnd={onMoveToEnd}
-        />
-      ))}
-    </ul>
-  );
-
   return (
     <>
-      {dndReady ? (
-        <DndContext
-          sensors={sensors}
-          collisionDetection={closestCenter}
-          onDragStart={(event) => setActiveId(String(event.active.id))}
-          onDragEnd={onDragEnd}
-          onDragCancel={() => setActiveId(null)}
-        >
-          <SortableContext items={ids} strategy={verticalListSortingStrategy}>
-            {list}
-          </SortableContext>
-          {activeId ? <span className="sr-only">Dragging playlist item</span> : null}
-        </DndContext>
-      ) : (
-        list
-      )}
+      <ul ref={listRef} className="flex flex-col gap-0.5">
+        {items.map((item, index) => (
+          <PlaylistRow
+            key={item.id}
+            item={item}
+            index={index}
+            active={item.id === currentId}
+            playing={playing}
+            dimmed={dragFrom === index}
+            onPlay={onPlay}
+            onRemove={onRemove}
+            onEdit={setEditing}
+            onPlayNext={onPlayNext}
+            onMoveToEnd={onMoveToEnd}
+            onGripPointerDown={onGripPointerDown}
+          />
+        ))}
+      </ul>
+
+      {/* Drag ghost — positioned via transform only, no React re-renders on move */}
+      <div
+        ref={overlayRef}
+        className="pointer-events-none fixed top-0 left-0 z-[100] hidden max-w-sm items-center gap-2 rounded-xl border border-border bg-background px-3 py-2.5 shadow-lg will-change-transform"
+        style={{ transform: "translate3d(-9999px,-9999px,0)" }}
+        aria-hidden
+      >
+        <GripVertical className="size-5 shrink-0 text-muted-foreground" />
+        <div className="min-w-0 flex-1">
+          <div className="flex min-w-0 items-baseline gap-1.5">
+            <span data-overlay-title className="min-w-0 truncate text-sm font-medium" />
+            <span
+              data-overlay-ep
+              className="shrink-0 font-mono text-xs font-semibold text-muted-foreground"
+            />
+          </div>
+        </div>
+      </div>
 
       {editing ? (
         <EditPathDialog

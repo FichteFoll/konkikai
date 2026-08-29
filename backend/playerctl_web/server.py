@@ -60,11 +60,53 @@ def get_players():
     players = run_playerctl_cached('--list-all')
     return players.split('\n') if players else []
 
+def get_thumbnail_url(player):
+    for field in ["mpris:artUrl", "xesam:url"]:
+        if url := run_playerctl_cached("metadata", [field], player=player):
+            return url
+
+def generate_thumbnail_hash(url):
+    if not url:
+        return
+    return base64.urlsafe_b64encode(hashlib.md5(url.encode("utf8")).digest()).decode("utf8")
+
+def build_player_snapshot(player):
+    """
+    Combined status + metadata + volume for one player.
+    Raises TypeError/ValueError when metadata is unusable — same failure mode as
+    the old /api/metadata 400 (used by the frontend to drop dormant MPRIS stubs).
+    """
+    status = run_playerctl_cached('status', player=player)
+    title = run_playerctl_cached("metadata", ["title"], player=player)
+    artist = run_playerctl_cached("metadata", ["artist"], player=player)
+    if artist is None:
+        artist = 'Unknown Artist'
+    if title is None:
+        title = 'Unknown Title'
+    length = run_playerctl_cached("metadata", ["mpris:length"], player=player)
+    position = run_playerctl_cached("position", player=player)
+    volume_raw = run_playerctl_cached("volume", player=player)
+    volume = float(volume_raw) if volume_raw is not None else None
+    thumb_hash = generate_thumbnail_hash(get_thumbnail_url(player))
+    return {
+        "result": status,
+        "title": title,
+        "artist": artist,
+        "length": int(length) // 1000000,
+        "position": int(float(position)),
+        "volume": volume,
+        "thumbnail": url_for("get_thumbnail", hash_=thumb_hash, player=player) if thumb_hash else None,
+    }
+
 @app.route('/api/status')
 def get_status():
+    """Playback status plus metadata and volume in one round-trip."""
     player = request.args.get('player')
-    result = run_playerctl_cached('status', player=player)
-    return jsonify({"result": result})
+    try:
+        return jsonify(build_player_snapshot(player))
+    except (ValueError, TypeError, subprocess.CalledProcessError):
+        # Preserve 400 so clients can treat unreachable/dormant players as dead
+        return jsonify({"error": "Unable to get metadata", "result": None}), 400
 
 @app.route('/api/<command>')
 def api(command):
@@ -93,7 +135,7 @@ def get_volume():
 def seek(seconds):
     player = request.args.get('player')
     try:
-        seconds = int(seconds)  # Convert to integer, allowing for negative values
+        seconds = int(seconds)
         current_position = float(run_playerctl("position", player=player))
         new_position = max(0, current_position + seconds)
         result = run_playerctl("position", [str(new_position)], player=player)
@@ -109,16 +151,6 @@ def seek_absolute(position):
         return jsonify({"result": "Position changed" if result else "Error changing position"})
     except ValueError:
         return jsonify({"error": "Unable to seek"}), 400
-
-def get_thumbnail_url(player):
-    for field in ["mpris:artUrl", "xesam:url"]:
-        if url := run_playerctl_cached("metadata", [field], player=player):
-            return url
-
-def generate_thumbnail_hash(url):
-    if not url:
-        return
-    return base64.urlsafe_b64encode(hashlib.md5(url.encode("utf8")).digest()).decode("utf8")
 
 @app.route('/thumb/<string:hash_>.webp')
 def get_thumbnail(hash_):
@@ -140,22 +172,16 @@ def get_thumbnail(hash_):
 
 @app.route('/api/metadata')
 def get_metadata():
+    """Legacy endpoint — prefer /api/status which includes the same fields."""
     player = request.args.get('player')
     try:
-        title = run_playerctl_cached("metadata", ["title"], player=player)
-        artist = run_playerctl_cached("metadata", ["artist"], player=player)
-        if artist is None:
-            artist = 'Unknown Artist'
-        if title is None:
-            title = 'Unknown Title'
-        length = run_playerctl_cached("metadata", ["mpris:length"], player=player)
-        position = run_playerctl_cached("position", player=player)
+        snap = build_player_snapshot(player)
         return jsonify({
-            "title": title,
-            "artist": artist,
-            "length": int(length) // 1000000,  # Convert microseconds to seconds
-            "position": int(float(position)),
-            "thumbnail": url_for("get_thumbnail", hash_=generate_thumbnail_hash(get_thumbnail_url(player)), player=player)
+            "title": snap["title"],
+            "artist": snap["artist"],
+            "length": snap["length"],
+            "position": snap["position"],
+            "thumbnail": snap["thumbnail"],
         })
     except (ValueError, subprocess.CalledProcessError, TypeError):
         return jsonify({"error": "Unable to get metadata"}), 400
@@ -166,19 +192,19 @@ def set_syncplay_index():
         data = request.json
         if not data or not isinstance(data, dict):
             return jsonify({"error": "Invalid request data"}), 400
-            
+
         index = data.get('index')
         if index is None:
             return jsonify({"error": "Index is required"}), 400
-            
+
         if not isinstance(index, int):
             return jsonify({"error": "Index must be an integer"}), 400
-            
+
         if syncplay_connection:
             syncplay_connection.set_playlist_index(index)
             return jsonify({"message": "Playlist index changed successfully"}), 200
         else:
             return jsonify({"error": "Syncplay connection not initialized"}), 500
-            
+
     except Exception as e:
         return jsonify({"error": str(e)}), 500

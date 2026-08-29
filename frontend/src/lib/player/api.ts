@@ -70,8 +70,21 @@ export type PlayerMetadata = {
   length?: number;
   position?: number;
   thumbnail?: string | null;
+  album?: string | null;
+};
+
+/** Combined /api/status payload (status + metadata + volume). */
+export type PlayerStatus = {
+  result?: string | null;
+  title?: string;
+  artist?: string;
+  length?: number;
+  position?: number;
+  volume?: number | null;
+  thumbnail?: string | null;
   error?: string;
 };
+
 
 export const playerctlApi = {
   get base() {
@@ -81,9 +94,10 @@ export const playerctlApi = {
   players: () => getJson<string[]>("/api/players"),
 
   status: (player: string) =>
-    getJson<{ result: string | null }>("/api/status", { player }),
+    getJson<PlayerStatus>("/api/status", { player }),
 
-  metadata: (player: string) => getJson<PlayerMetadata>("/api/metadata", { player }),
+  metadata: (player: string) =>
+    getJson<PlayerMetadata>("/api/metadata", { player }),
 
   volume: (player: string) => getJson<{ volume: number }>("/api/volume", { player }),
 

@@ -1,11 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { usePlayerStore, getDisplayPosition } from "@/lib/player/store";
 import { formatTime } from "@/lib/player/format";
 import { cn } from "@/lib/utils";
 
 /**
- * Local position interpolation. Keeping the clock here (not in AppShell)
- * avoids re-rendering the playlist / menus 4× per second.
+ * Local position interpolation — isolated from AppShell so the playlist
+ * does not re-render with the playhead.
  */
 export function SeekBar({
   duration,
@@ -13,35 +13,55 @@ export function SeekBar({
   showRemaining,
   onToggleRemaining,
 }: {
-  /** Server duration; 0 if unknown */
   duration: number;
   onSeek: (seconds: number) => void;
   showRemaining: boolean;
   onToggleRemaining: () => void;
 }) {
   const status = usePlayerStore((s) => s.players[s.selectedPlayer]?.status ?? "Stopped");
-  const [pos, setPos] = useState(() => getDisplayPosition(usePlayerStore.getState()));
-
-  useEffect(() => {
-    setPos(getDisplayPosition(usePlayerStore.getState()));
-    if (status !== "Playing") return;
-    // 2 Hz is enough for a progress bar; smoother than poll, cheaper than rAF
-    const id = window.setInterval(() => {
-      setPos(getDisplayPosition(usePlayerStore.getState()));
-    }, 500);
-    return () => window.clearInterval(id);
-  }, [status]);
-
-  // Snap when store base position jumps (seek / poll)
   const base = usePlayerStore((s) => s.players[s.selectedPlayer]?.basePosition ?? 0);
   const startedAt = usePlayerStore((s) => s.players[s.selectedPlayer]?.startedAt);
+
+  const [pos, setPos] = useState(() => getDisplayPosition(usePlayerStore.getState()));
+  /** While the user is dragging the thumb, show local value — ignore server/clock. */
+  const [scrub, setScrub] = useState<number | null>(null);
+  const scrubbing = scrub !== null;
+  const seekTimer = useRef<number | null>(null);
+
+  // ~10 Hz while playing; pause when scrubbing so the thumb doesn't fight the user
   useEffect(() => {
     setPos(getDisplayPosition(usePlayerStore.getState()));
-  }, [base, startedAt, status]);
+    if (status !== "Playing" || scrubbing) return;
+    const id = window.setInterval(() => {
+      setPos(getDisplayPosition(usePlayerStore.getState()));
+    }, 100);
+    return () => window.clearInterval(id);
+  }, [status, scrubbing, base, startedAt]);
 
   const dur = duration > 0 ? duration : 0;
-  const pct = dur > 0 ? Math.min(100, (pos / dur) * 100) : 0;
-  const remaining = Math.max(0, dur - pos);
+  const display = scrubbing ? scrub! : pos;
+  const remaining = Math.max(0, dur - display);
+
+  const commitSeek = (seconds: number) => {
+    onSeek(seconds);
+  };
+
+  const onScrub = (seconds: number) => {
+    setScrub(seconds);
+    // Light-throttle live seeks while dragging (feels responsive, limits API spam)
+    if (seekTimer.current != null) window.clearTimeout(seekTimer.current);
+    seekTimer.current = window.setTimeout(() => commitSeek(seconds), 80);
+  };
+
+  const onScrubEnd = (seconds: number) => {
+    if (seekTimer.current != null) {
+      window.clearTimeout(seekTimer.current);
+      seekTimer.current = null;
+    }
+    setScrub(null);
+    setPos(seconds);
+    commitSeek(seconds);
+  };
 
   return (
     <div className="flex flex-col gap-1.5">
@@ -50,14 +70,17 @@ export function SeekBar({
         min={0}
         max={dur > 0 ? dur : 1}
         step={0.1}
-        value={dur > 0 ? Math.min(pos, dur) : 0}
+        value={dur > 0 ? Math.min(display, dur) : 0}
         disabled={dur <= 0}
-        onChange={(e) => onSeek(Number(e.target.value))}
+        onPointerDown={() => setScrub(display)}
+        onPointerUp={(e) => onScrubEnd(Number((e.target as HTMLInputElement).value))}
+        onPointerCancel={() => setScrub(null)}
+        onChange={(e) => onScrub(Number(e.target.value))}
         className="w-full accent-[var(--playing)]"
         aria-label="Seek"
       />
       <div className="flex justify-between text-xs tabular-nums text-muted-foreground">
-        <span>{formatTime(pos)}</span>
+        <span>{formatTime(display)}</span>
         <button
           type="button"
           className={cn("hover:text-foreground", !dur && "opacity-50")}
@@ -67,8 +90,6 @@ export function SeekBar({
           {showRemaining ? `−${formatTime(remaining)}` : formatTime(dur)}
         </button>
       </div>
-      {/* pct reserved for future fill styling */}
-      <span className="sr-only">{pct.toFixed(0)}%</span>
     </div>
   );
 }
