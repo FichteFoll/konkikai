@@ -66,6 +66,18 @@ export interface PlayerStoreState {
   playNext: (id: string) => void;
   /** Move item to the end of the Syncplay playlist. */
   moveToEnd: (id: string) => void;
+  /** Bulk: queue selected ids (playlist order) immediately after the playing row. */
+  playNextMany: (ids: string[]) => void;
+  /** Bulk: move selected ids to the end, preserving relative order. */
+  moveToEndMany: (ids: string[]) => void;
+  /** Bulk: remove selected ids in one playlist write. */
+  removeMany: (ids: string[]) => void;
+  /**
+   * Bulk: move selected ids as one block.
+   * `to` is the destination index in the list *after* the selected rows are
+   * removed (0 = before first remaining item).
+   */
+  reorderMany: (ids: string[], to: number) => void;
   addToPlaylist: (input: string) => MediaItem | null;
   removeFromPlaylist: (id: string) => void;
   /** Replace original playlist line (id) with a new raw string. */
@@ -794,6 +806,135 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     const to = state.playlistPaths.length - 1;
     if (from === to) return;
     get().reorderPlaylist(from, to);
+  },
+
+  playNextMany: (ids) => {
+    const state = get();
+    if (ids.length === 0 || state.playlistPaths.length === 0) return;
+    const idSet = new Set(ids);
+    const currentId = state.playlist[state.currentIndex]?.id;
+    // Keep playlist order among selected; skip the currently playing row.
+    const moving: { path: string; item: MediaItem }[] = [];
+    const rest: { path: string; item: MediaItem }[] = [];
+    for (let i = 0; i < state.playlist.length; i++) {
+      const item = state.playlist[i]!;
+      const path = state.playlistPaths[i]!;
+      if (idSet.has(item.id) && item.id !== currentId) {
+        moving.push({ path, item });
+      } else {
+        rest.push({ path, item });
+      }
+    }
+    if (moving.length === 0) return;
+    const playIdx = rest.findIndex((r) => r.item.id === currentId);
+    const insertAt = playIdx >= 0 ? playIdx + 1 : 0;
+    const merged = [
+      ...rest.slice(0, insertAt),
+      ...moving,
+      ...rest.slice(insertAt),
+    ];
+    const paths = merged.map((m) => m.path);
+    const playlist = merged.map((m) => m.item);
+    const currentIndex = Math.max(
+      0,
+      playlist.findIndex((item) => item.id === currentId),
+    );
+    set({ playlistPaths: paths, playlist, currentIndex });
+    void playerctlApi.setSyncplayPlaylist(paths);
+  },
+
+  moveToEndMany: (ids) => {
+    const state = get();
+    if (ids.length === 0 || state.playlistPaths.length === 0) return;
+    const idSet = new Set(ids);
+    const currentId = state.playlist[state.currentIndex]?.id;
+    const kept: { path: string; item: MediaItem }[] = [];
+    const moving: { path: string; item: MediaItem }[] = [];
+    for (let i = 0; i < state.playlist.length; i++) {
+      const item = state.playlist[i]!;
+      const path = state.playlistPaths[i]!;
+      if (idSet.has(item.id)) moving.push({ path, item });
+      else kept.push({ path, item });
+    }
+    if (moving.length === 0) return;
+    const merged = [...kept, ...moving];
+    const paths = merged.map((m) => m.path);
+    const playlist = merged.map((m) => m.item);
+    const currentIndex = Math.max(
+      0,
+      playlist.findIndex((item) => item.id === currentId),
+    );
+    set({ playlistPaths: paths, playlist, currentIndex });
+    void playerctlApi.setSyncplayPlaylist(paths);
+  },
+
+  reorderMany: (ids, to) => {
+    const state = get();
+    if (ids.length === 0 || state.playlistPaths.length === 0) return;
+    const idSet = new Set(ids);
+    const currentId = state.playlist[state.currentIndex]?.id;
+    const kept: { path: string; item: MediaItem }[] = [];
+    const moving: { path: string; item: MediaItem }[] = [];
+    for (let i = 0; i < state.playlist.length; i++) {
+      const item = state.playlist[i]!;
+      const path = state.playlistPaths[i]!;
+      if (idSet.has(item.id)) moving.push({ path, item });
+      else kept.push({ path, item });
+    }
+    if (moving.length === 0) return;
+    const insertAt = clamp(to, 0, kept.length);
+    const merged = [
+      ...kept.slice(0, insertAt),
+      ...moving,
+      ...kept.slice(insertAt),
+    ];
+    const same =
+      merged.length === state.playlist.length &&
+      merged.every((m, i) => m.item.id === state.playlist[i]?.id);
+    if (same) return;
+    const paths = merged.map((m) => m.path);
+    const playlist = merged.map((m) => m.item);
+    const currentIndex = Math.max(
+      0,
+      playlist.findIndex((item) => item.id === currentId),
+    );
+    set({ playlistPaths: paths, playlist, currentIndex });
+    void playerctlApi.setSyncplayPlaylist(paths);
+  },
+
+  removeMany: (ids) => {
+    const state = get();
+    if (ids.length === 0) return;
+    const idSet = new Set(ids);
+    const keptPaths: string[] = [];
+    const keptItems: MediaItem[] = [];
+    let removedBeforeCurrent = 0;
+    let currentRemoved = false;
+    for (let i = 0; i < state.playlist.length; i++) {
+      const item = state.playlist[i]!;
+      if (idSet.has(item.id)) {
+        if (i < state.currentIndex) removedBeforeCurrent += 1;
+        if (i === state.currentIndex) currentRemoved = true;
+        aniparseDone.delete(item.source);
+        continue;
+      }
+      keptPaths.push(state.playlistPaths[i]!);
+      keptItems.push(item);
+    }
+    if (keptPaths.length === state.playlistPaths.length) return;
+    let currentIndex = state.currentIndex - removedBeforeCurrent;
+    if (keptPaths.length === 0) currentIndex = 0;
+    else if (currentRemoved) {
+      currentIndex = Math.min(currentIndex, keptPaths.length - 1);
+    } else {
+      currentIndex = clamp(currentIndex, 0, keptPaths.length - 1);
+    }
+    set({
+      playlistPaths: keptPaths,
+      playlist: keptItems,
+      currentIndex,
+    });
+    void playerctlApi.setSyncplayPlaylist(keptPaths);
   },
 
   addToPlaylist: (input) => {

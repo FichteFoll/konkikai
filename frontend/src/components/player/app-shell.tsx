@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Plus, Settings } from "lucide-react";
+import { ListPlus, Plus, Settings, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { NowPlaying } from "@/components/player/now-playing";
 import { Transport } from "@/components/player/transport";
@@ -49,6 +49,12 @@ export function AppShell() {
   const reorderPlaylist = usePlayerStore((s) => s.reorderPlaylist);
   const playNext = usePlayerStore((s) => s.playNext);
   const moveToEnd = usePlayerStore((s) => s.moveToEnd);
+  const playNextMany = usePlayerStore((s) => s.playNextMany);
+  const removeMany = usePlayerStore((s) => s.removeMany);
+  const reorderMany = usePlayerStore((s) => s.reorderMany);
+  const [playlistSelecting, setPlaylistSelecting] = useState(false);
+  const [playlistSelectedIds, setPlaylistSelectedIds] = useState<string[]>([]);
+  const [selectionClearEpoch, setSelectionClearEpoch] = useState(0);
   const addToPlaylist = usePlayerStore((s) => s.addToPlaylist);
   const removeFromPlaylist = usePlayerStore((s) => s.removeFromPlaylist);
   const updatePlaylistItem = usePlayerStore((s) => s.updatePlaylistItem);
@@ -221,10 +227,49 @@ export function AppShell() {
               </span>
             </h2>
           </div>
-          <Button type="button" variant="secondary" onClick={() => setAddOpen(true)}>
-            <Plus className="size-4" />
-            Add
-          </Button>
+          {playlistSelecting ? (
+            <div className="flex items-center gap-2" data-playlist-selection-actions>
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={playlistSelectedIds.length === 0}
+                onClick={() => {
+                  const n = playlistSelectedIds.length;
+                  playNextMany(playlistSelectedIds);
+                  toast(n === 1 ? "Queued next" : `Queued ${n} next`);
+                  setSelectionClearEpoch((e) => e + 1);
+                }}
+              >
+                <ListPlus className="size-4" />
+                Next
+                {playlistSelectedIds.length > 0 ? (
+                  <span className="font-mono text-xs tabular-nums opacity-70">
+                    {playlistSelectedIds.length}
+                  </span>
+                ) : null}
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                className="text-destructive hover:text-destructive"
+                disabled={playlistSelectedIds.length === 0}
+                onClick={() => {
+                  const n = playlistSelectedIds.length;
+                  removeMany(playlistSelectedIds);
+                  toast(n === 1 ? "Removed from playlist" : `Removed ${n} items`);
+                  setSelectionClearEpoch((e) => e + 1);
+                }}
+              >
+                <Trash2 className="size-4" />
+                Delete
+              </Button>
+            </div>
+          ) : (
+            <Button type="button" variant="secondary" onClick={() => setAddOpen(true)}>
+              <Plus className="size-4" />
+              Add
+            </Button>
+          )}
         </div>
         <Playlist
           items={playlist}
@@ -251,6 +296,14 @@ export function AppShell() {
           onMoveToEnd={(id) => {
             moveToEnd(id);
             toast("Moved to end");
+          }}
+          onPlayNextMany={playNextMany}
+          onRemoveMany={removeMany}
+          onReorderMany={reorderMany}
+          selectionClearEpoch={selectionClearEpoch}
+          onSelectionChange={({ selecting, selectedIds }) => {
+            setPlaylistSelecting(selecting);
+            setPlaylistSelectedIds(selectedIds);
           }}
           onUpdateItem={(id, next) => {
             updatePlaylistItem(id, next);

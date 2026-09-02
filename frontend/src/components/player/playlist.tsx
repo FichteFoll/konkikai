@@ -21,6 +21,10 @@ import {
 } from "@/components/ui/dropdown-menu";
 
 const SWIPE_THRESHOLD = 72;
+/** Hold grip this long (without moving) to enter multi-select. */
+const GRIP_LONG_PRESS_MS = 450;
+/** Movement beyond this cancels long-press and starts a normal drag. */
+const GRIP_MOVE_PX = 8;
 
 /** Simplified AniList mark (Simple Icons–style path), inherits currentColor. */
 function AniListIcon({ className }: { className?: string }) {
@@ -129,24 +133,30 @@ const PlaylistRow = memo(function PlaylistRow({
   active,
   playing,
   dimmed,
+  selecting,
+  selected,
   onPlay,
   onRemove,
   onEdit,
   onPlayNext,
   onMoveToEnd,
   onGripPointerDown,
+  onToggleSelect,
 }: {
   item: MediaItem;
   index: number;
   active: boolean;
   playing: boolean;
   dimmed?: boolean;
+  selecting: boolean;
+  selected: boolean;
   onPlay: (index: number) => void;
   onRemove: (id: string) => void;
   onEdit: (item: MediaItem) => void;
   onPlayNext: (id: string) => void;
   onMoveToEnd: (id: string) => void;
   onGripPointerDown: (index: number, event: ReactPointerEvent<HTMLButtonElement>) => void;
+  onToggleSelect: (id: string) => void;
 }) {
   const [offsetX, setOffsetX] = useState(0);
   const [swiping, setSwiping] = useState(false);
@@ -161,6 +171,7 @@ const PlaylistRow = memo(function PlaylistRow({
   };
 
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (selecting) return;
     if (event.button !== 0) return;
     const target = event.target as HTMLElement;
     if (
@@ -176,6 +187,7 @@ const PlaylistRow = memo(function PlaylistRow({
   };
 
   const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (selecting) return;
     const start = startRef.current;
     if (!start?.active) return;
     const dx = event.clientX - start.x;
@@ -202,6 +214,10 @@ const PlaylistRow = memo(function PlaylistRow({
   };
 
   const onPointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (selecting) {
+      resetSwipe();
+      return;
+    }
     const start = startRef.current;
     if (!start?.active) {
       resetSwipe();
@@ -244,12 +260,12 @@ const PlaylistRow = memo(function PlaylistRow({
   };
 
   const sheetStyle: CSSProperties = {
-    transform: offsetX ? `translate3d(${offsetX}px, 0, 0)` : undefined,
+    transform: !selecting && offsetX ? `translate3d(${offsetX}px, 0, 0)` : undefined,
     transition: swiping ? undefined : "transform 160ms ease",
   };
 
-  const showPlayNext = offsetX < -24;
-  const showMoveEnd = offsetX > 24;
+  const showPlayNext = !selecting && offsetX < -24;
+  const showMoveEnd = !selecting && offsetX > 24;
   const meta = item.subtitle || item.artist || item.year || "";
   const dur = item.duration > 0 ? formatTime(item.duration) : "";
   const sub = [meta, dur].filter(Boolean).join(" · ");
@@ -257,7 +273,11 @@ const PlaylistRow = memo(function PlaylistRow({
   return (
     <li
       data-playlist-index={index}
-      className={cn("group relative overflow-hidden rounded-xl", dimmed && "opacity-40")}
+      className={cn(
+        "group relative overflow-hidden rounded-xl",
+        dimmed && "opacity-40",
+        selecting && selected && "ring-1 ring-inset ring-playing/50",
+      )}
     >
       <div
         className="pointer-events-none absolute inset-y-0 left-0 flex w-16 flex-col items-center justify-center gap-0.5 bg-secondary/80 text-muted-foreground"
@@ -280,13 +300,24 @@ const PlaylistRow = memo(function PlaylistRow({
         style={sheetStyle}
         className={cn(
           "relative z-10 flex items-center gap-1 px-1 py-1.5",
-          active && !dimmed ? "bg-secondary" : "bg-background",
+          selecting && selected
+            ? "bg-playing/10"
+            : active && !dimmed
+              ? "bg-secondary"
+              : "bg-background",
         )}
       >
         <button
           type="button"
-          className="inline-flex size-11 shrink-0 touch-none items-center justify-center rounded-lg text-muted-foreground active:bg-secondary/80"
-          aria-label="Drag to reorder"
+          className={cn(
+            "inline-flex size-11 shrink-0 touch-none items-center justify-center rounded-lg text-muted-foreground active:bg-secondary/80",
+            selecting && selected && "text-playing",
+          )}
+          aria-label={
+            selecting
+              ? "Drag selected items to reorder"
+              : "Drag to reorder. Long-press to select multiple."
+          }
           style={{ touchAction: "none" }}
           onPointerDown={(e) => onGripPointerDown(index, e)}
         >
@@ -299,6 +330,14 @@ const PlaylistRow = memo(function PlaylistRow({
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
           onPointerCancel={resetSwipe}
+          onClick={
+            selecting
+              ? (e) => {
+                  e.stopPropagation();
+                  onToggleSelect(item.id);
+                }
+              : undefined
+          }
         >
           <div className="min-w-0 flex-1 py-1.5 text-left">
             <div className="flex min-w-0 items-baseline gap-1.5 overflow-hidden">
@@ -329,17 +368,19 @@ const PlaylistRow = memo(function PlaylistRow({
             ) : null}
           </div>
 
-          <RowMenu
-            title={item.title}
-            anilistQuery={
-              item.title === "?"
-                ? (item.subtitle || item.source.split(/[/\\]/).pop() || item.title)
-                : item.title
-            }
-            onEdit={() => onEdit(item)}
-            onRemove={() => onRemove(item.id)}
-            onResetSwipe={resetSwipe}
-          />
+          {!selecting ? (
+            <RowMenu
+              title={item.title}
+              anilistQuery={
+                item.title === "?"
+                  ? (item.subtitle || item.source.split(/[/\\]/).pop() || item.title)
+                  : item.title
+              }
+              onEdit={() => onEdit(item)}
+              onRemove={() => onRemove(item.id)}
+              onResetSwipe={resetSwipe}
+            />
+          ) : null}
         </div>
       </div>
     </li>
@@ -415,6 +456,8 @@ function EditPathDialog({
  * Pointer-driven reorder (no dnd-kit).
  * Overlay position updates via DOM (no React per-frame); insert index only
  * setState when the slot changes — list length does not affect drag FPS.
+ *
+ * Multi-select: long-press the grip (without moving) to enter selection mode.
  */
 export const Playlist = memo(function Playlist({
   items,
@@ -425,7 +468,12 @@ export const Playlist = memo(function Playlist({
   onReorder,
   onPlayNext,
   onMoveToEnd,
+  onPlayNextMany,
+  onRemoveMany,
+  onReorderMany,
   onUpdateItem,
+  onSelectionChange,
+  selectionClearEpoch = 0,
 }: {
   items: MediaItem[];
   currentId: string | null;
@@ -435,11 +483,19 @@ export const Playlist = memo(function Playlist({
   onReorder: (from: number, to: number) => void;
   onPlayNext: (id: string) => void;
   onMoveToEnd: (id: string) => void;
+  onPlayNextMany: (ids: string[]) => void;
+  onRemoveMany: (ids: string[]) => void;
+  onReorderMany: (ids: string[], to: number) => void;
   onUpdateItem: (id: string, nextRaw: string) => void;
+  onSelectionChange?: (state: { selecting: boolean; selectedIds: string[] }) => void;
+  /** Increment to force-exit multi-select (e.g. after header Next/Delete). */
+  selectionClearEpoch?: number;
 }) {
   const [editing, setEditing] = useState<MediaItem | null>(null);
   const [dragFrom, setDragFrom] = useState<number | null>(null);
   const [insertIndex, setInsertIndex] = useState<number | null>(null);
+  const [selecting, setSelecting] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
 
   const listRef = useRef<HTMLUListElement>(null);
   const overlayRef = useRef<HTMLDivElement>(null);
@@ -447,6 +503,103 @@ export const Playlist = memo(function Playlist({
   const insertRef = useRef<number | null>(null);
   const rowTopsRef = useRef<number[]>([]);
   const rowHeightRef = useRef(52);
+  const longPressTimerRef = useRef<number | null>(null);
+  const longPressFiredRef = useRef(false);
+
+  const clearLongPress = () => {
+    if (longPressTimerRef.current != null) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+  };
+
+  const exitSelect = useCallback(() => {
+    setSelecting(false);
+    setSelectedIds(new Set());
+  }, []);
+
+  const enterSelect = useCallback((seedId: string) => {
+    setSelecting(true);
+    setSelectedIds(new Set([seedId]));
+    if (typeof navigator !== "undefined" && "vibrate" in navigator) navigator.vibrate(14);
+  }, []);
+
+  const toggleSelect = useCallback((id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      if (next.size === 0) {
+        // Deselecting the last item leaves multi-select entirely
+        setSelecting(false);
+      }
+      return next;
+    });
+  }, []);
+
+  // Drop stale ids if the playlist changes under us; exit if none left
+  useEffect(() => {
+    if (!selecting) return;
+    const live = new Set(items.map((i) => i.id));
+    setSelectedIds((prev) => {
+      const next = new Set<string>();
+      for (const id of prev) {
+        if (live.has(id)) next.add(id);
+      }
+      if (next.size === 0) {
+        setSelecting(false);
+        return next;
+      }
+      if (next.size === prev.size) {
+        let same = true;
+        for (const id of prev) {
+          if (!next.has(id)) {
+            same = false;
+            break;
+          }
+        }
+        if (same) return prev;
+      }
+      return next;
+    });
+  }, [items, selecting]);
+
+  // Click outside the playlist exits multi-select
+  useEffect(() => {
+    if (!selecting) return;
+    const onPointerDown = (e: PointerEvent) => {
+      const root = listRef.current;
+      if (!root) return;
+      const t = e.target as Node | null;
+      if (t && root.contains(t)) return;
+      // Header action buttons (Delete / Next) live outside the <ul>
+      if (t instanceof Element && t.closest("[data-playlist-selection-actions]")) return;
+      exitSelect();
+    };
+    document.addEventListener("pointerdown", onPointerDown, true);
+    return () => document.removeEventListener("pointerdown", onPointerDown, true);
+  }, [selecting, exitSelect]);
+
+  // Tell parent so Add can become Delete / Next
+  useEffect(() => {
+    onSelectionChange?.({
+      selecting,
+      selectedIds: items.filter((i) => selectedIds.has(i.id)).map((i) => i.id),
+    });
+  }, [selecting, selectedIds, items, onSelectionChange]);
+
+  useEffect(() => {
+    if (selectionClearEpoch > 0) exitSelect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional external clear signal
+  }, [selectionClearEpoch]);
+
+  const selectedList = items.filter((i) => selectedIds.has(i.id)).map((i) => i.id);
+  const selectedCount = selectedList.length;
+  const selectedIdsRef = useRef(selectedIds);
+  selectedIdsRef.current = selectedIds;
+  const multiDragRef = useRef(false);
+  /** Measured height of the dragged block (rows + gaps), px. */
+  const multiBlockHeightRef = useRef(0);
 
   const cacheRowMetrics = () => {
     const root = listRef.current;
@@ -507,14 +660,26 @@ export const Playlist = memo(function Playlist({
       el.style.transform = "";
       el.style.opacity = "";
       el.style.transition = "";
+      el.style.height = "";
+      el.style.overflow = "";
+      el.style.margin = "";
+      el.style.padding = "";
+      el.style.borderWidth = "";
+      el.style.minHeight = "";
+      el.style.display = "";
     });
   };
 
   const endDrag = useCallback(() => {
     const from = dragFromRef.current;
     let indicator = insertRef.current;
+    const wasMulti = multiDragRef.current;
+    const multiIds = wasMulti
+      ? items.filter((i) => selectedIdsRef.current.has(i.id)).map((i) => i.id)
+      : null;
     dragFromRef.current = null;
     insertRef.current = null;
+    multiDragRef.current = false;
     setDragFrom(null);
     setInsertIndex(null);
     clearRowShifts();
@@ -524,25 +689,163 @@ export const Playlist = memo(function Playlist({
     document.body.style.overflow = "";
     document.body.style.touchAction = "";
 
-    if (from == null || indicator == null) return;
+    if (indicator == null) return;
+
+    if (wasMulti && multiIds && multiIds.length > 0) {
+      // `indicator` is an index among non-selected rows
+      onReorderMany(multiIds, indicator);
+      return;
+    }
+
+    if (from == null) return;
     let to = indicator;
     if (from < indicator) to = indicator - 1;
     if (to === from || to < 0 || to >= items.length) return;
     onReorder(from, to);
-  }, [items.length, onReorder]);
+  }, [items, onReorder, onReorderMany]);
 
-  const onGripPointerDown = useCallback(
-    (index: number, event: ReactPointerEvent<HTMLButtonElement>) => {
-      if (event.button !== 0) return;
-      event.preventDefault();
-      event.stopPropagation();
+  /**
+   * Multi-drag hit-testing mids for unselected rows only.
+   * Measured with transforms cleared so the open gap does not skew targets.
+   */
+  const multiUnselectedMidsRef = useRef<number[]>([]);
 
+  /**
+   * Pixel height freed in the list when the selection is taken out of flow.
+   * Measured as a real before/after layout delta so flex gap, borders, and
+   * subpixels are exact (summing heights + (n-1)×gap under-counts by ~1 gap).
+   */
+  const measureMultiBlockHeight = (selected: Set<string>) => {
+    const root = listRef.current;
+    if (!root || selected.size === 0) return 0;
+    const rows = root.querySelectorAll<HTMLElement>("[data-playlist-index]");
+    const targets: HTMLElement[] = [];
+    rows.forEach((el) => {
+      const i = Number(el.dataset.playlistIndex);
+      if (selected.has(items[i]?.id ?? "")) targets.push(el);
+    });
+    if (targets.length === 0) return 0;
+    const before = root.getBoundingClientRect().height;
+    for (const el of targets) el.style.display = "none";
+    const after = root.getBoundingClientRect().height;
+    for (const el of targets) el.style.display = "";
+    return Math.max(0, before - after);
+  };
+
+  const cacheUnselectedMids = (selected: Set<string>) => {
+    const root = listRef.current;
+    if (!root) return;
+    const mids: number[] = [];
+    root.querySelectorAll<HTMLElement>("[data-playlist-index]").forEach((el) => {
+      const i = Number(el.dataset.playlistIndex);
+      if (selected.has(items[i]?.id ?? "")) return;
+      const prevT = el.style.transform;
+      el.style.transform = "";
+      const r = el.getBoundingClientRect();
+      if (r.height > 0) mids.push(r.top + r.height / 2);
+      el.style.transform = prevT;
+    });
+    multiUnselectedMidsRef.current = mids;
+  };
+
+  const insertAmongUnselectedFromY = (clientY: number) => {
+    const mids = multiUnselectedMidsRef.current;
+    for (let i = 0; i < mids.length; i++) {
+      if (clientY < mids[i]!) return i;
+    }
+    return mids.length;
+  };
+
+  /**
+   * Hide selected rows with display:none (drops them from flex + gap), then
+   * open exactly the measured block height among the remaining rows.
+   */
+  const applyMultiRowShifts = (selected: Set<string>, insertAmong: number) => {
+    const root = listRef.current;
+    if (!root) return;
+    const blockH = multiBlockHeightRef.current;
+    const rows = root.querySelectorAll<HTMLElement>("[data-playlist-index]");
+    let keptRank = 0;
+    const ranks: number[] = [];
+    for (let i = 0; i < items.length; i++) {
+      if (selected.has(items[i]!.id)) ranks[i] = -1;
+      else {
+        ranks[i] = keptRank;
+        keptRank += 1;
+      }
+    }
+    rows.forEach((el) => {
+      const i = Number(el.dataset.playlistIndex);
+      if (selected.has(items[i]?.id ?? "")) {
+        el.style.display = "none";
+        el.style.transform = "";
+        el.style.opacity = "";
+        return;
+      }
+      const rank = ranks[i] ?? 0;
+      const y = rank >= insertAmong ? blockH : 0;
+      el.style.display = "";
+      el.style.opacity = "";
+      el.style.transition = "transform 140ms ease";
+      el.style.transform = y ? `translate3d(0, ${y}px, 0)` : "";
+    });
+  };
+
+  const fillMultiOverlay = (selected: Set<string>) => {
+    const overlay = overlayRef.current;
+    if (!overlay) return;
+    const host = overlay.querySelector("[data-overlay-rows]");
+    if (!host) return;
+    host.replaceChildren();
+    for (const item of items) {
+      if (!selected.has(item.id)) continue;
+      const row = document.createElement("div");
+      row.className = "flex min-w-0 items-baseline gap-1.5";
+      const title = document.createElement("span");
+      title.className = "min-w-0 truncate text-sm font-medium";
+      title.textContent = item.title;
+      row.appendChild(title);
+      if (item.episodeLabel) {
+        const ep = document.createElement("span");
+        ep.className =
+          "shrink-0 font-mono text-xs font-semibold text-muted-foreground";
+        ep.textContent = item.episodeLabel;
+        row.appendChild(ep);
+      }
+      host.appendChild(row);
+    }
+  };
+
+  const beginDrag = useCallback(
+    (
+      index: number,
+      event: ReactPointerEvent<HTMLButtonElement> | PointerEvent,
+      multi: boolean,
+    ) => {
+      multiDragRef.current = multi;
       dragFromRef.current = index;
-      insertRef.current = index;
-      setDragFrom(index);
-      setInsertIndex(index);
-      cacheRowMetrics();
-      applyRowShifts(index, index);
+      const selected = selectedIdsRef.current;
+      const clientX = "clientX" in event ? event.clientX : 0;
+      const clientY = "clientY" in event ? event.clientY : 0;
+
+      if (multi) {
+        // Measure real block size while rows are still fully laid out
+        multiBlockHeightRef.current = measureMultiBlockHeight(selected);
+        // Hide selected (display:none → no flex gap ghosts), pack unselected, open gap
+        applyMultiRowShifts(selected, 0);
+        cacheUnselectedMids(selected);
+        const among = insertAmongUnselectedFromY(clientY);
+        insertRef.current = among;
+        setInsertIndex(among);
+        applyMultiRowShifts(selected, among);
+      } else {
+        multiBlockHeightRef.current = 0;
+        insertRef.current = index;
+        setDragFrom(index);
+        setInsertIndex(index);
+        cacheRowMetrics();
+        applyRowShifts(index, index);
+      }
 
       document.documentElement.style.overscrollBehavior = "none";
       document.body.style.overflow = "hidden";
@@ -550,17 +853,59 @@ export const Playlist = memo(function Playlist({
 
       const overlay = overlayRef.current;
       const item = items[index];
-      if (overlay && item) {
+      if (overlay) {
         overlay.style.display = "flex";
-        overlay.style.transform = `translate3d(${event.clientX + 8}px, ${event.clientY - 20}px, 0)`;
-        const titleEl = overlay.querySelector("[data-overlay-title]");
-        const epEl = overlay.querySelector("[data-overlay-ep]");
-        if (titleEl) titleEl.textContent = item.title;
-        if (epEl) epEl.textContent = item.episodeLabel ?? "";
+        overlay.style.transform = `translate3d(${clientX + 8}px, ${clientY - 20}px, 0)`;
+        const single = overlay.querySelector("[data-overlay-single]") as HTMLElement | null;
+        const multiHost = overlay.querySelector("[data-overlay-rows]") as HTMLElement | null;
+        if (multi) {
+          if (single) single.style.display = "none";
+          if (multiHost) multiHost.style.display = "flex";
+          fillMultiOverlay(selected);
+        } else if (item) {
+          if (multiHost) {
+            multiHost.style.display = "none";
+            multiHost.replaceChildren();
+          }
+          if (single) single.style.display = "flex";
+          const titleEl = overlay.querySelector("[data-overlay-title]");
+          const epEl = overlay.querySelector("[data-overlay-ep]");
+          if (titleEl) titleEl.textContent = item.title;
+          if (epEl) epEl.textContent = item.episodeLabel ?? "";
+        }
       }
+
+      if (typeof navigator !== "undefined" && "vibrate" in navigator) navigator.vibrate(8);
+    },
+    [items],
+  );
+
+  const onGripPointerDown = useCallback(
+    (index: number, event: ReactPointerEvent<HTMLButtonElement>) => {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      event.stopPropagation();
 
       const pointerId = event.pointerId;
       const target = event.currentTarget;
+      const startX = event.clientX;
+      const startY = event.clientY;
+      let dragging = false;
+      let moved = false;
+      longPressFiredRef.current = false;
+      const item = items[index];
+      const inSelectMode = selecting;
+      const grippedSelected = !!(item && selectedIdsRef.current.has(item.id));
+
+      clearLongPress();
+      if (!inSelectMode) {
+        longPressTimerRef.current = window.setTimeout(() => {
+          longPressTimerRef.current = null;
+          longPressFiredRef.current = true;
+          if (item) enterSelect(item.id);
+        }, GRIP_LONG_PRESS_MS);
+      }
+
       try {
         target.setPointerCapture(pointerId);
       } catch {
@@ -568,45 +913,87 @@ export const Playlist = memo(function Playlist({
       }
 
       const onMove = (e: PointerEvent) => {
+        if (longPressFiredRef.current) return;
+        const dx = e.clientX - startX;
+        const dy = e.clientY - startY;
+        if (Math.abs(dx) > GRIP_MOVE_PX || Math.abs(dy) > GRIP_MOVE_PX) {
+          moved = true;
+        }
+        if (!dragging && moved) {
+          clearLongPress();
+          // In select mode, only selected grips start a multi-drag; unselected
+          // grips stay clickable for toggle (handled on pointerup).
+          if (inSelectMode && !grippedSelected) return;
+          dragging = true;
+          beginDrag(index, e, inSelectMode && grippedSelected);
+        }
+        if (!dragging) return;
+
         if (overlayRef.current) {
           overlayRef.current.style.transform = `translate3d(${e.clientX + 8}px, ${e.clientY - 20}px, 0)`;
         }
-        // Auto-scroll list container near viewport edges; re-measure without transforms
         if (e.clientY < 72 || e.clientY > window.innerHeight - 72) {
           const scroller = listRef.current?.closest(".overflow-y-auto") as HTMLElement | null;
           if (scroller) {
             scroller.scrollTop += e.clientY < 72 ? -14 : 14;
-            const from = dragFromRef.current;
-            const ins = insertRef.current ?? from ?? 0;
-            clearRowShifts();
-            cacheRowMetrics();
-            if (from != null) applyRowShifts(from, ins);
+            if (multiDragRef.current) {
+              const selected = selectedIdsRef.current;
+              applyMultiRowShifts(selected, insertRef.current ?? 0);
+              cacheUnselectedMids(selected);
+            } else {
+              clearRowShifts();
+              cacheRowMetrics();
+              const from = dragFromRef.current;
+              const ins = insertRef.current ?? from ?? 0;
+              if (from != null) applyRowShifts(from, ins);
+            }
           }
         }
-        const next = insertIndexFromY(e.clientY);
-        if (next !== insertRef.current) {
-          insertRef.current = next;
-          setInsertIndex(next);
-          const from = dragFromRef.current;
-          if (from != null) applyRowShifts(from, next);
+
+        if (multiDragRef.current) {
+          const next = insertAmongUnselectedFromY(e.clientY);
+          if (next !== insertRef.current) {
+            insertRef.current = next;
+            setInsertIndex(next);
+            applyMultiRowShifts(selectedIdsRef.current, next);
+          }
+        } else {
+          const next = insertIndexFromY(e.clientY);
+          if (next !== insertRef.current) {
+            insertRef.current = next;
+            setInsertIndex(next);
+            const from = dragFromRef.current;
+            if (from != null) applyRowShifts(from, next);
+          }
         }
       };
 
       const onUp = () => {
-        target.releasePointerCapture(pointerId);
+        clearLongPress();
+        try {
+          target.releasePointerCapture(pointerId);
+        } catch {
+          /* ignore */
+        }
         target.removeEventListener("pointermove", onMove);
         target.removeEventListener("pointerup", onUp);
         target.removeEventListener("pointercancel", onUp);
-        endDrag();
+        if (dragging) {
+          endDrag();
+          return;
+        }
+        // Multi-select only: zero-movement grip click toggles that row.
+        // Non-select mode is unchanged (short click on grip does nothing).
+        if (inSelectMode && !moved && !longPressFiredRef.current && item) {
+          toggleSelect(item.id);
+        }
       };
 
       target.addEventListener("pointermove", onMove);
       target.addEventListener("pointerup", onUp);
       target.addEventListener("pointercancel", onUp);
-
-      if (typeof navigator !== "undefined" && "vibrate" in navigator) navigator.vibrate(8);
     },
-    [items, endDrag],
+    [items, selecting, enterSelect, beginDrag, endDrag, toggleSelect],
   );
 
   if (items.length === 0) {
@@ -630,13 +1017,16 @@ export const Playlist = memo(function Playlist({
             index={index}
             active={item.id === currentId}
             playing={playing}
-            dimmed={dragFrom === index}
+            dimmed={dragFrom === index || (multiDragRef.current && selectedIds.has(item.id))}
+            selecting={selecting}
+            selected={selectedIds.has(item.id)}
             onPlay={onPlay}
             onRemove={onRemove}
             onEdit={setEditing}
             onPlayNext={onPlayNext}
             onMoveToEnd={onMoveToEnd}
             onGripPointerDown={onGripPointerDown}
+            onToggleSelect={toggleSelect}
           />
         ))}
       </ul>
@@ -644,19 +1034,23 @@ export const Playlist = memo(function Playlist({
       {/* Drag ghost — positioned via transform only, no React re-renders on move */}
       <div
         ref={overlayRef}
-        className="pointer-events-none fixed top-0 left-0 z-[100] hidden max-w-sm items-center gap-2 rounded-xl border border-border bg-background px-3 py-2.5 shadow-lg will-change-transform"
+        className="pointer-events-none fixed top-0 left-0 z-[100] hidden max-w-sm items-start gap-2 rounded-xl border border-border bg-background px-3 py-2.5 shadow-lg will-change-transform"
         style={{ transform: "translate3d(-9999px,-9999px,0)" }}
         aria-hidden
       >
-        <GripVertical className="size-5 shrink-0 text-muted-foreground" />
+        <GripVertical className="mt-0.5 size-5 shrink-0 text-muted-foreground" />
         <div className="min-w-0 flex-1">
-          <div className="flex min-w-0 items-baseline gap-1.5">
+          <div data-overlay-single className="flex min-w-0 items-baseline gap-1.5">
             <span data-overlay-title className="min-w-0 truncate text-sm font-medium" />
             <span
               data-overlay-ep
               className="shrink-0 font-mono text-xs font-semibold text-muted-foreground"
             />
           </div>
+          <div
+            data-overlay-rows
+            className="hidden max-h-[40vh] min-w-0 flex-col gap-0.5 overflow-hidden"
+          />
         </div>
       </div>
 

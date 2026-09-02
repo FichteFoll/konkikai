@@ -148,6 +148,10 @@ export function SettingsSheet({
               left of a row, then move to reorder.
             </li>
             <li>
+              <span className="font-medium text-foreground">Long-press the grip</span> — multi-select;
+              tap rows to toggle, drag a selected grip to move the block. Add becomes Next / Delete.
+            </li>
+            <li>
               <span className="font-medium text-foreground">Swipe left</span> on a row — queue that
               item to play next.
             </li>
