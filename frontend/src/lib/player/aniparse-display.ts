@@ -36,6 +36,23 @@ function firstEpisode(series: SeriesInfo): EpisodeInfo | null {
   return e && typeof e === "object" ? e : null;
 }
 
+/** e.g. season: [{ number: 2 }] → " S2" (empty when missing / invalid). */
+function seasonSuffix(series: SeriesInfo): string {
+  const seasons = series.season;
+  if (!Array.isArray(seasons) || seasons.length === 0) return "";
+  const n = seasons[0]?.number;
+  if (typeof n !== "number" || !Number.isFinite(n)) return "";
+  return ` S${n}`;
+}
+
+/** Append " S2" when aniparse reports a season and the title does not already end with one. */
+function titleWithSeason(seriesTitle: string, series: SeriesInfo): string {
+  const suffix = seasonSuffix(series);
+  if (!suffix) return seriesTitle;
+  if (/\bS\d+\s*$/i.test(seriesTitle)) return seriesTitle;
+  return `${seriesTitle}${suffix}`;
+}
+
 /**
  * Soft floor only. aniparse scores are not comparable across categories
  * (movies can outscore real TV eps); we mostly just drop near-zero noise.
@@ -95,12 +112,13 @@ export function displayFromAniparse(
   const subParts: string[] = [];
 
   if (seriesTitle) {
-    // Series known → main is series; episode title is sub if present
-    if (episodeTitle && episodeTitle !== seriesTitle) {
+    // Series known → main is series (+ season when present); episode stays grey EP##
+    const main = titleWithSeason(seriesTitle, series!);
+    if (episodeTitle && episodeTitle !== seriesTitle && episodeTitle !== main) {
       subParts.push(episodeTitle);
     }
     return {
-      title: seriesTitle,
+      title: main,
       episodeLabel,
       subParts,
     };
