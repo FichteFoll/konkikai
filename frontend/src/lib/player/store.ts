@@ -661,8 +661,13 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
   addToPlaylist: (input) => {
     const trimmed = input.trim();
     if (!trimmed) return null;
-    const paths = [...get().playlistPaths, trimmed];
-    const playlist = paths.map((p, i) => pathToMediaItem(p, i));
+    const state = get();
+    const paths = [...state.playlistPaths, trimmed];
+    // Preserve aniparse / yt-dlp titles on existing rows
+    const playlist = mergeResolvedTitles(
+      paths.map((p, i) => pathToMediaItem(p, i)),
+      state.playlist,
+    );
     const item = playlist[playlist.length - 1]!;
     set({ playlistPaths: paths, playlist });
     void playerctlApi.setSyncplayPlaylist(paths);
@@ -699,12 +704,15 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     const state = get();
     const index = state.playlist.findIndex((item) => item.id === id);
     if (index < 0) return;
+    const removed = state.playlist[index];
     const paths = state.playlistPaths.filter((_, i) => i !== index);
-    const playlist = paths.map((p, i) => pathToMediaItem(p, i));
+    // Keep remaining MediaItems as-is (do not rebuild via pathToMediaItem)
+    const playlist = state.playlist.filter((_, i) => i !== index);
     let currentIndex = state.currentIndex;
     if (paths.length === 0) currentIndex = 0;
     else if (index < currentIndex) currentIndex -= 1;
     else if (index === currentIndex) currentIndex = Math.min(currentIndex, paths.length - 1);
+    if (removed) aniparseDone.delete(removed.source);
     set({ playlistPaths: paths, playlist, currentIndex });
     void playerctlApi.setSyncplayPlaylist(paths);
   },
