@@ -4,7 +4,13 @@ import base64
 import playerctl_web.thumbnail as thumbnail
 from urllib.parse import unquote
 from flask import Flask, render_template, jsonify, request, redirect, make_response, url_for
-from playerctl_web import syncplay_connection, media_browser, resolve_title, parse_media
+from playerctl_web import (
+    syncplay_connection,
+    media_browser,
+    resolve_title,
+    parse_media,
+    anilist_resolve,
+)
 from flask_caching import Cache
 
 IGNORE_LIST = ["kdeconnect"]
@@ -14,6 +20,7 @@ cache = Cache(app, config={'CACHE_TYPE': 'simple'})
 media_browser.register_media_browser(app)
 resolve_title.register_title_resolver(app)
 parse_media.register_parse_media(app)
+anilist_resolve.register_anilist_resolve(app)
 
 
 @cache.memoize(timeout=1)

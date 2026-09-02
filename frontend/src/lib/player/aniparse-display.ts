@@ -1,4 +1,4 @@
-import { formatEpisodeLabel, extractEpisode, extractYear, formatFileMetaLine } from "./format";
+import { formatEpisodeLabel, extractEpisode, extractYear } from "./format";
 
 export type AniparsePayload = {
   available: boolean;
@@ -39,13 +39,13 @@ function firstEpisode(series: SeriesInfo): EpisodeInfo | null {
 /**
  * Soft floor only. aniparse scores are not comparable across categories
  * (movies can outscore real TV eps); we mostly just drop near-zero noise.
- * Values may exceed 1.0 — do NOT scale by /100.
  */
 export function aniparseLooksReliable(
   payload: AniparsePayload | null | undefined,
 ): boolean {
   if (!payload?.available || !payload.parsed) return false;
-  const conf = payload.confidence ?? (payload.parsed as { _confidence?: number })._confidence;
+  const conf =
+    payload.confidence ?? (payload.parsed as { _confidence?: number })._confidence;
   if (typeof conf === "number" && conf < 0.45) return false;
   return true;
 }
@@ -54,16 +54,14 @@ export type DisplayFields = {
   /**
    * Main line:
    * - series title if present
-   * - else episode title if present
-   * - else null → caller keeps basename
+   * - "?" when we only know episode # / episode title (honest — no fake series)
+   * - null → caller keeps basename
    */
   title: string | null;
-  /** EP06 — rendered beside the title, always visible */
+  /** EP06 — rendered beside the title, always visible when known */
   episodeLabel?: string;
   /**
-   * Second line: episode title only (when series title is the main line).
-   * No language / group / year clutter — those stay in Edit path.
-   * URL host, if any, is applied by the caller and still wins.
+   * Second line: episode title when available (never the series title).
    */
   subParts: string[];
 };
@@ -71,9 +69,9 @@ export type DisplayFields = {
 /**
  * Map aniparse dict → display fields.
  *
- * Phantom…06 → title "Phantom - Requiem for the Phantom", episodeLabel EP06
- * S02E35 - Life Is… → title "Life Is an Unknown Course", episodeLabel EP35
- *   (no series title → episode title becomes the main title)
+ * Phantom…06 → title "Phantom - Requiem for the Phantom", EP06, no sub
+ * S02E34 - Telepathy → title "?", EP34, sub "Telepathy"
+ *   (no series title → do NOT promote episode title to the main line)
  */
 export function displayFromAniparse(
   payload: AniparsePayload,
@@ -91,20 +89,28 @@ export function displayFromAniparse(
       ? formatEpisodeLabel(ep.number)
       : undefined;
 
-  // Need at least a series title, or an episode title to promote
-  if (!seriesTitle && !episodeTitle) return null;
+  // Nothing useful
+  if (!seriesTitle && !episodeTitle && !episodeLabel) return null;
 
-  // Main title: series if present, otherwise promote episode title
-  const title = seriesTitle || episodeTitle || null;
-
-  // Episode title as sub only when the main line is the series (not already the title)
   const subParts: string[] = [];
-  if (seriesTitle && episodeTitle && episodeTitle !== seriesTitle) {
-    subParts.push(episodeTitle);
+
+  if (seriesTitle) {
+    // Series known → main is series; episode title is sub if present
+    if (episodeTitle && episodeTitle !== seriesTitle) {
+      subParts.push(episodeTitle);
+    }
+    return {
+      title: seriesTitle,
+      episodeLabel,
+      subParts,
+    };
   }
 
+  // No series title: never invent one from the episode title.
+  // "?" + EP## is honest; episode title belongs on the second line.
+  if (episodeTitle) subParts.push(episodeTitle);
   return {
-    title,
+    title: episodeLabel ? "?" : null,
     episodeLabel,
     subParts,
   };
@@ -118,10 +124,9 @@ export function joinSubParts(parts: string[]): string {
 export function displayFromRegex(basename: string): DisplayFields {
   const episodeLabel = extractEpisode(basename);
   const year = extractYear(basename);
-  // Year only on sub for regex path; episode is EP## beside title
   const sub = year ? [year] : [];
   return {
-    title: null, // keep full basename as title
+    title: null,
     episodeLabel,
     subParts: sub,
   };

@@ -8,6 +8,8 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { GripVertical, ListEnd, ListPlus, MoreVertical, Pencil, Trash2 } from "lucide-react";
+import { toast } from "sonner";
+import { playerctlApi } from "@/lib/player/api";
 import { cn } from "@/lib/utils";
 import { formatTime } from "@/lib/player/format";
 import type { MediaItem } from "@/lib/player/types";
@@ -20,19 +22,60 @@ import {
 
 const SWIPE_THRESHOLD = 72;
 
+/** Simplified AniList mark (Simple Icons–style path), inherits currentColor. */
+function AniListIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      className={className}
+      viewBox="0 0 24 24"
+      fill="currentColor"
+      aria-hidden
+    >
+      <path d="M6.361 2.943 0 21.056h4.033l1.086-3.483h6.66l1.086 3.483H17L10.639 2.943zm1.72 5.037 2.101 6.72H5.98zm7.377 8.037h2.403L22.418 2.943h-4.034z" />
+    </svg>
+  );
+}
+
+
 /** Mount Radix menu only while open. */
 function RowMenu({
   title,
+  anilistQuery,
   onEdit,
   onRemove,
   onResetSwipe,
 }: {
   title: string;
+  /** Prefer series title; for "?" rows pass episode title / basename */
+  anilistQuery: string;
   onEdit: () => void;
   onRemove: () => void;
   onResetSwipe: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [anilistBusy, setAnilistBusy] = useState(false);
+
+  const openAniList = async () => {
+    const q = (anilistQuery || title).trim();
+    if (!q || q === "…" || q === "?" || anilistBusy) return;
+    // Skip obvious non-anime URL rows (YouTube etc.) — still allow search if user wants
+    setAnilistBusy(true);
+    try {
+      const res = await playerctlApi.anilistResolve(q);
+      if (res?.url) {
+        window.open(res.url, "_blank", "noopener,noreferrer");
+      } else {
+        toast.error("Could not open AniList");
+      }
+    } catch {
+      // Offline / backend down — fall back to search page so the action still works
+      const fallback = `https://anilist.co/search/anime?search=${encodeURIComponent(q)}`;
+      window.open(fallback, "_blank", "noopener,noreferrer");
+    } finally {
+      setAnilistBusy(false);
+    }
+  };
+
   return (
     <DropdownMenu open={open} onOpenChange={setOpen} modal={false}>
       <DropdownMenuTrigger asChild>
@@ -51,7 +94,18 @@ function RowMenu({
         </button>
       </DropdownMenuTrigger>
       {open ? (
-        <DropdownMenuContent align="end" className="w-44">
+        <DropdownMenuContent align="end" className="w-48">
+          <DropdownMenuItem
+            disabled={anilistBusy}
+            onSelect={(e) => {
+              e.preventDefault();
+              void openAniList();
+            }}
+            className="gap-2"
+          >
+            <AniListIcon className="size-3.5 shrink-0" />
+            {anilistBusy ? "AniList…" : "AniList"}
+          </DropdownMenuItem>
           <DropdownMenuItem onSelect={onEdit} className="gap-2">
             <Pencil className="size-3.5" />
             Edit path
@@ -277,6 +331,11 @@ const PlaylistRow = memo(function PlaylistRow({
 
           <RowMenu
             title={item.title}
+            anilistQuery={
+              item.title === "?"
+                ? (item.subtitle || item.source.split(/[/\\]/).pop() || item.title)
+                : item.title
+            }
             onEdit={() => onEdit(item)}
             onRemove={() => onRemove(item.id)}
             onResetSwipe={resetSwipe}

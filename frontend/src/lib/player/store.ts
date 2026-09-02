@@ -238,10 +238,12 @@ async function enrichPlaylistWithAniparse() {
             confidence: entry.confidence,
           };
           const disp = displayFromAniparse(payload, basename);
-          if (!disp?.title) continue;
+          if (!disp) continue;
+          // Allow "?" / episode-only parses (no series title)
+          if (!disp.title && !disp.episodeLabel && disp.subParts.length === 0) continue;
           aniparseDone.add(key);
           updates.set(key, {
-            title: disp.title,
+            title: disp.title, // null → keep basename below
             episodeLabel: disp.episodeLabel,
             subtitle: joinSubParts(disp.subParts) || undefined,
           });
@@ -255,10 +257,11 @@ async function enrichPlaylistWithAniparse() {
             if (!u) return row;
             return {
               ...row,
-              title: u.title,
+              // null title = keep basename; "?" = honest unknown series
+              title: u.title != null ? u.title : row.title,
               episodeLabel: u.episodeLabel ?? row.episodeLabel,
               subtitle: u.subtitle,
-              artist: u.subtitle || "",
+              artist: u.subtitle || row.artist || "",
             };
           }),
         }));

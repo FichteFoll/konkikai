@@ -207,6 +207,19 @@ export const playerctlApi = {
       truncated?: boolean;
       error?: string;
     }>("/api/parse_media", { names }),
+
+  /**
+   * On-demand AniList link. Uses series title (aniparse). Cached server-side.
+   * mode: single | exact → entry page; search → search results.
+   */
+  anilistResolve: (title: string) =>
+    getJson<{
+      url: string;
+      mode: "single" | "exact" | "search";
+      id?: number | null;
+      title?: string | null;
+      error?: string;
+    }>("/api/anilist_resolve", { title }),
 };
 
 export type MediaListEntry = {
