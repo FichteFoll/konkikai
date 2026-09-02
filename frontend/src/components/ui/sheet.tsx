@@ -79,8 +79,9 @@ export function SheetContent({
 
   const close = useCallback(() => onOpenChange(false), [onOpenChange]);
 
+  // z-[60]: above the fixed transport bar (z-50) so sheet content is not covered
   return (
-    <div className="fixed inset-0 z-50" role="presentation">
+    <div className="fixed inset-0 z-[60]" role="presentation">
       <button
         type="button"
         aria-label="Close"

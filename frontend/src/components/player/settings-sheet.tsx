@@ -41,7 +41,7 @@ export function SettingsSheet({
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="bottom" className="max-h-[85dvh] overflow-y-auto">
+      <SheetContent side="bottom" className="max-h-[85dvh] overflow-y-auto pb-8">
         <SheetHeader>
           <SheetTitle>Settings</SheetTitle>
           <SheetDescription>Remote preferences for this device.</SheetDescription>
