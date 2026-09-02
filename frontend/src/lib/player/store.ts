@@ -178,6 +178,35 @@ const aniparseDone = new Set<string>();
 const aniparseInFlight = new Set<string>();
 let aniparseBatch: Promise<void> | null = null;
 
+/** Ignore server position/status until this time (ms since epoch) after local seeks/play. */
+let localTrustUntil = 0;
+let pendingRefreshSelected = false;
+const LOCAL_TRUST_MS = 1000;
+
+function grantLocalTrust(ms = LOCAL_TRUST_MS) {
+  localTrustUntil = Date.now() + ms;
+}
+
+/**
+ * Ignore server playlist current_item until confirmed or this deadline.
+ * Syncplay index changes can lag well past the 3s status poll / 12s playlist poll.
+ */
+let playlistIndexTrustUntil = 0;
+/** Index we optimistically selected; clear trust early when server matches. */
+let playlistIndexTrusted: number | null = null;
+/** Max hold even if server never confirms (ms). */
+const PLAYLIST_INDEX_TRUST_MS = 20_000;
+
+function grantPlaylistIndexTrust(index: number, ms = PLAYLIST_INDEX_TRUST_MS) {
+  playlistIndexTrusted = index;
+  playlistIndexTrustUntil = Date.now() + ms;
+}
+
+function clearPlaylistIndexTrust() {
+  playlistIndexTrusted = null;
+  playlistIndexTrustUntil = 0;
+}
+
 async function enrichPlaylistWithAniparse() {
   if (aniparseDone.has("__unavailable__")) return;
   if (aniparseBatch) return aniparseBatch;
@@ -498,17 +527,79 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
 
   playPause: () => {
     const id = get().selectedPlayer;
-    void playerctlApi.playPause(id).then(() => get().refreshSelected());
+    const cur = get().players[id];
+    const nextStatus = cur?.status === "Playing" ? "Paused" : "Playing";
+    const pos = getDisplayPosition(get());
+    grantLocalTrust();
+    set((s) => {
+      const players = ensureRuntime(s.players, id);
+      const r = players[id]!;
+      return {
+        players: {
+          ...players,
+          [id]: {
+            ...r,
+            status: nextStatus,
+            position: pos,
+            basePosition: pos,
+            startedAt: nextStatus === "Playing" ? Date.now() : null,
+          },
+        },
+      };
+    });
+    void playerctlApi.playPause(id).finally(() => {
+      window.setTimeout(() => void get().refreshSelected(), LOCAL_TRUST_MS + 50);
+    });
   },
 
   play: () => {
     const id = get().selectedPlayer;
-    void playerctlApi.play(id).then(() => get().refreshSelected());
+    const pos = getDisplayPosition(get());
+    grantLocalTrust();
+    set((s) => {
+      const players = ensureRuntime(s.players, id);
+      const r = players[id]!;
+      return {
+        players: {
+          ...players,
+          [id]: {
+            ...r,
+            status: "Playing",
+            position: pos,
+            basePosition: pos,
+            startedAt: Date.now(),
+          },
+        },
+      };
+    });
+    void playerctlApi.play(id).finally(() => {
+      window.setTimeout(() => void get().refreshSelected(), LOCAL_TRUST_MS + 50);
+    });
   },
 
   pause: () => {
     const id = get().selectedPlayer;
-    void playerctlApi.pause(id).then(() => get().refreshSelected());
+    const pos = getDisplayPosition(get());
+    grantLocalTrust();
+    set((s) => {
+      const players = ensureRuntime(s.players, id);
+      const r = players[id]!;
+      return {
+        players: {
+          ...players,
+          [id]: {
+            ...r,
+            status: "Paused",
+            position: pos,
+            basePosition: pos,
+            startedAt: null,
+          },
+        },
+      };
+    });
+    void playerctlApi.pause(id).finally(() => {
+      window.setTimeout(() => void get().refreshSelected(), LOCAL_TRUST_MS + 50);
+    });
   },
 
   previous: () => {
@@ -520,8 +611,9 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
         state.currentIndex <= 0
           ? state.playlistPaths.length - 1
           : state.currentIndex - 1;
-      void playerctlApi.setSyncplayIndex(nextIndex).then(() => {
-        set({ currentIndex: nextIndex });
+      grantPlaylistIndexTrust(nextIndex);
+      set({ currentIndex: nextIndex, selectedPlayer: "mpv" });
+      void playerctlApi.setSyncplayIndex(nextIndex).finally(() => {
         void get().refreshSelected();
         void get().refreshPlaylist();
       });
@@ -536,8 +628,9 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     if (id === "mpv" || id.startsWith("mpv")) {
       if (state.playlistPaths.length === 0) return;
       const nextIndex = (state.currentIndex + 1) % state.playlistPaths.length;
-      void playerctlApi.setSyncplayIndex(nextIndex).then(() => {
-        set({ currentIndex: nextIndex });
+      grantPlaylistIndexTrust(nextIndex);
+      set({ currentIndex: nextIndex, selectedPlayer: "mpv" });
+      void playerctlApi.setSyncplayIndex(nextIndex).finally(() => {
         void get().refreshSelected();
         void get().refreshPlaylist();
       });
@@ -548,14 +641,58 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
 
   seekRelative: (delta) => {
     const id = get().selectedPlayer;
-    void playerctlApi.seek(id, Math.trunc(delta)).then(() => get().refreshSelected());
+    const cur = getDisplayPosition(get());
+    const dur = get().players[id]?.duration ?? 0;
+    let next = cur + delta;
+    if (dur > 0) next = Math.min(dur, Math.max(0, next));
+    else next = Math.max(0, next);
+    grantLocalTrust();
+    set((s) => {
+      const players = ensureRuntime(s.players, id);
+      const r = players[id]!;
+      return {
+        players: {
+          ...players,
+          [id]: {
+            ...r,
+            position: next,
+            basePosition: next,
+            startedAt: r.status === "Playing" ? Date.now() : null,
+          },
+        },
+      };
+    });
+    void playerctlApi.seek(id, Math.trunc(delta)).finally(() => {
+      window.setTimeout(() => void get().refreshSelected(), LOCAL_TRUST_MS + 50);
+    });
   },
 
   seekAbsolute: (seconds) => {
     const id = get().selectedPlayer;
+    const dur = get().players[id]?.duration ?? 0;
+    let next = Math.max(0, seconds);
+    if (dur > 0) next = Math.min(dur, next);
+    grantLocalTrust();
+    set((s) => {
+      const players = ensureRuntime(s.players, id);
+      const r = players[id]!;
+      return {
+        players: {
+          ...players,
+          [id]: {
+            ...r,
+            position: next,
+            basePosition: next,
+            startedAt: r.status === "Playing" ? Date.now() : null,
+          },
+        },
+      };
+    });
     void playerctlApi
-      .seekAbsolute(id, Math.max(0, Math.floor(seconds)))
-      .then(() => get().refreshSelected());
+      .seekAbsolute(id, Math.max(0, Math.floor(next)))
+      .finally(() => {
+        window.setTimeout(() => void get().refreshSelected(), LOCAL_TRUST_MS + 50);
+      });
   },
 
   setVolume: (value) => {
@@ -605,8 +742,9 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     const state = get();
     if (state.playlistPaths.length === 0) return;
     const nextIndex = clamp(index, 0, state.playlistPaths.length - 1);
+    grantPlaylistIndexTrust(nextIndex);
     set({ currentIndex: nextIndex, selectedPlayer: "mpv" });
-    void playerctlApi.setSyncplayIndex(nextIndex).then(() => {
+    void playerctlApi.setSyncplayIndex(nextIndex).finally(() => {
       void get().refreshSelected();
       void get().refreshPlaylist();
     });
@@ -787,11 +925,32 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
         playerctlApi.syncplayCurrent(),
       ]);
       const paths = Array.isArray(pl.playlist) ? pl.playlist.map(String) : [];
-      let currentIndex = 0;
+      let serverIndex = 0;
       if (cur.current_item) {
         const idx = paths.findIndex((p) => p === cur.current_item);
-        if (idx >= 0) currentIndex = idx;
+        if (idx >= 0) serverIndex = idx;
       }
+
+      const now = Date.now();
+      const trusting =
+        playlistIndexTrusted != null && now < playlistIndexTrustUntil;
+      // Server caught up to our optimistic pick — drop the hold.
+      if (
+        playlistIndexTrusted != null &&
+        serverIndex === playlistIndexTrusted
+      ) {
+        clearPlaylistIndexTrust();
+      } else if (!trusting && playlistIndexTrusted != null) {
+        // Max window expired without confirmation.
+        clearPlaylistIndexTrust();
+      }
+
+      const stillTrusting =
+        playlistIndexTrusted != null && Date.now() < playlistIndexTrustUntil;
+      const currentIndex = stillTrusting
+        ? clamp(playlistIndexTrusted!, 0, Math.max(0, paths.length - 1))
+        : serverIndex;
+
       const prev = get();
       const pathsEqual =
         prev.playlistPaths.length === paths.length &&
@@ -818,7 +977,12 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
   },
 
   refreshSelected: async () => {
-    if (pollInFlight) return;
+    if (pollInFlight) {
+      // Seek/play used to call refresh while a poll was in-flight → silent no-op
+      // and multi-second visual lag until the next interval tick.
+      pendingRefreshSelected = true;
+      return;
+    }
     pollInFlight = true;
     const id = get().selectedPlayer;
     try {
@@ -829,12 +993,14 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
         void get().refreshPlayers();
         return;
       }
-      const position = Number(snap.position) || 0;
+      const serverPosition = Number(snap.position) || 0;
       const duration = Number(snap.length) || 0;
       const volume =
-        typeof snap.volume === "number" ? clamp(snap.volume, 0, 1) : (get().players[id]?.volume ?? 0.7);
-      const thumb =
-        playerctlApi.thumbUrl(snap.thumbnail) ?? undefined;
+        typeof snap.volume === "number"
+          ? clamp(snap.volume, 0, 1)
+          : (get().players[id]?.volume ?? 0.7);
+      const thumb = playerctlApi.thumbUrl(snap.thumbnail) ?? undefined;
+      const trusting = Date.now() < localTrustUntil;
 
       set((s) => {
         const players = ensureRuntime(s.players, id);
@@ -844,8 +1010,21 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
           prev.status === "Playing" && prev.startedAt != null
             ? prev.basePosition + (Date.now() - prev.startedAt) / 1000
             : prev.position;
-        const posDrift = Math.abs(predicted - position);
+
+        // During local-trust window, keep optimistic position & status so the
+        // bar / play button do not snap back to a stale server sample.
+        const statusOut = trusting ? prev.status : status;
+        const position = trusting ? predicted : serverPosition;
+        const basePosition = trusting ? prev.basePosition : serverPosition;
+        const startedAt = trusting
+          ? prev.startedAt
+          : status === "Playing"
+            ? Date.now()
+            : null;
+
+        const posDrift = Math.abs(predicted - serverPosition);
         const same =
+          !trusting &&
           prev.status === status &&
           posDrift < 1.25 &&
           Math.abs(prev.duration - duration) < 0.5 &&
@@ -860,11 +1039,11 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
             ...players,
             [id]: {
               ...prev,
-              status,
+              status: statusOut,
               position,
-              basePosition: position,
-              startedAt: status === "Playing" ? Date.now() : null,
-              duration,
+              basePosition,
+              startedAt,
+              duration: duration || prev.duration,
               volume,
               muted: prev.muted,
               title: snap.title ?? prev.title,
@@ -880,6 +1059,10 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
       if (pollFailures >= 3) set({ backendOnline: false });
     } finally {
       pollInFlight = false;
+      if (pendingRefreshSelected) {
+        pendingRefreshSelected = false;
+        void get().refreshSelected();
+      }
     }
   },
 
