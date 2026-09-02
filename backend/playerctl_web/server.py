@@ -143,21 +143,26 @@ def seek(seconds):
     player = request.args.get('player')
     try:
         seconds = int(seconds)
-        current_position = float(run_playerctl("position", player=player))
-        new_position = max(0, current_position + seconds)
+        current_raw = run_playerctl("position", player=player)
+        if current_raw is None:
+            return jsonify({"error": "Unable to read position"}), 400
+        new_position = max(0, float(current_raw) + seconds)
+        # playerctl prints nothing on a successful position set → empty string, not an error
         result = run_playerctl("position", [str(new_position)], player=player)
-        return jsonify({"result": "Position changed" if result else "Error changing position"})
+        if result is None:
+            return jsonify({"error": "Error changing position"}), 400
+        return jsonify({"result": "Position changed", "position": new_position})
     except ValueError:
         return jsonify({"error": "Invalid seek value"}), 400
 
 @app.route('/api/seek_absolute/<int:position>')
 def seek_absolute(position):
     player = request.args.get('player')
-    try:
-        result = run_playerctl("position", [str(position)], player=player)
-        return jsonify({"result": "Position changed" if result else "Error changing position"})
-    except ValueError:
-        return jsonify({"error": "Unable to seek"}), 400
+    # playerctl position <N> returns no stdout on success; None means the command failed
+    result = run_playerctl("position", [str(max(0, int(position)))], player=player)
+    if result is None:
+        return jsonify({"error": "Error changing position"}), 400
+    return jsonify({"result": "Position changed", "position": int(position)})
 
 @app.route('/thumb/<string:hash_>.webp')
 def get_thumbnail(hash_):
