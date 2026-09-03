@@ -115,9 +115,17 @@ function normalizeStatus(raw: string | null | undefined): PlaybackStatus {
   return "Stopped";
 }
 
+const AUDIO_EXT_RE = /\.(mp3|flac|m4a|aac|ogg|opus|wav)(\?|$)/i;
+/** Soft cap so long-running sessions cannot grow the cache without bound. */
+const PATH_ITEM_CACHE_MAX = 500;
+const pathItemCache = new Map<string, MediaItem>();
+
 function pathToMediaItem(path: string, _index?: number): MediaItem {
+  const cached = pathItemCache.get(path);
+  if (cached) return cached;
+
   const parsed = parseMediaInput(path);
-  const audio = /\.(mp3|flac|m4a|aac|ogg|opus|wav)(\?|$)/i.test(path);
+  const audio = AUDIO_EXT_RE.test(path);
   // URLs: host subtitle from parseMediaInput; never aniparse.
   // Local files: start with regex; aniparse may refine later.
   let title = parsed.title || path;
@@ -125,16 +133,11 @@ function pathToMediaItem(path: string, _index?: number): MediaItem {
   let episodeLabel: string | undefined;
   if (!parsed.isUrl) {
     const local = displayFromRegex(parsed.title || path);
-    // title null → keep basename (parsed.title)
     if (local.title) title = local.title;
     episodeLabel = local.episodeLabel;
-    const parts = [...local.subParts];
-    // URLs already set host subtitle; local regex only adds year
-    if (!parsed.isUrl) {
-      subtitle = joinSubParts(parts) || undefined;
-    }
+    subtitle = joinSubParts(local.subParts) || undefined;
   }
-  return {
+  const item: MediaItem = {
     id: path,
     title,
     artist: subtitle || "",
@@ -145,6 +148,30 @@ function pathToMediaItem(path: string, _index?: number): MediaItem {
     episodeLabel,
     subtitle,
   };
+  if (pathItemCache.size >= PATH_ITEM_CACHE_MAX) {
+    // Map keeps insertion order — drop oldest entry.
+    const oldest = pathItemCache.keys().next().value;
+    if (oldest != null) pathItemCache.delete(oldest);
+  }
+  pathItemCache.set(path, item);
+  return item;
+}
+
+/**
+ * Rebuild playlist rows from Syncplay paths, reusing previous MediaItem
+ * objects (and their aniparse / yt-dlp titles) whenever the path is unchanged.
+ * Only brand-new paths pay for parseMediaInput / regex.
+ */
+function playlistFromPaths(paths: string[], prev: MediaItem[]): MediaItem[] {
+  if (paths.length === 0) return [];
+  const prevBySource = new Map<string, MediaItem>();
+  for (const item of prev) prevBySource.set(item.source, item);
+  const out: MediaItem[] = new Array(paths.length);
+  for (let i = 0; i < paths.length; i++) {
+    const p = paths[i]!;
+    out[i] = prevBySource.get(p) ?? pathToMediaItem(p, i);
+  }
+  return out;
 }
 
 /** Failed resolve attempts — do not retry until process reload. */
@@ -160,28 +187,44 @@ function isPlaceholderTitle(title: string) {
   return /^(YouTube|Vimeo|X|Reddit) video$/i.test(title);
 }
 
-/** Preserve yt-dlp titles across Syncplay playlist polls. */
+/**
+ * Preserve yt-dlp / aniparse titles when a caller still builds rows via
+ * pathToMediaItem (add/update). Prefer playlistFromPaths for full rebuilds.
+ */
 function mergeResolvedTitles(
   next: MediaItem[],
   prev: MediaItem[],
 ): MediaItem[] {
+  if (prev.length === 0) return next;
   const prevBySource = new Map(prev.map((i) => [i.source, i]));
-  return next.map((item) => {
+  let changed = false;
+  const out = next.map((item) => {
     const was = prevBySource.get(item.source);
     if (!was) return item;
     const basename = item.source.split(/[/\\]/).pop() || item.source;
-    let out = { ...item };
-    // Prefer any previously enriched series title over raw filename
-    if (was.title && was.title !== basename) {
-      out.title = was.title;
-    }
-    if (was.episodeLabel) out.episodeLabel = was.episodeLabel;
+    let title = item.title;
+    let episodeLabel = item.episodeLabel;
+    let subtitle = item.subtitle;
+    let artist = item.artist;
+    if (was.title && was.title !== basename) title = was.title;
+    if (was.episodeLabel) episodeLabel = was.episodeLabel;
     if (was.subtitle) {
-      out.subtitle = was.subtitle;
-      out.artist = was.subtitle;
+      subtitle = was.subtitle;
+      artist = was.subtitle;
     }
-    return out;
+    if (
+      title === item.title &&
+      episodeLabel === item.episodeLabel &&
+      subtitle === item.subtitle &&
+      artist === item.artist
+    ) {
+      // Prefer the previous object identity when nothing changed.
+      return was.source === item.source && was.title === title ? was : item;
+    }
+    changed = true;
+    return { ...item, title, episodeLabel, subtitle, artist };
   });
+  return changed ? out : next;
 }
 
 /** Resolve allowlisted http(s) titles once via Flask → yt-dlp -J. */
@@ -234,6 +277,7 @@ async function enrichPlaylistWithAniparse() {
       if (aniparseDone.has(key) || aniparseInFlight.has(key)) continue;
 
       const basename = key.split(/[/\\]/).pop() || key;
+      // Already enriched (series title + episode) — skip network.
       if (item.title && item.title !== basename && item.episodeLabel) {
         aniparseDone.add(key);
         continue;
@@ -245,8 +289,12 @@ async function enrichPlaylistWithAniparse() {
 
     for (const p of pending) aniparseInFlight.add(p.key);
 
+    const allUpdates = new Map<
+      string,
+      { title: string | null; episodeLabel?: string; subtitle?: string }
+    >();
+
     try {
-      // Chunk in case of very large playlists (server also caps at 200)
       const CHUNK = 150;
       for (let i = 0; i < pending.length; i += CHUNK) {
         const chunk = pending.slice(i, i + CHUNK);
@@ -265,47 +313,52 @@ async function enrichPlaylistWithAniparse() {
         }
 
         const results = batch.results ?? {};
-        const updates = new Map<
-          string,
-          { title: string; episodeLabel?: string; subtitle?: string }
-        >();
-
         for (const { key, basename } of chunk) {
           const entry = results[basename];
-          if (!entry) continue;
-          const payload = {
-            available: true as const,
-            parsed: entry.parsed,
-            confidence: entry.confidence,
-          };
-          const disp = displayFromAniparse(payload, basename);
-          if (!disp) continue;
-          // Allow "?" / episode-only parses (no series title)
-          if (!disp.title && !disp.episodeLabel && disp.subParts.length === 0) continue;
+          if (!entry) {
+            // No parse for this name — do not hammer the server every cycle.
+            aniparseDone.add(key);
+            continue;
+          }
+          const disp = displayFromAniparse(
+            {
+              available: true,
+              parsed: entry.parsed,
+              confidence: entry.confidence,
+            },
+            basename,
+          );
           aniparseDone.add(key);
-          updates.set(key, {
-            title: disp.title, // null → keep basename below
+          if (!disp) continue;
+          if (!disp.title && !disp.episodeLabel && disp.subParts.length === 0) {
+            continue;
+          }
+          allUpdates.set(key, {
+            title: disp.title,
             episodeLabel: disp.episodeLabel,
             subtitle: joinSubParts(disp.subParts) || undefined,
           });
         }
+      }
 
-        if (updates.size === 0) continue;
-
-        usePlayerStore.setState((s) => ({
-          playlist: s.playlist.map((row) => {
-            const u = updates.get(row.source);
+      // Single store write for the whole enrichment pass.
+      if (allUpdates.size > 0) {
+        usePlayerStore.setState((s) => {
+          let any = false;
+          const playlist = s.playlist.map((row) => {
+            const u = allUpdates.get(row.source);
             if (!u) return row;
+            any = true;
             return {
               ...row,
-              // null title = keep basename; "?" = honest unknown series
               title: u.title != null ? u.title : row.title,
               episodeLabel: u.episodeLabel ?? row.episodeLabel,
               subtitle: u.subtitle,
               artist: u.subtitle || row.artist || "",
             };
-          }),
-        }));
+          });
+          return any ? { playlist } : s;
+        });
       }
     } finally {
       for (const p of pending) aniparseInFlight.delete(p.key);
@@ -327,29 +380,49 @@ async function resolvePlaylistTitles() {
       if (failedTitleKeys.has(key) || inFlightTitleKeys.has(key)) return false;
       return isPlaceholderTitle(item.title);
     });
+    if (pending.length === 0) return;
 
-    for (const item of pending) {
-      const key = titleResolveKey(item.source);
-      inFlightTitleKeys.add(key);
-      try {
-        const res = await playerctlApi.resolveTitle(item.source);
-        if (res.title) {
-          usePlayerStore.setState((s) => ({
-            playlist: s.playlist.map((row) =>
-              titleResolveKey(row.source) === key
-                ? { ...row, title: res.title! }
-                : row,
-            ),
-          }));
-        } else {
+    for (const item of pending) inFlightTitleKeys.add(titleResolveKey(item.source));
+
+    // Parallel resolve (yt-dlp is server-side; a small pool is enough).
+    const CONCURRENCY = 4;
+    const titles = new Map<string, string>();
+    let cursor = 0;
+
+    async function worker() {
+      while (cursor < pending.length) {
+        const item = pending[cursor++]!;
+        const key = titleResolveKey(item.source);
+        try {
+          const res = await playerctlApi.resolveTitle(item.source);
+          if (res.title) titles.set(key, res.title);
+          else failedTitleKeys.add(key);
+        } catch {
           failedTitleKeys.add(key);
+        } finally {
+          inFlightTitleKeys.delete(key);
         }
-      } catch {
-        failedTitleKeys.add(key);
-      } finally {
-        inFlightTitleKeys.delete(key);
       }
     }
+
+    const pool = Array.from(
+      { length: Math.min(CONCURRENCY, pending.length) },
+      () => worker(),
+    );
+    await Promise.all(pool);
+
+    if (titles.size === 0) return;
+
+    usePlayerStore.setState((s) => {
+      let any = false;
+      const playlist = s.playlist.map((row) => {
+        const t = titles.get(titleResolveKey(row.source));
+        if (!t) return row;
+        any = true;
+        return { ...row, title: t };
+      });
+      return any ? { playlist } : s;
+    });
   })().finally(() => {
     titleResolveInFlight = null;
   });
@@ -414,21 +487,28 @@ type PersistedSettings = {
   selectedPlayer?: string;
 };
 
+let settingsCache: PersistedSettings | null = null;
+
 function loadPersistedSettings(): PersistedSettings {
-  if (typeof window === "undefined") return {};
+  if (settingsCache) return settingsCache;
+  if (typeof window === "undefined") {
+    settingsCache = {};
+    return settingsCache;
+  }
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
-    if (!raw) return {};
-    return JSON.parse(raw) as PersistedSettings;
+    settingsCache = raw ? (JSON.parse(raw) as PersistedSettings) : {};
   } catch {
-    return {};
+    settingsCache = {};
   }
+  return settingsCache;
 }
 
 function persistSettings(patch: PersistedSettings) {
   if (typeof window === "undefined") return;
   try {
     const next = { ...loadPersistedSettings(), ...patch };
+    settingsCache = next;
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(next));
   } catch {
     /* private mode / quota */
@@ -1096,14 +1176,17 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
       const pathsEqual =
         prev.playlistPaths.length === paths.length &&
         prev.playlistPaths.every((p, i) => p === paths[i]);
-      if (pathsEqual && prev.currentIndex === currentIndex) {
-        if (!prev.backendOnline) set({ backendOnline: true });
+
+      if (pathsEqual) {
+        // Index-only or no-op polls must not rebuild MediaItems.
+        if (prev.currentIndex !== currentIndex) {
+          set({ currentIndex, backendOnline: true });
+        } else if (!prev.backendOnline) {
+          set({ backendOnline: true });
+        }
         pollFailures = 0;
       } else {
-        const playlist = mergeResolvedTitles(
-          paths.map((p, i) => pathToMediaItem(p, i)),
-          prev.playlist,
-        );
+        const playlist = playlistFromPaths(paths, prev.playlist);
         set({ playlistPaths: paths, playlist, currentIndex, backendOnline: true });
         void resolvePlaylistTitles();
         void enrichPlaylistWithAniparse();
@@ -1155,31 +1238,54 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
         // During local-trust window, keep optimistic position & status so the
         // bar / play button do not snap back to a stale server sample.
         const statusOut = trusting ? prev.status : status;
-        const position = trusting ? predicted : serverPosition;
-        const basePosition = trusting ? prev.basePosition : serverPosition;
-        // Always keep a clock origin while Playing — otherwise getDisplayPosition
-        // freezes on the last absolute sample (startedAt null).
+        const posDrift = Math.abs(predicted - serverPosition);
+
+        // Metadata-only changes must not reset the playback clock (that was
+        // invalidating seek-bar deps and causing visible jumps every poll).
+        const playbackSteady =
+          prev.status === statusOut &&
+          (statusOut !== "Playing" ||
+            (prev.startedAt != null && (trusting || posDrift < 1.25)));
+
+        let position: number;
+        let basePosition: number;
         let startedAt: number | null;
-        if (statusOut === "Playing") {
-          if (trusting) {
-            startedAt =
-              prev.startedAt ??
-              Date.now() - Math.max(0, predicted - (prev.basePosition || 0)) * 1000;
-          } else {
-            startedAt = Date.now();
-          }
+        if (trusting) {
+          position = predicted;
+          basePosition = prev.basePosition;
+          startedAt =
+            statusOut === "Playing"
+              ? (prev.startedAt ??
+                Date.now() -
+                  Math.max(0, predicted - (prev.basePosition || 0)) * 1000)
+              : null;
+        } else if (playbackSteady && statusOut === "Playing" && prev.startedAt != null) {
+          position = predicted;
+          basePosition = prev.basePosition;
+          startedAt = prev.startedAt;
+        } else if (statusOut === "Playing") {
+          position = serverPosition;
+          basePosition = serverPosition;
+          startedAt = Date.now();
         } else {
+          position = serverPosition;
+          basePosition = serverPosition;
           startedAt = null;
         }
 
-        const posDrift = Math.abs(predicted - serverPosition);
+        const nextTitle = snap.title ?? prev.title;
+        const nextArtist = snap.artist ?? prev.artist;
+        const nextDuration = duration || prev.duration;
         const same =
-          !trusting &&
-          prev.status === status &&
+          prev.status === statusOut &&
           posDrift < 1.25 &&
-          Math.abs(prev.duration - duration) < 0.5 &&
+          Math.abs(prev.duration - nextDuration) < 0.5 &&
           Math.abs(prev.volume - volume) < 0.01 &&
-          prev.thumbnail === nextThumb;
+          prev.thumbnail === nextThumb &&
+          prev.title === nextTitle &&
+          prev.artist === nextArtist &&
+          prev.startedAt === startedAt &&
+          prev.basePosition === basePosition;
         if (same) {
           return s.backendOnline ? s : { ...s, backendOnline: true };
         }
@@ -1193,11 +1299,11 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
               position,
               basePosition,
               startedAt,
-              duration: duration || prev.duration,
+              duration: nextDuration,
               volume,
               muted: prev.muted,
-              title: snap.title ?? prev.title,
-              artist: snap.artist ?? prev.artist,
+              title: nextTitle,
+              artist: nextArtist,
               thumbnail: nextThumb,
             },
           },
