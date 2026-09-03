@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
 import type { MediaItem } from "@/lib/player/types";
+import { useMemo } from "react";
 
 function posterIndex(title: string) {
   let hash = 2166136261;
@@ -11,6 +12,7 @@ function posterIndex(title: string) {
   return Math.abs(hash) % 8;
 }
 
+
 function PlaceholderArt({
   item,
   className,
@@ -18,9 +20,15 @@ function PlaceholderArt({
   item: MediaItem;
   className?: string;
 }) {
-  const idx = posterIndex(item.title || "?");
+  const { idx, initial } = useMemo(() => {
+    const title = item.title || "?";
+    return {
+      idx: posterIndex(title),
+      initial: title.replace(/^the\s+/i, "").charAt(0) || "?",
+    };
+  }, [item.title]);
+
   const isAudio = item.kind === "audio";
-  const initial = (item.title || "?").replace(/^the\s+/i, "").charAt(0) || "?";
 
   return (
     <div

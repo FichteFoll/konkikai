@@ -20,6 +20,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { playerctlApi, type MediaListEntry } from "@/lib/player/api";
 import { cn } from "@/lib/utils";
+import { useMemo } from "react"; // Add this import
+
 
 
 export function AddSheet({
@@ -156,6 +158,65 @@ export function AddSheet({
     submit(entry.name);
   };
 
+  // Extract the heavy list rendering into a memoized block
+  const mediaList = useMemo(() => {
+    if (!browseAvailable) {
+      return (
+        <p className="px-2 py-6 text-center text-xs text-muted-foreground">
+          Media browser needs the backend routes from{" "}
+          <code className="font-mono">media_browser.py</code> (see project docs). You can
+          still type or paste paths above.
+        </p>
+      );
+    }
+    if (browseLoading) {
+      return (
+        <div className="flex items-center justify-center gap-2 py-10 text-sm text-muted-foreground">
+          <Loader2 className="size-4 animate-spin" />
+          Loading…
+        </div>
+      );
+    }
+    if (browseError) {
+      return <p className="px-2 py-6 text-center text-xs text-muted-foreground">{browseError}</p>;
+    }
+    if (entries.length === 0) {
+      return <p className="px-2 py-6 text-center text-xs text-muted-foreground">Empty folder</p>;
+    }
+
+    return (
+      <ul className="flex flex-col gap-0.5">
+        {entries.map((entry) => (
+          <li key={entry.name}>
+            {entry.type === "dir" ? (
+              <button
+                type="button"
+                onClick={() => openDir(entry.name)}
+                className="flex w-full items-center gap-3 rounded-xl px-2 py-2.5 text-left hover:bg-secondary"
+              >
+                <Folder className="size-4 shrink-0 text-muted-foreground" />
+                <span className="min-w-0 flex-1 truncate text-sm">{entry.name}</span>
+                <FolderOpen className="size-3.5 shrink-0 text-muted-foreground opacity-50" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => pickEntry(entry)}
+                className="flex w-full items-center gap-3 rounded-xl px-2 py-2.5 text-left hover:bg-secondary"
+              >
+                <Film className="size-4 shrink-0 text-muted-foreground" />
+                <span className="min-w-0 flex-1 truncate font-mono text-sm">
+                  {entry.name}
+                </span>
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+    );
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [browseAvailable, browseLoading, browseError, entries]);
+
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="bottom" className="flex max-h-[90dvh] flex-col overflow-hidden p-0">
@@ -257,51 +318,7 @@ export function AddSheet({
           </div>
 
           <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-4">
-            {!browseAvailable ? (
-              <p className="px-2 py-6 text-center text-xs text-muted-foreground">
-                Media browser needs the backend routes from{" "}
-                <code className="font-mono">media_browser.py</code> (see project docs). You can
-                still type or paste paths above.
-              </p>
-            ) : browseLoading ? (
-              <div className="flex items-center justify-center gap-2 py-10 text-sm text-muted-foreground">
-                <Loader2 className="size-4 animate-spin" />
-                Loading…
-              </div>
-            ) : browseError ? (
-              <p className="px-2 py-6 text-center text-xs text-muted-foreground">{browseError}</p>
-            ) : entries.length === 0 ? (
-              <p className="px-2 py-6 text-center text-xs text-muted-foreground">Empty folder</p>
-            ) : (
-              <ul className="flex flex-col gap-0.5">
-                {entries.map((entry) => (
-                  <li key={entry.name}>
-                    {entry.type === "dir" ? (
-                      <button
-                        type="button"
-                        onClick={() => openDir(entry.name)}
-                        className="flex w-full items-center gap-3 rounded-xl px-2 py-2.5 text-left hover:bg-secondary"
-                      >
-                        <Folder className="size-4 shrink-0 text-muted-foreground" />
-                        <span className="min-w-0 flex-1 truncate text-sm">{entry.name}</span>
-                        <FolderOpen className="size-3.5 shrink-0 text-muted-foreground opacity-50" />
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => pickEntry(entry)}
-                        className="flex w-full items-center gap-3 rounded-xl px-2 py-2.5 text-left hover:bg-secondary"
-                      >
-                        <Film className="size-4 shrink-0 text-muted-foreground" />
-                        <span className="min-w-0 flex-1 truncate font-mono text-sm">
-                          {entry.name}
-                        </span>
-                      </button>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            )}
+            {mediaList}
           </div>
         </div>
       </SheetContent>

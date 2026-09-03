@@ -42,7 +42,7 @@ function AniListIcon({ className }: { className?: string }) {
 
 
 /** Mount Radix menu only while open. */
-function RowMenu({
+const RowMenu = memo(function RowMenu({
   title,
   anilistQuery,
   onEdit,
@@ -125,7 +125,7 @@ function RowMenu({
       ) : null}
     </DropdownMenu>
   );
-}
+});
 
 const PlaylistRow = memo(function PlaylistRow({
   item,
@@ -163,12 +163,15 @@ const PlaylistRow = memo(function PlaylistRow({
   const startRef = useRef<{ x: number; y: number; active: boolean } | null>(null);
   const axisRef = useRef<"h" | "v" | null>(null);
 
-  const resetSwipe = () => {
+  const resetSwipe = useCallback(() => {
     setOffsetX(0);
     setSwiping(false);
     startRef.current = null;
     axisRef.current = null;
-  };
+  }, []);
+
+  const handleEdit = useCallback(() => onEdit(item), [onEdit, item]);
+  const handleRemove = useCallback(() => onRemove(item.id), [onRemove, item.id]);
 
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (selecting) return;
@@ -376,8 +379,8 @@ const PlaylistRow = memo(function PlaylistRow({
                   ? (item.subtitle || item.source.split(/[/\\]/).pop() || item.title)
                   : item.title
               }
-              onEdit={() => onEdit(item)}
-              onRemove={() => onRemove(item.id)}
+              onEdit={handleEdit}
+              onRemove={handleRemove}
               onResetSwipe={resetSwipe}
             />
           ) : null}
@@ -493,7 +496,6 @@ export const Playlist = memo(function Playlist({
 }) {
   const [editing, setEditing] = useState<MediaItem | null>(null);
   const [dragFrom, setDragFrom] = useState<number | null>(null);
-  const [insertIndex, setInsertIndex] = useState<number | null>(null);
   const [selecting, setSelecting] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
 
@@ -681,7 +683,6 @@ export const Playlist = memo(function Playlist({
     insertRef.current = null;
     multiDragRef.current = false;
     setDragFrom(null);
-    setInsertIndex(null);
     clearRowShifts();
     if (overlayRef.current) overlayRef.current.style.display = "none";
 
@@ -836,13 +837,11 @@ export const Playlist = memo(function Playlist({
         cacheUnselectedMids(selected);
         const among = insertAmongUnselectedFromY(clientY);
         insertRef.current = among;
-        setInsertIndex(among);
         applyMultiRowShifts(selected, among);
       } else {
         multiBlockHeightRef.current = 0;
         insertRef.current = index;
         setDragFrom(index);
-        setInsertIndex(index);
         cacheRowMetrics();
         applyRowShifts(index, index);
       }
@@ -988,14 +987,12 @@ export const Playlist = memo(function Playlist({
           const next = insertAmongUnselectedFromY(e.clientY);
           if (next !== insertRef.current) {
             insertRef.current = next;
-            setInsertIndex(next);
             applyMultiRowShifts(selectedIdsRef.current, next);
           }
         } else {
           const next = insertIndexFromY(e.clientY);
           if (next !== insertRef.current) {
             insertRef.current = next;
-            setInsertIndex(next);
             const from = dragFromRef.current;
             if (from != null) applyRowShifts(from, next);
           }
