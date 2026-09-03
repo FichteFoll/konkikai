@@ -398,9 +398,13 @@ const PlaylistRow = memo(function PlaylistRow({
             <RowMenu
               title={item.title}
               anilistQuery={
-                item.title === "?"
-                  ? (item.subtitle || item.source.split(/[/\\]/).pop() || item.title)
+                (item.title === "?"
+                  ? item.subtitle || item.source.split(/[/\\]/).pop() || item.title
                   : item.title
+                )
+                  // S1 is noise for AniList; S2+ is kept so season entries can match.
+                  .replace(/\s+S0*1\s*$/i, "")
+                  .trim()
               }
               onEdit={handleEdit}
               onRemove={handleRemove}
