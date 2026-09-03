@@ -2,27 +2,29 @@ import { useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { formatTime } from "@/lib/player/format";
 import { getDisplayPosition, usePlayerStore } from "@/lib/player/store";
+import { useClock } from "@/lib/player/use-clock";
 
-/** Min gap between live seeks while dragging. ~33ms ≈ 30 Hz — fine on LAN/mpv. */
+/** Min gap between live seeks while dragging. ~40ms — fine on LAN/mpv. */
 const LIVE_SEEK_MS = 40;
 
 export function SeekBar({
-  duration,
-  status,
   showRemaining,
   onSeek,
   onToggleRemaining,
 }: {
-  duration: number;
-  status: string;
   showRemaining: boolean;
   onSeek: (seconds: number) => void;
   onToggleRemaining: () => void;
 }) {
+  const status = usePlayerStore(
+    (s) => s.players[s.selectedPlayer]?.status ?? "Stopped",
+  );
+  const duration = usePlayerStore(
+    (s) => s.players[s.selectedPlayer]?.duration ?? 0,
+  );
   const base = usePlayerStore((s) => s.players[s.selectedPlayer]?.basePosition);
   const startedAt = usePlayerStore((s) => s.players[s.selectedPlayer]?.startedAt);
 
-  const [pos, setPos] = useState(() => getDisplayPosition(usePlayerStore.getState()));
   const [scrub, setScrub] = useState<number | null>(null);
   const scrubbing = scrub !== null;
 
@@ -31,16 +33,19 @@ export function SeekBar({
   const lastSent = useRef<number | null>(null);
   const holdUntil = useRef(0);
 
+  // 4 Hz is enough for mm:ss + range; avoids a 10 Hz React setState loop.
+  const now = useClock(status === "Playing" && !scrubbing, 250);
+  const playingPos = getDisplayPosition(usePlayerStore.getState(), now);
+  const [heldPos, setHeldPos] = useState<number | null>(null);
+
   useEffect(() => {
-    if (scrubbing || Date.now() < holdUntil.current) return;
-    setPos(getDisplayPosition(usePlayerStore.getState()));
-    if (status !== "Playing") return;
-    const id = window.setInterval(() => {
-      if (Date.now() < holdUntil.current) return;
-      setPos(getDisplayPosition(usePlayerStore.getState()));
-    }, 100);
-    return () => window.clearInterval(id);
-  }, [status, scrubbing, base, startedAt]);
+    // After scrub release, pin the thumb briefly so a stale poll cannot yank it.
+    if (Date.now() < holdUntil.current && heldPos != null) return;
+    if (heldPos != null) setHeldPos(null);
+  }, [now, base, startedAt, status, heldPos]);
+
+  const pos =
+    heldPos != null && Date.now() < holdUntil.current ? heldPos : playingPos;
 
   const dur = duration > 0 ? duration : 0;
   const display = scrubbing ? scrub! : pos;
@@ -48,7 +53,6 @@ export function SeekBar({
 
   const sendSeek = (seconds: number) => {
     const floored = Math.max(0, Math.floor(seconds));
-    // Skip duplicate absolute seeks (same integer second already in flight / applied)
     if (lastSent.current === floored) return;
     lastSent.current = floored;
     onSeek(seconds);
@@ -66,12 +70,10 @@ export function SeekBar({
       seekTimer.current = null;
     }
     const clamped = dur > 0 ? Math.min(dur, Math.max(0, seconds)) : Math.max(0, seconds);
-    setPos(clamped);
+    setHeldPos(clamped);
     setScrub(null);
     holdUntil.current = Date.now() + 1000;
-    // Only seek on release if this position was never sent while dragging
     sendSeek(clamped);
-    // Allow the next interaction to re-send the same second if needed
     window.setTimeout(() => {
       lastSent.current = null;
     }, 1000);

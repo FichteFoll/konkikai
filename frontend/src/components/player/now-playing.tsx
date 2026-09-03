@@ -55,7 +55,6 @@ export function NowPlaying({
         </p>
       </div>
       <SeekBar
-        duration={track?.duration ?? 0}
         onSeek={onSeek}
         showRemaining={showRemaining}
         onToggleRemaining={onToggleRemaining}

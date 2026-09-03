@@ -1157,11 +1157,20 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
         const statusOut = trusting ? prev.status : status;
         const position = trusting ? predicted : serverPosition;
         const basePosition = trusting ? prev.basePosition : serverPosition;
-        const startedAt = trusting
-          ? prev.startedAt
-          : status === "Playing"
-            ? Date.now()
-            : null;
+        // Always keep a clock origin while Playing — otherwise getDisplayPosition
+        // freezes on the last absolute sample (startedAt null).
+        let startedAt: number | null;
+        if (statusOut === "Playing") {
+          if (trusting) {
+            startedAt =
+              prev.startedAt ??
+              Date.now() - Math.max(0, predicted - (prev.basePosition || 0)) * 1000;
+          } else {
+            startedAt = Date.now();
+          }
+        } else {
+          startedAt = null;
+        }
 
         const posDrift = Math.abs(predicted - serverPosition);
         const same =

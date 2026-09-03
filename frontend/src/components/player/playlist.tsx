@@ -892,6 +892,7 @@ export const Playlist = memo(function Playlist({
       const startY = event.clientY;
       let dragging = false;
       let moved = false;
+      let finished = false;
       longPressFiredRef.current = false;
       const item = items[index];
       const inSelectMode = selecting;
@@ -906,14 +907,47 @@ export const Playlist = memo(function Playlist({
         }, GRIP_LONG_PRESS_MS);
       }
 
+      // Prefer capture, but never rely on the grip remaining in the DOM —
+      // multi-drag sets display:none on selected rows, which makes Firefox
+      // drop capture without always delivering pointerup to the target.
       try {
         target.setPointerCapture(pointerId);
       } catch {
         /* ignore */
       }
 
+      const cleanup = () => {
+        document.removeEventListener("pointermove", onMove);
+        document.removeEventListener("pointerup", onUp);
+        document.removeEventListener("pointercancel", onUp);
+        target.removeEventListener("lostpointercapture", onLostCapture);
+        try {
+          if (target.hasPointerCapture?.(pointerId)) {
+            target.releasePointerCapture(pointerId);
+          }
+        } catch {
+          /* ignore */
+        }
+      };
+
+      const finish = () => {
+        if (finished) return;
+        finished = true;
+        clearLongPress();
+        cleanup();
+        if (dragging) {
+          endDrag();
+          return;
+        }
+        // Multi-select only: zero-movement grip click toggles that row.
+        if (inSelectMode && !moved && !longPressFiredRef.current && item) {
+          toggleSelect(item.id);
+        }
+      };
+
       const onMove = (e: PointerEvent) => {
-        if (longPressFiredRef.current) return;
+        if (e.pointerId !== pointerId) return;
+        if (longPressFiredRef.current && !dragging) return;
         const dx = e.clientX - startX;
         const dy = e.clientY - startY;
         if (Math.abs(dx) > GRIP_MOVE_PX || Math.abs(dy) > GRIP_MOVE_PX) {
@@ -968,30 +1002,23 @@ export const Playlist = memo(function Playlist({
         }
       };
 
-      const onUp = () => {
-        clearLongPress();
-        try {
-          target.releasePointerCapture(pointerId);
-        } catch {
-          /* ignore */
-        }
-        target.removeEventListener("pointermove", onMove);
-        target.removeEventListener("pointerup", onUp);
-        target.removeEventListener("pointercancel", onUp);
-        if (dragging) {
-          endDrag();
-          return;
-        }
-        // Multi-select only: zero-movement grip click toggles that row.
-        // Non-select mode is unchanged (short click on grip does nothing).
-        if (inSelectMode && !moved && !longPressFiredRef.current && item) {
-          toggleSelect(item.id);
-        }
+      const onUp = (e: PointerEvent) => {
+        if (e.pointerId !== pointerId) return;
+        finish();
       };
 
-      target.addEventListener("pointermove", onMove);
-      target.addEventListener("pointerup", onUp);
-      target.addEventListener("pointercancel", onUp);
+      const onLostCapture = (e: PointerEvent) => {
+        if (e.pointerId !== pointerId) return;
+        // Firefox: display:none on the capturing grip drops capture mid-drag.
+        // Document listeners still receive move/up; only finish if the pointer
+        // is already up (buttons === 0). Otherwise keep going via document.
+        if (e.buttons === 0) finish();
+      };
+
+      document.addEventListener("pointermove", onMove);
+      document.addEventListener("pointerup", onUp);
+      document.addEventListener("pointercancel", onUp);
+      target.addEventListener("lostpointercapture", onLostCapture);
     },
     [items, selecting, enterSelect, beginDrag, endDrag, toggleSelect],
   );

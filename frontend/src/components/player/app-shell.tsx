@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { ListPlus, Plus, Settings, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { NowPlaying } from "@/components/player/now-playing";
@@ -301,10 +301,10 @@ export function AppShell() {
           onRemoveMany={removeMany}
           onReorderMany={reorderMany}
           selectionClearEpoch={selectionClearEpoch}
-          onSelectionChange={({ selecting, selectedIds }) => {
+          onSelectionChange={useCallback(({ selecting, selectedIds }) => {
             setPlaylistSelecting(selecting);
             setPlaylistSelectedIds(selectedIds);
-          }}
+          }, [])}
           onUpdateItem={(id, next) => {
             updatePlaylistItem(id, next);
             toast("Updated");
