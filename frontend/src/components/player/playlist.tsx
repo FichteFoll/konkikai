@@ -142,6 +142,12 @@ const PlaylistRow = memo(function PlaylistRow({
   onMoveToEnd,
   onGripPointerDown,
   onToggleSelect,
+  onSwipePlayNext,
+  onSwipeMoveToEnd,
+  /** When set, this row follows a shared multi-select swipe offset. */
+  sharedSwipeOffset,
+  sharedSwiping,
+  onSharedSwipeOffset,
 }: {
   item: MediaItem;
   index: number;
@@ -157,24 +163,34 @@ const PlaylistRow = memo(function PlaylistRow({
   onMoveToEnd: (id: string) => void;
   onGripPointerDown: (index: number, event: ReactPointerEvent<HTMLButtonElement>) => void;
   onToggleSelect: (id: string) => void;
+  /** Swipe actions — in multi-select these operate on the whole selection. */
+  onSwipePlayNext: () => void;
+  onSwipeMoveToEnd: () => void;
+  sharedSwipeOffset?: number;
+  sharedSwiping?: boolean;
+  onSharedSwipeOffset?: (offset: number, swiping: boolean) => void;
 }) {
   const [offsetX, setOffsetX] = useState(0);
   const [swiping, setSwiping] = useState(false);
   const startRef = useRef<{ x: number; y: number; active: boolean } | null>(null);
   const axisRef = useRef<"h" | "v" | null>(null);
+  const lastOffsetRef = useRef(0);
+  /** Multi-select swipe on a selected row drives every selected row. */
+  const bulkSwipe = selecting && selected && onSharedSwipeOffset != null;
 
   const resetSwipe = useCallback(() => {
     setOffsetX(0);
     setSwiping(false);
     startRef.current = null;
     axisRef.current = null;
-  }, []);
+    lastOffsetRef.current = 0;
+    if (bulkSwipe) onSharedSwipeOffset?.(0, false);
+  }, [bulkSwipe, onSharedSwipeOffset]);
 
   const handleEdit = useCallback(() => onEdit(item), [onEdit, item]);
   const handleRemove = useCallback(() => onRemove(item.id), [onRemove, item.id]);
 
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (selecting) return;
     if (event.button !== 0) return;
     const target = event.target as HTMLElement;
     if (
@@ -190,7 +206,6 @@ const PlaylistRow = memo(function PlaylistRow({
   };
 
   const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (selecting) return;
     const start = startRef.current;
     if (!start?.active) return;
     const dx = event.clientX - start.x;
@@ -213,14 +228,15 @@ const PlaylistRow = memo(function PlaylistRow({
 
     if (axisRef.current !== "h") return;
     event.preventDefault();
-    setOffsetX(Math.max(-140, Math.min(140, dx)));
+    const next = Math.max(-140, Math.min(140, dx));
+    lastOffsetRef.current = next;
+    // Local update = this row's sheet + reveals move immediately.
+    // Shared update = other selected rows follow on the next commit.
+    setOffsetX(next);
+    if (bulkSwipe) onSharedSwipeOffset!(next, true);
   };
 
   const onPointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (selecting) {
-      resetSwipe();
-      return;
-    }
     const start = startRef.current;
     if (!start?.active) {
       resetSwipe();
@@ -236,11 +252,12 @@ const PlaylistRow = memo(function PlaylistRow({
     );
 
     if (!fromChrome && axisRef.current === "h") {
-      if (offsetX <= -SWIPE_THRESHOLD) {
-        onPlayNext(item.id);
+      const finalOffset = lastOffsetRef.current;
+      if (finalOffset <= -SWIPE_THRESHOLD) {
+        onSwipePlayNext();
         if (typeof navigator !== "undefined" && "vibrate" in navigator) navigator.vibrate(12);
-      } else if (offsetX >= SWIPE_THRESHOLD) {
-        onMoveToEnd(item.id);
+      } else if (finalOffset >= SWIPE_THRESHOLD) {
+        onSwipeMoveToEnd();
         if (typeof navigator !== "undefined" && "vibrate" in navigator) navigator.vibrate(12);
       }
     } else if (
@@ -249,7 +266,8 @@ const PlaylistRow = memo(function PlaylistRow({
       Math.abs(event.clientX - start.x) < 6 &&
       Math.abs(event.clientY - start.y) < 6
     ) {
-      onPlay(index);
+      if (selecting) onToggleSelect(item.id);
+      else onPlay(index);
     }
 
     try {
@@ -262,13 +280,18 @@ const PlaylistRow = memo(function PlaylistRow({
     resetSwipe();
   };
 
+  // Active swiper: local offsetX (immediate). Other selected rows: shared offset.
+  const displayOffset =
+    selecting && selected && !swiping ? (sharedSwipeOffset ?? 0) : offsetX;
+  const displaySwiping = swiping || !!(selecting && selected && sharedSwiping);
+
   const sheetStyle: CSSProperties = {
-    transform: !selecting && offsetX ? `translate3d(${offsetX}px, 0, 0)` : undefined,
-    transition: swiping ? undefined : "transform 160ms ease",
+    transform: displayOffset ? `translate3d(${displayOffset}px, 0, 0)` : undefined,
+    transition: displaySwiping ? undefined : "transform 160ms ease",
   };
 
-  const showPlayNext = !selecting && offsetX < -24;
-  const showMoveEnd = !selecting && offsetX > 24;
+  const showPlayNext = displayOffset < -24;
+  const showMoveEnd = displayOffset > 24;
   const meta = item.subtitle || item.artist || item.year || "";
   const dur = item.duration > 0 ? formatTime(item.duration) : "";
   const sub = [meta, dur].filter(Boolean).join(" · ");
@@ -277,23 +300,31 @@ const PlaylistRow = memo(function PlaylistRow({
     <li
       data-playlist-index={index}
       className={cn(
-        "group relative overflow-hidden rounded-xl",
+        "group relative overflow-hidden rounded-xl bg-background",
         dimmed && "opacity-40",
         selecting && selected && "ring-1 ring-inset ring-playing/50",
       )}
     >
       <div
-        className="pointer-events-none absolute inset-y-0 left-0 flex w-16 flex-col items-center justify-center gap-0.5 bg-secondary/80 text-muted-foreground"
+        className="pointer-events-none absolute inset-y-0 left-0 z-0 flex w-16 flex-col items-center justify-center gap-0.5 bg-muted text-muted-foreground"
         aria-hidden
-        style={{ opacity: showMoveEnd ? Math.min(1, offsetX / SWIPE_THRESHOLD) : 0 }}
+        style={{
+          opacity: showMoveEnd
+            ? Math.min(1, Math.abs(displayOffset) / SWIPE_THRESHOLD)
+            : 0,
+        }}
       >
         <ListEnd className="size-4" />
         <span className="text-[9px] font-semibold tracking-wide uppercase">Last</span>
       </div>
       <div
-        className="pointer-events-none absolute inset-y-0 right-0 flex w-16 flex-col items-center justify-center gap-0.5 bg-playing/15 text-playing"
+        className="pointer-events-none absolute inset-y-0 right-0 z-0 flex w-16 flex-col items-center justify-center gap-0.5 bg-playing/40 text-playing"
         aria-hidden
-        style={{ opacity: showPlayNext ? Math.min(1, -offsetX / SWIPE_THRESHOLD) : 0 }}
+        style={{
+          opacity: showPlayNext
+            ? Math.min(1, Math.abs(displayOffset) / SWIPE_THRESHOLD)
+            : 0,
+        }}
       >
         <ListPlus className="size-4" />
         <span className="text-[9px] font-semibold tracking-wide uppercase">Next</span>
@@ -333,14 +364,6 @@ const PlaylistRow = memo(function PlaylistRow({
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
           onPointerCancel={resetSwipe}
-          onClick={
-            selecting
-              ? (e) => {
-                  e.stopPropagation();
-                  onToggleSelect(item.id);
-                }
-              : undefined
-          }
         >
           <div className="min-w-0 flex-1 py-1.5 text-left">
             <div className="flex min-w-0 items-baseline gap-1.5 overflow-hidden">
@@ -472,6 +495,7 @@ export const Playlist = memo(function Playlist({
   onPlayNext,
   onMoveToEnd,
   onPlayNextMany,
+  onMoveToEndMany,
   onRemoveMany,
   onReorderMany,
   onUpdateItem,
@@ -487,6 +511,7 @@ export const Playlist = memo(function Playlist({
   onPlayNext: (id: string) => void;
   onMoveToEnd: (id: string) => void;
   onPlayNextMany: (ids: string[]) => void;
+  onMoveToEndMany: (ids: string[]) => void;
   onRemoveMany: (ids: string[]) => void;
   onReorderMany: (ids: string[], to: number) => void;
   onUpdateItem: (id: string, nextRaw: string) => void;
@@ -498,6 +523,13 @@ export const Playlist = memo(function Playlist({
   const [dragFrom, setDragFrom] = useState<number | null>(null);
   const [selecting, setSelecting] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  /** Shared horizontal swipe offset for all selected rows while multi-selecting. */
+  const [bulkSwipeOffset, setBulkSwipeOffset] = useState(0);
+  const [bulkSwiping, setBulkSwiping] = useState(false);
+  const onSharedSwipeOffset = useCallback((offset: number, swiping: boolean) => {
+    setBulkSwipeOffset(offset);
+    setBulkSwiping(swiping);
+  }, []);
 
   const listRef = useRef<HTMLUListElement>(null);
   const overlayRef = useRef<HTMLDivElement>(null);
@@ -566,20 +598,32 @@ export const Playlist = memo(function Playlist({
     });
   }, [items, selecting]);
 
-  // Click outside the playlist exits multi-select
+  // Click outside the playlist exits multi-select.
+  // Important: only clear on a tap (pointerup with almost no movement).
+  // pointerdown-based clearing was wiping selection on touch-scroll gestures
+  // (finger starts on chrome / moves off the <ul> while scrolling).
   useEffect(() => {
     if (!selecting) return;
-    const onPointerDown = (e: PointerEvent) => {
-      const root = listRef.current;
-      if (!root) return;
-      const t = e.target as Node | null;
-      if (t && root.contains(t)) return;
-      // Header action buttons (Delete / Next) live outside the <ul>
-      if (t instanceof Element && t.closest("[data-playlist-selection-actions]")) return;
+    let x = 0;
+    let y = 0;
+    const onDown = (e: PointerEvent) => {
+      x = e.clientX;
+      y = e.clientY;
+    };
+    const onUp = (e: PointerEvent) => {
+      if (Math.abs(e.clientX - x) > 10 || Math.abs(e.clientY - y) > 10) return;
+      const t = e.target;
+      if (!(t instanceof Element)) return;
+      if (t.closest("[data-playlist-root]")) return;
+      if (t.closest("[data-playlist-selection-actions]")) return;
       exitSelect();
     };
-    document.addEventListener("pointerdown", onPointerDown, true);
-    return () => document.removeEventListener("pointerdown", onPointerDown, true);
+    document.addEventListener("pointerdown", onDown, true);
+    document.addEventListener("pointerup", onUp, true);
+    return () => {
+      document.removeEventListener("pointerdown", onDown, true);
+      document.removeEventListener("pointerup", onUp, true);
+    };
   }, [selecting, exitSelect]);
 
   // Tell parent so Add can become Delete / Next
@@ -1051,6 +1095,41 @@ export const Playlist = memo(function Playlist({
             onMoveToEnd={onMoveToEnd}
             onGripPointerDown={onGripPointerDown}
             onToggleSelect={toggleSelect}
+            sharedSwipeOffset={bulkSwipeOffset}
+            sharedSwiping={bulkSwiping}
+            onSharedSwipeOffset={onSharedSwipeOffset}
+            onSwipePlayNext={() => {
+              if (selecting) {
+                const ids =
+                  selectedIds.has(item.id) && selectedIds.size > 0
+                    ? items.filter((i) => selectedIds.has(i.id)).map((i) => i.id)
+                    : [item.id];
+                onPlayNextMany(ids);
+                if (ids.length > 1) toast(`Queued ${ids.length} next`);
+                else toast("Queued next");
+                setBulkSwipeOffset(0);
+                setBulkSwiping(false);
+                exitSelect();
+              } else {
+                onPlayNext(item.id);
+              }
+            }}
+            onSwipeMoveToEnd={() => {
+              if (selecting) {
+                const ids =
+                  selectedIds.has(item.id) && selectedIds.size > 0
+                    ? items.filter((i) => selectedIds.has(i.id)).map((i) => i.id)
+                    : [item.id];
+                onMoveToEndMany(ids);
+                if (ids.length > 1) toast(`Moved ${ids.length} to end`);
+                else toast("Moved to end");
+                setBulkSwipeOffset(0);
+                setBulkSwiping(false);
+                exitSelect();
+              } else {
+                onMoveToEnd(item.id);
+              }
+            }}
           />
         ))}
       </ul>

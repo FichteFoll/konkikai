@@ -50,6 +50,7 @@ export function AppShell() {
   const playNext = usePlayerStore((s) => s.playNext);
   const moveToEnd = usePlayerStore((s) => s.moveToEnd);
   const playNextMany = usePlayerStore((s) => s.playNextMany);
+  const moveToEndMany = usePlayerStore((s) => s.moveToEndMany);
   const removeMany = usePlayerStore((s) => s.removeMany);
   const reorderMany = usePlayerStore((s) => s.reorderMany);
   const [playlistSelecting, setPlaylistSelecting] = useState(false);
@@ -217,7 +218,10 @@ export function AppShell() {
         />
       </section>
 
-      <section className="flex flex-col px-4 pb-4 pt-4 md:col-span-7 md:min-h-0 md:max-h-[calc(100dvh-5.75rem)] md:overflow-y-auto md:overscroll-contain md:border-l md:border-border md:px-6 md:pb-4 md:pt-safe">
+      <section
+        data-playlist-root
+        className="flex flex-col px-4 pb-4 pt-4 md:col-span-7 md:min-h-0 md:max-h-[calc(100dvh-5.75rem)] md:overflow-y-auto md:overscroll-contain md:border-l md:border-border md:px-6 md:pb-4 md:pt-safe"
+      >
         <div className="mb-4 flex items-end justify-between gap-3">
           <div>
             <h2 className="text-lg font-semibold tracking-tight">
@@ -298,6 +302,7 @@ export function AppShell() {
             toast("Moved to end");
           }}
           onPlayNextMany={playNextMany}
+          onMoveToEndMany={moveToEndMany}
           onRemoveMany={removeMany}
           onReorderMany={reorderMany}
           selectionClearEpoch={selectionClearEpoch}
@@ -331,13 +336,12 @@ export function AppShell() {
         onMediaSessionEnabled={setMediaSessionEnabled}
       />
 
-      {/* Always-reachable transport (play/pause etc.) */}
+      {/* Always-reachable transport — centered on the viewport on every breakpoint */}
       <div
         className="fixed inset-x-0 bottom-0 z-50 border-t border-border bg-background pb-safe"
         style={{ transform: "translateZ(0)" }}
       >
-        <div className="mx-auto w-full max-w-6xl px-4 py-2.5 md:grid md:grid-cols-12 md:px-0">
-          <div className="md:col-span-5 md:px-6">
+        <div className="flex w-full justify-center px-4 py-2.5">
           <Transport
             status={liveRuntime.status}
             skipSeconds={skipSeconds}
@@ -348,7 +352,6 @@ export function AppShell() {
             onSkipBack={() => seekRelative(-skipSeconds)}
             onSkipForward={() => seekRelative(skipSeconds)}
           />
-          </div>
         </div>
       </div>
     </div>
