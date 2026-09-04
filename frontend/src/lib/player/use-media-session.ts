@@ -28,11 +28,44 @@ function absoluteArtwork(src: string | undefined): { src: string; sizes: string;
 }
 
 /**
+ * HTMLMediaElement.play() is specified to return a Promise, but privacy
+ * extensions / older stubs sometimes return undefined or throw synchronously.
+ * Never call .catch on the raw return value.
+ */
+function safePlay(audio: HTMLMediaElement): Promise<boolean> {
+  try {
+    const maybe: unknown = audio.play();
+    if (
+      maybe != null &&
+      typeof maybe === "object" &&
+      typeof (maybe as Promise<void>).then === "function"
+    ) {
+      return (maybe as Promise<void>).then(() => true).catch(() => false);
+    }
+    // Non-promise play(): treat as best-effort (may still be autoplay-blocked).
+    return Promise.resolve(!audio.paused);
+  } catch {
+    return Promise.resolve(false);
+  }
+}
+
+function safePause(audio: HTMLMediaElement | null | undefined) {
+  try {
+    audio?.pause();
+  } catch {
+    /* ignore */
+  }
+}
+
+/**
  * Lock-screen / headset controls.
  * Pattern mirrors the classic PlayerCTL-Web UI:
  *  - <audio loop> with near-silent (or quiet) file
  *  - mediaSession only "ready" after a successful audio.play()
  *  - play/pause action handlers drive the local audio element first
+ *
+ * Entirely optional: failures must never break the rest of the UI
+ * (Firefox + strict content blockers often deny autoplay / media fetch).
  */
 export function useMediaSession() {
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -67,46 +100,55 @@ export function useMediaSession() {
     if (!("mediaSession" in navigator) || handlersBound.current) return;
     handlersBound.current = true;
 
-    navigator.mediaSession.setActionHandler("play", async () => {
-      const audio = audioRef.current;
-      try {
-        if (audio) {
-          audio.loop = true;
-          await audio.play();
+    try {
+      navigator.mediaSession.setActionHandler("play", () => {
+        const audio = audioRef.current;
+        void (async () => {
+          if (audio) {
+            audio.loop = true;
+            await safePlay(audio);
+          }
+          try {
+            navigator.mediaSession.playbackState = "playing";
+          } catch {
+            /* ignore */
+          }
+          usePlayerStore.getState().play();
+        })();
+      });
+
+      navigator.mediaSession.setActionHandler("pause", () => {
+        safePause(audioRef.current);
+        try {
+          navigator.mediaSession.playbackState = "paused";
+        } catch {
+          /* ignore */
         }
-        navigator.mediaSession.playbackState = "playing";
-        usePlayerStore.getState().play();
-      } catch (e) {
-        console.error("[media-session] play failed", e);
-      }
-    });
+        usePlayerStore.getState().pause();
+      });
 
-    navigator.mediaSession.setActionHandler("pause", () => {
-      const audio = audioRef.current;
-      audio?.pause();
-      navigator.mediaSession.playbackState = "paused";
-      usePlayerStore.getState().pause();
-    });
-
-    navigator.mediaSession.setActionHandler("previoustrack", () => {
-      usePlayerStore.getState().previous();
-    });
-    navigator.mediaSession.setActionHandler("nexttrack", () => {
-      usePlayerStore.getState().next();
-    });
-    navigator.mediaSession.setActionHandler("seekbackward", () => {
-      const s = usePlayerStore.getState();
-      s.seekRelative(-s.skipSeconds);
-    });
-    navigator.mediaSession.setActionHandler("seekforward", () => {
-      const s = usePlayerStore.getState();
-      s.seekRelative(s.skipSeconds);
-    });
-    navigator.mediaSession.setActionHandler("seekto", (details) => {
-      if (typeof details.seekTime === "number") {
-        usePlayerStore.getState().seekAbsolute(details.seekTime);
-      }
-    });
+      navigator.mediaSession.setActionHandler("previoustrack", () => {
+        usePlayerStore.getState().previous();
+      });
+      navigator.mediaSession.setActionHandler("nexttrack", () => {
+        usePlayerStore.getState().next();
+      });
+      navigator.mediaSession.setActionHandler("seekbackward", () => {
+        const s = usePlayerStore.getState();
+        s.seekRelative(-s.skipSeconds);
+      });
+      navigator.mediaSession.setActionHandler("seekforward", () => {
+        const s = usePlayerStore.getState();
+        s.seekRelative(s.skipSeconds);
+      });
+      navigator.mediaSession.setActionHandler("seekto", (details) => {
+        if (typeof details.seekTime === "number") {
+          usePlayerStore.getState().seekAbsolute(details.seekTime);
+        }
+      });
+    } catch {
+      handlersBound.current = false;
+    }
   };
 
   // Enable / disable local audio + session
@@ -115,9 +157,13 @@ export function useMediaSession() {
     if (!audio) return;
 
     if (!enabled) {
-      audio.pause();
-      audio.removeAttribute("src");
-      audio.load();
+      safePause(audio);
+      try {
+        audio.removeAttribute("src");
+        audio.load();
+      } catch {
+        /* ignore */
+      }
       setReady(false);
       handlersBound.current = false;
       if ("mediaSession" in navigator) {
@@ -133,33 +179,49 @@ export function useMediaSession() {
 
     audio.loop = true;
     audio.playsInline = true;
-    audio.volume = 0.001;
+    try {
+      audio.volume = 0.001;
+    } catch {
+      /* ignore */
+    }
     const primary = pickAudioSrc();
-    audio.src = primary;
+    try {
+      audio.src = primary;
+    } catch {
+      setReady(false);
+      return;
+    }
+
+    let cancelled = false;
 
     const tryEnable = async () => {
-      try {
-        await audio.play();
+      if (cancelled) return false;
+      const ok = await safePlay(audio);
+      if (cancelled) return false;
+      if (ok) {
         setReady(true);
         bindActionHandlers();
         return true;
-      } catch {
-        // Pure silence sometimes fails to count as "media" on Chromium mobile —
-        // fall back to the quiet tone used for Firefox.
-        if (!primary.includes("quiet_tone")) {
-          try {
-            audio.src = "/audio/quiet_tone.mp3";
-            await audio.play();
-            setReady(true);
-            bindActionHandlers();
-            return true;
-          } catch {
-            /* still blocked */
-          }
-        }
-        setReady(false);
-        return false;
       }
+      // Pure silence sometimes fails to count as "media" on Chromium mobile —
+      // fall back to the quiet tone used for Firefox.
+      if (!primary.includes("quiet_tone")) {
+        try {
+          audio.src = "/audio/quiet_tone.mp3";
+        } catch {
+          setReady(false);
+          return false;
+        }
+        const ok2 = await safePlay(audio);
+        if (cancelled) return false;
+        if (ok2) {
+          setReady(true);
+          bindActionHandlers();
+          return true;
+        }
+      }
+      setReady(false);
+      return false;
     };
 
     void tryEnable();
@@ -173,6 +235,7 @@ export function useMediaSession() {
     document.addEventListener("click", onInteract, { once: true });
 
     return () => {
+      cancelled = true;
       document.removeEventListener("pointerup", onInteract);
       document.removeEventListener("touchend", onInteract);
       document.removeEventListener("click", onInteract);
@@ -184,9 +247,9 @@ export function useMediaSession() {
     const audio = audioRef.current;
     if (!audio || !enabled || !ready) return;
     if (status === "Playing") {
-      if (audio.paused) void audio.play().catch(() => undefined);
-    } else if (!audio.paused) {
-      audio.pause();
+      if (audio.paused) void safePlay(audio);
+    } else {
+      safePause(audio);
     }
   }, [enabled, ready, status]);
 
@@ -194,16 +257,20 @@ export function useMediaSession() {
   useEffect(() => {
     if (!enabled || !ready || !("mediaSession" in navigator)) return;
 
-    navigator.mediaSession.metadata = new MediaMetadata({
-      title: title || "PlayerCTL",
-      artist: artist || "Web Interface",
-      album: "PlayerCTL Remote",
-      artwork: absoluteArtwork(thumbnail),
-    });
+    try {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: title || "PlayerCTL",
+        artist: artist || "Web Interface",
+        album: "PlayerCTL Remote",
+        artwork: absoluteArtwork(thumbnail),
+      });
 
-    // Prefer paused over none so the session stays on the lock screen while stopped
-    navigator.mediaSession.playbackState =
-      status === "Playing" ? "playing" : "paused";
+      // Prefer paused over none so the session stays on the lock screen while stopped
+      navigator.mediaSession.playbackState =
+        status === "Playing" ? "playing" : "paused";
+    } catch {
+      /* privacy mode / unsupported */
+    }
 
     bindActionHandlers();
   }, [enabled, ready, title, artist, thumbnail, status]);

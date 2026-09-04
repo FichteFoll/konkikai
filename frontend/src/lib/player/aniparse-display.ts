@@ -37,8 +37,8 @@ function firstEpisode(series: SeriesInfo): EpisodeInfo | null {
 }
 
 /**
- * e.g. season: [{ number: 2 }] → " S2".
- * Season 1 is omitted on purpose — "S1" breaks AniList linking and clutters the UI.
+ * Append only for season ≥ 2. Season 1 is the default — no " S1" clutter.
+ * Does not rewrite aniparse's series title string itself.
  */
 function seasonSuffix(series: SeriesInfo): string {
   const seasons = series.season;
@@ -48,19 +48,12 @@ function seasonSuffix(series: SeriesInfo): string {
   return ` S${n}`;
 }
 
-/** Drop a trailing " S1" that aniparse / filenames sometimes bake into the series title. */
-function stripSeasonOne(title: string): string {
-  return title.replace(/\s+S(?:0*1)\s*$/i, "").trim();
-}
-
-/** Append " S2"+ when aniparse reports a non-first season (skip if title already ends with S#). */
+/** series title + " S2"+ when aniparse reports season ≥ 2 (skip if title already ends with S#). */
 function titleWithSeason(seriesTitle: string, series: SeriesInfo): string {
-  // Never keep visual "S1" — only S2+.
-  const base = stripSeasonOne(seriesTitle);
   const suffix = seasonSuffix(series);
-  if (!suffix) return base;
-  if (/\bS\d+\s*$/i.test(base)) return base;
-  return `${base}${suffix}`;
+  if (!suffix) return seriesTitle;
+  if (/\bS\d+\s*$/i.test(seriesTitle)) return seriesTitle;
+  return `${seriesTitle}${suffix}`;
 }
 
 /**
