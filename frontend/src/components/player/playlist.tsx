@@ -142,6 +142,7 @@ const PlaylistRow = memo(function PlaylistRow({
   onMoveToEnd,
   onGripPointerDown,
   onToggleSelect,
+  onShiftSelect,
   onSwipePlayNext,
   onSwipeMoveToEnd,
   /** When set, this row follows a shared multi-select swipe offset. */
@@ -163,6 +164,8 @@ const PlaylistRow = memo(function PlaylistRow({
   onMoveToEnd: (id: string) => void;
   onGripPointerDown: (index: number, event: ReactPointerEvent<HTMLButtonElement>) => void;
   onToggleSelect: (id: string) => void;
+  /** Shift+click — enter multi-select or extend a range. */
+  onShiftSelect: (id: string) => void;
   /** Swipe actions — in multi-select these operate on the whole selection. */
   onSwipePlayNext: () => void;
   onSwipeMoveToEnd: () => void;
@@ -175,6 +178,8 @@ const PlaylistRow = memo(function PlaylistRow({
   const startRef = useRef<{ x: number; y: number; active: boolean } | null>(null);
   const axisRef = useRef<"h" | "v" | null>(null);
   const lastOffsetRef = useRef(0);
+  /** Double-tap detection for play (single tap is intentionally a no-op). */
+  const lastTapRef = useRef<{ id: string; t: number } | null>(null);
   /** Multi-select swipe on a selected row drives every selected row. */
   const bulkSwipe = selecting && selected && onSharedSwipeOffset != null;
 
@@ -260,14 +265,31 @@ const PlaylistRow = memo(function PlaylistRow({
         onSwipeMoveToEnd();
         if (typeof navigator !== "undefined" && "vibrate" in navigator) navigator.vibrate(12);
       }
+      lastTapRef.current = null;
     } else if (
       !fromChrome &&
       axisRef.current === null &&
       Math.abs(event.clientX - start.x) < 6 &&
       Math.abs(event.clientY - start.y) < 6
     ) {
-      if (selecting) onToggleSelect(item.id);
-      else onPlay(index);
+      // Desktop: Shift+click starts / extends multi-select (range from anchor).
+      if (event.shiftKey) {
+        onShiftSelect(item.id);
+        lastTapRef.current = null;
+      } else if (selecting) {
+        onToggleSelect(item.id);
+        lastTapRef.current = null;
+      } else {
+        // Single tap does not switch video — require double-tap / double-click.
+        const now = Date.now();
+        const prev = lastTapRef.current;
+        if (prev && prev.id === item.id && now - prev.t < 380) {
+          lastTapRef.current = null;
+          onPlay(index);
+        } else {
+          lastTapRef.current = { id: item.id, t: now };
+        }
+      }
     }
 
     try {
@@ -278,6 +300,22 @@ const PlaylistRow = memo(function PlaylistRow({
       /* ignore */
     }
     resetSwipe();
+  };
+
+  const onDoubleClick = (event: React.MouseEvent<HTMLDivElement>) => {
+    if (selecting) return;
+    if (event.shiftKey) return;
+    const target = event.target as HTMLElement;
+    if (
+      target.closest("button") ||
+      target.closest("[role='menu']") ||
+      target.closest("[role='menuitem']") ||
+      target.closest("[data-radix-collection-item]")
+    ) {
+      return;
+    }
+    lastTapRef.current = null;
+    onPlay(index);
   };
 
   // Active swiper: local offsetX (immediate). Other selected rows: shared offset.
@@ -364,6 +402,12 @@ const PlaylistRow = memo(function PlaylistRow({
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
           onPointerCancel={resetSwipe}
+          onDoubleClick={onDoubleClick}
+          title={
+            selecting
+              ? "Click to select · Shift+click for range"
+              : "Double-click / double-tap to play · Shift+click to multi-select"
+          }
         >
           <div className="min-w-0 flex-1 py-1.5 text-left">
             <div className="flex min-w-0 items-baseline gap-1.5 overflow-hidden">
@@ -551,14 +595,19 @@ export const Playlist = memo(function Playlist({
     }
   };
 
+  /** Anchor for Shift+click range selection. */
+  const selectAnchorRef = useRef<string | null>(null);
+
   const exitSelect = useCallback(() => {
     setSelecting(false);
     setSelectedIds(new Set());
+    selectAnchorRef.current = null;
   }, []);
 
   const enterSelect = useCallback((seedId: string) => {
     setSelecting(true);
     setSelectedIds(new Set([seedId]));
+    selectAnchorRef.current = seedId;
     if (typeof navigator !== "undefined" && "vibrate" in navigator) navigator.vibrate(14);
   }, []);
 
@@ -570,10 +619,36 @@ export const Playlist = memo(function Playlist({
       if (next.size === 0) {
         // Deselecting the last item leaves multi-select entirely
         setSelecting(false);
+        selectAnchorRef.current = null;
+      } else {
+        selectAnchorRef.current = id;
       }
       return next;
     });
   }, []);
+
+  /** Shift+click: start multi-select, or select the inclusive range from the anchor. */
+  const shiftSelect = useCallback(
+    (id: string) => {
+      if (!selecting) {
+        enterSelect(id);
+        return;
+      }
+      const anchor = selectAnchorRef.current;
+      const a = anchor != null ? items.findIndex((i) => i.id === anchor) : -1;
+      const b = items.findIndex((i) => i.id === id);
+      if (a < 0 || b < 0) {
+        toggleSelect(id);
+        return;
+      }
+      const lo = Math.min(a, b);
+      const hi = Math.max(a, b);
+      const range = new Set(items.slice(lo, hi + 1).map((i) => i.id));
+      setSelectedIds(range);
+      // Keep original anchor so further Shift+clicks extend from the same end.
+    },
+    [selecting, items, enterSelect, toggleSelect],
+  );
 
   // Drop stale ids if the playlist changes under us; exit if none left
   useEffect(() => {
@@ -1099,6 +1174,7 @@ export const Playlist = memo(function Playlist({
             onMoveToEnd={onMoveToEnd}
             onGripPointerDown={onGripPointerDown}
             onToggleSelect={toggleSelect}
+            onShiftSelect={shiftSelect}
             sharedSwipeOffset={bulkSwipeOffset}
             sharedSwiping={bulkSwiping}
             onSharedSwipeOffset={onSharedSwipeOffset}
