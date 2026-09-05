@@ -38,17 +38,18 @@ export function NowPlaying({
   };
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex min-w-0 max-w-full flex-col gap-5">
       <Cover item={displayTrack} thumbnail={art} playing={status === "Playing"} />
 
-      <div className="min-h-16">
+      <div className="min-h-16 min-w-0 max-w-full">
         <p className="text-xs font-medium tracking-[0.16em] text-muted-foreground uppercase">
           {status === "Playing" ? "Playing" : status === "Paused" ? "Paused" : "Stopped"}
         </p>
-        <h1 className="font-display mt-1 text-2xl leading-tight tracking-tight sm:text-3xl">
+        {/* break-all: release-style names have no spaces and must not widen the layout */}
+        <h1 className="font-display mt-1 max-w-full break-all text-2xl leading-tight tracking-tight sm:text-3xl">
           {track?.title ?? "No media"}
         </h1>
-        <p className="mt-1 text-sm text-muted-foreground">
+        <p className="mt-1 max-w-full break-all text-sm text-muted-foreground">
           {track
             ? [track.artist, track.year].filter(Boolean).join(" · ") || " "
             : "Select a player with an active session"}

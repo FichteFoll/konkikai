@@ -7,7 +7,14 @@ import {
   type CSSProperties,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import { GripVertical, ListEnd, ListPlus, MoreVertical, Pencil, Trash2 } from "lucide-react";
+import {
+  Check,
+  GripVertical,
+  ListPlus,
+  MoreVertical,
+  Pencil,
+  Trash2,
+} from "lucide-react";
 import { toast } from "sonner";
 import { playerctlApi } from "@/lib/player/api";
 import { cn } from "@/lib/utils";
@@ -144,8 +151,8 @@ const PlaylistRow = memo(function PlaylistRow({
   onToggleSelect,
   onShiftSelect,
   onSwipePlayNext,
-  onSwipeMoveToEnd,
-  /** When set, this row follows a shared multi-select swipe offset. */
+  onSwipeToggleSelect,
+  /** When set, this row follows a shared multi-select swipe offset (left only). */
   sharedSwipeOffset,
   sharedSwiping,
   onSharedSwipeOffset,
@@ -166,9 +173,10 @@ const PlaylistRow = memo(function PlaylistRow({
   onToggleSelect: (id: string) => void;
   /** Shift+click — enter multi-select or extend a range. */
   onShiftSelect: (id: string) => void;
-  /** Swipe actions — in multi-select these operate on the whole selection. */
+  /** Left swipe: Next (whole selection when multi-selected). */
   onSwipePlayNext: () => void;
-  onSwipeMoveToEnd: () => void;
+  /** Right swipe: select/deselect this row only. */
+  onSwipeToggleSelect: () => void;
   sharedSwipeOffset?: number;
   sharedSwiping?: boolean;
   onSharedSwipeOffset?: (offset: number, swiping: boolean) => void;
@@ -180,8 +188,8 @@ const PlaylistRow = memo(function PlaylistRow({
   const lastOffsetRef = useRef(0);
   /** Double-tap detection for play (single tap is intentionally a no-op). */
   const lastTapRef = useRef<{ id: string; t: number } | null>(null);
-  /** Multi-select swipe on a selected row drives every selected row. */
-  const bulkSwipe = selecting && selected && onSharedSwipeOffset != null;
+  /** Left-swipe on a selected row drives every selected row (Next). Right is always solo. */
+  const bulkLeftSwipe = selecting && selected && onSharedSwipeOffset != null;
 
   const resetSwipe = useCallback(() => {
     setOffsetX(0);
@@ -189,8 +197,8 @@ const PlaylistRow = memo(function PlaylistRow({
     startRef.current = null;
     axisRef.current = null;
     lastOffsetRef.current = 0;
-    if (bulkSwipe) onSharedSwipeOffset?.(0, false);
-  }, [bulkSwipe, onSharedSwipeOffset]);
+    if (bulkLeftSwipe) onSharedSwipeOffset?.(0, false);
+  }, [bulkLeftSwipe, onSharedSwipeOffset]);
 
   const handleEdit = useCallback(() => onEdit(item), [onEdit, item]);
   const handleRemove = useCallback(() => onRemove(item.id), [onRemove, item.id]);
@@ -236,9 +244,12 @@ const PlaylistRow = memo(function PlaylistRow({
     const next = Math.max(-140, Math.min(140, dx));
     lastOffsetRef.current = next;
     // Local update = this row's sheet + reveals move immediately.
-    // Shared update = other selected rows follow on the next commit.
+    // Shared offset only for left swipe on a multi-selected group (Next).
     setOffsetX(next);
-    if (bulkSwipe) onSharedSwipeOffset!(next, true);
+    if (bulkLeftSwipe) {
+      if (next < 0) onSharedSwipeOffset!(next, true);
+      else onSharedSwipeOffset!(0, false);
+    }
   };
 
   const onPointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -262,7 +273,7 @@ const PlaylistRow = memo(function PlaylistRow({
         onSwipePlayNext();
         if (typeof navigator !== "undefined" && "vibrate" in navigator) navigator.vibrate(12);
       } else if (finalOffset >= SWIPE_THRESHOLD) {
-        onSwipeMoveToEnd();
+        onSwipeToggleSelect();
         if (typeof navigator !== "undefined" && "vibrate" in navigator) navigator.vibrate(12);
       }
       lastTapRef.current = null;
@@ -318,10 +329,13 @@ const PlaylistRow = memo(function PlaylistRow({
     onPlay(index);
   };
 
-  // Active swiper: local offsetX (immediate). Other selected rows: shared offset.
-  const displayOffset =
-    selecting && selected && !swiping ? (sharedSwipeOffset ?? 0) : offsetX;
-  const displaySwiping = swiping || !!(selecting && selected && sharedSwiping);
+  // Active swiper: local offsetX. Other selected rows follow shared offset only for left (Next).
+  const sharedLeft =
+    selecting && selected && !swiping && (sharedSwipeOffset ?? 0) < 0
+      ? (sharedSwipeOffset ?? 0)
+      : 0;
+  const displayOffset = sharedLeft !== 0 ? sharedLeft : offsetX;
+  const displaySwiping = swiping || !!(selecting && selected && sharedSwiping && sharedLeft !== 0);
 
   const sheetStyle: CSSProperties = {
     transform: displayOffset ? `translate3d(${displayOffset}px, 0, 0)` : undefined,
@@ -329,7 +343,7 @@ const PlaylistRow = memo(function PlaylistRow({
   };
 
   const showPlayNext = displayOffset < -24;
-  const showMoveEnd = displayOffset > 24;
+  const showToggleSelect = displayOffset > 24;
   const meta = item.subtitle || item.artist || item.year || "";
   const dur = item.duration > 0 ? formatTime(item.duration) : "";
   const sub = [meta, dur].filter(Boolean).join(" · ");
@@ -344,16 +358,21 @@ const PlaylistRow = memo(function PlaylistRow({
       )}
     >
       <div
-        className="pointer-events-none absolute inset-y-0 left-0 z-0 flex w-16 flex-col items-center justify-center gap-0.5 bg-muted text-muted-foreground"
+        className={cn(
+          "pointer-events-none absolute inset-y-0 left-0 z-0 flex w-16 flex-col items-center justify-center gap-0.5",
+          selected ? "bg-muted text-muted-foreground" : "bg-playing/40 text-playing",
+        )}
         aria-hidden
         style={{
-          opacity: showMoveEnd
+          opacity: showToggleSelect
             ? Math.min(1, Math.abs(displayOffset) / SWIPE_THRESHOLD)
             : 0,
         }}
       >
-        <ListEnd className="size-4" />
-        <span className="text-[9px] font-semibold tracking-wide uppercase">Last</span>
+        <Check className="size-4" />
+        <span className="text-[9px] font-semibold tracking-wide uppercase">
+          {selected ? "Unpick" : "Select"}
+        </span>
       </div>
       <div
         className="pointer-events-none absolute inset-y-0 right-0 z-0 flex w-16 flex-col items-center justify-center gap-0.5 bg-playing/40 text-playing"
@@ -405,8 +424,8 @@ const PlaylistRow = memo(function PlaylistRow({
           onDoubleClick={onDoubleClick}
           title={
             selecting
-              ? "Click to select · Shift+click for range"
-              : "Double-click / double-tap to play · Shift+click to multi-select"
+              ? "Click to select · Shift+click for range · Swipe right to toggle · Swipe left for Next"
+              : "Double-click to play · Swipe right to select · Swipe left for Next · Shift+click to multi-select"
           }
         >
           <div className="min-w-0 flex-1 py-1.5 text-left">
@@ -1194,21 +1213,15 @@ export const Playlist = memo(function Playlist({
                 onPlayNext(item.id);
               }
             }}
-            onSwipeMoveToEnd={() => {
-              if (selecting) {
-                const ids =
-                  selectedIds.has(item.id) && selectedIds.size > 0
-                    ? items.filter((i) => selectedIds.has(i.id)).map((i) => i.id)
-                    : [item.id];
-                onMoveToEndMany(ids);
-                if (ids.length > 1) toast(`Moved ${ids.length} to end`);
-                else toast("Moved to end");
-                setBulkSwipeOffset(0);
-                setBulkSwiping(false);
-                exitSelect();
+            onSwipeToggleSelect={() => {
+              // Solo row only — never the whole group.
+              if (!selecting) {
+                enterSelect(item.id);
               } else {
-                onMoveToEnd(item.id);
+                toggleSelect(item.id);
               }
+              setBulkSwipeOffset(0);
+              setBulkSwiping(false);
             }}
           />
         ))}

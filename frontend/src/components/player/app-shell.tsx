@@ -164,10 +164,10 @@ export function AppShell() {
   const currentId = playlist[currentIndex]?.id ?? null;
 
   return (
-    <div className="mx-auto grid min-h-dvh w-full max-w-6xl grid-cols-1 pb-[5.75rem] md:h-dvh md:max-h-dvh md:grid-cols-12 md:overflow-hidden md:pb-0">
+    <div className="mx-auto grid min-h-dvh w-full min-w-0 max-w-6xl grid-cols-1 pb-[5.75rem] md:h-dvh md:max-h-dvh md:grid-cols-12 md:overflow-hidden md:pb-0">
       <audio ref={audioRef} className="hidden" playsInline loop preload="auto" />
 
-      <section className="flex flex-col gap-6 px-4 pb-6 pt-safe md:col-span-5 md:min-h-0 md:max-h-[calc(100dvh-5.75rem)] md:overflow-y-auto md:overscroll-contain md:px-6 md:pb-4">
+      <section className="flex min-w-0 flex-col gap-6 px-4 pb-6 pt-safe md:col-span-5 md:min-h-0 md:max-h-[calc(100dvh-5.75rem)] md:overflow-y-auto md:overscroll-contain md:px-6 md:pb-4">
         <header className="flex items-center justify-between gap-3">
           <div>
             <p className="text-xs font-medium tracking-widest text-muted-foreground uppercase">
