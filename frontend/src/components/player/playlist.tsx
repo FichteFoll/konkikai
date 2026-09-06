@@ -651,6 +651,23 @@ export const Playlist = memo(function Playlist({
   }, []);
 
   const listRef = useRef<HTMLUListElement>(null);
+
+  /** Keep playlist scroll position stable across reorder / selection chrome changes. */
+  const preserveScroll = useCallback((fn: () => void) => {
+    const root =
+      (listRef.current?.closest("[data-playlist-root]") as HTMLElement | null) ??
+      (listRef.current?.closest(".overflow-y-auto") as HTMLElement | null);
+    const top = root?.scrollTop ?? 0;
+    fn();
+    const restore = () => {
+      if (root) root.scrollTop = top;
+    };
+    restore();
+    requestAnimationFrame(() => {
+      restore();
+      requestAnimationFrame(restore);
+    });
+  }, []);
   const overlayRef = useRef<HTMLDivElement>(null);
   const dragFromRef = useRef<number | null>(null);
   const insertRef = useRef<number | null>(null);
@@ -1227,7 +1244,7 @@ export const Playlist = memo(function Playlist({
 
   return (
     <>
-      <ul ref={listRef} className="flex flex-col gap-0.5">
+      <ul ref={listRef} className="flex flex-col gap-0.5 [overflow-anchor:none]">
         {items.map((item, index) => (
           <PlaylistRow
             key={item.id}
@@ -1251,20 +1268,23 @@ export const Playlist = memo(function Playlist({
             sharedSwiping={bulkSwiping}
             onSharedSwipeOffset={onSharedSwipeOffset}
             onSwipePlayNext={() => {
-              if (selecting) {
-                const ids =
-                  selectedIds.has(item.id) && selectedIds.size > 0
-                    ? items.filter((i) => selectedIds.has(i.id)).map((i) => i.id)
-                    : [item.id];
-                onPlayNextMany(ids);
-                if (ids.length > 1) toast(`Queued ${ids.length} next`);
-                else toast("Queued next");
-                setBulkSwipeOffset(0);
-                setBulkSwiping(false);
-                exitSelect();
-              } else {
-                onPlayNext(item.id);
-              }
+              // play-next reorders rows; without this the scrollport jumps under the finger.
+              preserveScroll(() => {
+                if (selecting) {
+                  const ids =
+                    selectedIds.has(item.id) && selectedIds.size > 0
+                      ? items.filter((i) => selectedIds.has(i.id)).map((i) => i.id)
+                      : [item.id];
+                  onPlayNextMany(ids);
+                  if (ids.length > 1) toast(`Queued ${ids.length} next`);
+                  else toast("Queued next");
+                  setBulkSwipeOffset(0);
+                  setBulkSwiping(false);
+                  exitSelect();
+                } else {
+                  onPlayNext(item.id);
+                }
+              });
             }}
             onSwipeToggleSelect={() => {
               // Solo row only — never the whole group.

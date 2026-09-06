@@ -221,7 +221,7 @@ export function AppShell() {
 
       <section
         data-playlist-root
-        className="flex flex-col px-4 pb-4 pt-4 md:col-span-7 md:min-h-0 md:max-h-[calc(100dvh-5.75rem)] md:overflow-y-auto md:overscroll-contain md:border-l md:border-border md:px-6 md:pb-4 md:pt-safe"
+        className="flex flex-col px-4 pb-4 pt-4 md:col-span-7 md:min-h-0 md:max-h-[calc(100dvh-5.75rem)] md:overflow-y-auto md:overscroll-contain md:border-l md:border-border md:px-6 md:pb-4 md:pt-safe [overflow-anchor:none]"
       >
         <div className="mb-4 flex items-end justify-between gap-3">
           <div>
