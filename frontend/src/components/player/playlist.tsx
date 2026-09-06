@@ -883,6 +883,99 @@ export const Playlist = memo(function Playlist({
     });
   };
 
+  /** Continuous edge auto-scroll while dragging (common list UX). */
+  const autoScrollRafRef = useRef<number | null>(null);
+  const lastPointerYRef = useRef(0);
+  // Ref-based tick avoids stale closures over cacheRowMetrics / insert helpers
+  const autoScrollTickRef = useRef<() => void>(() => {});
+
+  const stopAutoScroll = useCallback(() => {
+    if (autoScrollRafRef.current != null) {
+      cancelAnimationFrame(autoScrollRafRef.current);
+      autoScrollRafRef.current = null;
+    }
+  }, []);
+
+  autoScrollTickRef.current = () => {
+    autoScrollRafRef.current = null;
+    if (dragFromRef.current == null) return;
+
+    // Walk up and use whichever element actually scrolls (column on md+, page on mobile).
+    // Do not match Tailwind class names — "md:overflow-y-auto" ≠ "overflow-y-auto".
+    let scroller: HTMLElement | null = listRef.current;
+    let found: HTMLElement | null = null;
+    while (scroller) {
+      const style = window.getComputedStyle(scroller);
+      const oy = style.overflowY;
+      if (
+        (oy === "auto" || oy === "scroll" || oy === "overlay") &&
+        scroller.scrollHeight > scroller.clientHeight + 1
+      ) {
+        found = scroller;
+        break;
+      }
+      scroller = scroller.parentElement;
+    }
+    const el =
+      found ??
+      ((document.scrollingElement ?? document.documentElement) as HTMLElement);
+
+    const y = lastPointerYRef.current;
+    const isDoc =
+      el === document.scrollingElement ||
+      el === document.documentElement ||
+      el === document.body;
+    const rect = isDoc
+      ? { top: 0, bottom: window.innerHeight }
+      : el.getBoundingClientRect();
+
+    const EDGE = 64;
+    const MAX_PX = 22;
+    let dy = 0;
+    if (y < rect.top + EDGE) {
+      const t = Math.min(1, Math.max(0, (rect.top + EDGE - y) / EDGE));
+      dy = -Math.ceil(MAX_PX * t * t);
+    } else if (y > rect.bottom - EDGE) {
+      const t = Math.min(1, Math.max(0, (y - (rect.bottom - EDGE)) / EDGE));
+      dy = Math.ceil(MAX_PX * t * t);
+    }
+
+    if (dy !== 0) {
+      const prev = el.scrollTop;
+      el.scrollTop = prev + dy;
+      if (el.scrollTop === prev && isDoc) {
+        window.scrollBy(0, dy);
+      }
+      // Layout shifted — refresh hit targets and gap under the pointer
+      if (multiDragRef.current) {
+        const selected = selectedIdsRef.current;
+        cacheUnselectedMids(selected);
+        const next = insertAmongUnselectedFromY(y);
+        if (next !== insertRef.current) {
+          insertRef.current = next;
+          applyMultiRowShifts(selected, next);
+        }
+      } else {
+        cacheRowMetrics();
+        const from = dragFromRef.current;
+        const next = insertIndexFromY(y);
+        if (from != null && next !== insertRef.current) {
+          insertRef.current = next;
+          applyRowShifts(from, next);
+        }
+      }
+    }
+
+    autoScrollRafRef.current = requestAnimationFrame(() => autoScrollTickRef.current());
+  };
+
+  const ensureAutoScroll = useCallback((clientY: number) => {
+    lastPointerYRef.current = clientY;
+    if (autoScrollRafRef.current == null) {
+      autoScrollRafRef.current = requestAnimationFrame(() => autoScrollTickRef.current());
+    }
+  }, []);
+
   const endDrag = useCallback(() => {
     const from = dragFromRef.current;
     let indicator = insertRef.current;
@@ -890,6 +983,7 @@ export const Playlist = memo(function Playlist({
     const multiIds = wasMulti
       ? items.filter((i) => selectedIdsRef.current.has(i.id)).map((i) => i.id)
       : null;
+    stopAutoScroll();
     dragFromRef.current = null;
     insertRef.current = null;
     multiDragRef.current = false;
@@ -898,7 +992,7 @@ export const Playlist = memo(function Playlist({
     if (overlayRef.current) overlayRef.current.style.display = "none";
 
     document.documentElement.style.overscrollBehavior = "";
-    document.body.style.overflow = "";
+    document.body.style.overscrollBehavior = "";
     document.body.style.touchAction = "";
 
     if (indicator == null) return;
@@ -914,7 +1008,7 @@ export const Playlist = memo(function Playlist({
     if (from < indicator) to = indicator - 1;
     if (to === from || to < 0 || to >= items.length) return;
     onReorder(from, to);
-  }, [items, onReorder, onReorderMany]);
+  }, [items, onReorder, onReorderMany, stopAutoScroll]);
 
   /**
    * Multi-drag hit-testing mids for unselected rows only.
@@ -1057,8 +1151,11 @@ export const Playlist = memo(function Playlist({
         applyRowShifts(index, index);
       }
 
+      // Prevent pull-to-refresh / swipe navigation, but do NOT lock body
+      // overflow — on mobile the document is the playlist scroller, and
+      // overflow:hidden would make edge auto-scroll impossible.
       document.documentElement.style.overscrollBehavior = "none";
-      document.body.style.overflow = "hidden";
+      document.body.style.overscrollBehavior = "none";
       document.body.style.touchAction = "none";
 
       const overlay = overlayRef.current;
@@ -1086,6 +1183,11 @@ export const Playlist = memo(function Playlist({
       }
 
       if (typeof navigator !== "undefined" && "vibrate" in navigator) navigator.vibrate(8);
+      // Kick the auto-scroll loop immediately (pointer may already be at an edge)
+      lastPointerYRef.current = clientY;
+      if (autoScrollRafRef.current == null) {
+        autoScrollRafRef.current = requestAnimationFrame(() => autoScrollTickRef.current());
+      }
     },
     [items],
   );
@@ -1176,23 +1278,8 @@ export const Playlist = memo(function Playlist({
         if (overlayRef.current) {
           overlayRef.current.style.transform = `translate3d(${e.clientX + 8}px, ${e.clientY - 20}px, 0)`;
         }
-        if (e.clientY < 72 || e.clientY > window.innerHeight - 72) {
-          const scroller = listRef.current?.closest(".overflow-y-auto") as HTMLElement | null;
-          if (scroller) {
-            scroller.scrollTop += e.clientY < 72 ? -14 : 14;
-            if (multiDragRef.current) {
-              const selected = selectedIdsRef.current;
-              applyMultiRowShifts(selected, insertRef.current ?? 0);
-              cacheUnselectedMids(selected);
-            } else {
-              clearRowShifts();
-              cacheRowMetrics();
-              const from = dragFromRef.current;
-              const ins = insertRef.current ?? from ?? 0;
-              if (from != null) applyRowShifts(from, ins);
-            }
-          }
-        }
+        // Edge auto-scroll of the playlist column (viewport-relative scroller edges)
+        ensureAutoScroll(e.clientY);
 
         if (multiDragRef.current) {
           const next = insertAmongUnselectedFromY(e.clientY);
@@ -1228,7 +1315,7 @@ export const Playlist = memo(function Playlist({
       document.addEventListener("pointercancel", onUp);
       target.addEventListener("lostpointercapture", onLostCapture);
     },
-    [items, selecting, enterSelect, beginDrag, endDrag, toggleSelect],
+    [items, selecting, enterSelect, beginDrag, endDrag, toggleSelect, ensureAutoScroll],
   );
 
   if (items.length === 0) {
