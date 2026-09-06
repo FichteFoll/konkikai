@@ -211,6 +211,7 @@ export function AppShell() {
           volume={liveRuntime.volume}
           muted={liveRuntime.muted}
           showRemaining={showRemaining}
+          selectedPlayer={selectedPlayer}
           onSeek={seekAbsolute}
           onVolume={setVolume}
           onToggleMute={toggleMute}

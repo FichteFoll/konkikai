@@ -220,6 +220,38 @@ export const playerctlApi = {
       title?: string | null;
       error?: string;
     }>("/api/anilist_resolve", { title }),
+
+  /** mpv IPC: list audio/subtitle tracks (available:false when no socket). */
+  mpvTracks: () =>
+    getJson<{
+      available: boolean;
+      audio: MpvTrack[];
+      sub: MpvTrack[];
+      aid: number | null;
+      sid: number | null;
+      error?: string;
+    }>("/api/mpv/tracks"),
+
+  /** mpv IPC: set audio or sub track; id null disables. */
+  mpvSetTrack: (type: "audio" | "sub", id: number | null) =>
+    postJson<{
+      ok?: boolean;
+      available?: boolean;
+      audio?: MpvTrack[];
+      sub?: MpvTrack[];
+      aid?: number | null;
+      sid?: number | null;
+      error?: string;
+    }>("/api/mpv/track", { type, id }),
+};
+
+export type MpvTrack = {
+  id: number;
+  type: "audio" | "sub";
+  lang?: string | null;
+  title?: string | null;
+  selected?: boolean;
+  label: string;
 };
 
 export type MediaListEntry = {

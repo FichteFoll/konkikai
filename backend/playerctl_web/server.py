@@ -10,6 +10,7 @@ from playerctl_web import (
     resolve_title,
     parse_media,
     anilist_resolve,
+    mpv_ipc,
 )
 from flask_caching import Cache
 
@@ -21,6 +22,7 @@ media_browser.register_media_browser(app)
 resolve_title.register_title_resolver(app)
 parse_media.register_parse_media(app)
 anilist_resolve.register_anilist_resolve(app)
+mpv_ipc.register_mpv_ipc(app)
 
 
 @cache.memoize(timeout=1)

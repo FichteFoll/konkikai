@@ -150,6 +150,7 @@ const PlaylistRow = memo(function PlaylistRow({
   onGripPointerDown,
   onToggleSelect,
   onShiftSelect,
+  onExitSelect,
   onSwipePlayNext,
   onSwipeToggleSelect,
   /** When set, this row follows a shared multi-select swipe offset (left only). */
@@ -173,6 +174,8 @@ const PlaylistRow = memo(function PlaylistRow({
   onToggleSelect: (id: string) => void;
   /** Shift+click — enter multi-select or extend a range. */
   onShiftSelect: (id: string) => void;
+  /** Clear multi-select (e.g. tap on row body while selecting). */
+  onExitSelect: () => void;
   /** Left swipe: Next (whole selection when multi-selected). */
   onSwipePlayNext: () => void;
   /** Right swipe: select/deselect this row only. */
@@ -283,12 +286,13 @@ const PlaylistRow = memo(function PlaylistRow({
       Math.abs(event.clientX - start.x) < 6 &&
       Math.abs(event.clientY - start.y) < 6
     ) {
-      // Desktop: Shift+click starts / extends multi-select (range from anchor).
+      // Multi-select: row body tap clears selection (only grip / swipe toggles).
+      // Shift+click still starts or extends a range (desktop).
       if (event.shiftKey) {
         onShiftSelect(item.id);
         lastTapRef.current = null;
       } else if (selecting) {
-        onToggleSelect(item.id);
+        onExitSelect();
         lastTapRef.current = null;
       } else {
         // Single tap does not switch video — require double-tap / double-click.
@@ -314,7 +318,10 @@ const PlaylistRow = memo(function PlaylistRow({
   };
 
   const onDoubleClick = (event: React.MouseEvent<HTMLDivElement>) => {
-    if (selecting) return;
+    if (selecting) {
+      onExitSelect();
+      return;
+    }
     if (event.shiftKey) return;
     const target = event.target as HTMLElement;
     if (
@@ -424,7 +431,7 @@ const PlaylistRow = memo(function PlaylistRow({
           onDoubleClick={onDoubleClick}
           title={
             selecting
-              ? "Click to select · Shift+click for range · Swipe right to toggle · Swipe left for Next"
+              ? "Grip or swipe right to toggle · Tap elsewhere to clear · Swipe left for Next"
               : "Double-click to play · Swipe right to select · Swipe left for Next · Shift+click to multi-select"
           }
         >
@@ -495,7 +502,8 @@ function EditPathDialog({
   }, [item]);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center">
+    // z-[70]: above fixed transport (z-50) and settings sheet (z-60)
+    <div className="fixed inset-0 z-[70] flex items-end justify-center sm:items-center">
       <button
         type="button"
         className="absolute inset-0 bg-black/50"
@@ -506,7 +514,8 @@ function EditPathDialog({
         role="dialog"
         aria-modal="true"
         aria-labelledby="edit-path-title"
-        className="relative z-10 w-full max-w-lg rounded-t-2xl border border-border bg-background p-4 shadow-xl sm:rounded-2xl"
+        // Mobile: sit above the transport bar (~5.75rem) + home indicator
+        className="relative z-10 w-full max-w-lg rounded-t-2xl border border-border bg-background p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] shadow-xl max-sm:mb-[5.75rem] sm:mb-0 sm:rounded-2xl sm:pb-4"
       >
         <h2 id="edit-path-title" className="text-lg font-semibold tracking-tight">
           Edit playlist entry
@@ -518,7 +527,7 @@ function EditPathDialog({
           value={value}
           onChange={(e) => setValue(e.target.value)}
           rows={3}
-          className="mt-3 w-full resize-y rounded-xl border border-border bg-secondary/40 px-3 py-2 font-mono text-sm outline-none focus:ring-2 focus:ring-playing/40"
+          className="mt-3 max-h-[40dvh] w-full resize-y break-all rounded-xl border border-border bg-secondary/40 px-3 py-2 font-mono text-sm outline-none focus:ring-2 focus:ring-playing/40"
           autoFocus
         />
         <div className="mt-4 flex justify-end gap-2">
@@ -1194,6 +1203,7 @@ export const Playlist = memo(function Playlist({
             onGripPointerDown={onGripPointerDown}
             onToggleSelect={toggleSelect}
             onShiftSelect={shiftSelect}
+            onExitSelect={exitSelect}
             sharedSwipeOffset={bulkSwipeOffset}
             sharedSwiping={bulkSwiping}
             onSharedSwipeOffset={onSharedSwipeOffset}

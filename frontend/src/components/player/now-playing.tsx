@@ -1,5 +1,6 @@
 import { Cover } from "@/components/player/cover";
 import { SeekBar } from "@/components/player/seek-bar";
+import { TrackSelects } from "@/components/player/track-selects";
 import { VolumeControl } from "@/components/player/volume-control";
 import type { MediaItem, PlaybackStatus } from "@/lib/player/types";
 
@@ -10,6 +11,7 @@ export function NowPlaying({
   volume,
   muted,
   showRemaining,
+  selectedPlayer,
   onSeek,
   onVolume,
   onToggleMute,
@@ -21,6 +23,8 @@ export function NowPlaying({
   volume: number;
   muted: boolean;
   showRemaining: boolean;
+  /** Used to decide whether mpv track IPC is relevant. */
+  selectedPlayer?: string;
   onSeek: (seconds: number) => void;
   onVolume: (value: number) => void;
   onToggleMute: () => void;
@@ -65,6 +69,14 @@ export function NowPlaying({
         muted={muted}
         onChange={onVolume}
         onToggleMute={onToggleMute}
+      />
+      <TrackSelects
+        enabled={
+          !selectedPlayer ||
+          selectedPlayer === "mpv" ||
+          selectedPlayer.startsWith("mpv")
+        }
+        refreshKey={`${track?.source ?? ""}|${track?.title ?? ""}|${status}`}
       />
     </div>
   );
