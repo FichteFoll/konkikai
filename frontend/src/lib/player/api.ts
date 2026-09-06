@@ -221,6 +221,16 @@ export const playerctlApi = {
       error?: string;
     }>("/api/anilist_resolve", { title }),
 
+  /** On-demand IMDb link via suggestion API + same title-cleaning as AniList. */
+  imdbResolve: (title: string) =>
+    getJson<{
+      url: string;
+      mode: "single" | "exact" | "search";
+      id?: string | null;
+      title?: string | null;
+      error?: string;
+    }>("/api/imdb_resolve", { title }),
+
   /** mpv IPC: list audio/subtitle tracks (available:false when no socket). */
   mpvTracks: () =>
     getJson<{

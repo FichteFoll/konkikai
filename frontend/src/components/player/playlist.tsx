@@ -49,6 +49,14 @@ function AniListIcon({ className }: { className?: string }) {
 
 
 /** Mount Radix menu only while open. */
+function ImdbIcon({ className }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+      <path d="M2.5 5.5h3.2l.9 7.1.9-7.1h3.1v13h-2.3v-9.2l-1.2 9.2H5.8L4.6 9.3v9.2H2.5v-13zm12.2 0h2.3c2.4 0 4 1.3 4 3.7v5.6c0 2.4-1.6 3.7-4 3.7h-2.3v-13zm2.3 2.1v8.8c1.1 0 1.8-.6 1.8-1.8V9.4c0-1.2-.7-1.8-1.8-1.8z" />
+    </svg>
+  );
+}
+
 const RowMenu = memo(function RowMenu({
   title,
   anilistQuery,
@@ -65,11 +73,17 @@ const RowMenu = memo(function RowMenu({
 }) {
   const [open, setOpen] = useState(false);
   const [anilistBusy, setAnilistBusy] = useState(false);
+  const [imdbBusy, setImdbBusy] = useState(false);
+
+  const lookupQuery = () => {
+    const q = (anilistQuery || title).trim();
+    if (!q || q === "…" || q === "?") return null;
+    return q;
+  };
 
   const openAniList = async () => {
-    const q = (anilistQuery || title).trim();
-    if (!q || q === "…" || q === "?" || anilistBusy) return;
-    // Skip obvious non-anime URL rows (YouTube etc.) — still allow search if user wants
+    const q = lookupQuery();
+    if (!q || anilistBusy) return;
     setAnilistBusy(true);
     try {
       const res = await playerctlApi.anilistResolve(q);
@@ -79,11 +93,29 @@ const RowMenu = memo(function RowMenu({
         toast.error("Could not open AniList");
       }
     } catch {
-      // Offline / backend down — fall back to search page so the action still works
       const fallback = `https://anilist.co/search/anime?search=${encodeURIComponent(q)}`;
       window.open(fallback, "_blank", "noopener,noreferrer");
     } finally {
       setAnilistBusy(false);
+    }
+  };
+
+  const openImdb = async () => {
+    const q = lookupQuery();
+    if (!q || imdbBusy) return;
+    setImdbBusy(true);
+    try {
+      const res = await playerctlApi.imdbResolve(q);
+      if (res?.url) {
+        window.open(res.url, "_blank", "noopener,noreferrer");
+      } else {
+        toast.error("Could not open IMDb");
+      }
+    } catch {
+      const fallback = `https://www.imdb.com/find/?q=${encodeURIComponent(q)}&s=tt`;
+      window.open(fallback, "_blank", "noopener,noreferrer");
+    } finally {
+      setImdbBusy(false);
     }
   };
 
@@ -116,6 +148,17 @@ const RowMenu = memo(function RowMenu({
           >
             <AniListIcon className="size-3.5 shrink-0" />
             {anilistBusy ? "AniList…" : "AniList"}
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            disabled={imdbBusy}
+            onSelect={(e) => {
+              e.preventDefault();
+              void openImdb();
+            }}
+            className="gap-2"
+          >
+            <ImdbIcon className="size-3.5 shrink-0" />
+            {imdbBusy ? "IMDb…" : "IMDb"}
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={onEdit} className="gap-2">
             <Pencil className="size-3.5" />
