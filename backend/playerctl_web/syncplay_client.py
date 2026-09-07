@@ -55,30 +55,42 @@ class SyncplayConnection:
         self._proc_thread = None
         # Experimental: claim we have the current playlist file loaded + ready so
         # room autoplay can treat this client as a participant. OFF by default.
-        # State replies still *echo* the server's playstate (position/paused) and
-        # never send doSeek — so hard seeking by real clients is not fought.
+        #
+        # Politeness contract (why this mode exists):
+        #   Syncplay autoplay needs ≥2 ready clients. The main use case is one real
+        #   viewer + this pseudo-client. We must NEVER be the reason real users see
+        #   "Slowing down due to time difference with …_pCTLweb". Behave like the
+        #   official "Never slow down or rewind others" option: always report a
+        #   position at/above the room global, absorb desync ourselves (silent
+        #   adjustment jumps, no doSeek), never lead the room.
         self.pretend_playing = _env_flag("PLAYERCTL_SYNCPLAY_PRETEND_PLAYING") or _env_flag(
             "SYNCPLAY_PRETEND_PLAYING"
         )
         self._advertised_file: str | None = None
         self._ready_advertised = False
-        # Virtual playhead — real players advance between pings while unpaused.
-        # We integrate with wall clock * rate, and bias corrections onto ourselves
-        # (catch up / slow our reported seconds) so real clients are not the ones
-        # told to "Slow down due to time difference with …_pCTLweb".
+        # Virtual playhead (what we report). Always ≥ room global + small lead.
         self._ps_pos = 0.0
         self._ps_paused = True
         self._ps_mono = time.monotonic()
         self._ps_initialized = False
-        self._ps_rate = 1.0  # virtual playback rate (1.0 = realtime)
-        # Prefer duration learned from other room members' file metadata.
+        self._ps_rate = 1.0
+        # Room global tracked from server State (messageAge-adjusted), extrapolated
+        # with wall clock while unpaused — same idea as SyncplayClient.getGlobalPosition.
+        self._global_pos = 0.0
+        self._global_paused = True
+        self._global_mono = time.monotonic()
+        self._global_initialized = False
+        # File metadata learned from other room members.
         self._ps_duration: float | None = None
         self._ps_duration_source: str | None = None  # "peer" | "fallback"
-        self._duration_dirty = False
+        self._ps_size: int | None = None  # bytes, from peers
+        self._meta_dirty = False
+        # Smoothed one-way delay estimate (seconds) for messageAge.
+        self._fwd_delay = 0.05
         if self.pretend_playing:
             logger.warning(
                 "SYNCPLAY pretend-playing ENABLED (PLAYERCTL_SYNCPLAY_PRETEND_PLAYING) — "
-                "Set file/ready + virtual playhead with aggressive self-correction"
+                "polite virtual playhead (never lag the room / never slow others)"
             )
 
     @property
@@ -135,8 +147,15 @@ class SyncplayConnection:
         self._ps_paused = True
         self._ps_mono = time.monotonic()
         self._ps_rate = 1.0
+        self._global_pos = 0.0
+        self._global_paused = True
+        self._global_mono = time.monotonic()
+        self._global_initialized = False
         self._ps_duration = None
         self._ps_duration_source = None
+        self._ps_size = None
+        self._meta_dirty = False
+        self._fwd_delay = 0.05
         logger.info("Syncplay connected to %s (room=%s as %s)", self.server, self.room, self.name)
         if self.pretend_playing:
             # Re-advertise after reconnect once we know the current item
@@ -248,11 +267,11 @@ class SyncplayConnection:
         if self.pretend_playing:
             with self.lock:
                 item = self.current_item
-                dur_dirty = self._duration_dirty
-                if dur_dirty:
-                    self._duration_dirty = False
-            if item and (item != self._advertised_file or dur_dirty):
-                self._advertise_file_and_ready(item, force=bool(dur_dirty))
+                meta_dirty = self._meta_dirty
+                if meta_dirty:
+                    self._meta_dirty = False
+            if item and (item != self._advertised_file or meta_dirty):
+                self._advertise_file_and_ready(item, force=bool(meta_dirty))
             elif item and not self._ready_advertised:
                 self._advertise_ready(True)
 
@@ -273,26 +292,32 @@ class SyncplayConnection:
                 return s.rsplit("/", 1)[-1]
         return s.replace("\\", "/").rsplit("/", 1)[-1]
 
-    # Syncplay constants (client.py / constants.py) — we bias harder than defaults
-    # so *we* absorb desync instead of real players slowing/rewinding.
-    _SLOWDOWN_RATE = 0.85          # real clients use 0.95
-    _SPEEDUP_RATE = 1.25           # catch-up while behind (no real-player equivalent in State)
-    _BEHIND_SNAP_S = 0.45          # instant catch-up if this far behind global
-    _AHEAD_SLOW_S = 0.9            # start under-reporting rate if this far ahead
-    _IN_SYNC_S = 0.25              # |diff| under this → rate 1.0
+    # Polite virtual playhead knobs.
+    # Official slowdown kicks in at ~1.5s ahead of the lagging peer. We keep a
+    # small positive lead so real clients never cross that threshold because of us.
+    _LEAD_S = 0.12                 # always report this far ahead of room global
+    _BEHIND_SNAP_S = 0.20          # if our virtual clock lags global by this → silent jump
+    _AHEAD_CAP_S = 1.0             # if somehow far ahead, ease back toward global+lead
     _FALLBACK_DURATION = 12 * 3600.0
+    _FALLBACK_SIZE = 1_000_000_000  # 1 GB placeholder when peers have not reported size
 
     def _effective_duration(self) -> float:
         if self._ps_duration is not None and self._ps_duration > 0:
             return float(self._ps_duration)
         return self._FALLBACK_DURATION
 
+    def _effective_size(self) -> int:
+        if self._ps_size is not None and self._ps_size > 0:
+            return int(self._ps_size)
+        return self._FALLBACK_SIZE
+
     def _ingest_peer_durations(self, users: dict) -> None:
-        """Learn duration from other room members playing the same basename."""
+        """Learn duration + size from other room members playing the same basename."""
         if not isinstance(users, dict):
             return
         want = self._basename(self.current_item or self._advertised_file or "")
-        best = None
+        best_dur = None
+        best_size = None
         for uname, entry in users.items():
             if uname == self.name or not isinstance(entry, dict):
                 continue
@@ -300,26 +325,34 @@ class SyncplayConnection:
             if not isinstance(file_, dict):
                 continue
             name = file_.get("name")
+            if want and name and self._basename(str(name)) != want:
+                continue
             dur = file_.get("duration")
             try:
                 dur_f = float(dur)
             except (TypeError, ValueError):
-                continue
-            if dur_f <= 0:
-                continue
-            if want and name and self._basename(str(name)) != want:
-                continue
-            if best is None or dur_f > best:
-                best = dur_f
-        if best is None:
-            return
-        prev = self._ps_duration
-        self._ps_duration = best
-        self._ps_duration_source = "peer"
-        if prev != best:
-            logger.info("pretend-playing: learned duration=%.3fs from peers", best)
-            # Flag so post-lock path re-Set file with the real duration
-            self._duration_dirty = True
+                dur_f = 0.0
+            if dur_f > 0 and (best_dur is None or dur_f > best_dur):
+                best_dur = dur_f
+            size = file_.get("size")
+            try:
+                size_i = int(size)
+            except (TypeError, ValueError):
+                size_i = 0
+            if size_i > 1 and (best_size is None or size_i > best_size):
+                best_size = size_i
+        changed = False
+        if best_dur is not None and best_dur != self._ps_duration:
+            self._ps_duration = best_dur
+            self._ps_duration_source = "peer"
+            changed = True
+            logger.info("pretend-playing: learned duration=%.3fs from peers", best_dur)
+        if best_size is not None and best_size != self._ps_size:
+            self._ps_size = best_size
+            changed = True
+            logger.info("pretend-playing: learned size=%d bytes from peers", best_size)
+        if changed:
+            self._meta_dirty = True
 
     def _snap_playhead(self, position: float, paused: bool, rate: float = 1.0) -> None:
         self._ps_pos = max(0.0, float(position))
@@ -327,6 +360,19 @@ class SyncplayConnection:
         self._ps_mono = time.monotonic()
         self._ps_rate = float(rate)
         self._ps_initialized = True
+
+    def _snap_global(self, position: float, paused: bool) -> None:
+        self._global_pos = max(0.0, float(position))
+        self._global_paused = bool(paused)
+        self._global_mono = time.monotonic()
+        self._global_initialized = True
+
+    def _current_global(self) -> tuple[float, bool]:
+        pos = self._global_pos
+        paused = self._global_paused
+        if not paused and self._global_initialized:
+            pos = pos + max(0.0, time.monotonic() - self._global_mono)
+        return pos, paused
 
     def _current_playhead(self) -> tuple[float, bool]:
         pos = self._ps_pos
@@ -339,21 +385,24 @@ class SyncplayConnection:
             pos = max(0.0, dur - 1.0)
         return pos, paused
 
-    def _adopt_server_playstate(self, playstate: dict) -> None:
+    def _update_fwd_delay(self, server_rtt) -> None:
+        """EMA of one-way delay from serverRtt (mirrors Syncplay PingService intent)."""
+        try:
+            rtt = float(server_rtt)
+        except (TypeError, ValueError):
+            return
+        if rtt < 0 or rtt > 5.0:
+            return
+        one_way = max(0.0, min(rtt / 2.0, 1.0))
+        self._fwd_delay = 0.7 * self._fwd_delay + 0.3 * one_way
+
+    def _adopt_server_playstate(self, playstate: dict, message_age: float = 0.0) -> None:
         """
-        Update virtual playhead from server State.
+        Track room global (messageAge-adjusted) and keep our reported playhead
+        polite: always ≥ global + lead, silent adjustment jumps, never doSeek.
 
-        Syncplay real clients (client.py):
-          diff = local_pos - global_pos
-          if local ahead > ~1.5s → slow player to 0.95x ("Slowing down due to…")
-          if local ahead > ~4s → rewind
-          if local behind > ~5s sustained → fast-forward
-
-        We never control a real player. Instead we adjust *reported* seconds so
-        that diff seen by others rarely makes *them* the ones who must slow down:
-          - If we are behind global → snap forward / speed up our virtual clock
-          - If we are ahead of global → slow our virtual rate (more than 0.95)
-          - Hard-snap on doSeek or setBy from another user
+        Real Syncplay clients slow down when *they* are ahead of a lagging peer by
+        ~1.5s. By never reporting behind the room, we are never that lagging peer.
         """
         if not playstate or playstate.get("position") is None:
             return
@@ -361,70 +410,58 @@ class SyncplayConnection:
         srv_pos = float(playstate.get("position") or 0.0)
         srv_paused = playstate.get("paused")
         if srv_paused is None:
-            srv_paused = self._ps_paused
+            srv_paused = self._global_paused if self._global_initialized else True
         else:
             srv_paused = bool(srv_paused)
 
-        do_seek = playstate.get("doSeek")
+        # Official client: position += messageAge when unpaused (updateGlobalState).
+        age = max(0.0, float(message_age or 0.0))
+        if not srv_paused:
+            srv_pos = srv_pos + age
+
+        do_seek = playstate.get("doSeek") is True
         set_by = playstate.get("setBy")
         other_user = isinstance(set_by, str) and set_by not in ("", self.name)
 
-        if not self._ps_initialized:
-            self._snap_playhead(srv_pos, srv_paused, rate=1.0)
-            return
+        # Always refresh room global from this State.
+        self._snap_global(srv_pos, srv_paused)
 
-        if do_seek is True or other_user:
-            self._snap_playhead(srv_pos, srv_paused, rate=1.0)
+        target = srv_pos + (0.0 if srv_paused else self._LEAD_S)
+
+        if not self._ps_initialized or do_seek or other_user:
+            self._snap_playhead(target, srv_paused, rate=1.0)
             return
 
         cur, cur_paused = self._current_playhead()
 
         if srv_paused != cur_paused:
-            if srv_paused:
-                self._snap_playhead(srv_pos, True, rate=1.0)
-            else:
-                self._snap_playhead(max(srv_pos, cur), False, rate=1.0)
+            # Follow pause/unpause; on unpause sit slightly ahead of global.
+            self._snap_playhead(target if not srv_paused else srv_pos, srv_paused, rate=1.0)
             return
 
         if srv_paused:
             self._snap_playhead(srv_pos, True, rate=1.0)
             return
 
-        # Unpaused: keep a live virtual clock and bias corrections onto ourselves.
-        # diff > 0 → we are ahead of server/global; diff < 0 → we are behind.
-        diff = cur - srv_pos
-
-        if diff < -self._BEHIND_SNAP_S:
-            # Behind: jump to slightly ahead of global so others don't slow for us
-            self._snap_playhead(srv_pos + 0.05, False, rate=self._SPEEDUP_RATE)
-        elif diff < -self._IN_SYNC_S:
-            # Mildly behind — speed up integration
-            self._ps_pos = cur
-            self._ps_paused = False
-            self._ps_mono = time.monotonic()
-            self._ps_rate = self._SPEEDUP_RATE
-        elif diff > self._AHEAD_SLOW_S:
-            # Ahead — under-report progress (stronger than real clients' 0.95)
-            self._ps_pos = cur
-            self._ps_paused = False
-            self._ps_mono = time.monotonic()
-            self._ps_rate = self._SLOWDOWN_RATE
-        elif abs(diff) <= self._IN_SYNC_S:
+        # Unpaused: never report behind global. Silent jump if we lagged.
+        diff = cur - srv_pos  # >0 we are ahead of aged server pos
+        if diff < -self._BEHIND_SNAP_S or cur < target:
+            # Behind (or under lead) → jump to target. No doSeek; pure reported adjust.
+            self._snap_playhead(target, False, rate=1.0)
+        elif diff > self._AHEAD_CAP_S:
+            # Way ahead of room — ease back so we don't look like a runaway leader.
+            self._snap_playhead(target, False, rate=1.0)
+        else:
+            # Hold steady at rate 1.0; freeze baseline after sampling in _handle_ping.
             self._ps_pos = cur
             self._ps_paused = False
             self._ps_mono = time.monotonic()
             self._ps_rate = 1.0
-        else:
-            # Small ahead band: gentle slow
-            self._ps_pos = cur
-            self._ps_paused = False
-            self._ps_mono = time.monotonic()
-            self._ps_rate = 0.95
 
     def _advertise_file_and_ready(self, path_or_name: str, force: bool = False) -> None:
         """
         Tell the room we have this file loaded. Does not send State/seek.
-        Duration prefers values learned from other members playing the same file.
+        Duration and size prefer values learned from other members.
         """
         if not self.pretend_playing:
             return
@@ -435,6 +472,7 @@ class SyncplayConnection:
             return
         duration = int(round(self._effective_duration()))
         duration = max(duration, int(self._ps_pos) + 60, 1)
+        size = self._effective_size()
         try:
             self._send(
                 {
@@ -442,16 +480,17 @@ class SyncplayConnection:
                         "file": {
                             "name": name,
                             "duration": duration,
-                            "size": 1,
+                            "size": size,
                         }
                     }
                 }
             )
             self._advertised_file = path_or_name
             logger.info(
-                "pretend-playing: advertised file name=%r duration=%s (source=%s)",
+                "pretend-playing: advertised file name=%r duration=%s size=%s (dur_src=%s)",
                 name,
                 duration,
+                size,
                 self._ps_duration_source or "fallback",
             )
         except (OSError, ConnectionError) as e:
@@ -483,19 +522,35 @@ class SyncplayConnection:
         Answer server State/ping promptly — delayed replies get us disconnected.
 
         With pretend_playing off: pure echo of server playstate (legacy behaviour).
-        With pretend_playing on: virtual playhead — follow real users' seeks /
-        setBy, advance while unpaused, never send doSeek true (we don't lead).
+        With pretend_playing on: polite virtual playhead — always ≥ room global,
+        silent adjustment jumps, never doSeek true (we never lead seeks).
         """
         current_time = time.time()
         server_ping = state_data.get("ping") or {}
         server_latency = server_ping.get("latencyCalculation")
         playstate = state_data.get("playstate") or {}
 
+        # clientRtt / forward-delay estimate (needed before adopt so messageAge is right).
+        server_rtt = server_ping.get("serverRtt")
+        try:
+            client_rtt = float(server_rtt) if server_rtt is not None else 0.05
+        except (TypeError, ValueError):
+            client_rtt = 0.05
+        client_rtt = max(0.0, min(client_rtt, 2.0))
         if self.pretend_playing:
-            self._adopt_server_playstate(playstate)
+            self._update_fwd_delay(server_rtt)
+
+        if self.pretend_playing:
+            # messageAge ≈ one-way delay; official clients add this to unpaused pos.
+            self._adopt_server_playstate(playstate, message_age=self._fwd_delay)
             pos, paused = self._current_playhead()
-            # Freeze integration baseline after sampling so we don't double-count
-            # elapsed time on the next call without a snap.
+            # Floor against live global again so a race can't report behind.
+            gpos, gpaused = self._current_global()
+            if not paused and not gpaused:
+                floor = gpos + self._LEAD_S
+                if pos < floor:
+                    pos = floor
+            # Freeze integration baseline after sampling.
             self._ps_pos = pos
             self._ps_paused = paused
             self._ps_mono = time.monotonic()
@@ -511,15 +566,6 @@ class SyncplayConnection:
             }
             if "doSeek" in playstate:
                 out_ps["doSeek"] = False
-
-        # clientRtt: use server-measured RTT when present so we don't look like
-        # a 20ms localhost peer on a real network path.
-        server_rtt = server_ping.get("serverRtt")
-        try:
-            client_rtt = float(server_rtt) if server_rtt is not None else 0.05
-        except (TypeError, ValueError):
-            client_rtt = 0.05
-        client_rtt = max(0.0, min(client_rtt, 2.0))
 
         ping_response = {
             "State": {
