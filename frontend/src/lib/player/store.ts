@@ -62,11 +62,18 @@ export interface PlayerStoreState {
   toggleMute: () => void;
   setPlaylistIndex: (index: number) => void;
   reorderPlaylist: (from: number, to: number) => void;
-  /** Insert item immediately after the currently playing row (play next). */
+  /**
+   * Play next: insert item after the playing row, or — when a separator line
+   * (10+ leading '-') exists — directly above the uppermost separator.
+   */
   playNext: (id: string) => void;
   /** Move item to the end of the Syncplay playlist. */
   moveToEnd: (id: string) => void;
-  /** Bulk: queue selected ids (playlist order) immediately after the playing row. */
+  /**
+   * Bulk play next: queue selected ids (playlist order) after the playing row,
+   * or — when a separator exists among the remaining rows — directly above the
+   * uppermost separator.
+   */
   playNextMany: (ids: string[]) => void;
   /** Bulk: move selected ids to the end, preserving relative order. */
   moveToEndMany: (ids: string[]) => void;
@@ -155,6 +162,29 @@ function pathToMediaItem(path: string, _index?: number): MediaItem {
   }
   pathItemCache.set(path, item);
   return item;
+}
+
+/**
+ * Playlist line treated as a section separator: starts with at least ten '-'.
+ * Typical Syncplay room lines look like "--------------------------------------------------------".
+ */
+function isPlaylistSeparator(path: string): boolean {
+  return /^\s*-{10,}/.test(path);
+}
+
+/**
+ * Index of the uppermost (first) separator among `paths`, skipping any indices
+ * listed in `excludeIndices`. Returns -1 when none are present.
+ */
+function findUppermostSeparatorIndex(
+  paths: string[],
+  excludeIndices?: ReadonlySet<number>,
+): number {
+  for (let i = 0; i < paths.length; i++) {
+    if (excludeIndices?.has(i)) continue;
+    if (isPlaylistSeparator(paths[i]!)) return i;
+  }
+  return -1;
 }
 
 /**
@@ -873,8 +903,22 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     const state = get();
     const from = state.playlist.findIndex((item) => item.id === id);
     if (from < 0 || from === state.currentIndex) return;
-    // Place immediately after the playing row (account for index shift when from < current)
-    const to = from < state.currentIndex ? state.currentIndex : state.currentIndex + 1;
+
+    // Prefer: park the item just above the uppermost separator (excluding the
+    // row we're moving). Fall back to "immediately after playing" when none.
+    const sep = findUppermostSeparatorIndex(
+      state.playlistPaths,
+      new Set([from]),
+    );
+    let to: number;
+    if (sep < 0) {
+      to =
+        from < state.currentIndex ? state.currentIndex : state.currentIndex + 1;
+    } else {
+      // reorderPlaylist splices out `from` first, then inserts at `to`.
+      // After removal the separator sits at sep-1 when from < sep, else sep.
+      to = from < sep ? sep - 1 : sep;
+    }
     if (from === to) return;
     get().reorderPlaylist(from, to);
   },
@@ -906,8 +950,20 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
       }
     }
     if (moving.length === 0) return;
-    const playIdx = rest.findIndex((r) => r.item.id === currentId);
-    const insertAt = playIdx >= 0 ? playIdx + 1 : 0;
+
+    // Prefer uppermost separator among remaining rows; otherwise after current.
+    let insertAt = -1;
+    for (let i = 0; i < rest.length; i++) {
+      if (isPlaylistSeparator(rest[i]!.path)) {
+        insertAt = i;
+        break;
+      }
+    }
+    if (insertAt < 0) {
+      const playIdx = rest.findIndex((r) => r.item.id === currentId);
+      insertAt = playIdx >= 0 ? playIdx + 1 : 0;
+    }
+
     const merged = [
       ...rest.slice(0, insertAt),
       ...moving,
