@@ -45,15 +45,20 @@ export function NowPlaying({
     <div className="flex min-w-0 max-w-full flex-col gap-5">
       <Cover item={displayTrack} thumbnail={art} playing={status === "Playing"} />
 
-      <div className="min-h-16 min-w-0 max-w-full">
+      <div className="w-full min-h-16 min-w-0">
         <p className="text-xs font-medium tracking-[0.16em] text-muted-foreground uppercase">
           {status === "Playing" ? "Playing" : status === "Paused" ? "Paused" : "Stopped"}
         </p>
-        {/* break-all: release-style names have no spaces and must not widen the layout */}
-        <h1 className="font-display mt-1 max-w-full break-all text-2xl leading-tight tracking-tight sm:text-3xl">
+        {/*
+          Prefer word boundaries; only break inside a token if it alone exceeds the line.
+          Avoid break-all (word-break: break-all) — that splits "Gundam" into "Gunda-m".
+          overflow-wrap: anywhere also helps flex/grid min-content not expand the column
+          for release-style names with no spaces.
+        */}
+        <h1 className="font-display mt-1 w-full text-2xl leading-tight tracking-tight [overflow-wrap:anywhere] [word-break:normal] sm:text-3xl">
           {track?.title ?? "No media"}
         </h1>
-        <p className="mt-1 max-w-full break-all text-sm text-muted-foreground">
+        <p className="mt-1 w-full text-sm text-muted-foreground [overflow-wrap:anywhere] [word-break:normal]">
           {track
             ? [track.artist, track.year].filter(Boolean).join(" · ") || " "
             : "Select a player with an active session"}
