@@ -281,6 +281,8 @@ let aniparseBatch: Promise<void> | null = null;
 let localTrustUntil = 0;
 let pendingRefreshSelected = false;
 const LOCAL_TRUST_MS = 1000;
+/** Monotonic id so stale chapter-seek responses cannot rewind the UI. */
+let chapterSeekSeq = 0;
 
 function grantLocalTrust(ms = LOCAL_TRUST_MS) {
   localTrustUntil = Date.now() + ms;
@@ -797,13 +799,40 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
             ? state.chapterIndex
             : chapterIndexAt(pos, chapters);
         if (idx > 0) {
-          // mpv-native relative chapter seek only (no playerctl seekAbsolute).
-          void playerctlApi.mpvSetChapter({ delta: -1 }).then(
+          const target = chapters[idx - 1]!;
+          // Optimistic UI first so double-taps can chain without waiting for poll.
+          const seq = ++chapterSeekSeq;
+          grantLocalTrust(LOCAL_TRUST_MS + 500);
+          set((s) => {
+            const players = ensureRuntime(s.players, id);
+            const r = players[id]!;
+            return {
+              chapterIndex: target.index,
+              players: {
+                ...players,
+                [id]: {
+                  ...r,
+                  position: target.time,
+                  basePosition: target.time,
+                  startedAt: r.status === "Playing" ? Date.now() : null,
+                },
+              },
+            };
+          });
+          // Absolute chapter index (not delta) so concurrent taps do not race.
+          void playerctlApi.mpvSetChapter({ index: target.index }).then(
             (res) => {
+              if (seq !== chapterSeekSeq) return;
               applyChapterPayload(res);
-              void get().refreshSelected();
+              window.setTimeout(
+                () => void get().refreshSelected(),
+                LOCAL_TRUST_MS + 50,
+              );
             },
-            () => void get().refreshChapters(),
+            () => {
+              if (seq !== chapterSeekSeq) return;
+              void get().refreshChapters();
+            },
           );
           return;
         }
@@ -844,12 +873,38 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
             ? state.chapterIndex
             : chapterIndexAt(pos, chapters);
         if (idx < chapters.length - 1) {
-          void playerctlApi.mpvSetChapter({ delta: 1 }).then(
+          const target = chapters[idx + 1]!;
+          const seq = ++chapterSeekSeq;
+          grantLocalTrust(LOCAL_TRUST_MS + 500);
+          set((s) => {
+            const players = ensureRuntime(s.players, id);
+            const r = players[id]!;
+            return {
+              chapterIndex: target.index,
+              players: {
+                ...players,
+                [id]: {
+                  ...r,
+                  position: target.time,
+                  basePosition: target.time,
+                  startedAt: r.status === "Playing" ? Date.now() : null,
+                },
+              },
+            };
+          });
+          void playerctlApi.mpvSetChapter({ index: target.index }).then(
             (res) => {
+              if (seq !== chapterSeekSeq) return;
               applyChapterPayload(res);
-              void get().refreshSelected();
+              window.setTimeout(
+                () => void get().refreshSelected(),
+                LOCAL_TRUST_MS + 50,
+              );
             },
-            () => void get().refreshChapters(),
+            () => {
+              if (seq !== chapterSeekSeq) return;
+              void get().refreshChapters();
+            },
           );
           return;
         }
