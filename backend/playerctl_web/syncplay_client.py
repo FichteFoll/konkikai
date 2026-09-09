@@ -229,34 +229,29 @@ class SyncplayConnection:
                 set_data = msg["Set"]
                 if "playlistChange" in set_data:
                     self.playlist = list(set_data["playlistChange"].get("files") or [])
+                    # Keep current_item coherent with index after a full playlist replace.
+                    if (
+                        isinstance(self.playlist_index, int)
+                        and 0 <= self.playlist_index < len(self.playlist)
+                    ):
+                        self._set_current_from_playlist(self.playlist_index)
                 if "playlistIndex" in set_data:
                     idx = set_data["playlistIndex"].get("index")
                     if isinstance(idx, int):
                         self.playlist_index = idx
-                        if 0 <= idx < len(self.playlist):
-                            self.current_item = self.playlist[idx]
+                        self._set_current_from_playlist(idx)
                 if "ready" in set_data:
                     self.ready_states = set_data["ready"]
                 if "user" in set_data:
-                    # Track the real GUI user's file (original_name), not our _pCTLweb identity.
+                    # Peer file updates are for duration/size only.
+                    # NEVER overwrite current_item from a peer's loaded file — during
+                    # autoplay episode transitions peers lag and that caused us to
+                    # flip-flop advertised files (old↔new) and thrash the room.
                     users = set_data["user"]
-                    if isinstance(users, dict):
-                        entry = users.get(self.original_name) or users.get(self.name)
-                        if entry and isinstance(entry, dict):
-                            file_ = entry.get("file") or {}
-                            name = file_.get("name")
-                            if name:
-                                self.current_item = name
-                        if self.pretend_playing:
-                            self._ingest_peer_durations(users)
+                    if self.pretend_playing and isinstance(users, dict):
+                        self._ingest_peer_durations(users)
             elif "List" in msg:
                 room_users = (msg.get("List") or {}).get(self.room) or {}
-                entry = room_users.get(self.original_name) or room_users.get(self.name)
-                if entry and isinstance(entry, dict):
-                    file_ = entry.get("file") or {}
-                    name = file_.get("name")
-                    if name:
-                        self.current_item = name
                 if self.pretend_playing and isinstance(room_users, dict):
                     self._ingest_peer_durations(room_users)
             elif "State" in msg:
@@ -268,17 +263,43 @@ class SyncplayConnection:
                 logger.warning("Syncplay server error: %s", msg["Error"])
             self.last_update = time.time()
 
-        # After releasing the lock: optionally claim the same file + ready.
+        # After releasing the lock: optionally claim the playlist file + ready.
         if self.pretend_playing:
             with self.lock:
                 item = self.current_item
                 meta_dirty = self._meta_dirty
                 if meta_dirty:
                     self._meta_dirty = False
-            if item and (item != self._advertised_file or meta_dirty):
-                self._advertise_file_and_ready(item, force=bool(meta_dirty))
-            elif item and not self._ready_advertised:
-                self._advertise_ready(True)
+                adv = self._advertised_file
+            if item:
+                # Compare by basename so path vs basename never oscillates.
+                same = self._basename(item) == self._basename(adv or "")
+                if not same or meta_dirty:
+                    self._advertise_file_and_ready(item, force=True)
+                elif not self._ready_advertised:
+                    self._advertise_ready(True)
+
+    def _set_current_from_playlist(self, idx: int) -> None:
+        """Update current_item from playlist index; reset file meta on change."""
+        if not (0 <= idx < len(self.playlist)):
+            return
+        new_item = self.playlist[idx]
+        old_base = self._basename(self.current_item or "")
+        new_base = self._basename(new_item or "")
+        self.current_item = new_item
+        if new_base and new_base != old_base:
+            # New episode — drop duration/size learned for the previous file.
+            self._ps_duration = None
+            self._ps_duration_source = None
+            self._ps_size = None
+            self._meta_dirty = True
+            self._ps_initialized = False
+            logger.info(
+                "playlist index %s → %r (was %r)",
+                idx,
+                new_base,
+                old_base or None,
+            )
 
     def _basename(self, path_or_name: str) -> str:
         # Syncplay file.name is usually a basename; playlist entries may be paths/URLs.
@@ -303,49 +324,105 @@ class SyncplayConnection:
     _LEAD_S = 0.12                 # always report this far ahead of room global
     _BEHIND_SNAP_S = 0.20          # if our virtual clock lags global by this → silent jump
     _AHEAD_CAP_S = 1.0             # if somehow far ahead, ease back toward global+lead
-    _FALLBACK_DURATION = 12 * 3600.0
-    _FALLBACK_SIZE = 1_000_000_000  # 1 GB placeholder when peers have not reported size
+    # Last-resort only — prefer peer / mpv values. 12h+1GB caused wrong "12:00:00 / 953MB".
+    _FALLBACK_DURATION = 0.0
+    _FALLBACK_SIZE = 0
+
+    def _try_mpv_file_meta(self) -> None:
+        """Pull duration + size from local mpv when peers have not reported yet."""
+        try:
+            from playerctl_web import mpv_ipc
+        except Exception:
+            return
+        try:
+            if self._ps_duration is None or self._ps_duration <= 0:
+                reply = mpv_ipc._command(["get_property", "duration"])
+                if reply.get("error") in (None, "success"):
+                    d = reply.get("data")
+                    if d is not None:
+                        df = float(d)
+                        if df > 1:
+                            self._ps_duration = df
+                            self._ps_duration_source = "mpv"
+                            self._meta_dirty = True
+                            logger.info("pretend-playing: learned duration=%.3fs from mpv", df)
+        except Exception as e:
+            logger.debug("pretend-playing: mpv duration unavailable: %s", e)
+        try:
+            if self._ps_size is None or self._ps_size <= 0:
+                # file-size is bytes; falls back to stream path via path + os.stat if needed
+                reply = mpv_ipc._command(["get_property", "file-size"])
+                if reply.get("error") in (None, "success"):
+                    s = reply.get("data")
+                    if s is not None:
+                        si = int(s)
+                        if si > 1:
+                            self._ps_size = si
+                            self._meta_dirty = True
+                            logger.info("pretend-playing: learned size=%d from mpv", si)
+        except Exception as e:
+            logger.debug("pretend-playing: mpv file-size unavailable: %s", e)
 
     def _effective_duration(self) -> float:
         if self._ps_duration is not None and self._ps_duration > 0:
             return float(self._ps_duration)
-        return self._FALLBACK_DURATION
+        self._try_mpv_file_meta()
+        if self._ps_duration is not None and self._ps_duration > 0:
+            return float(self._ps_duration)
+        # Honest lower bound from playhead — never invent a 12h epic.
+        return max(float(self._ps_pos) + 60.0, 1.0)
 
     def _effective_size(self) -> int:
         if self._ps_size is not None and self._ps_size > 0:
             return int(self._ps_size)
-        return self._FALLBACK_SIZE
+        self._try_mpv_file_meta()
+        if self._ps_size is not None and self._ps_size > 0:
+            return int(self._ps_size)
+        return 0
 
     def _ingest_peer_durations(self, users: dict) -> None:
-        """Learn duration + size from other room members playing the same basename."""
+        """Learn duration + size from other room members (prefer same basename)."""
         if not isinstance(users, dict):
             return
         want = self._basename(self.current_item or self._advertised_file or "")
-        best_dur = None
-        best_size = None
+        matched_dur = None
+        matched_size = None
+        any_dur = None
+        any_size = None
         for uname, entry in users.items():
             if uname == self.name or not isinstance(entry, dict):
                 continue
             file_ = entry.get("file") or {}
-            if not isinstance(file_, dict):
+            if not isinstance(file_, dict) or not file_:
                 continue
             name = file_.get("name")
-            if want and name and self._basename(str(name)) != want:
-                continue
+            same = bool(
+                want
+                and name
+                and self._basename(str(name)) == want
+            )
             dur = file_.get("duration")
             try:
                 dur_f = float(dur)
             except (TypeError, ValueError):
                 dur_f = 0.0
-            if dur_f > 0 and (best_dur is None or dur_f > best_dur):
-                best_dur = dur_f
             size = file_.get("size")
             try:
-                size_i = int(size)
+                size_i = int(float(size))
             except (TypeError, ValueError):
                 size_i = 0
-            if size_i > 1 and (best_size is None or size_i > best_size):
-                best_size = size_i
+            if dur_f > 1:
+                if same and (matched_dur is None or dur_f > matched_dur):
+                    matched_dur = dur_f
+                if any_dur is None or dur_f > any_dur:
+                    any_dur = dur_f
+            if size_i > 1:
+                if same and (matched_size is None or size_i > matched_size):
+                    matched_size = size_i
+                if any_size is None or size_i > any_size:
+                    any_size = size_i
+        best_dur = matched_dur if matched_dur is not None else any_dur
+        best_size = matched_size if matched_size is not None else any_size
         changed = False
         if best_dur is not None and best_dur != self._ps_duration:
             self._ps_duration = best_dur
@@ -475,9 +552,12 @@ class SyncplayConnection:
             return
         if not force and path_or_name == self._advertised_file and self._ready_advertised:
             return
+        # Prefer peer/mpv metadata before advertising so the room does not see 12h/1GB.
+        if self._ps_duration is None or self._ps_duration <= 0 or self._ps_size is None or self._ps_size <= 0:
+            self._try_mpv_file_meta()
         duration = int(round(self._effective_duration()))
-        duration = max(duration, int(self._ps_pos) + 60, 1)
-        size = self._effective_size()
+        duration = max(duration, 1)
+        size = int(self._effective_size())
         try:
             self._send(
                 {
@@ -634,8 +714,14 @@ class SyncplayConnection:
             logger.info("autoplay ENABLED — virtual file/ready + polite playhead")
             with self.lock:
                 item = self.current_item
+            if self.connected:
+                try:
+                    self._send({"List": None})
+                except (OSError, ConnectionError):
+                    pass
             if item and self.connected:
                 try:
+                    self._try_mpv_file_meta()
                     self._advertise_file_and_ready(item, force=True)
                 except Exception as e:
                     logger.warning("autoplay enable: advertise failed: %s", e)
@@ -647,33 +733,30 @@ class SyncplayConnection:
                 "hold_active": self._ready_hold_active(),
             }
 
-        # Disable: drop readiness first so Syncplay autoplay cannot treat us as a
-        # second client, then stop pretending.
+        # Disable: Syncplay has no reliable "unload file while connected" —
+        # official clients never send a no-file Set, and servers keep the last
+        # file. The only clean unload is leave + rejoin without advertising.
         self._cancel_ready_hold_timer()
         self._ready_hold_until = 0.0
-        was_ready = self._ready_advertised
-        if was_ready and self.connected:
-            try:
-                self._send(
-                    {
-                        "Set": {
-                            "ready": {
-                                "isReady": False,
-                                "manuallyInitiated": True,
-                            }
-                        }
-                    }
-                )
-            except (OSError, ConnectionError) as e:
-                logger.warning("autoplay disable: failed to clear ready: %s", e)
+        self.pretend_playing = False
         self._ready_advertised = False
         self._advertised_file = None
-        self.pretend_playing = False
+        self._ps_duration = None
+        self._ps_duration_source = None
+        self._ps_size = None
+        self._meta_dirty = False
         self._ps_initialized = False
         self._global_initialized = False
         self._ps_paused = True
         self._ps_rate = 1.0
-        logger.info("autoplay DISABLED — echo-only State replies")
+        # Drop TCP session; receive loop reconnects with Hello only (no file).
+        logger.info(
+            "autoplay DISABLED — leaving room to drop virtual file, will rejoin clean"
+        )
+        try:
+            self._teardown_connection()
+        except Exception as e:
+            logger.warning("autoplay disable: teardown failed: %s", e)
         return {
             "ok": True,
             "autoplay": False,
