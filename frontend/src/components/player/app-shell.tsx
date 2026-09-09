@@ -33,6 +33,7 @@ export function AppShell() {
   const keepAwake = usePlayerStore((s) => s.keepAwake);
   const mediaSessionReady = usePlayerStore((s) => s.mediaSessionReady);
   const mediaSessionEnabled = usePlayerStore((s) => s.mediaSessionEnabled);
+  const autoplay = usePlayerStore((s) => s.autoplay);
   const showRemaining = usePlayerStore((s) => s.showRemaining);
   const players = usePlayerStore((s) => s.players);
   const backendOnline = usePlayerStore((s) => s.backendOnline);
@@ -63,6 +64,7 @@ export function AppShell() {
   const setTheme = usePlayerStore((s) => s.setTheme);
   const setKeepAwake = usePlayerStore((s) => s.setKeepAwake);
   const setMediaSessionEnabled = usePlayerStore((s) => s.setMediaSessionEnabled);
+  const setAutoplay = usePlayerStore((s) => s.setAutoplay);
   const toggleRemaining = usePlayerStore((s) => s.toggleRemaining);
 
   const liveRuntime = players[selectedPlayer] ?? {
@@ -331,10 +333,12 @@ export function AppShell() {
         keepAwake={keepAwake}
         mediaSessionEnabled={mediaSessionEnabled}
         mediaSessionReady={mediaSessionReady}
+        autoplay={autoplay}
         onTheme={setTheme}
         onSkip={setSkipSeconds}
         onKeepAwake={setKeepAwake}
         onMediaSessionEnabled={setMediaSessionEnabled}
+        onAutoplay={setAutoplay}
       />
 
       {/* Always-reachable transport — centered on the viewport on every breakpoint */}

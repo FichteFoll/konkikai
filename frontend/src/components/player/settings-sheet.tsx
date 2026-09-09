@@ -18,10 +18,12 @@ export function SettingsSheet({
   keepAwake,
   mediaSessionEnabled,
   mediaSessionReady,
+  autoplay,
   onTheme,
   onSkip,
   onKeepAwake,
   onMediaSessionEnabled,
+  onAutoplay,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -30,10 +32,13 @@ export function SettingsSheet({
   keepAwake: boolean;
   mediaSessionEnabled: boolean;
   mediaSessionReady: boolean;
+  /** Shared server setting — Syncplay room autoplay. */
+  autoplay: boolean;
   onTheme: (theme: ThemePreference) => void;
   onSkip: (value: SkipSeconds) => void;
   onKeepAwake: (value: boolean) => void;
   onMediaSessionEnabled: (value: boolean) => void;
+  onAutoplay: (value: boolean) => void;
 }) {
   const wakeOk = isWakeLockSupported();
   const secure =
@@ -84,6 +89,27 @@ export function SettingsSheet({
               </Button>
             ))}
           </div>
+        </section>
+
+        <section className="mt-6 space-y-3">
+          <p className="text-xs font-medium tracking-widest text-muted-foreground uppercase">
+            Syncplay
+          </p>
+          <label className="flex cursor-pointer items-start justify-between gap-4 rounded-xl bg-secondary/60 px-3 py-3">
+            <span className="min-w-0">
+              <span className="block text-sm font-medium">Autoplay</span>
+              <span className="mt-0.5 block text-xs text-muted-foreground">
+                Shared server setting. When on, the room can start playback with a
+                single real viewer (the server counts as a second ready client).
+              </span>
+            </span>
+            <input
+              type="checkbox"
+              className="mt-1 size-4 accent-[var(--playing)]"
+              checked={autoplay}
+              onChange={(e) => onAutoplay(e.target.checked)}
+            />
+          </label>
         </section>
 
         <section className="mt-6 space-y-3">

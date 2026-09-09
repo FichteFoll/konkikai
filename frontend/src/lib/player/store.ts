@@ -48,6 +48,11 @@ export interface PlayerStoreState {
   showRemaining: boolean;
   /** Backend reachable; false after consecutive poll failures. */
   backendOnline: boolean;
+  /**
+   * Shared server setting: Syncplay autoplay (virtual ready client on the server).
+   * Not persisted in the browser — refreshed from playlist/status polls.
+   */
+  autoplay: boolean;
   players: Record<string, PlayerRuntime>;
 
   selectPlayer: (id: string) => void;
@@ -96,6 +101,8 @@ export interface PlayerStoreState {
   tick: () => void;
   setMediaSessionReady: (value: boolean) => void;
   setMediaSessionEnabled: (value: boolean) => void;
+  /** Toggle shared Syncplay autoplay on the server (optimistic + confirm). */
+  setAutoplay: (value: boolean) => void;
   refreshSelected: () => Promise<void>;
   refreshPlayers: () => Promise<void>;
   refreshPlaylist: () => Promise<void>;
@@ -624,6 +631,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
   mediaSessionEnabled: persisted.mediaSessionEnabled ?? true,
   showRemaining: persisted.showRemaining ?? false,
   backendOnline: true,
+  autoplay: false,
   players: Object.fromEntries(
     PLAYERS.map((p) => [p.id, emptyRuntime()]),
   ) as Record<string, PlayerRuntime>,
@@ -1159,6 +1167,24 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     persistSettings({ mediaSessionEnabled: value });
   },
 
+  setAutoplay: (value) => {
+    const next = Boolean(value);
+    const prev = get().autoplay;
+    if (next === prev) return;
+    // Optimistic — playlist polls will reconcile; revert on hard failure.
+    set({ autoplay: next });
+    void playerctlApi.setSyncplayAutoplay(next).then(
+      (res) => {
+        if (res && typeof res.autoplay === "boolean") {
+          set({ autoplay: res.autoplay });
+        }
+      },
+      () => {
+        set({ autoplay: prev });
+      },
+    );
+  },
+
   refreshPlayers: async () => {
     if (playersInFlight) return;
     playersInFlight = true;
@@ -1232,18 +1258,29 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
       const pathsEqual =
         prev.playlistPaths.length === paths.length &&
         prev.playlistPaths.every((p, i) => p === paths[i]);
+      // Shared server setting — always pick up from playlist poll when present.
+      const autoplayUpdate =
+        typeof pl.autoplay === "boolean" && pl.autoplay !== prev.autoplay
+          ? { autoplay: pl.autoplay }
+          : {};
 
       if (pathsEqual) {
         // Index-only or no-op polls must not rebuild MediaItems.
         if (prev.currentIndex !== currentIndex) {
-          set({ currentIndex, backendOnline: true });
-        } else if (!prev.backendOnline) {
-          set({ backendOnline: true });
+          set({ currentIndex, backendOnline: true, ...autoplayUpdate });
+        } else if (!prev.backendOnline || Object.keys(autoplayUpdate).length) {
+          set({ backendOnline: true, ...autoplayUpdate });
         }
         pollFailures = 0;
       } else {
         const playlist = playlistFromPaths(paths, prev.playlist);
-        set({ playlistPaths: paths, playlist, currentIndex, backendOnline: true });
+        set({
+          playlistPaths: paths,
+          playlist,
+          currentIndex,
+          backendOnline: true,
+          ...autoplayUpdate,
+        });
         void resolvePlaylistTitles();
         void enrichPlaylistWithAniparse();
         pollFailures = 0;

@@ -43,11 +43,15 @@ def run_playerctl(command, args=[], player=None):
 
 @app.route('/api/syncplay_playlist')
 def get_syncplay_playlist():
-    return jsonify({"playlist": syncplay_connection.get_playlist()})
+    payload = {"playlist": syncplay_connection.get_playlist() if syncplay_connection else []}
+    payload["autoplay"] = bool(syncplay_connection.get_autoplay()) if syncplay_connection else False
+    return jsonify(payload)
 
 @app.route('/api/syncplay_current')
 def fetch_syncplay_current():
-    return jsonify({"current_item": syncplay_connection.get_current_item()})
+    item = syncplay_connection.get_current_item() if syncplay_connection else None
+    autoplay = bool(syncplay_connection.get_autoplay()) if syncplay_connection else False
+    return jsonify({"current_item": item, "autoplay": autoplay})
 
 @app.route('/api/syncplay_playlist', methods=['POST'])
 def update_syncplay_playlist():
@@ -234,7 +238,7 @@ def syncplay_ready_hold():
     cannot unpause the room during hardware resync.
 
     Body JSON: { "seconds": 5.8 }  (optional; default 6.0)
-    Works only when PLAYERCTL_SYNCPLAY_PRETEND_PLAYING is enabled.
+    Works only when Syncplay autoplay is enabled (UI toggle or env).
     """
     if not syncplay_connection:
         return jsonify({"ok": False, "error": "syncplay_not_connected"}), 503
@@ -257,3 +261,27 @@ def syncplay_ready_hold_status():
     status = syncplay_connection.ready_hold_status()
     status["ok"] = True
     return jsonify(status)
+
+
+@app.route('/api/syncplay_autoplay', methods=['GET'])
+def get_syncplay_autoplay():
+    """Shared server setting: Syncplay autoplay via virtual ready client."""
+    if not syncplay_connection:
+        return jsonify({"ok": False, "autoplay": False, "error": "syncplay_not_connected"}), 503
+    return jsonify({"ok": True, "autoplay": syncplay_connection.get_autoplay()})
+
+
+@app.route('/api/syncplay_autoplay', methods=['POST'])
+def set_syncplay_autoplay():
+    """
+    Enable/disable Syncplay autoplay (shared for all web UI clients on this server).
+
+    Body: { "autoplay": true|false }
+    """
+    if not syncplay_connection:
+        return jsonify({"ok": False, "error": "syncplay_not_connected"}), 503
+    data = request.json if request.is_json else None
+    if not isinstance(data, dict) or "autoplay" not in data:
+        return jsonify({"ok": False, "error": "autoplay boolean required"}), 400
+    result = syncplay_connection.set_autoplay(bool(data.get("autoplay")))
+    return jsonify(result)

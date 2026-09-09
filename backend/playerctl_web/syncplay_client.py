@@ -53,16 +53,14 @@ class SyncplayConnection:
         self._conn_lock = threading.Lock()  # protects self.connection swap
         self._recv_thread = None
         self._proc_thread = None
-        # Experimental: claim we have the current playlist file loaded + ready so
-        # room autoplay can treat this client as a participant. OFF by default.
+        # Syncplay autoplay: claim current file loaded + ready so the room can
+        # start with a single real viewer. Runtime toggle: /api/syncplay_autoplay
+        # (UI "Autoplay"); env PLAYERCTL_SYNCPLAY_PRETEND_PLAYING sets process default.
         #
-        # Politeness contract (why this mode exists):
-        #   Syncplay autoplay needs ≥2 ready clients. The main use case is one real
-        #   viewer + this pseudo-client. We must NEVER be the reason real users see
-        #   "Slowing down due to time difference with …_pCTLweb". Behave like the
-        #   official "Never slow down or rewind others" option: always report a
-        #   position at/above the room global, absorb desync ourselves (silent
-        #   adjustment jumps, no doSeek), never lead the room.
+        # Politeness contract:
+        #   Syncplay autoplay needs ≥2 ready clients. Never cause "Slowing down due
+        #   to time difference with …_pCTLweb". Report at/above room global, silent
+        #   adjustment jumps, no doSeek, never lead the room.
         self.pretend_playing = _env_flag("PLAYERCTL_SYNCPLAY_PRETEND_PLAYING") or _env_flag(
             "SYNCPLAY_PRETEND_PLAYING"
         )
@@ -93,8 +91,8 @@ class SyncplayConnection:
         self._ready_hold_timer: threading.Timer | None = None
         self._ready_hold_lock = threading.Lock()
         if self.pretend_playing:
-            logger.warning(
-                "SYNCPLAY pretend-playing ENABLED (PLAYERCTL_SYNCPLAY_PRETEND_PLAYING) — "
+            logger.info(
+                "Syncplay autoplay enabled at startup (env) — "
                 "polite virtual playhead (never lag the room / never slow others)"
             )
 
@@ -599,9 +597,89 @@ class SyncplayConnection:
         remaining = max(0.0, self._ready_hold_until - time.monotonic()) if self._ready_hold_until else 0.0
         return {
             "pretend_playing": bool(self.pretend_playing),
+            "autoplay": bool(self.pretend_playing),
             "ready": bool(self._ready_advertised),
             "hold_active": self._ready_hold_active(),
             "hold_remaining": round(remaining, 3),
+        }
+
+    def get_autoplay(self) -> bool:
+        """Public name for the Syncplay autoplay / pretend-playing feature."""
+        return bool(self.pretend_playing)
+
+    def set_autoplay(self, enabled: bool) -> dict:
+        """
+        Enable or disable Syncplay autoplay support (virtual file + ready client).
+
+        Safe to call mid-playback:
+          - On: advertise current playlist item + ready (subject to not-ready hold).
+          - Off: mark not-ready, stop virtual playhead / file claims; State replies
+            fall back to pure echo so we never fight the room.
+        """
+        want = bool(enabled)
+        if want == bool(self.pretend_playing):
+            return {
+                "ok": True,
+                "autoplay": want,
+                "changed": False,
+                "ready": bool(self._ready_advertised),
+                "hold_active": self._ready_hold_active(),
+            }
+
+        if want:
+            self.pretend_playing = True
+            self._ps_initialized = False
+            self._global_initialized = False
+            self._ps_rate = 1.0
+            logger.info("autoplay ENABLED — virtual file/ready + polite playhead")
+            with self.lock:
+                item = self.current_item
+            if item and self.connected:
+                try:
+                    self._advertise_file_and_ready(item, force=True)
+                except Exception as e:
+                    logger.warning("autoplay enable: advertise failed: %s", e)
+            return {
+                "ok": True,
+                "autoplay": True,
+                "changed": True,
+                "ready": bool(self._ready_advertised),
+                "hold_active": self._ready_hold_active(),
+            }
+
+        # Disable: drop readiness first so Syncplay autoplay cannot treat us as a
+        # second client, then stop pretending.
+        self._cancel_ready_hold_timer()
+        self._ready_hold_until = 0.0
+        was_ready = self._ready_advertised
+        if was_ready and self.connected:
+            try:
+                self._send(
+                    {
+                        "Set": {
+                            "ready": {
+                                "isReady": False,
+                                "manuallyInitiated": True,
+                            }
+                        }
+                    }
+                )
+            except (OSError, ConnectionError) as e:
+                logger.warning("autoplay disable: failed to clear ready: %s", e)
+        self._ready_advertised = False
+        self._advertised_file = None
+        self.pretend_playing = False
+        self._ps_initialized = False
+        self._global_initialized = False
+        self._ps_paused = True
+        self._ps_rate = 1.0
+        logger.info("autoplay DISABLED — echo-only State replies")
+        return {
+            "ok": True,
+            "autoplay": False,
+            "changed": True,
+            "ready": False,
+            "hold_active": False,
         }
 
     def _handle_ping(self, state_data):

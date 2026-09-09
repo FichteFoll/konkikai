@@ -120,15 +120,27 @@ export const playerctlApi = {
       player,
     }),
 
-  syncplayPlaylist: () => getJson<{ playlist: string[] }>("/api/syncplay_playlist"),
+  syncplayPlaylist: () =>
+    getJson<{ playlist: string[]; autoplay?: boolean }>("/api/syncplay_playlist"),
 
-  syncplayCurrent: () => getJson<{ current_item: string | null }>("/api/syncplay_current"),
+  syncplayCurrent: () =>
+    getJson<{ current_item: string | null; autoplay?: boolean }>("/api/syncplay_current"),
 
   setSyncplayPlaylist: (playlist: string[]) =>
     postJson<{ message?: string; error?: string }>("/api/syncplay_playlist", { playlist }),
 
   setSyncplayIndex: (index: number) =>
     postJson<{ message?: string; error?: string }>("/api/syncplay_set_index", { index }),
+
+  /** Shared server setting — Syncplay room autoplay via virtual ready client. */
+  getSyncplayAutoplay: () =>
+    getJson<{ ok?: boolean; autoplay: boolean }>("/api/syncplay_autoplay"),
+
+  setSyncplayAutoplay: (autoplay: boolean) =>
+    postJson<{ ok?: boolean; autoplay: boolean; changed?: boolean; error?: string }>(
+      "/api/syncplay_autoplay",
+      { autoplay },
+    ),
 
   thumbUrl(path: string | undefined | null): string | undefined {
     if (path == null) return undefined;
