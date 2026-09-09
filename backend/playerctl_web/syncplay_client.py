@@ -87,6 +87,11 @@ class SyncplayConnection:
         self._meta_dirty = False
         # Smoothed one-way delay estimate (seconds) for messageAge.
         self._fwd_delay = 0.05
+        # Temporary not-ready hold (e.g. display modeset). While active, suppress
+        # isReady=true so Syncplay autoplay cannot unpause the room mid-resync.
+        self._ready_hold_until = 0.0  # monotonic deadline; 0 = no hold
+        self._ready_hold_timer: threading.Timer | None = None
+        self._ready_hold_lock = threading.Lock()
         if self.pretend_playing:
             logger.warning(
                 "SYNCPLAY pretend-playing ENABLED (PLAYERCTL_SYNCPLAY_PRETEND_PLAYING) — "
@@ -156,6 +161,8 @@ class SyncplayConnection:
         self._ps_size = None
         self._meta_dirty = False
         self._fwd_delay = 0.05
+        self._cancel_ready_hold_timer()
+        self._ready_hold_until = 0.0
         logger.info("Syncplay connected to %s (room=%s as %s)", self.server, self.room, self.name)
         if self.pretend_playing:
             # Re-advertise after reconnect once we know the current item
@@ -501,6 +508,13 @@ class SyncplayConnection:
     def _advertise_ready(self, is_ready: bool = True) -> None:
         if not self.pretend_playing:
             return
+        # During a modeset hold, never claim ready — even if file re-advertise asks for it.
+        if is_ready and self._ready_hold_active():
+            logger.info(
+                "pretend-playing: suppressing ready=true (hold active for %.2fs more)",
+                max(0.0, self._ready_hold_until - time.monotonic()),
+            )
+            return
         try:
             self._send(
                 {
@@ -516,6 +530,79 @@ class SyncplayConnection:
             logger.info("pretend-playing: ready=%s", is_ready)
         except (OSError, ConnectionError) as e:
             logger.warning("pretend-playing: failed to Set ready: %s", e)
+
+    def _ready_hold_active(self) -> bool:
+        return self._ready_hold_until > 0.0 and time.monotonic() < self._ready_hold_until
+
+    def _cancel_ready_hold_timer(self) -> None:
+        with self._ready_hold_lock:
+            t = self._ready_hold_timer
+            self._ready_hold_timer = None
+        if t is not None:
+            try:
+                t.cancel()
+            except Exception:
+                pass
+
+    def _on_ready_hold_expired(self) -> None:
+        """Timer callback: clear hold and restore ready if still pretend-playing."""
+        with self._ready_hold_lock:
+            self._ready_hold_timer = None
+            self._ready_hold_until = 0.0
+        if not self.pretend_playing or not self.connected:
+            return
+        logger.info("pretend-playing: ready-hold expired — restoring ready=true")
+        try:
+            self._advertise_ready(True)
+        except Exception as e:
+            logger.warning("pretend-playing: failed to restore ready after hold: %s", e)
+
+    def hold_not_ready(self, seconds: float) -> dict:
+        """
+        Mark the pseudo-client not-ready for `seconds`, then auto-restore ready.
+
+        Intended for display modeset windows: Syncplay autoplay will not unpause
+        the room while we are not ready. Calling again extends/resets the hold.
+        No-op (with error) when pretend-playing is disabled.
+        """
+        if not self.pretend_playing:
+            return {
+                "ok": False,
+                "error": "pretend_playing_disabled",
+                "pretend_playing": False,
+            }
+        try:
+            secs = float(seconds)
+        except (TypeError, ValueError):
+            return {"ok": False, "error": "invalid_seconds", "pretend_playing": True}
+        # Clamp: modeset is typically a few seconds; keep an upper bound for safety.
+        secs = max(0.5, min(secs, 120.0))
+        deadline = time.monotonic() + secs
+        self._cancel_ready_hold_timer()
+        with self._ready_hold_lock:
+            self._ready_hold_until = deadline
+            timer = threading.Timer(secs, self._on_ready_hold_expired)
+            timer.daemon = True
+            self._ready_hold_timer = timer
+            timer.start()
+        self._advertise_ready(False)
+        logger.info("pretend-playing: not-ready hold for %.2fs", secs)
+        return {
+            "ok": True,
+            "seconds": secs,
+            "pretend_playing": True,
+            "ready": False,
+            "hold_active": True,
+        }
+
+    def ready_hold_status(self) -> dict:
+        remaining = max(0.0, self._ready_hold_until - time.monotonic()) if self._ready_hold_until else 0.0
+        return {
+            "pretend_playing": bool(self.pretend_playing),
+            "ready": bool(self._ready_advertised),
+            "hold_active": self._ready_hold_active(),
+            "hold_remaining": round(remaining, 3),
+        }
 
     def _handle_ping(self, state_data):
         """

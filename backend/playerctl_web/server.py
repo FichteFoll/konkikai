@@ -224,3 +224,36 @@ def set_syncplay_index():
 
     except Exception as e:
         return jsonify({"error": str(e)}), 500
+
+
+@app.route('/api/syncplay_ready_hold', methods=['POST'])
+def syncplay_ready_hold():
+    """
+    One-shot: mark the Syncplay pseudo-client not-ready for N seconds, then
+    auto-restore ready. Used by display modeset scripts so Syncplay autoplay
+    cannot unpause the room during hardware resync.
+
+    Body JSON: { "seconds": 5.8 }  (optional; default 6.0)
+    Works only when PLAYERCTL_SYNCPLAY_PRETEND_PLAYING is enabled.
+    """
+    if not syncplay_connection:
+        return jsonify({"ok": False, "error": "syncplay_not_connected"}), 503
+    data = request.json if request.is_json else None
+    seconds = 6.0
+    if isinstance(data, dict) and data.get("seconds") is not None:
+        seconds = data.get("seconds")
+    result = syncplay_connection.hold_not_ready(seconds)
+    status = 200 if result.get("ok") else 400
+    if result.get("error") == "pretend_playing_disabled":
+        status = 409
+    return jsonify(result), status
+
+
+@app.route('/api/syncplay_ready_hold', methods=['GET'])
+def syncplay_ready_hold_status():
+    """Return current not-ready hold status (for debugging / scripts)."""
+    if not syncplay_connection:
+        return jsonify({"ok": False, "error": "syncplay_not_connected"}), 503
+    status = syncplay_connection.ready_hold_status()
+    status["ok"] = True
+    return jsonify(status)
