@@ -28,6 +28,9 @@ import {
 } from "@/components/ui/dropdown-menu";
 
 const SWIPE_THRESHOLD = 72;
+/** Hold row body this long (without moving) to copy the parsed title. */
+const COPY_LONG_PRESS_MS = 480;
+
 /** Hold grip this long (without moving) to enter multi-select. */
 const GRIP_LONG_PRESS_MS = 450;
 /** Movement beyond this cancels long-press and starts a normal drag. */
@@ -234,6 +237,9 @@ const PlaylistRow = memo(function PlaylistRow({
   const lastOffsetRef = useRef(0);
   /** Double-tap detection for play (single tap is intentionally a no-op). */
   const lastTapRef = useRef<{ id: string; t: number } | null>(null);
+  /** Long-press on row body → copy parsed title (not multi-select; that is the grip). */
+  const copyTimerRef = useRef<number | null>(null);
+  const copyFiredRef = useRef(false);
   /** Left-swipe on a selected row drives every selected row (Next). Right is always solo. */
   const bulkLeftSwipe = selecting && selected && onSharedSwipeOffset != null;
 
@@ -245,6 +251,15 @@ const PlaylistRow = memo(function PlaylistRow({
     lastOffsetRef.current = 0;
     if (bulkLeftSwipe) onSharedSwipeOffset?.(0, false);
   }, [bulkLeftSwipe, onSharedSwipeOffset]);
+
+  const clearCopyTimer = useCallback(() => {
+    if (copyTimerRef.current != null) {
+      window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = null;
+    }
+  }, []);
+
+  const copyLabel = [item.title, item.episodeLabel].filter(Boolean).join(" · ");
 
   const handleEdit = useCallback(() => onEdit(item), [onEdit, item]);
   const handleRemove = useCallback(() => onRemove(item.id), [onRemove, item.id]);
@@ -262,6 +277,27 @@ const PlaylistRow = memo(function PlaylistRow({
     }
     startRef.current = { x: event.clientX, y: event.clientY, active: true };
     axisRef.current = null;
+    copyFiredRef.current = false;
+    clearCopyTimer();
+    // Long-press copies the parsed title; movement / swipe cancels.
+    copyTimerRef.current = window.setTimeout(() => {
+      copyTimerRef.current = null;
+      copyFiredRef.current = true;
+      lastTapRef.current = null;
+      const text = copyLabel.trim();
+      if (!text) return;
+      void (async () => {
+        try {
+          await navigator.clipboard.writeText(text);
+          toast("Copied to clipboard");
+          if (typeof navigator !== "undefined" && "vibrate" in navigator) {
+            navigator.vibrate(10);
+          }
+        } catch {
+          toast.error("Could not copy");
+        }
+      })();
+    }, COPY_LONG_PRESS_MS);
   };
 
   const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -272,6 +308,7 @@ const PlaylistRow = memo(function PlaylistRow({
 
     if (!axisRef.current) {
       if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+      clearCopyTimer();
       axisRef.current = Math.abs(dx) > Math.abs(dy) ? "h" : "v";
       if (axisRef.current === "v") {
         startRef.current = null;
@@ -299,8 +336,23 @@ const PlaylistRow = memo(function PlaylistRow({
   };
 
   const onPointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
+    clearCopyTimer();
     const start = startRef.current;
     if (!start?.active) {
+      resetSwipe();
+      return;
+    }
+
+    // Long-press already handled (copy) — do not play / toggle select from this up.
+    if (copyFiredRef.current) {
+      copyFiredRef.current = false;
+      try {
+        if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+          event.currentTarget.releasePointerCapture(event.pointerId);
+        }
+      } catch {
+        /* ignore */
+      }
       resetSwipe();
       return;
     }
@@ -402,7 +454,7 @@ const PlaylistRow = memo(function PlaylistRow({
     <li
       data-playlist-index={index}
       className={cn(
-        "group relative overflow-hidden rounded-xl bg-background",
+        "group relative overflow-hidden rounded-xl bg-background select-none",
         dimmed && "opacity-40",
         selecting && selected && "ring-1 ring-inset ring-playing/50",
       )}
@@ -466,16 +518,19 @@ const PlaylistRow = memo(function PlaylistRow({
         </button>
 
         <div
-          className="flex min-w-0 flex-1 touch-pan-y items-center gap-1"
+          className="flex min-w-0 flex-1 touch-pan-y select-none items-center gap-1"
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
-          onPointerCancel={resetSwipe}
+          onPointerCancel={() => {
+            clearCopyTimer();
+            resetSwipe();
+          }}
           onDoubleClick={onDoubleClick}
           title={
             selecting
-              ? "Grip or swipe right to toggle · Tap elsewhere to clear · Swipe left for Next"
-              : "Double-click to play · Swipe right to select · Swipe left for Next · Shift+click to multi-select"
+              ? "Grip or swipe right to toggle · Tap elsewhere to clear · Swipe left for Next · Long-press to copy title"
+              : "Double-click to play · Swipe right to select · Swipe left for Next · Long-press to copy title · Shift+click to multi-select"
           }
         >
           <div className="min-w-0 flex-1 py-1.5 text-left">
@@ -1331,7 +1386,7 @@ export const Playlist = memo(function Playlist({
 
   return (
     <>
-      <ul ref={listRef} className="flex flex-col gap-0.5 [overflow-anchor:none]">
+      <ul ref={listRef} className="flex select-none flex-col gap-0.5 [overflow-anchor:none]">
         {items.map((item, index) => (
           <PlaylistRow
             key={item.id}
