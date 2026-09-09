@@ -343,3 +343,8 @@
   pointer-events: none;
   z-index: 1;
 }
+
+/* Sonner: clear fixed transport (controls + pb-safe) + gap. */
+[data-sonner-toaster][data-y-position="bottom"] {
+  bottom: calc(5.5rem + max(1.5rem, env(safe-area-inset-bottom, 0px)) + 0.75rem) !important;
+}
