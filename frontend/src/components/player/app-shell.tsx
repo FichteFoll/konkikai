@@ -34,6 +34,8 @@ export function AppShell() {
   const mediaSessionReady = usePlayerStore((s) => s.mediaSessionReady);
   const mediaSessionEnabled = usePlayerStore((s) => s.mediaSessionEnabled);
   const autoplay = usePlayerStore((s) => s.autoplay);
+  const chapters = usePlayerStore((s) => s.chapters);
+  const chapterIndex = usePlayerStore((s) => s.chapterIndex);
   const showRemaining = usePlayerStore((s) => s.showRemaining);
   const players = usePlayerStore((s) => s.players);
   const backendOnline = usePlayerStore((s) => s.backendOnline);
@@ -351,6 +353,17 @@ export function AppShell() {
             status={liveRuntime.status}
             skipSeconds={skipSeconds}
             disabled={!track}
+            previousLabel={
+              chapters.length > 0 && (chapterIndex == null || chapterIndex > 0)
+                ? "Previous chapter"
+                : "Previous playlist item"
+            }
+            nextLabel={
+              chapters.length > 0 &&
+              (chapterIndex == null || chapterIndex < chapters.length - 1)
+                ? "Next chapter"
+                : "Next playlist item"
+            }
             onPlayPause={playPause}
             onPrevious={previous}
             onNext={next}

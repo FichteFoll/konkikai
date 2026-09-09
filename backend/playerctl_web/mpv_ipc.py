@@ -202,6 +202,109 @@ def set_track(kind: str, track_id: int | None) -> dict[str, Any]:
     return {"ok": True, "property": prop, "value": value}
 
 
+def list_chapters() -> dict[str, Any]:
+    """
+    Return chapter markers from mpv (chapter-list) plus the current chapter index.
+
+    Each chapter: { index, time (seconds), title }.
+    """
+    reply = _command(["get_property", "chapter-list"])
+    if reply.get("error") not in (None, "success"):
+        raise RuntimeError(reply.get("error") or "mpv error")
+    raw = reply.get("data") or []
+    chapters: list[dict[str, Any]] = []
+    for i, item in enumerate(raw):
+        if not isinstance(item, dict):
+            continue
+        time_s = item.get("time")
+        try:
+            t = float(time_s)
+        except (TypeError, ValueError):
+            continue
+        if t < 0:
+            continue
+        title = item.get("title")
+        title_s = title.strip() if isinstance(title, str) and title.strip() else None
+        chapters.append(
+            {
+                "index": i,
+                "time": t,
+                "title": title_s,
+            }
+        )
+
+    chapter_idx: int | None = None
+    try:
+        creply = _command(["get_property", "chapter"])
+        if creply.get("error") in (None, "success"):
+            cdata = creply.get("data")
+            if isinstance(cdata, int) and cdata >= 0:
+                chapter_idx = cdata
+            elif cdata is not None:
+                try:
+                    chapter_idx = int(cdata)
+                except (TypeError, ValueError):
+                    chapter_idx = None
+    except Exception:
+        chapter_idx = None
+
+    path = None
+    try:
+        preply = _command(["get_property", "path"])
+        if preply.get("error") in (None, "success"):
+            pdata = preply.get("data")
+            if isinstance(pdata, str) and pdata.strip():
+                path = pdata.strip()
+    except Exception:
+        path = None
+
+    return {
+        "available": True,
+        "socket": discover_mpv_socket(),
+        "path": path,
+        "chapters": chapters,
+        "chapter": chapter_idx,
+        "count": len(chapters),
+    }
+
+
+def set_chapter(index: int) -> dict[str, Any]:
+    """Jump to chapter by 0-based index (mpv `chapter` property only)."""
+    idx = int(index)
+    if idx < 0:
+        raise ValueError("chapter index must be >= 0")
+    reply = _command(["set_property", "chapter", idx])
+    err = reply.get("error")
+    if err not in (None, "success"):
+        raise RuntimeError(err or "mpv error")
+    out: dict[str, Any] = {"ok": True, "chapter": idx}
+    try:
+        out.update(list_chapters())
+    except Exception:
+        pass
+    return out
+
+
+def step_chapter(delta: int) -> dict[str, Any]:
+    """
+    Relative chapter seek via mpv `add chapter N` (same as mpv keybindings).
+    mpv owns start-of-chapter / previous-chapter semantics.
+    """
+    d = int(delta)
+    if d == 0:
+        raise ValueError("delta must be non-zero")
+    reply = _command(["add", "chapter", d])
+    err = reply.get("error")
+    if err not in (None, "success"):
+        raise RuntimeError(err or "mpv error")
+    out: dict[str, Any] = {"ok": True, "delta": d}
+    try:
+        out.update(list_chapters())
+    except Exception:
+        pass
+    return out
+
+
 def register_mpv_ipc(app: Flask) -> None:
     @app.get("/api/mpv/tracks")
     def mpv_tracks():
@@ -270,4 +373,72 @@ def register_mpv_ipc(app: Flask) -> None:
             return jsonify({"error": "mpv IPC socket not found", "available": False}), 503
         except Exception as e:
             logger.debug("mpv set track failed: %s", e)
+            return jsonify({"error": str(e)}), 503
+
+    @app.get("/api/mpv/chapters")
+    def mpv_chapters():
+        try:
+            return jsonify(list_chapters())
+        except FileNotFoundError:
+            return jsonify(
+                {
+                    "available": False,
+                    "path": None,
+                    "chapters": [],
+                    "chapter": None,
+                    "count": 0,
+                    "error": "mpv IPC socket not found",
+                }
+            )
+        except Exception as e:
+            logger.debug("mpv chapters failed: %s", e)
+            return jsonify(
+                {
+                    "available": False,
+                    "path": None,
+                    "chapters": [],
+                    "chapter": None,
+                    "count": 0,
+                    "error": str(e),
+                }
+            ), 503
+
+    @app.post("/api/mpv/chapter")
+    def mpv_set_chapter():
+        """
+        Body: { "index": N } absolute 0-based chapter, or { "delta": ±1 }
+        for mpv-native relative chapter seek (preferred for next/prev).
+        """
+        body = request.get_json(silent=True) or {}
+        if "delta" in body and body.get("delta") is not None:
+            try:
+                delta = int(body.get("delta"))
+            except (TypeError, ValueError):
+                return jsonify({"error": "delta must be int"}), 400
+            if delta == 0:
+                return jsonify({"error": "delta must be non-zero"}), 400
+            try:
+                return jsonify(step_chapter(delta))
+            except FileNotFoundError:
+                return jsonify({"error": "mpv IPC socket not found", "available": False}), 503
+            except Exception as e:
+                logger.debug("mpv step chapter failed: %s", e)
+                return jsonify({"error": str(e)}), 503
+
+        raw = body.get("index", body.get("chapter", "__missing__"))
+        if raw == "__missing__":
+            return jsonify({"error": "index or delta required"}), 400
+        try:
+            index = int(raw)
+        except (TypeError, ValueError):
+            return jsonify({"error": "index must be int"}), 400
+        if index < 0:
+            return jsonify({"error": "index must be >= 0"}), 400
+        try:
+            result = set_chapter(index)
+            return jsonify(result)
+        except FileNotFoundError:
+            return jsonify({"error": "mpv IPC socket not found", "available": False}), 503
+        except Exception as e:
+            logger.debug("mpv set chapter failed: %s", e)
             return jsonify({"error": str(e)}), 503

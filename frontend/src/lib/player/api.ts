@@ -265,6 +265,39 @@ export const playerctlApi = {
       sid?: number | null;
       error?: string;
     }>("/api/mpv/track", { type, id }),
+
+  /** mpv IPC: chapter list + current index (available:false when no socket). */
+  mpvChapters: () =>
+    getJson<{
+      available: boolean;
+      path?: string | null;
+      chapters: MpvChapter[];
+      chapter: number | null;
+      count: number;
+      error?: string;
+    }>("/api/mpv/chapters"),
+
+  /**
+   * mpv-native chapter seek only (no playerctl).
+   * Pass { index } for absolute, or { delta: ±1 } for mpv `add chapter`.
+   */
+  mpvSetChapter: (arg: number | { index?: number; delta?: number }) => {
+    const body =
+      typeof arg === "number"
+        ? { index: arg }
+        : arg.delta != null
+          ? { delta: arg.delta }
+          : { index: arg.index };
+    return postJson<{
+      ok?: boolean;
+      available?: boolean;
+      path?: string | null;
+      chapters?: MpvChapter[];
+      chapter?: number | null;
+      count?: number;
+      error?: string;
+    }>("/api/mpv/chapter", body);
+  },
 };
 
 export type MpvTrack = {
@@ -274,6 +307,13 @@ export type MpvTrack = {
   title?: string | null;
   selected?: boolean;
   label: string;
+};
+
+export type MpvChapter = {
+  index: number;
+  /** Start time in seconds. */
+  time: number;
+  title?: string | null;
 };
 
 export type MediaListEntry = {

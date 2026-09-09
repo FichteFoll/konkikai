@@ -41,6 +41,8 @@ export function Transport({
   status,
   skipSeconds,
   disabled,
+  previousLabel = "Previous",
+  nextLabel = "Next",
   onPlayPause,
   onPrevious,
   onNext,
@@ -50,6 +52,8 @@ export function Transport({
   status: PlaybackStatus;
   skipSeconds: number;
   disabled?: boolean;
+  previousLabel?: string;
+  nextLabel?: string;
   onPlayPause: () => void;
   onPrevious: () => void;
   onNext: () => void;
@@ -60,7 +64,7 @@ export function Transport({
 
   return (
     <div className="flex items-center justify-center gap-2 sm:gap-3">
-      <TransportButton label="Previous" onClick={onPrevious} disabled={disabled}>
+      <TransportButton label={previousLabel} onClick={onPrevious} disabled={disabled}>
         <SkipBack className="size-5" fill="currentColor" />
       </TransportButton>
       <TransportButton
@@ -107,7 +111,7 @@ export function Transport({
           <span className="skip-label">{skipSeconds}</span>
         </span>
       </TransportButton>
-      <TransportButton label="Next" onClick={onNext} disabled={disabled}>
+      <TransportButton label={nextLabel} onClick={onNext} disabled={disabled}>
         <SkipForward className="size-5" fill="currentColor" />
       </TransportButton>
     </div>

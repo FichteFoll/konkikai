@@ -270,3 +270,76 @@
     filter: none;
   }
 }
+
+/* Seek bar: transparent native track so custom chapter ticks show through; thumb on top. */
+.seek-range {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  height: 1.25rem;
+  margin: 0;
+  cursor: pointer;
+}
+.seek-range:disabled {
+  cursor: default;
+}
+.seek-range:focus {
+  outline: none;
+}
+.seek-range:focus-visible {
+  outline: 2px solid color-mix(in oklab, var(--playing) 50%, transparent);
+  outline-offset: 2px;
+  border-radius: 999px;
+}
+.seek-range::-webkit-slider-runnable-track {
+  height: 4px;
+  background: transparent;
+  border: none;
+  border-radius: 999px;
+}
+.seek-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-top: -5px;
+  border-radius: 999px;
+  background: var(--playing);
+  border: 2px solid var(--background);
+  box-shadow: 0 0 0 1px color-mix(in oklab, var(--foreground) 25%, transparent);
+  position: relative;
+  z-index: 2;
+}
+.seek-range::-moz-range-track {
+  height: 4px;
+  background: transparent;
+  border: none;
+  border-radius: 999px;
+}
+.seek-range::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  background: var(--playing);
+  border: 2px solid var(--background);
+  box-shadow: 0 0 0 1px color-mix(in oklab, var(--foreground) 25%, transparent);
+  position: relative;
+  z-index: 2;
+}
+.seek-range::-moz-focus-outer {
+  border: 0;
+}
+
+.seek-chapter-tick {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  border-radius: 1px;
+  /* Theme defines --fg / --color-foreground, not --foreground. */
+  background: var(--fg);
+  opacity: 0.65;
+  pointer-events: none;
+  z-index: 1;
+}

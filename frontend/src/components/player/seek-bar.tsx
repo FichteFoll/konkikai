@@ -24,6 +24,7 @@ export function SeekBar({
   );
   const base = usePlayerStore((s) => s.players[s.selectedPlayer]?.basePosition);
   const startedAt = usePlayerStore((s) => s.players[s.selectedPlayer]?.startedAt);
+  const chapters = usePlayerStore((s) => s.chapters);
 
   const [scrub, setScrub] = useState<number | null>(null);
   const scrubbing = scrub !== null;
@@ -33,7 +34,7 @@ export function SeekBar({
   const lastSent = useRef<number | null>(null);
   const holdUntil = useRef(0);
 
-  // 4 Hz is enough for mm:ss + range; avoids a 10 Hz React setState loop.
+  // 4 Hz is enough for mm:ss + thumb; avoids a 10 Hz React setState loop.
   const now = useClock(status === "Playing" && !scrubbing, 250);
   const playingPos = getDisplayPosition(usePlayerStore.getState(), now);
   const [heldPos, setHeldPos] = useState<number | null>(null);
@@ -50,6 +51,8 @@ export function SeekBar({
   const dur = duration > 0 ? duration : 0;
   const display = scrubbing ? scrub! : pos;
   const remaining = Math.max(0, dur - display);
+  const progressPct =
+    dur > 0 ? Math.min(100, Math.max(0, (display / dur) * 100)) : 0;
 
   const sendSeek = (seconds: number) => {
     const floored = Math.max(0, Math.floor(seconds));
@@ -79,31 +82,64 @@ export function SeekBar({
     }, 1000);
   };
 
+  // Interior markers only (t≈0 / EOF sit on the bar ends).
+  const markers =
+    dur > 0
+      ? chapters.filter((c) => c.time > 0.15 && c.time < dur - 0.15)
+      : [];
+
   return (
     <div className="flex flex-col gap-1.5">
-      <input
-        type="range"
-        min={0}
-        max={dur > 0 ? dur : 1}
-        step={0.1}
-        value={dur > 0 ? Math.min(display, dur) : 0}
-        disabled={dur <= 0}
-        onPointerDown={() => {
-          lastSent.current = null;
-          setScrub(display);
-        }}
-        onPointerUp={(e) => onScrubEnd(Number((e.target as HTMLInputElement).value))}
-        onPointerCancel={() => {
-          if (seekTimer.current != null) {
-            window.clearTimeout(seekTimer.current);
-            seekTimer.current = null;
-          }
-          setScrub(null);
-        }}
-        onChange={(e) => onScrub(Number(e.target.value))}
-        className="w-full accent-[var(--playing)]"
-        aria-label="Seek"
-      />
+      <div className="relative h-5 w-full">
+        {/* Custom track: progress + chapter ticks (native track is transparent). */}
+        <div
+          className="pointer-events-none absolute inset-x-0 top-1/2 h-1 -translate-y-1/2 overflow-hidden rounded-full bg-secondary"
+          aria-hidden
+        >
+          <div
+            className="absolute inset-y-0 left-0 rounded-full bg-[var(--playing)]/35"
+            style={{ width: `${progressPct}%` }}
+          />
+          {markers.map((c) => {
+            const pct = Math.min(100, Math.max(0, (c.time / dur) * 100));
+            const label =
+              c.title && c.title.trim()
+                ? c.title
+                : `Chapter ${c.index + 1}`;
+            return (
+              <span
+                key={`${c.index}-${c.time}`}
+                title={label}
+                className="seek-chapter-tick"
+                style={{ left: `${pct}%` }}
+              />
+            );
+          })}
+        </div>
+        <input
+          type="range"
+          min={0}
+          max={dur > 0 ? dur : 1}
+          step={0.1}
+          value={dur > 0 ? Math.min(display, dur) : 0}
+          disabled={dur <= 0}
+          onPointerDown={() => {
+            lastSent.current = null;
+            setScrub(display);
+          }}
+          onPointerUp={(e) => onScrubEnd(Number((e.target as HTMLInputElement).value))}
+          onPointerCancel={() => {
+            if (seekTimer.current != null) {
+              window.clearTimeout(seekTimer.current);
+              seekTimer.current = null;
+            }
+            setScrub(null);
+          }}
+          onChange={(e) => onScrub(Number(e.target.value))}
+          className="seek-range seek-hit absolute inset-0 z-[1] w-full"
+          aria-label="Seek"
+        />
+      </div>
       <div className="flex justify-between text-xs tabular-nums text-muted-foreground">
         <span>{formatTime(display)}</span>
         <button

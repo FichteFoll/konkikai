@@ -53,6 +53,12 @@ export interface PlayerStoreState {
    * Not persisted in the browser — refreshed from playlist/status polls.
    */
   autoplay: boolean;
+  /** mpv chapter markers for the current file (empty when unavailable). */
+  chapters: { index: number; time: number; title?: string | null }[];
+  /** Current mpv chapter index, or null if unknown / no chapters. */
+  chapterIndex: number | null;
+  /** mpv `path` the chapters list belongs to — drop markers when it changes. */
+  chaptersPath: string | null;
   players: Record<string, PlayerRuntime>;
 
   selectPlayer: (id: string) => void;
@@ -103,6 +109,7 @@ export interface PlayerStoreState {
   setMediaSessionEnabled: (value: boolean) => void;
   /** Toggle shared Syncplay autoplay on the server (optimistic + confirm). */
   setAutoplay: (value: boolean) => void;
+  refreshChapters: () => Promise<void>;
   refreshSelected: () => Promise<void>;
   refreshPlayers: () => Promise<void>;
   refreshPlaylist: () => Promise<void>;
@@ -603,6 +610,49 @@ export function getActiveTrack(args: {
   return null;
 }
 
+/** Index of the chapter that contains `position` (last chapter with time <= pos). */
+function chapterIndexAt(
+  position: number,
+  chapters: { index: number; time: number }[],
+): number {
+  if (chapters.length === 0) return 0;
+  let idx = 0;
+  for (let i = 0; i < chapters.length; i++) {
+    if (position + 0.05 >= chapters[i]!.time) idx = i;
+    else break;
+  }
+  return idx;
+}
+
+/** Apply a chapter list payload from /api/mpv/chapters or chapter seek. */
+function applyChapterPayload(data: {
+  available?: boolean;
+  path?: string | null;
+  chapters?: { index?: number; time?: number; title?: string | null }[] | null;
+  chapter?: number | null;
+}): void {
+  if (!data || data.available === false || !Array.isArray(data.chapters)) {
+    usePlayerStore.setState({ chapters: [], chapterIndex: null, chaptersPath: null });
+    return;
+  }
+  const path = typeof data.path === "string" && data.path ? data.path : null;
+  const chapters = data.chapters
+    .filter((c) => c && typeof c.time === "number" && Number(c.time) >= 0)
+    .map((c, i) => ({
+      index: typeof c.index === "number" ? c.index : i,
+      time: Number(c.time),
+      title: c.title ?? null,
+    }));
+  const chapterIndex =
+    typeof data.chapter === "number" && data.chapter >= 0
+      ? data.chapter
+      : chapters.length
+        ? chapterIndexAt(getDisplayPosition(usePlayerStore.getState()), chapters)
+        : null;
+  usePlayerStore.setState({ chapters, chapterIndex, chaptersPath: path });
+}
+
+
 export function getDisplayPosition(
   state: Pick<PlayerStoreState, "players" | "selectedPlayer">,
   now = Date.now(),
@@ -632,6 +682,9 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
   showRemaining: persisted.showRemaining ?? false,
   backendOnline: true,
   autoplay: false,
+  chapters: [],
+  chapterIndex: null,
+  chaptersPath: null,
   players: Object.fromEntries(
     PLAYERS.map((p) => [p.id, emptyRuntime()]),
   ) as Record<string, PlayerRuntime>,
@@ -736,16 +789,43 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     const state = get();
     const id = state.selectedPlayer;
     if (id === "mpv" || id.startsWith("mpv")) {
+      const chapters = state.chapters;
+      if (chapters.length > 0) {
+        const pos = getDisplayPosition(state);
+        const idx =
+          state.chapterIndex != null && state.chapterIndex >= 0
+            ? state.chapterIndex
+            : chapterIndexAt(pos, chapters);
+        if (idx > 0) {
+          // mpv-native relative chapter seek only (no playerctl seekAbsolute).
+          void playerctlApi.mpvSetChapter({ delta: -1 }).then(
+            (res) => {
+              applyChapterPayload(res);
+              void get().refreshSelected();
+            },
+            () => void get().refreshChapters(),
+          );
+          return;
+        }
+        // First chapter → previous playlist item
+      }
       if (state.playlistPaths.length === 0) return;
       const nextIndex =
         state.currentIndex <= 0
           ? state.playlistPaths.length - 1
           : state.currentIndex - 1;
       grantPlaylistIndexTrust(nextIndex);
-      set({ currentIndex: nextIndex, selectedPlayer: "mpv" });
+      set({
+        currentIndex: nextIndex,
+        selectedPlayer: "mpv",
+        chapters: [],
+        chapterIndex: null,
+        chaptersPath: null,
+      });
       void playerctlApi.setSyncplayIndex(nextIndex).finally(() => {
         void get().refreshSelected();
         void get().refreshPlaylist();
+        void get().refreshChapters();
       });
       return;
     }
@@ -756,13 +836,39 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     const state = get();
     const id = state.selectedPlayer;
     if (id === "mpv" || id.startsWith("mpv")) {
+      const chapters = state.chapters;
+      if (chapters.length > 0) {
+        const pos = getDisplayPosition(state);
+        const idx =
+          state.chapterIndex != null && state.chapterIndex >= 0
+            ? state.chapterIndex
+            : chapterIndexAt(pos, chapters);
+        if (idx < chapters.length - 1) {
+          void playerctlApi.mpvSetChapter({ delta: 1 }).then(
+            (res) => {
+              applyChapterPayload(res);
+              void get().refreshSelected();
+            },
+            () => void get().refreshChapters(),
+          );
+          return;
+        }
+        // Last chapter → next playlist item
+      }
       if (state.playlistPaths.length === 0) return;
       const nextIndex = (state.currentIndex + 1) % state.playlistPaths.length;
       grantPlaylistIndexTrust(nextIndex);
-      set({ currentIndex: nextIndex, selectedPlayer: "mpv" });
+      set({
+        currentIndex: nextIndex,
+        selectedPlayer: "mpv",
+        chapters: [],
+        chapterIndex: null,
+        chaptersPath: null,
+      });
       void playerctlApi.setSyncplayIndex(nextIndex).finally(() => {
         void get().refreshSelected();
         void get().refreshPlaylist();
+        void get().refreshChapters();
       });
       return;
     }
@@ -873,10 +979,17 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     if (state.playlistPaths.length === 0) return;
     const nextIndex = clamp(index, 0, state.playlistPaths.length - 1);
     grantPlaylistIndexTrust(nextIndex);
-    set({ currentIndex: nextIndex, selectedPlayer: "mpv" });
+    set({
+      currentIndex: nextIndex,
+      selectedPlayer: "mpv",
+      chapters: [],
+      chapterIndex: null,
+      chaptersPath: null,
+    });
     void playerctlApi.setSyncplayIndex(nextIndex).finally(() => {
       void get().refreshSelected();
       void get().refreshPlaylist();
+      void get().refreshChapters();
     });
   },
 
@@ -1185,6 +1298,61 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     );
   },
 
+  refreshChapters: async () => {
+    const id = get().selectedPlayer;
+    if (!(id === "mpv" || id.startsWith("mpv"))) {
+      if (get().chapters.length || get().chapterIndex != null || get().chaptersPath) {
+        set({ chapters: [], chapterIndex: null, chaptersPath: null });
+      }
+      return;
+    }
+    try {
+      const data = await playerctlApi.mpvChapters();
+      if (!data.available || !Array.isArray(data.chapters)) {
+        set({ chapters: [], chapterIndex: null, chaptersPath: null });
+        return;
+      }
+      const path = typeof data.path === "string" && data.path ? data.path : null;
+      const prev = get();
+      // New file path → never keep previous episode markers.
+      if (path && prev.chaptersPath && path !== prev.chaptersPath) {
+        set({ chapters: [], chapterIndex: null, chaptersPath: path });
+      }
+      const chapters = data.chapters
+        .filter((c) => c && typeof c.time === "number" && Number.isFinite(c.time) && c.time >= 0)
+        .map((c, i) => ({
+          index: typeof c.index === "number" ? c.index : i,
+          time: Number(c.time),
+          title: c.title ?? null,
+        }));
+      // Only drop out-of-range markers when duration is trustworthy and chapters
+      // would clearly belong to a longer/other file (avoid wiping during load).
+      const dur = prev.players[id]?.duration ?? 0;
+      const maxT = chapters.reduce((m, c) => Math.max(m, c.time), 0);
+      const filtered =
+        dur > 30 && maxT > dur + 5
+          ? chapters.filter((c) => c.time <= dur + 1.0)
+          : chapters;
+      const chapterIndex =
+        typeof data.chapter === "number" && data.chapter >= 0
+          ? data.chapter
+          : filtered.length
+            ? chapterIndexAt(getDisplayPosition(get()), filtered)
+            : null;
+      const same =
+        prev.chaptersPath === path &&
+        prev.chapterIndex === chapterIndex &&
+        prev.chapters.length === filtered.length &&
+        prev.chapters.every(
+          (c, i) =>
+            c.time === filtered[i]!.time && c.index === filtered[i]!.index,
+        );
+      if (!same) set({ chapters: filtered, chapterIndex, chaptersPath: path });
+    } catch {
+      // Keep last good list on transient IPC blips — only clear on hard unavailable above.
+    }
+  },
+
   refreshPlayers: async () => {
     if (playersInFlight) return;
     playersInFlight = true;
@@ -1403,6 +1571,11 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
         };
       });
       pollFailures = 0;
+      // Keep chapter markers in lockstep with the playing file (title/path).
+      if (id === "mpv" || id.startsWith("mpv")) {
+        void get().refreshChapters();
+      }
+
     } catch {
       pollFailures += 1;
       if (pollFailures >= 3) set({ backendOnline: false });
@@ -1427,16 +1600,19 @@ export function startPlayerBackendSync() {
   void store.refreshPlayers();
   void store.refreshSelected();
   void store.refreshPlaylist();
+  void store.refreshChapters();
 
   let statusTimer = 0;
   let playlistTimer = 0;
   let playersTimer = 0;
+  let chaptersTimer = 0;
 
   const clearTimers = () => {
     window.clearInterval(statusTimer);
     window.clearInterval(playlistTimer);
     window.clearInterval(playersTimer);
-    statusTimer = playlistTimer = playersTimer = 0;
+    window.clearInterval(chaptersTimer);
+    statusTimer = playlistTimer = playersTimer = chaptersTimer = 0;
   };
 
   const armTimers = () => {
@@ -1454,6 +1630,9 @@ export function startPlayerBackendSync() {
     playersTimer = window.setInterval(() => {
       void usePlayerStore.getState().refreshPlayers();
     }, 60_000);
+    chaptersTimer = window.setInterval(() => {
+      void usePlayerStore.getState().refreshChapters();
+    }, 4000);
   };
 
   armTimers();
@@ -1463,6 +1642,7 @@ export function startPlayerBackendSync() {
       const s = usePlayerStore.getState();
       void s.refreshSelected();
       void s.refreshPlaylist();
+      void s.refreshChapters();
       armTimers();
     } else {
       clearTimers();
