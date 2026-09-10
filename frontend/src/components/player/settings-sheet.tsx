@@ -175,26 +175,33 @@ export function SettingsSheet({
             </li>
             <li>
               <span className="font-medium text-foreground">Long-press the grip</span> — multi-select;
-              tap rows to toggle, drag a selected grip to move the block. Add becomes Next / Delete.
+              swipe right to toggle rows, drag a selected grip to move the block. Header actions
+              become Next / Delete.
             </li>
             <li>
               <span className="font-medium text-foreground">Swipe left</span> on a row — queue that
-              item to play next.
+              item (or the whole selection) to play next.
             </li>
             <li>
-              <span className="font-medium text-foreground">Swipe right</span> — move it to the end
-              of the playlist.
+              <span className="font-medium text-foreground">Swipe right</span> — select or deselect
+              that row.
             </li>
             <li>
-              <span className="font-medium text-foreground">Tap a title</span> — play that item now.
+              <span className="font-medium text-foreground">Double-tap a title</span> — play that
+              item now.
+            </li>
+            <li>
+              <span className="font-medium text-foreground">Long-press a title</span> — copy the
+              parsed name to the clipboard.
             </li>
             <li>
               <span className="font-medium text-foreground">⋯ menu</span> — edit the original
               Syncplay line or remove the row.
             </li>
             <li>
-              <span className="font-medium text-foreground">Transport bar</span> — play/pause and
-              skip stay fixed at the bottom while you scroll.
+              <span className="font-medium text-foreground">Transport</span> — next/prev skip
+              chapters when present; long-press next/prev jumps to the next/previous playlist
+              item. Skip buttons use your skip amount.
             </li>
           </ul>
         </section>

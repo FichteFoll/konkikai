@@ -67,6 +67,10 @@ export interface PlayerStoreState {
   pause: () => void;
   previous: () => void;
   next: () => void;
+  /** Always previous playlist item (ignore chapters). */
+  playlistPrevious: () => void;
+  /** Always next playlist item (ignore chapters). */
+  playlistNext: () => void;
   seekRelative: (delta: number) => void;
   seekAbsolute: (seconds: number) => void;
   setVolume: (value: number) => void;
@@ -910,6 +914,57 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
         }
         // Last chapter → next playlist item
       }
+      if (state.playlistPaths.length === 0) return;
+      const nextIndex = (state.currentIndex + 1) % state.playlistPaths.length;
+      grantPlaylistIndexTrust(nextIndex);
+      set({
+        currentIndex: nextIndex,
+        selectedPlayer: "mpv",
+        chapters: [],
+        chapterIndex: null,
+        chaptersPath: null,
+      });
+      void playerctlApi.setSyncplayIndex(nextIndex).finally(() => {
+        void get().refreshSelected();
+        void get().refreshPlaylist();
+        void get().refreshChapters();
+      });
+      return;
+    }
+    void playerctlApi.next(id).then(() => get().refreshSelected());
+  },
+
+  playlistPrevious: () => {
+    const state = get();
+    const id = state.selectedPlayer;
+    if (id === "mpv" || id.startsWith("mpv")) {
+      if (state.playlistPaths.length === 0) return;
+      const nextIndex =
+        state.currentIndex <= 0
+          ? state.playlistPaths.length - 1
+          : state.currentIndex - 1;
+      grantPlaylistIndexTrust(nextIndex);
+      set({
+        currentIndex: nextIndex,
+        selectedPlayer: "mpv",
+        chapters: [],
+        chapterIndex: null,
+        chaptersPath: null,
+      });
+      void playerctlApi.setSyncplayIndex(nextIndex).finally(() => {
+        void get().refreshSelected();
+        void get().refreshPlaylist();
+        void get().refreshChapters();
+      });
+      return;
+    }
+    void playerctlApi.previous(id).then(() => get().refreshSelected());
+  },
+
+  playlistNext: () => {
+    const state = get();
+    const id = state.selectedPlayer;
+    if (id === "mpv" || id.startsWith("mpv")) {
       if (state.playlistPaths.length === 0) return;
       const nextIndex = (state.currentIndex + 1) % state.playlistPaths.length;
       grantPlaylistIndexTrust(nextIndex);

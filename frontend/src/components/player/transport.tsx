@@ -1,11 +1,14 @@
-import type { ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 import { Pause, Play, SkipBack, SkipForward, RotateCcw, RotateCw } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { PlaybackStatus } from "@/lib/player/types";
 
+const LONG_PRESS_MS = 450;
+
 function TransportButton({
   label,
   onClick,
+  onLongPress,
   children,
   large,
   primary,
@@ -13,16 +16,27 @@ function TransportButton({
 }: {
   label: string;
   onClick: () => void;
+  /** When set, a hold fires this instead of onClick (click suppressed after hold). */
+  onLongPress?: () => void;
   children: ReactNode;
   large?: boolean;
   primary?: boolean;
   disabled?: boolean;
 }) {
+  const timerRef = useRef<number | null>(null);
+  const longFiredRef = useRef(false);
+
+  const clearTimer = () => {
+    if (timerRef.current != null) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+  };
+
   return (
     <button
       type="button"
       aria-label={label}
-      onClick={onClick}
       disabled={disabled}
       className={cn(
         "inline-flex items-center justify-center rounded-full transition-[background-color,transform,opacity] duration-150 ease-out active:not-disabled:scale-[0.96] disabled:opacity-35",
@@ -31,6 +45,29 @@ function TransportButton({
           ? "bg-primary text-primary-foreground"
           : "bg-secondary text-foreground hover:bg-secondary/80",
       )}
+      onPointerDown={(e) => {
+        if (disabled || e.button !== 0 || !onLongPress) return;
+        longFiredRef.current = false;
+        clearTimer();
+        timerRef.current = window.setTimeout(() => {
+          timerRef.current = null;
+          longFiredRef.current = true;
+          onLongPress();
+          if (typeof navigator !== "undefined" && "vibrate" in navigator) {
+            navigator.vibrate(12);
+          }
+        }, LONG_PRESS_MS);
+      }}
+      onPointerUp={clearTimer}
+      onPointerLeave={clearTimer}
+      onPointerCancel={clearTimer}
+      onClick={() => {
+        if (longFiredRef.current) {
+          longFiredRef.current = false;
+          return;
+        }
+        onClick();
+      }}
     >
       {children}
     </button>
@@ -46,6 +83,8 @@ export function Transport({
   onPlayPause,
   onPrevious,
   onNext,
+  onPlaylistPrevious,
+  onPlaylistNext,
   onSkipBack,
   onSkipForward,
 }: {
@@ -57,6 +96,10 @@ export function Transport({
   onPlayPause: () => void;
   onPrevious: () => void;
   onNext: () => void;
+  /** Long-press: always previous playlist item. */
+  onPlaylistPrevious?: () => void;
+  /** Long-press: always next playlist item. */
+  onPlaylistNext?: () => void;
   onSkipBack: () => void;
   onSkipForward: () => void;
 }) {
@@ -64,7 +107,12 @@ export function Transport({
 
   return (
     <div className="flex items-center justify-center gap-2 sm:gap-3">
-      <TransportButton label={previousLabel} onClick={onPrevious} disabled={disabled}>
+      <TransportButton
+        label={previousLabel}
+        onClick={onPrevious}
+        onLongPress={onPlaylistPrevious}
+        disabled={disabled}
+      >
         <SkipBack className="size-5" fill="currentColor" />
       </TransportButton>
       <TransportButton
@@ -111,7 +159,12 @@ export function Transport({
           <span className="skip-label">{skipSeconds}</span>
         </span>
       </TransportButton>
-      <TransportButton label={nextLabel} onClick={onNext} disabled={disabled}>
+      <TransportButton
+        label={nextLabel}
+        onClick={onNext}
+        onLongPress={onPlaylistNext}
+        disabled={disabled}
+      >
         <SkipForward className="size-5" fill="currentColor" />
       </TransportButton>
     </div>

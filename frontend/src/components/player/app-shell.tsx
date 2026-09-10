@@ -44,6 +44,8 @@ export function AppShell() {
   const playPause = usePlayerStore((s) => s.playPause);
   const previous = usePlayerStore((s) => s.previous);
   const next = usePlayerStore((s) => s.next);
+  const playlistNext = usePlayerStore((s) => s.playlistNext);
+  const playlistPrevious = usePlayerStore((s) => s.playlistPrevious);
   const seekRelative = usePlayerStore((s) => s.seekRelative);
   const seekAbsolute = usePlayerStore((s) => s.seekAbsolute);
   const setVolume = usePlayerStore((s) => s.setVolume);
@@ -367,6 +369,8 @@ export function AppShell() {
             onPlayPause={playPause}
             onPrevious={previous}
             onNext={next}
+            onPlaylistPrevious={playlistPrevious}
+            onPlaylistNext={playlistNext}
             onSkipBack={() => seekRelative(-skipSeconds)}
             onSkipForward={() => seekRelative(skipSeconds)}
           />
