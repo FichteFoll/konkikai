@@ -179,8 +179,8 @@ export function SettingsSheet({
               become Next / Delete.
             </li>
             <li>
-              <span className="font-medium text-foreground">Swipe left</span> on a row — queue that
-              item (or the whole selection) to play next.
+              <span className="font-medium text-foreground">Swipe left</span> on a row — play next
+              if it is already above a separator line; otherwise queue it just above the separator.
             </li>
             <li>
               <span className="font-medium text-foreground">Swipe right</span> — select or deselect

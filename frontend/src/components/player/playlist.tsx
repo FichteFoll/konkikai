@@ -15,6 +15,10 @@ import {
   Pencil,
   Trash2,
 } from "lucide-react";
+import {
+  isQueueAboveSeparatorAction,
+  isQueueAboveSeparatorActionMany,
+} from "@/lib/player/store";
 import { toast } from "sonner";
 import { playerctlApi } from "@/lib/player/api";
 import { cn } from "@/lib/utils";
@@ -203,6 +207,8 @@ const PlaylistRow = memo(function PlaylistRow({
   sharedSwipeOffset,
   sharedSwiping,
   onSharedSwipeOffset,
+  /** Left-swipe reveal label: "Next" (play next) or "Queue" (above separator). */
+  leftActionLabel = "Next",
 }: {
   item: MediaItem;
   index: number;
@@ -229,6 +235,7 @@ const PlaylistRow = memo(function PlaylistRow({
   sharedSwipeOffset?: number;
   sharedSwiping?: boolean;
   onSharedSwipeOffset?: (offset: number, swiping: boolean) => void;
+  leftActionLabel?: string;
 }) {
   const [offsetX, setOffsetX] = useState(0);
   const [swiping, setSwiping] = useState(false);
@@ -486,7 +493,7 @@ const PlaylistRow = memo(function PlaylistRow({
         }}
       >
         <ListPlus className="size-4" />
-        <span className="text-[9px] font-semibold tracking-wide uppercase">Next</span>
+        <span className="text-[9px] font-semibold tracking-wide uppercase">{leftActionLabel}</span>
       </div>
 
       <div
@@ -529,8 +536,8 @@ const PlaylistRow = memo(function PlaylistRow({
           onDoubleClick={onDoubleClick}
           title={
             selecting
-              ? "Grip or swipe right to toggle · Tap elsewhere to clear · Swipe left for Next · Long-press to copy title"
-              : "Double-click to play · Swipe right to select · Swipe left for Next · Long-press to copy title · Shift+click to multi-select"
+              ? `Grip or swipe right to toggle · Tap elsewhere to clear · Swipe left for ${leftActionLabel} · Long-press to copy title`
+              : `Double-click to play · Swipe right to select · Swipe left for ${leftActionLabel} · Long-press to copy title · Shift+click to multi-select`
           }
         >
           <div className="min-w-0 flex-1 py-1.5 text-left">
@@ -1402,6 +1409,14 @@ export const Playlist = memo(function Playlist({
             onEdit={setEditing}
             onPlayNext={onPlayNext}
             onMoveToEnd={onMoveToEnd}
+            leftActionLabel={
+              isQueueAboveSeparatorAction(
+                index,
+                items.map((it) => it.source),
+              )
+                ? "Queue"
+                : "Next"
+            }
             onGripPointerDown={onGripPointerDown}
             onToggleSelect={toggleSelect}
             onShiftSelect={shiftSelect}
@@ -1413,13 +1428,21 @@ export const Playlist = memo(function Playlist({
               // play-next reorders rows; without this the scrollport jumps under the finger.
               preserveScroll(() => {
                 if (selecting) {
+                  const paths = items.map((it) => it.source);
                   const ids =
                     selectedIds.has(item.id) && selectedIds.size > 0
                       ? items.filter((i) => selectedIds.has(i.id)).map((i) => i.id)
                       : [item.id];
+                  const indices = ids
+                    .map((id) => items.findIndex((it) => it.id === id))
+                    .filter((i) => i >= 0);
+                  const queue = isQueueAboveSeparatorActionMany(indices, paths);
                   onPlayNextMany(ids);
-                  if (ids.length > 1) toast(`Queued ${ids.length} next`);
-                  else toast("Queued next");
+                  if (ids.length > 1) {
+                    toast(queue ? `Queued ${ids.length}` : `${ids.length} play next`);
+                  } else {
+                    toast(queue ? "Queued" : "Play next");
+                  }
                   setBulkSwipeOffset(0);
                   setBulkSwiping(false);
                   exitSelect();

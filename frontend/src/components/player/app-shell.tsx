@@ -12,6 +12,8 @@ import {
   getActiveTrack,
   startPlayerBackendSync,
   usePlayerStore,
+  isQueueAboveSeparatorAction,
+  isQueueAboveSeparatorActionMany,
 } from "@/lib/player/store";
 import { useMediaSession } from "@/lib/player/use-media-session";
 import { readStoredTheme, useThemeEffect } from "@/lib/player/use-theme";
@@ -246,13 +248,34 @@ export function AppShell() {
                 disabled={playlistSelectedIds.length === 0}
                 onClick={() => {
                   const n = playlistSelectedIds.length;
+                  const paths = playlist.map((it) => it.source);
+                  const indices = playlistSelectedIds
+                    .map((id) => playlist.findIndex((it) => it.id === id))
+                    .filter((i) => i >= 0);
+                  const queue = isQueueAboveSeparatorActionMany(indices, paths);
                   playNextMany(playlistSelectedIds);
-                  toast(n === 1 ? "Queued next" : `Queued ${n} next`);
+                  toast(
+                    n === 1
+                      ? queue
+                        ? "Queued"
+                        : "Play next"
+                      : queue
+                        ? `Queued ${n}`
+                        : `${n} play next`,
+                  );
                   setSelectionClearEpoch((e) => e + 1);
                 }}
               >
                 <ListPlus className="size-4" />
-                Next
+                {(() => {
+                  const paths = playlist.map((it) => it.source);
+                  const indices = playlistSelectedIds
+                    .map((id) => playlist.findIndex((it) => it.id === id))
+                    .filter((i) => i >= 0);
+                  return isQueueAboveSeparatorActionMany(indices, paths)
+                    ? "Queue"
+                    : "Next";
+                })()}
                 {playlistSelectedIds.length > 0 ? (
                   <span className="font-mono text-xs tabular-nums opacity-70">
                     {playlistSelectedIds.length}
@@ -301,8 +324,11 @@ export function AppShell() {
           }}
           onReorder={reorderPlaylist}
           onPlayNext={(id) => {
+            const paths = playlist.map((it) => it.source);
+            const idx = playlist.findIndex((it) => it.id === id);
+            const queue = isQueueAboveSeparatorAction(idx, paths);
             playNext(id);
-            toast("Queued next");
+            toast(queue ? "Queued" : "Play next");
           }}
           onMoveToEnd={(id) => {
             moveToEnd(id);

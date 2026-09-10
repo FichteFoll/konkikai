@@ -78,16 +78,16 @@ export interface PlayerStoreState {
   setPlaylistIndex: (index: number) => void;
   reorderPlaylist: (from: number, to: number) => void;
   /**
-   * Play next: insert item after the playing row, or — when a separator line
-   * (10+ leading '-') exists — directly above the uppermost separator.
+   * Play next / queue: insert after the playing row, or — when the item is at
+   * or below a separator (10+ leading '-') — park just above that separator.
+   * Items already above the separator always use true play-next.
    */
   playNext: (id: string) => void;
   /** Move item to the end of the Syncplay playlist. */
   moveToEnd: (id: string) => void;
   /**
-   * Bulk play next: queue selected ids (playlist order) after the playing row,
-   * or — when a separator exists among the remaining rows — directly above the
-   * uppermost separator.
+   * Bulk play next / queue: same rules as playNext — park above the separator
+   * only when some selection sits at/below it; otherwise after the playing row.
    */
   playNextMany: (ids: string[]) => void;
   /** Bulk: move selected ids to the end, preserving relative order. */
@@ -203,6 +203,34 @@ function findUppermostSeparatorIndex(
     if (isPlaylistSeparator(paths[i]!)) return i;
   }
   return -1;
+}
+
+/**
+ * True when "play next" parks above the uppermost separator (queue), not
+ * immediately after the playing item. Items already above the separator use
+ * true play-next instead.
+ */
+export function isQueueAboveSeparatorAction(
+  fromIndex: number,
+  paths: string[],
+): boolean {
+  if (fromIndex < 0 || fromIndex >= paths.length) return false;
+  const sep = findUppermostSeparatorIndex(paths, new Set([fromIndex]));
+  if (sep < 0) return false;
+  // Already above the separator → real play-next, not queue.
+  return fromIndex >= sep;
+}
+
+/** Multi-select: queue if any selected row is at/below the separator. */
+export function isQueueAboveSeparatorActionMany(
+  indices: number[],
+  paths: string[],
+): boolean {
+  if (indices.length === 0) return false;
+  const exclude = new Set(indices);
+  const sep = findUppermostSeparatorIndex(paths, exclude);
+  if (sep < 0) return false;
+  return indices.some((i) => i >= sep);
 }
 
 /**
@@ -1135,20 +1163,20 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     const from = state.playlist.findIndex((item) => item.id === id);
     if (from < 0 || from === state.currentIndex) return;
 
-    // Prefer: park the item just above the uppermost separator (excluding the
-    // row we're moving). Fall back to "immediately after playing" when none.
     const sep = findUppermostSeparatorIndex(
       state.playlistPaths,
       new Set([from]),
     );
     let to: number;
-    if (sep < 0) {
-      to =
-        from < state.currentIndex ? state.currentIndex : state.currentIndex + 1;
-    } else {
+    // Separator only applies to rows at/below it. Rows already above get true
+    // play-next (insert after the playing item).
+    if (sep >= 0 && from >= sep) {
       // reorderPlaylist splices out `from` first, then inserts at `to`.
       // After removal the separator sits at sep-1 when from < sep, else sep.
       to = from < sep ? sep - 1 : sep;
+    } else {
+      to =
+        from < state.currentIndex ? state.currentIndex : state.currentIndex + 1;
     }
     if (from === to) return;
     get().reorderPlaylist(from, to);
@@ -1182,12 +1210,25 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     }
     if (moving.length === 0) return;
 
-    // Prefer uppermost separator among remaining rows; otherwise after current.
+    // Queue above separator only if at least one moved row was at/below it.
+    // If every selection was already above the separator, true play-next.
+    const origIndices = state.playlist
+      .map((item, i) => (idSet.has(item.id) && item.id !== currentId ? i : -1))
+      .filter((i) => i >= 0);
+    const sepOrig = findUppermostSeparatorIndex(
+      state.playlistPaths,
+      new Set(origIndices),
+    );
+    const anyBelowSep =
+      sepOrig >= 0 && origIndices.some((i) => i >= sepOrig);
+
     let insertAt = -1;
-    for (let i = 0; i < rest.length; i++) {
-      if (isPlaylistSeparator(rest[i]!.path)) {
-        insertAt = i;
-        break;
+    if (anyBelowSep) {
+      for (let i = 0; i < rest.length; i++) {
+        if (isPlaylistSeparator(rest[i]!.path)) {
+          insertAt = i;
+          break;
+        }
       }
     }
     if (insertAt < 0) {
