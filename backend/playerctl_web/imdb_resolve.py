@@ -32,6 +32,10 @@ from typing import Any
 from flask import Flask, jsonify, request
 
 logger = logging.getLogger(__name__)
+try:
+    from playerctl_web import logutil
+except ImportError:  # pragma: no cover
+    logutil = None  # type: ignore
 
 SUGGEST_URL = "https://v3.sg.media-imdb.com/suggestion/x/{query}.json"
 FIND_URL = "https://www.imdb.com/find/"
@@ -161,7 +165,15 @@ def _suggest(query: str) -> list[dict[str, Any]] | None:
         json.JSONDecodeError,
         OSError,
     ) as e:
-        logger.debug("IMDb suggest failed for %r: %s", query, e)
+        if logutil is not None:
+            logutil.rate_limit.warning(
+                "imdb-down",
+                "IMDb suggest unreachable (%s) — falling back to search page",
+                type(e).__name__,
+                interval_s=120.0,
+            )
+        else:
+            logger.warning("IMDb suggest failed for %r: %s", query, e)
         return None
 
     rows = payload.get("d") if isinstance(payload, dict) else None

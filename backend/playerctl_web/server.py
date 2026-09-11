@@ -1,6 +1,7 @@
 import subprocess
 import hashlib
 import base64
+import logging
 import playerctl_web.thumbnail as thumbnail
 from urllib.parse import unquote
 from flask import Flask, render_template, jsonify, request, redirect, make_response, url_for
@@ -14,10 +15,13 @@ from playerctl_web import (
     mpv_ipc,
 )
 from flask_caching import Cache
+from playerctl_web import logutil
 
 IGNORE_LIST = ["kdeconnect"]
 
 app = Flask(__name__)
+logutil.configure_logging()
+logger = logging.getLogger("playerctl_web.server")
 cache = Cache(app, config={'CACHE_TYPE': 'simple'})
 media_browser.register_media_browser(app)
 resolve_title.register_title_resolver(app)
@@ -25,6 +29,20 @@ parse_media.register_parse_media(app)
 anilist_resolve.register_anilist_resolve(app)
 imdb_resolve.register_imdb_resolve(app)
 mpv_ipc.register_mpv_ipc(app)
+
+@app.before_request
+def _track_client_session():
+    # API polls only — ignore static / legacy index.
+    path = request.path or ""
+    if not path.startswith("/api"):
+        return
+    remote = request.headers.get("X-Forwarded-For", request.remote_addr or "")
+    if remote and "," in remote:
+        remote = remote.split(",", 1)[0].strip()
+    ua = request.headers.get("User-Agent", "")
+    logutil.sessions.touch(remote, ua)
+
+
 
 
 @cache.memoize(timeout=1)
@@ -36,10 +54,62 @@ def run_playerctl(command, args=[], player=None):
     player_arg = [f"--player={player}"] if player else []
     full_command = ["playerctl"] + ignore_args + player_arg + [command] + args
     try:
-        output = subprocess.check_output(full_command, universal_newlines=True)
-        return output.strip()
-    except subprocess.CalledProcessError:
+        proc = subprocess.run(
+            full_command,
+            capture_output=True,
+            text=True,
+            timeout=8,
+        )
+    except FileNotFoundError:
+        logutil.rate_limit.warning(
+            "playerctl-missing",
+            "playerctl binary not found on PATH",
+            interval_s=300.0,
+        )
         return None
+    except subprocess.TimeoutExpired:
+        logger.warning("playerctl timed out: %s", " ".join(full_command[1:6]))
+        return None
+
+    out = (proc.stdout or "").strip()
+    err = (proc.stderr or "").strip()
+    if proc.returncode != 0:
+        # Interesting playerctl failures (not every missing-metadata miss).
+        interesting = (
+            "No player could handle this command",
+            "Connection refused",
+            "No players found",
+            "Player not found",
+        )
+        if any(s in err for s in interesting):
+            logutil.rate_limit.warning(
+                f"playerctl:{err[:60]}:{command}:{player or '*'}",
+                "playerctl %s%s: %s",
+                command,
+                f" ({player})" if player else "",
+                err.splitlines()[0] if err else f"exit {proc.returncode}",
+                interval_s=20.0,
+            )
+        elif err and command not in ("status", "metadata", "position", "volume", "--list-all"):
+            logutil.rate_limit.info(
+                f"playerctl-fail:{command}:{player or '*'}",
+                "playerctl %s failed: %s",
+                command,
+                err.splitlines()[0][:160],
+                interval_s=30.0,
+            )
+        return None
+    if err and "No player could handle this command" in err:
+        # Some builds print the warning on stderr even with empty stdout.
+        logutil.rate_limit.warning(
+            f"playerctl:stderr:{command}:{player or '*'}",
+            "playerctl %s%s: %s",
+            command,
+            f" ({player})" if player else "",
+            err.splitlines()[0],
+            interval_s=20.0,
+        )
+    return out if out else ""
 
 @app.route('/api/syncplay_playlist')
 def get_syncplay_playlist():
@@ -59,6 +129,7 @@ def update_syncplay_playlist():
         new_playlist = request.json['playlist']
         if syncplay_connection:
             syncplay_connection.update_playlist(new_playlist)
+            logger.info("playlist updated (%d items)", len(new_playlist) if isinstance(new_playlist, list) else -1)
             return jsonify({"message": "Playlist updated successfully"}), 200
         else:
             return jsonify({"error": "Syncplay connection not initialized"}), 500
@@ -222,6 +293,7 @@ def set_syncplay_index():
 
         if syncplay_connection:
             syncplay_connection.set_playlist_index(index)
+            logger.info("playlist index → %s", index)
             return jsonify({"message": "Playlist index changed successfully"}), 200
         else:
             return jsonify({"error": "Syncplay connection not initialized"}), 500
@@ -283,5 +355,8 @@ def set_syncplay_autoplay():
     data = request.json if request.is_json else None
     if not isinstance(data, dict) or "autoplay" not in data:
         return jsonify({"ok": False, "error": "autoplay boolean required"}), 400
-    result = syncplay_connection.set_autoplay(bool(data.get("autoplay")))
+    enabled = bool(data.get("autoplay"))
+    result = syncplay_connection.set_autoplay(enabled)
+    if result.get("changed"):
+        logger.info("autoplay %s", "enabled" if enabled else "disabled")
     return jsonify(result)

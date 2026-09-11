@@ -37,6 +37,10 @@ from urllib.parse import urlencode
 from flask import Flask, jsonify, request
 
 logger = logging.getLogger(__name__)
+try:
+    from playerctl_web import logutil
+except ImportError:  # pragma: no cover
+    logutil = None  # type: ignore
 
 ANILIST_GRAPHQL = "https://graphql.anilist.co"
 SEARCH_PAGE = "https://anilist.co/search/anime"
@@ -347,11 +351,27 @@ def _graphql_search(search: str) -> list[dict[str, Any]] | None:
         json.JSONDecodeError,
         OSError,
     ) as e:
-        logger.debug("AniList resolve failed for %r: %s", search, e)
+        if logutil is not None:
+            logutil.rate_limit.warning(
+                "anilist-down",
+                "AniList API unreachable (%s) — will fall back to search page",
+                type(e).__name__,
+                interval_s=120.0,
+            )
+        else:
+            logger.warning("AniList resolve failed for %r: %s", search, e)
         return None
 
     if payload.get("errors"):
-        logger.debug("AniList GraphQL errors for %r: %s", search, payload["errors"])
+        if logutil is not None:
+            logutil.rate_limit.warning(
+                "anilist-graphql",
+                "AniList GraphQL errors — falling back to search page: %s",
+                payload["errors"],
+                interval_s=120.0,
+            )
+        else:
+            logger.warning("AniList GraphQL errors for %r: %s", search, payload["errors"])
         return None
 
     media_list = (((payload.get("data") or {}).get("Page") or {}).get("media") or [])
@@ -534,6 +554,16 @@ def _resolve(title: str) -> dict[str, Any]:
         folded = _fold(variants[0])
         search_q = _title_case_words(folded) if folded else variants[0]
     result = _search_result(search_q)
+    if transport_failed:
+        if logutil is not None:
+            logutil.rate_limit.info(
+                f"anilist-fallback:{search_q[:40]}",
+                "AniList down/empty — search page for %r",
+                search_q,
+                interval_s=60.0,
+            )
+        else:
+            logger.info("AniList fallback search page for %r", search_q)
     _cache_set(cache_key, result, TTL_ERROR if transport_failed else TTL_SEARCH)
     return result
 
