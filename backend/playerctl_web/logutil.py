@@ -122,36 +122,41 @@ def device_label(ua: str) -> str:
     u = raw.lower()
 
     device = None
-    # Android: "... Android 14; Pixel 8 Build/..." or "Android 14; SM-S911B"
-    m = re.search(
-        r"Android\s+([\d.]+);\s*([^;)]+?)(?:\s+Build/|;|\))",
-        raw,
-        re.I,
-    )
+    # Firefox Android: "Android 14; Mobile; rv:…" — no model name
+    m = re.search(r"Android\s+([\d.]+);\s*Mobile\b", raw, re.I)
     if m:
-        model = re.sub(r"\s+", " ", m.group(2)).strip()
-        # Drop generic "K" / "wv" placeholders some WebViews use
-        if model and model not in ("K", "wv", "Linux"):
-            device = model
-        else:
-            device = f"Android {m.group(1)}"
-    elif "iphone" in u:
+        device = f"Android {m.group(1)}"
+    else:
+        # Chrome / Samsung / etc.: "Android 14; Pixel 8 Build/…" or "SM-S911B"
+        m = re.search(
+            r"Android\s+([\d.]+);\s*([^;)]+?)(?:\s+Build/|;|\))",
+            raw,
+            re.I,
+        )
+        if m:
+            model = re.sub(r"\s+", " ", m.group(2)).strip()
+            if model and model not in ("K", "wv", "Linux", "Mobile"):
+                device = f"{model} · Android {m.group(1)}"
+            else:
+                device = f"Android {m.group(1)}"
+
+    if device is None and "iphone" in u:
         m = re.search(r"iPhone OS (\d+)[._](\d+)", raw, re.I)
-        device = f"iPhone iOS {m.group(1)}.{m.group(2)}" if m else "iPhone"
-    elif "ipad" in u:
+        device = f"iPhone · iOS {m.group(1)}.{m.group(2)}" if m else "iPhone"
+    elif device is None and "ipad" in u:
         m = re.search(r"CPU OS (\d+)[._](\d+)", raw, re.I)
-        device = f"iPad iPadOS {m.group(1)}.{m.group(2)}" if m else "iPad"
-    elif "windows" in u:
+        device = f"iPad · iPadOS {m.group(1)}.{m.group(2)}" if m else "iPad"
+    elif device is None and "windows" in u:
         device = "Windows"
-    elif "mac os x" in u or "macintosh" in u:
+    elif device is None and ("mac os x" in u or "macintosh" in u):
         device = "macOS"
-    elif "cros" in u:
+    elif device is None and "cros" in u:
         device = "ChromeOS"
-    elif "linux" in u and "android" not in u:
+    elif device is None and "linux" in u and "android" not in u:
         device = "Linux"
 
     browser = None
-    if "firefox" in u:
+    if "firefox" in u or "fxios" in u:
         browser = "Firefox"
     elif "edg/" in u or "edgios/" in u or "edga/" in u:
         browser = "Edge"
@@ -172,6 +177,18 @@ def device_label(ua: str) -> str:
     if not raw:
         return "unknown client"
     return raw.split("/")[0][:32] or "unknown client"
+
+
+def _weak_device_hint(hint: str) -> bool:
+    """True if X-Client-Device is too generic to prefer over UA parsing."""
+    h = (hint or "").strip().lower()
+    if not h:
+        return True
+    if "linux arm" in h or h.startswith("mobile · linux"):
+        return True
+    if h in ("mobile", "linux", "mobile · linux"):
+        return True
+    return False
 
 
 class ClientSessions:
@@ -195,7 +212,11 @@ class ClientSessions:
         cid = (client_id or "").strip()
         key = f"id:{cid}" if cid else f"ip:{remote}|{(ua or '')[:80]}"
         now = time.monotonic()
-        label = (device_hint or "").strip() or device_label(ua)
+        hint = (device_hint or "").strip()
+        if hint and not _weak_device_hint(hint):
+            label = hint
+        else:
+            label = device_label(ua)
         with self._lock:
             sess = self._sessions.get(key)
             if sess is None:

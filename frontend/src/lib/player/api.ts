@@ -60,10 +60,67 @@ function getOrCreateClientId(): string {
   }
 }
 
-/** Best-effort device label (User-Agent Client Hints when available). */
+/**
+ * Parse a display label from the User-Agent. Prefer this over navigator.platform
+ * (Android Firefox reports platform as "Linux armv81", which is useless).
+ */
+function labelFromUserAgent(ua: string): string {
+  const raw = ua || "";
+  const u = raw.toLowerCase();
+  let device: string | undefined;
+
+  // Firefox Android: "Android 14; Mobile; rv:…" — no model
+  let m = raw.match(/Android\s+([\d.]+);\s*Mobile\b/i);
+  if (m) {
+    device = `Android ${m[1]}`;
+  } else {
+    // Chrome/Samsung: "Android 14; Pixel 8 Build/…" or "SM-S911B"
+    m = raw.match(/Android\s+([\d.]+);\s*([^;)]+?)(?:\s+Build\/|;|\))/i);
+    if (m) {
+      const model = m[2].replace(/\s+/g, " ").trim();
+      if (model && !/^(K|wv|Linux|Mobile)$/i.test(model)) {
+        device = `${model} · Android ${m[1]}`;
+      } else {
+        device = `Android ${m[1]}`;
+      }
+    }
+  }
+
+  if (!device && /iphone/i.test(raw)) {
+    m = raw.match(/iPhone OS (\d+)[._](\d+)/i);
+    device = m ? `iPhone · iOS ${m[1]}.${m[2]}` : "iPhone";
+  } else if (!device && /ipad/i.test(raw)) {
+    m = raw.match(/CPU OS (\d+)[._](\d+)/i);
+    device = m ? `iPad · iPadOS ${m[1]}.${m[2]}` : "iPad";
+  } else if (!device && /windows/i.test(u)) {
+    device = "Windows";
+  } else if (!device && /mac os x|macintosh/i.test(u)) {
+    device = "macOS";
+  } else if (!device && /cros/i.test(u)) {
+    device = "ChromeOS";
+  } else if (!device && /linux/i.test(u) && !/android/i.test(u)) {
+    device = "Linux";
+  }
+
+  let browser: string | undefined;
+  if (/firefox|fxios/i.test(u)) browser = "Firefox";
+  else if (/edg\/|edgios|edga/i.test(u)) browser = "Edge";
+  else if (/crios/i.test(u)) browser = "Chrome";
+  else if (/chrome/i.test(u) && !/chromium|edg/i.test(u)) browser = "Chrome";
+  else if (/chromium/i.test(u)) browser = "Chromium";
+  else if (/safari/i.test(u) && !/chrome|chromium/i.test(u)) browser = "Safari";
+
+  return [device, browser].filter(Boolean).join(" · ") || "unknown client";
+}
+
+/** Best-effort device label for X-Client-Device (UA parse + optional Client Hints). */
 export function refreshClientDeviceHint(): void {
   if (typeof window === "undefined" || !window.sessionStorage) return;
   try {
+    // Always start from UA — works on Firefox Android (no userAgentData).
+    let label = labelFromUserAgent(navigator.userAgent || "");
+    sessionStorage.setItem(CLIENT_DEVICE_KEY, label);
+
     const uaData = (
       navigator as Navigator & {
         userAgentData?: {
@@ -75,31 +132,39 @@ export function refreshClientDeviceHint(): void {
         };
       }
     ).userAgentData;
-    if (!uaData?.getHighEntropyValues) {
-      // Fallback: coarse platform from navigator
-      const platform = navigator.platform || "";
-      const mobile = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent)
-        ? "Mobile"
-        : "";
-      const label = [mobile, platform].filter(Boolean).join(" · ");
-      if (label) sessionStorage.setItem(CLIENT_DEVICE_KEY, label);
-      return;
-    }
+    if (!uaData?.getHighEntropyValues) return;
+
     void uaData
       .getHighEntropyValues(["model", "platform", "platformVersion"])
       .then((v) => {
-        const parts = [v.model, v.platform].filter(
-          (x) => typeof x === "string" && x.trim() && x !== "Unknown",
-        );
-        if (uaData.mobile && !parts.some((p) => /mobile|phone|android|ios/i.test(p))) {
-          parts.unshift("Mobile");
-        }
-        if (parts.length) {
-          sessionStorage.setItem(CLIENT_DEVICE_KEY, parts.join(" · "));
+        const model =
+          typeof v.model === "string" && v.model.trim() && v.model !== "Unknown"
+            ? v.model.trim()
+            : "";
+        const platform = typeof v.platform === "string" ? v.platform.trim() : "";
+        const ver =
+          typeof v.platformVersion === "string" ? v.platformVersion.trim() : "";
+        // Prefer model + Android version when Client Hints are richer than UA.
+        if (model || (platform && ver)) {
+          const os =
+            platform && ver
+              ? `${platform} ${ver.split(".")[0]}`
+              : platform || undefined;
+          const parts = [model || undefined, os].filter(Boolean);
+          let browser: string | undefined;
+          const u = (navigator.userAgent || "").toLowerCase();
+          if (u.includes("firefox")) browser = "Firefox";
+          else if (u.includes("edg")) browser = "Edge";
+          else if (u.includes("chrome")) browser = "Chrome";
+          else if (u.includes("safari")) browser = "Safari";
+          if (browser) parts.push(browser);
+          if (parts.length) {
+            sessionStorage.setItem(CLIENT_DEVICE_KEY, parts.join(" · "));
+          }
         }
       })
       .catch(() => {
-        /* ignore */
+        /* keep UA label */
       });
   } catch {
     /* ignore */
