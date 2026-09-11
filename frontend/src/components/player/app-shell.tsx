@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ListPlus, Plus, Settings, Trash2 } from "lucide-react";
+import { ListPlus, Plus, Settings, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { NowPlaying } from "@/components/player/now-playing";
 import { Transport } from "@/components/player/transport";
@@ -231,20 +231,25 @@ export function AppShell() {
         data-playlist-root
         className="flex flex-col px-4 pb-4 pt-4 [overflow-anchor:none] md:col-span-7 md:min-h-0 md:max-h-[calc(100dvh-5.75rem)] md:overflow-y-auto md:overscroll-contain md:border-l md:border-border md:px-6 md:pb-4 md:pt-safe"
       >
-        <div className="mb-4 flex items-end justify-between gap-3">
-          <div>
-            <h2 className="text-lg font-semibold tracking-tight">
+        {/* Sticky once scrolled past: stays under the section top while list moves. */}
+        <div className="sticky top-0 z-20 -mx-4 mb-3 flex items-end justify-between gap-2 border-b border-border/40 bg-background/90 px-4 py-2.5 backdrop-blur-md md:-mx-6 md:top-0 md:px-6">
+          <div className="min-w-0 flex-1">
+            <h2 className="text-base font-medium tracking-tight text-muted-foreground">
               Syncplay Playlist
-              <span className="ml-2 font-mono text-sm font-normal text-muted-foreground tabular-nums">
+              <span className="ml-2 font-mono text-sm font-normal tabular-nums opacity-80">
                 {playlist.length}
               </span>
             </h2>
           </div>
           {playlistSelecting ? (
-            <div className="flex items-center gap-2" data-playlist-selection-actions>
+            <div
+              className="flex shrink-0 flex-wrap items-center justify-end gap-1.5"
+              data-playlist-selection-actions
+            >
               <Button
                 type="button"
                 variant="secondary"
+                size="sm"
                 disabled={playlistSelectedIds.length === 0}
                 onClick={() => {
                   const n = playlistSelectedIds.length;
@@ -285,6 +290,7 @@ export function AppShell() {
               <Button
                 type="button"
                 variant="secondary"
+                size="sm"
                 className="text-destructive hover:text-destructive"
                 disabled={playlistSelectedIds.length === 0}
                 onClick={() => {
@@ -297,9 +303,25 @@ export function AppShell() {
                 <Trash2 className="size-4" />
                 Delete
               </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => setSelectionClearEpoch((e) => e + 1)}
+                aria-label="Clear selection"
+              >
+                <X className="size-4" />
+                Clear
+              </Button>
             </div>
           ) : (
-            <Button type="button" variant="secondary" onClick={() => setAddOpen(true)}>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              className="shrink-0"
+              onClick={() => setAddOpen(true)}
+            >
               <Plus className="size-4" />
               Add
             </Button>

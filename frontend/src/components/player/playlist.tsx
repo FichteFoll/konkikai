@@ -226,7 +226,7 @@ const PlaylistRow = memo(function PlaylistRow({
   onToggleSelect: (id: string) => void;
   /** Shift+click — enter multi-select or extend a range. */
   onShiftSelect: (id: string) => void;
-  /** Clear multi-select (e.g. tap on row body while selecting). */
+  /** Exit multi-select (Clear button / empty selection). */
   onExitSelect: () => void;
   /** Left swipe: Next (whole selection when multi-selected). */
   onSwipePlayNext: () => void;
@@ -388,13 +388,13 @@ const PlaylistRow = memo(function PlaylistRow({
       Math.abs(event.clientX - start.x) < 6 &&
       Math.abs(event.clientY - start.y) < 6
     ) {
-      // Multi-select: row body tap clears selection (only grip / swipe toggles).
+      // Multi-select: row body tap toggles that row (Clear button exits mode).
       // Shift+click still starts or extends a range (desktop).
       if (event.shiftKey) {
         onShiftSelect(item.id);
         lastTapRef.current = null;
       } else if (selecting) {
-        onExitSelect();
+        onToggleSelect(item.id);
         lastTapRef.current = null;
       } else {
         // Single tap does not switch video — require double-tap / double-click.
@@ -421,7 +421,7 @@ const PlaylistRow = memo(function PlaylistRow({
 
   const onDoubleClick = (event: React.MouseEvent<HTMLDivElement>) => {
     if (selecting) {
-      onExitSelect();
+      onToggleSelect(item.id);
       return;
     }
     if (event.shiftKey) return;
@@ -536,7 +536,7 @@ const PlaylistRow = memo(function PlaylistRow({
           onDoubleClick={onDoubleClick}
           title={
             selecting
-              ? `Grip or swipe right to toggle · Tap elsewhere to clear · Swipe left for ${leftActionLabel} · Long-press to copy title`
+              ? `Tap row to toggle · Swipe left for ${leftActionLabel} · Long-press to copy title · Clear exits multi-select`
               : `Double-click to play · Swipe right to select · Swipe left for ${leftActionLabel} · Long-press to copy title · Shift+click to multi-select`
           }
         >

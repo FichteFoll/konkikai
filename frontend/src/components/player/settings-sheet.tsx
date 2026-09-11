@@ -175,8 +175,8 @@ export function SettingsSheet({
             </li>
             <li>
               <span className="font-medium text-foreground">Long-press the grip</span> — multi-select;
-              swipe right to toggle rows, drag a selected grip to move the block. Header actions
-              become Next / Delete.
+              tap rows to toggle, drag a selected grip to move the block. Header actions become
+              Queue/Next, Delete, and Clear (sticky while you scroll).
             </li>
             <li>
               <span className="font-medium text-foreground">Swipe left</span> on a row — play next
