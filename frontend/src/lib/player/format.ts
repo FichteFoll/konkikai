@@ -194,6 +194,45 @@ function hostLabel(hostname: string): string {
   return hostname.replace(/^www\./i, "");
 }
 
+
+/**
+ * Filename segment for display / aniparse. Never pass a full URL to aniparse —
+ * it only understands release-style basenames (Show.S01E02.mkv).
+ */
+export function mediaBasename(input: string): string {
+  const s = input.trim();
+  if (!s) return s;
+  // scheme://… (http, https, ftp, …)
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(s)) {
+    try {
+      const u = new URL(s);
+      const parts = decodeURIComponent(u.pathname.replace(/\/+$/, ""))
+        .split("/")
+        .filter(Boolean);
+      const last = parts.pop() ?? "";
+      return last || s;
+    } catch {
+      const tail = s.split("?")[0].split("#")[0].replace(/\\/g, "/");
+      return tail.split("/").filter(Boolean).pop() || s;
+    }
+  }
+  // user:pass@host/dir/file.mkv (common Syncplay playlist form, no scheme)
+  const norm = s.split("?")[0].split("#")[0].replace(/\\/g, "/");
+  if (norm.includes("@") || (norm.includes("/") && !/^[A-Za-z]:[\\/]/.test(norm) && !norm.startsWith("/"))) {
+    return norm.split("/").filter(Boolean).pop() || s;
+  }
+  return norm.split("/").filter(Boolean).pop() || s;
+}
+
+/** Remote / authenticated path — not a local filesystem path. */
+export function isNetworkMediaPath(input: string): boolean {
+  const s = input.trim();
+  if (!s) return false;
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(s)) return true;
+  if (s.includes("@")) return true;
+  return false;
+}
+
 /**
  * Conservative display parsing.
  * - URLs: domain on subtitle (beats episode/year).
@@ -241,7 +280,7 @@ export function parseMediaInput(input: string): ParsedMedia {
     }
   }
 
-  const base = source.split(/[/\\]/).pop() || source;
+  const base = mediaBasename(source);
   const isMediaFile = MEDIA_EXT.test(base);
   const episode = extractEpisode(base);
   const year = extractYear(base);

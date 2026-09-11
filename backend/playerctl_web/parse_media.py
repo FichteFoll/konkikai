@@ -38,13 +38,24 @@ MAX_BATCH = 200
 
 
 def _basename(raw: str) -> str:
+    """Filename only — never feed a full URL to aniparse."""
     raw = unquote((raw or "").strip())
+    if not raw:
+        return ""
     low = raw.lower()
-    if low.startswith(("http://", "https://", "ftp://")):
-        return ""
-    if "://" in raw or raw.startswith("//"):
-        return ""
-    name = Path(raw.replace("\\", "/")).name
+    if low.startswith(("http://", "https://", "ftp://")) or "://" in raw:
+        try:
+            from urllib.parse import urlparse
+
+            path = urlparse(raw).path
+            name = Path(unquote(path)).name
+            return name
+        except Exception:
+            return Path(raw.replace(chr(92), "/")).name
+    # user:pass@host/dir/file.mkv
+    if "@" in raw:
+        return Path(raw.replace(chr(92), "/")).name
+    name = Path(raw.replace(chr(92), "/")).name
     return name
 
 

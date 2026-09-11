@@ -1,6 +1,12 @@
 import { create } from "zustand";
 import { playerctlApi } from "./api";
-import { clamp, parseMediaInput, isResolvableVideoUrl } from "./format";
+import {
+  clamp,
+  parseMediaInput,
+  isResolvableVideoUrl,
+  mediaBasename,
+  isNetworkMediaPath,
+} from "./format";
 import {
   displayFromAniparse,
   displayFromRegex,
@@ -150,17 +156,19 @@ function pathToMediaItem(path: string, _index?: number): MediaItem {
   if (cached) return cached;
 
   const parsed = parseMediaInput(path);
-  const audio = AUDIO_EXT_RE.test(path);
-  // URLs: host subtitle from parseMediaInput; never aniparse.
-  // Local files: start with regex; aniparse may refine later.
-  let title = parsed.title || path;
+  const base = mediaBasename(path);
+  const audio = AUDIO_EXT_RE.test(base) || AUDIO_EXT_RE.test(path);
+  // Platform URLs (YouTube…): keep parseMediaInput title — never aniparse.
+  // Local paths and direct media URLs: regex on basename only.
+  let title = parsed.title || base || path;
   let subtitle = parsed.subtitle;
   let episodeLabel: string | undefined;
-  if (!parsed.isUrl) {
-    const local = displayFromRegex(parsed.title || path);
+  if (!isResolvableVideoUrl(path)) {
+    const local = displayFromRegex(base);
     if (local.title) title = local.title;
     episodeLabel = local.episodeLabel;
-    subtitle = joinSubParts(local.subParts) || undefined;
+    const regexSub = joinSubParts(local.subParts) || undefined;
+    subtitle = parsed.isUrl ? parsed.subtitle || regexSub : regexSub;
   }
   const item: MediaItem = {
     id: path,
@@ -277,7 +285,7 @@ function mergeResolvedTitles(
   const out = next.map((item) => {
     const was = prevBySource.get(item.source);
     if (!was) return item;
-    const basename = item.source.split(/[/\\]/).pop() || item.source;
+    const basename = mediaBasename(item.source);
     let title = item.title;
     let episodeLabel = item.episodeLabel;
     let subtitle = item.subtitle;
@@ -349,12 +357,17 @@ async function enrichPlaylistWithAniparse() {
     const pending: Pending[] = [];
 
     for (const item of items) {
+      // yt-dlp platforms only — direct media URLs still get basename aniparse.
       if (isResolvableVideoUrl(item.source)) continue;
-      if (/^https?:\/\//i.test(item.source)) continue;
       const key = item.source;
       if (aniparseDone.has(key) || aniparseInFlight.has(key)) continue;
 
-      const basename = key.split(/[/\\]/).pop() || key;
+      const basename = mediaBasename(key);
+      if (!basename || (basename === key && isNetworkMediaPath(key))) {
+        // Could not extract a filename from a network path — skip.
+        aniparseDone.add(key);
+        continue;
+      }
       // Already enriched (series title + episode) — skip network.
       if (item.title && item.title !== basename && item.episodeLabel) {
         aniparseDone.add(key);
@@ -362,6 +375,7 @@ async function enrichPlaylistWithAniparse() {
       }
       pending.push({ key, basename });
     }
+
 
     if (pending.length === 0) return;
 
