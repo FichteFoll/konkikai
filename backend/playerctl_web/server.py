@@ -36,9 +36,7 @@ def _track_client_session():
     path = request.path or ""
     if not path.startswith("/api"):
         return
-    remote = request.headers.get("X-Forwarded-For", request.remote_addr or "")
-    if remote and "," in remote:
-        remote = remote.split(",", 1)[0].strip()
+    remote = logutil.client_ip_from_request(request)
     ua = request.headers.get("User-Agent", "")
     logutil.sessions.touch(remote, ua)
 
@@ -74,41 +72,38 @@ def run_playerctl(command, args=[], player=None):
     out = (proc.stdout or "").strip()
     err = (proc.stderr or "").strip()
     if proc.returncode != 0:
-        # Interesting playerctl failures (not every missing-metadata miss).
-        interesting = (
-            "No player could handle this command",
-            "Connection refused",
-            "No players found",
-            "Player not found",
-        )
-        if any(s in err for s in interesting):
-            logutil.rate_limit.warning(
-                f"playerctl:{err[:60]}:{command}:{player or '*'}",
+        first = err.splitlines()[0] if err else f"exit {proc.returncode}"
+        # Routine when no MPRIS player matches — never interesting at INFO.
+        if "No player could handle this command" in err:
+            logutil.rate_limit.debug(
+                f"playerctl:noplayer:{command}:{player or '*'}",
                 "playerctl %s%s: %s",
                 command,
                 f" ({player})" if player else "",
-                err.splitlines()[0] if err else f"exit {proc.returncode}",
-                interval_s=20.0,
+                first,
+                interval_s=60.0,
+            )
+        elif any(
+            s in err
+            for s in ("Connection refused", "No players found", "Player not found")
+        ):
+            logutil.rate_limit.warning(
+                f"playerctl:{first[:60]}:{command}:{player or '*'}",
+                "playerctl %s%s: %s",
+                command,
+                f" ({player})" if player else "",
+                first,
+                interval_s=30.0,
             )
         elif err and command not in ("status", "metadata", "position", "volume", "--list-all"):
             logutil.rate_limit.info(
                 f"playerctl-fail:{command}:{player or '*'}",
                 "playerctl %s failed: %s",
                 command,
-                err.splitlines()[0][:160],
+                first[:160],
                 interval_s=30.0,
             )
         return None
-    if err and "No player could handle this command" in err:
-        # Some builds print the warning on stderr even with empty stdout.
-        logutil.rate_limit.warning(
-            f"playerctl:stderr:{command}:{player or '*'}",
-            "playerctl %s%s: %s",
-            command,
-            f" ({player})" if player else "",
-            err.splitlines()[0],
-            interval_s=20.0,
-        )
     return out if out else ""
 
 @app.route('/api/syncplay_playlist')

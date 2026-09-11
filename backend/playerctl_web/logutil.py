@@ -3,16 +3,16 @@
 from __future__ import annotations
 
 import logging
+import re
 import threading
 import time
-from typing import Callable
+from typing import Any
 
 logger = logging.getLogger("playerctl_web")
 
 # How long without an API poll before we consider a browser session gone.
 # Frontend status poll is ~3s; ~5 missed polls ≈ 15s.
 SESSION_IDLE_S = 15.0
-# Sweep at most this often from the request path.
 SESSION_SWEEP_S = 3.0
 
 
@@ -28,9 +28,9 @@ class RateLimitedLog:
         level: int,
         key: str,
         msg: str,
-        *args,
+        *args: Any,
         interval_s: float = 60.0,
-        **kwargs,
+        **kwargs: Any,
     ) -> None:
         now = time.monotonic()
         with self._lock:
@@ -38,20 +38,140 @@ class RateLimitedLog:
             if now - prev < interval_s:
                 return
             self._last[key] = now
-            # Drop stale keys occasionally
             if len(self._last) > 200:
                 cutoff = now - max(interval_s * 2, 120.0)
                 self._last = {k: t for k, t in self._last.items() if t >= cutoff}
         logger.log(level, msg, *args, **kwargs)
 
-    def warning(self, key: str, msg: str, *args, interval_s: float = 60.0, **kwargs) -> None:
+    def warning(self, key: str, msg: str, *args: Any, interval_s: float = 60.0, **kwargs: Any) -> None:
         self.log(logging.WARNING, key, msg, *args, interval_s=interval_s, **kwargs)
 
-    def info(self, key: str, msg: str, *args, interval_s: float = 30.0, **kwargs) -> None:
+    def info(self, key: str, msg: str, *args: Any, interval_s: float = 30.0, **kwargs: Any) -> None:
         self.log(logging.INFO, key, msg, *args, interval_s=interval_s, **kwargs)
+
+    def debug(self, key: str, msg: str, *args: Any, interval_s: float = 10.0, **kwargs: Any) -> None:
+        self.log(logging.DEBUG, key, msg, *args, interval_s=interval_s, **kwargs)
 
 
 rate_limit = RateLimitedLog()
+
+
+def client_ip_from_request(request) -> str:
+    """
+    Best-effort public client IP behind reverse proxies.
+
+    Prefer explicit proxy headers, then Werkzeug access_route, then remote_addr.
+    Skips obvious loopback/private hops when a public address is present.
+    """
+    candidates: list[str] = []
+
+    def _add(value: str | None) -> None:
+        if not value:
+            return
+        for part in str(value).split(","):
+            ip = part.strip()
+            if ip:
+                candidates.append(ip)
+
+    # Cloudflare / common proxies (most specific first)
+    _add(request.headers.get("CF-Connecting-IP"))
+    _add(request.headers.get("True-Client-IP"))
+    _add(request.headers.get("X-Real-IP"))
+    _add(request.headers.get("X-Forwarded-For"))
+
+    try:
+        for hop in request.access_route:
+            _add(hop)
+    except Exception:
+        pass
+
+    _add(request.remote_addr)
+
+    def _is_loopback(ip: str) -> bool:
+        return ip in ("127.0.0.1", "::1", "localhost") or ip.startswith("127.")
+
+    def _is_private(ip: str) -> bool:
+        if _is_loopback(ip):
+            return True
+        if ip.startswith("10.") or ip.startswith("192.168."):
+            return True
+        if ip.startswith("172."):
+            try:
+                second = int(ip.split(".")[1])
+                if 16 <= second <= 31:
+                    return True
+            except (IndexError, ValueError):
+                pass
+        if ip.startswith("fd") or ip.startswith("fe80:"):
+            return True
+        return False
+
+    # Prefer first non-private; else first non-loopback; else whatever we have.
+    for ip in candidates:
+        if not _is_private(ip):
+            return ip
+    for ip in candidates:
+        if not _is_loopback(ip):
+            return ip
+    return candidates[0] if candidates else "unknown"
+
+
+def device_label(ua: str) -> str:
+    """Human-readable device + browser from a User-Agent string."""
+    raw = ua or ""
+    u = raw.lower()
+
+    device = None
+    # Android: "... Android 14; Pixel 8 Build/..." or "Android 14; SM-S911B"
+    m = re.search(
+        r"Android\s+([\d.]+);\s*([^;)]+?)(?:\s+Build/|;|\))",
+        raw,
+        re.I,
+    )
+    if m:
+        model = re.sub(r"\s+", " ", m.group(2)).strip()
+        # Drop generic "K" / "wv" placeholders some WebViews use
+        if model and model not in ("K", "wv", "Linux"):
+            device = model
+        else:
+            device = f"Android {m.group(1)}"
+    elif "iphone" in u:
+        m = re.search(r"iPhone OS (\d+)[._](\d+)", raw, re.I)
+        device = f"iPhone iOS {m.group(1)}.{m.group(2)}" if m else "iPhone"
+    elif "ipad" in u:
+        m = re.search(r"CPU OS (\d+)[._](\d+)", raw, re.I)
+        device = f"iPad iPadOS {m.group(1)}.{m.group(2)}" if m else "iPad"
+    elif "windows" in u:
+        device = "Windows"
+    elif "mac os x" in u or "macintosh" in u:
+        device = "macOS"
+    elif "cros" in u:
+        device = "ChromeOS"
+    elif "linux" in u and "android" not in u:
+        device = "Linux"
+
+    browser = None
+    if "firefox" in u:
+        browser = "Firefox"
+    elif "edg/" in u or "edgios/" in u or "edga/" in u:
+        browser = "Edge"
+    elif "crios/" in u:
+        browser = "Chrome"
+    elif "chrome" in u and "chromium" not in u and "edg" not in u:
+        browser = "Chrome"
+    elif "chromium" in u:
+        browser = "Chromium"
+    elif "safari" in u and "chrome" not in u and "chromium" not in u:
+        browser = "Safari"
+    elif "curl/" in u:
+        browser = "curl"
+
+    parts = [p for p in (device, browser) if p]
+    if parts:
+        return " · ".join(parts)
+    if not raw:
+        return "unknown client"
+    return raw.split("/")[0][:32] or "unknown client"
 
 
 class ClientSessions:
@@ -65,51 +185,33 @@ class ClientSessions:
 
     @staticmethod
     def _key(remote: str, ua: str) -> str:
-        ua_short = (ua or "")[:80]
-        return f"{remote}|{ua_short}"
-
-    @staticmethod
-    def _ua_label(ua: str) -> str:
-        u = (ua or "").lower()
-        if "firefox" in u:
-            return "Firefox"
-        if "edg/" in u or "edge" in u:
-            return "Edge"
-        if "chrome" in u and "chromium" not in u:
-            return "Chrome"
-        if "chromium" in u:
-            return "Chromium"
-        if "safari" in u and "chrome" not in u:
-            return "Safari"
-        if "curl" in u:
-            return "curl"
-        if not ua:
-            return "unknown"
-        return ua.split("/")[0][:24] or "unknown"
+        return f"{remote}|{(ua or '')[:120]}"
 
     def touch(self, remote: str, ua: str) -> None:
         if not remote:
             return
         key = self._key(remote, ua)
         now = time.monotonic()
+        label = device_label(ua)
         with self._lock:
             sess = self._sessions.get(key)
             if sess is None:
                 self._sessions[key] = {
                     "remote": remote,
                     "ua": ua or "",
-                    "label": self._ua_label(ua),
+                    "label": label,
                     "seen": now,
                     "first": now,
                 }
                 logger.info(
                     "client joined %s (%s) — %d active",
                     remote,
-                    self._ua_label(ua),
+                    label,
                     len(self._sessions),
                 )
             else:
                 sess["seen"] = now
+                sess["label"] = label
             self._sweep_locked(now)
 
     def _sweep_locked(self, now: float) -> None:
@@ -162,6 +264,5 @@ def configure_logging(level: int = logging.INFO) -> None:
         )
     else:
         root.setLevel(level)
-    # Quiet the full access log; we track clients ourselves.
     logging.getLogger("werkzeug").setLevel(logging.WARNING)
     logging.getLogger("urllib3").setLevel(logging.WARNING)

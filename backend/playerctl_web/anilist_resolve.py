@@ -351,15 +351,29 @@ def _graphql_search(search: str) -> list[dict[str, Any]] | None:
         json.JSONDecodeError,
         OSError,
     ) as e:
+        detail = type(e).__name__
+        if isinstance(e, urllib.error.HTTPError):
+            reason = getattr(e, "reason", None) or ""
+            detail = f"HTTP {e.code} {reason}".strip()
+            try:
+                body = e.read().decode("utf-8", "replace").strip()
+                if body:
+                    detail = f"{detail}: {body[:180]}"
+            except Exception:
+                pass
+        elif isinstance(e, urllib.error.URLError):
+            detail = f"URLError: {e.reason!r}"
+        elif str(e):
+            detail = f"{type(e).__name__}: {e}"
         if logutil is not None:
             logutil.rate_limit.warning(
                 "anilist-down",
                 "AniList API unreachable (%s) — will fall back to search page",
-                type(e).__name__,
+                detail,
                 interval_s=120.0,
             )
         else:
-            logger.warning("AniList resolve failed for %r: %s", search, e)
+            logger.warning("AniList resolve failed for %r: %s", search, detail)
         return None
 
     if payload.get("errors"):
