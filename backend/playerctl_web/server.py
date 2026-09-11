@@ -38,7 +38,13 @@ def _track_client_session():
         return
     remote = logutil.client_ip_from_request(request)
     ua = request.headers.get("User-Agent", "")
-    logutil.sessions.touch(remote, ua)
+    logutil.sessions.touch(
+        client_id=request.headers.get("X-Client-Id"),
+        remote=remote,
+        ua=ua,
+        device_hint=request.headers.get("X-Client-Device"),
+        page_host=request.headers.get("X-Client-Page-Host"),
+    )
 
 
 

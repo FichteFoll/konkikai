@@ -83,6 +83,20 @@ function makeFlaskProxyHandler(
     const headers = cleanHeaders(req.headers);
     headers.host = dest.host;
 
+    // Flask only sees 127.0.0.1 without these — pass the browser's real address.
+    const rawAddr =
+      req.socket?.remoteAddress ||
+      (typeof req.headers["x-forwarded-for"] === "string"
+        ? req.headers["x-forwarded-for"].split(",")[0]
+        : "") ||
+      "";
+    const clientIp = rawAddr.replace(/^::ffff:/, "").trim();
+    if (clientIp) {
+      headers["x-real-ip"] = clientIp;
+      headers["x-forwarded-for"] = clientIp;
+      headers["x-client-ip"] = clientIp;
+    }
+
     const proxyReq = http.request(
       {
         protocol: dest.protocol,

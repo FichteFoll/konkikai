@@ -37,6 +37,96 @@ function resolveBase(): string {
   return "http://127.0.0.1:5000";
 }
 
+
+const CLIENT_ID_KEY = "pctl-client-id";
+const CLIENT_DEVICE_KEY = "pctl-client-device";
+
+function getOrCreateClientId(): string {
+  if (typeof window === "undefined" || !window.sessionStorage) {
+    return "ssr";
+  }
+  try {
+    let id = sessionStorage.getItem(CLIENT_ID_KEY);
+    if (!id) {
+      id =
+        typeof crypto !== "undefined" && "randomUUID" in crypto
+          ? crypto.randomUUID()
+          : `c-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+      sessionStorage.setItem(CLIENT_ID_KEY, id);
+    }
+    return id;
+  } catch {
+    return "anon";
+  }
+}
+
+/** Best-effort device label (User-Agent Client Hints when available). */
+export function refreshClientDeviceHint(): void {
+  if (typeof window === "undefined" || !window.sessionStorage) return;
+  try {
+    const uaData = (
+      navigator as Navigator & {
+        userAgentData?: {
+          mobile?: boolean;
+          platform?: string;
+          getHighEntropyValues?: (
+            hints: string[],
+          ) => Promise<Record<string, string>>;
+        };
+      }
+    ).userAgentData;
+    if (!uaData?.getHighEntropyValues) {
+      // Fallback: coarse platform from navigator
+      const platform = navigator.platform || "";
+      const mobile = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent)
+        ? "Mobile"
+        : "";
+      const label = [mobile, platform].filter(Boolean).join(" · ");
+      if (label) sessionStorage.setItem(CLIENT_DEVICE_KEY, label);
+      return;
+    }
+    void uaData
+      .getHighEntropyValues(["model", "platform", "platformVersion"])
+      .then((v) => {
+        const parts = [v.model, v.platform].filter(
+          (x) => typeof x === "string" && x.trim() && x !== "Unknown",
+        );
+        if (uaData.mobile && !parts.some((p) => /mobile|phone|android|ios/i.test(p))) {
+          parts.unshift("Mobile");
+        }
+        if (parts.length) {
+          sessionStorage.setItem(CLIENT_DEVICE_KEY, parts.join(" · "));
+        }
+      })
+      .catch(() => {
+        /* ignore */
+      });
+  } catch {
+    /* ignore */
+  }
+}
+
+function clientIdentityHeaders(): Record<string, string> {
+  const headers: Record<string, string> = {};
+  if (typeof window === "undefined") return headers;
+  headers["X-Client-Id"] = getOrCreateClientId();
+  try {
+    const device = sessionStorage.getItem(CLIENT_DEVICE_KEY);
+    if (device) headers["X-Client-Device"] = device;
+  } catch {
+    /* ignore */
+  }
+  // Page host as seen by the browser (LAN IP / hostname user typed).
+  try {
+    if (window.location?.host) {
+      headers["X-Client-Page-Host"] = window.location.host;
+    }
+  } catch {
+    /* ignore */
+  }
+  return headers;
+}
+
 function url(path: string, query?: Record<string, string | number | undefined>): string {
   const base = resolveBase();
   const u = new URL(path.startsWith("/") ? path : `/${path}`, base.endsWith("/") ? base : `${base}/`);
@@ -49,7 +139,9 @@ function url(path: string, query?: Record<string, string | number | undefined>):
 }
 
 async function getJson<T>(path: string, query?: Record<string, string | number | undefined>): Promise<T> {
-  const res = await fetch(url(path, query), { headers: { Accept: "application/json" } });
+  const res = await fetch(url(path, query), {
+    headers: { Accept: "application/json", ...clientIdentityHeaders() },
+  });
   if (!res.ok) throw new Error(`${res.status} ${path}`);
   return res.json() as Promise<T>;
 }
@@ -57,7 +149,11 @@ async function getJson<T>(path: string, query?: Record<string, string | number |
 async function postJson<T>(path: string, body: unknown): Promise<T> {
   const res = await fetch(url(path), {
     method: "POST",
-    headers: { Accept: "application/json", "Content-Type": "application/json" },
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      ...clientIdentityHeaders(),
+    },
     body: JSON.stringify(body),
   });
   if (!res.ok) throw new Error(`${res.status} ${path}`);

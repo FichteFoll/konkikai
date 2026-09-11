@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { playerctlApi } from "./api";
+import { playerctlApi, refreshClientDeviceHint } from "./api";
 import {
   clamp,
   parseMediaInput,
@@ -1761,6 +1761,8 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
 
 /** Call once from the shell to start backend polling. */
 export function startPlayerBackendSync() {
+  refreshClientDeviceHint();
+
   const store = usePlayerStore.getState();
   void store.refreshPlayers();
   void store.refreshSelected();

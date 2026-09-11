@@ -175,7 +175,7 @@ def device_label(ua: str) -> str:
 
 
 class ClientSessions:
-    """Track browser clients by (ip, user-agent) via API polls."""
+    """Track browser clients via stable X-Client-Id (preferred) or ip|ua."""
 
     def __init__(self, idle_s: float = SESSION_IDLE_S) -> None:
         self._idle_s = idle_s
@@ -183,16 +183,19 @@ class ClientSessions:
         self._sessions: dict[str, dict] = {}
         self._last_sweep = 0.0
 
-    @staticmethod
-    def _key(remote: str, ua: str) -> str:
-        return f"{remote}|{(ua or '')[:120]}"
-
-    def touch(self, remote: str, ua: str) -> None:
-        if not remote:
-            return
-        key = self._key(remote, ua)
+    def touch(
+        self,
+        *,
+        client_id: str | None,
+        remote: str,
+        ua: str,
+        device_hint: str | None = None,
+        page_host: str | None = None,
+    ) -> None:
+        cid = (client_id or "").strip()
+        key = f"id:{cid}" if cid else f"ip:{remote}|{(ua or '')[:80]}"
         now = time.monotonic()
-        label = device_label(ua)
+        label = (device_hint or "").strip() or device_label(ua)
         with self._lock:
             sess = self._sessions.get(key)
             if sess is None:
@@ -200,18 +203,20 @@ class ClientSessions:
                     "remote": remote,
                     "ua": ua or "",
                     "label": label,
+                    "page_host": (page_host or "").strip(),
                     "seen": now,
                     "first": now,
+                    "client_id": cid,
                 }
-                logger.info(
-                    "client joined %s (%s) — %d active",
-                    remote,
-                    label,
-                    len(self._sessions),
-                )
+                logger.info("client joined %s (%s)", remote, label)
             else:
                 sess["seen"] = now
-                sess["label"] = label
+                if label:
+                    sess["label"] = label
+                if remote and remote != "unknown":
+                    sess["remote"] = remote
+                if page_host:
+                    sess["page_host"] = page_host
             self._sweep_locked(now)
 
     def _sweep_locked(self, now: float) -> None:
@@ -225,18 +230,19 @@ class ClientSessions:
         ]
         for k in gone:
             s = self._sessions.pop(k)
-            lived = max(0.0, s["seen"] - s["first"])
+            # Wall time since first poll, not only last-touch delta.
+            lived = max(0.0, now - s["first"])
             logger.info(
-                "client left %s (%s) after %s — %d active",
+                "client left %s (%s) · session %s",
                 s["remote"],
                 s["label"],
                 _fmt_duration(lived),
-                len(self._sessions),
             )
 
     def sweep(self) -> None:
         with self._lock:
             self._sweep_locked(time.monotonic())
+
 
 
 def _fmt_duration(seconds: float) -> str:
