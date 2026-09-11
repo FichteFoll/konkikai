@@ -1,9 +1,13 @@
-import { useRef, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Pause, Play, SkipBack, SkipForward, RotateCcw, RotateCw } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { PlaybackStatus } from "@/lib/player/types";
 
 const LONG_PRESS_MS = 450;
+
+/** Circumference for r=15.5 in a 36×36 viewBox — used for stroke-dash progress. */
+const RING_R = 15.5;
+const RING_C = 2 * Math.PI * RING_R;
 
 function TransportButton({
   label,
@@ -25,21 +29,24 @@ function TransportButton({
 }) {
   const timerRef = useRef<number | null>(null);
   const longFiredRef = useRef(false);
+  const [ringKey, setRingKey] = useState(0);
+  const [showRing, setShowRing] = useState(false);
 
   const clearTimer = () => {
     if (timerRef.current != null) {
       window.clearTimeout(timerRef.current);
       timerRef.current = null;
     }
+    setShowRing(false);
   };
 
-  return (
+  const button = (
     <button
       type="button"
       aria-label={label}
       disabled={disabled}
       className={cn(
-        "inline-flex items-center justify-center rounded-full transition-[background-color,transform,opacity] duration-150 ease-out active:not-disabled:scale-[0.96] disabled:opacity-35",
+        "relative z-[1] inline-flex items-center justify-center rounded-full transition-[background-color,transform,opacity] duration-150 ease-out active:not-disabled:scale-[0.96] disabled:opacity-35",
         large ? "size-16" : "size-12",
         primary
           ? "bg-primary text-primary-foreground"
@@ -48,10 +55,16 @@ function TransportButton({
       onPointerDown={(e) => {
         if (disabled || e.button !== 0 || !onLongPress) return;
         longFiredRef.current = false;
-        clearTimer();
+        if (timerRef.current != null) {
+          window.clearTimeout(timerRef.current);
+          timerRef.current = null;
+        }
+        setRingKey((k) => k + 1);
+        setShowRing(true);
         timerRef.current = window.setTimeout(() => {
           timerRef.current = null;
           longFiredRef.current = true;
+          setShowRing(false);
           onLongPress();
           if (typeof navigator !== "undefined" && "vibrate" in navigator) {
             navigator.vibrate(12);
@@ -71,6 +84,48 @@ function TransportButton({
     >
       {children}
     </button>
+  );
+
+  if (!onLongPress) return button;
+
+  // Ring sits outside the button so a covering finger still leaves the arc visible.
+  return (
+    <span className="relative inline-flex shrink-0 items-center justify-center">
+      {showRing ? (
+        <svg
+          key={ringKey}
+          className="pointer-events-none absolute left-1/2 top-1/2 z-0 size-[calc(100%+10px)] -translate-x-1/2 -translate-y-1/2"
+          viewBox="0 0 36 36"
+          aria-hidden
+        >
+          <circle
+            cx="18"
+            cy="18"
+            r={RING_R}
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            className="text-foreground/15"
+          />
+          <circle
+            cx="18"
+            cy="18"
+            r={RING_R}
+            fill="none"
+            stroke="var(--playing)"
+            strokeWidth="2.25"
+            strokeLinecap="round"
+            strokeDasharray={RING_C}
+            strokeDashoffset={RING_C}
+            transform="rotate(-90 18 18)"
+            style={{
+              animation: `transport-long-press-ring ${LONG_PRESS_MS}ms linear forwards`,
+            }}
+          />
+        </svg>
+      ) : null}
+      {button}
+    </span>
   );
 }
 
