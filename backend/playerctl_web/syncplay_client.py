@@ -66,6 +66,8 @@ class SyncplayConnection:
         )
         self._advertised_file: str | None = None
         self._ready_advertised = False
+        # basename -> full file.name last seen from a peer (URLs keep full path).
+        self._peer_names_by_base: dict[str, str] = {}
         # Virtual playhead (what we report). Always ≥ room global + small lead.
         self._ps_pos = 0.0
         self._ps_paused = True
@@ -145,6 +147,7 @@ class SyncplayConnection:
             self._connected = True
         self._advertised_file = None
         self._ready_advertised = False
+        self._peer_names_by_base = {}
         self._ps_initialized = False
         self._ps_pos = 0.0
         self._ps_paused = True
@@ -302,21 +305,73 @@ class SyncplayConnection:
             )
 
     def _basename(self, path_or_name: str) -> str:
-        # Syncplay file.name is usually a basename; playlist entries may be paths/URLs.
+        """Last path segment for comparisons (URLs, user:pass@host/…, local paths)."""
         s = (path_or_name or "").strip()
         if not s:
             return s
         if "://" in s:
-            # URL — use last path segment without query
             try:
                 from urllib.parse import unquote, urlparse
 
                 p = urlparse(s)
-                tail = unquote(p.path.rstrip("/").split("/")[-1] or s)
+                tail = unquote(p.path.rstrip("/").split("/")[-1] or "")
+                if not tail:
+                    tail = unquote(s.split("?")[0].split("#")[0].rstrip("/").rsplit("/", 1)[-1])
                 return tail or s
             except Exception:
-                return s.rsplit("/", 1)[-1]
-        return s.replace("\\", "/").rsplit("/", 1)[-1]
+                return s.split("?")[0].rsplit("/", 1)[-1]
+        s2 = s.replace("\\", "/")
+        return s2.rstrip("/").rsplit("/", 1)[-1]
+
+    def _is_network_path(self, path_or_name: str) -> bool:
+        s = (path_or_name or "").strip()
+        if not s:
+            return False
+        if "://" in s:
+            return True
+        # Credentials without scheme are common in Syncplay playlists.
+        if "@" in s:
+            return True
+        return False
+
+    def _syncplay_filename(self, path_or_name: str) -> str:
+        """
+        Name for Set.file — must match other clients in the room.
+
+        Official Syncplay (client.updateFile): for URLs, file.name is the full path.
+        We used to strip to basename only ('file.mkv') while peers sent
+        'http://user:pass@host/…/file.mkv' or 'user:pass@host/…/file.mkv'.
+        Prefer a peer's exact name when known; otherwise keep network paths intact.
+        """
+        s = (path_or_name or "").strip()
+        if not s:
+            return s
+        base = self._basename(s)
+        peer = self._peer_names_by_base.get(base)
+        if peer:
+            return peer
+        if self._is_network_path(s):
+            return s
+        return base
+
+    def _remember_peer_filename(self, name: str | None) -> None:
+        if not name or not isinstance(name, str):
+            return
+        n = name.strip()
+        if not n:
+            return
+        base = self._basename(n)
+        if base:
+            prev = self._peer_names_by_base.get(base)
+            self._peer_names_by_base[base] = n
+            # Re-advertise when peer's exact name differs from what we would have sent
+            # (e.g. we sent basename, peer uses full user:pass@host/… path).
+            if (
+                self.pretend_playing
+                and n != (prev or "")
+                and self._basename(self._advertised_file or "") == base
+            ):
+                self._meta_dirty = True
 
     # Polite virtual playhead knobs.
     # Official slowdown kicks in at ~1.5s ahead of the lagging peer. We keep a
@@ -396,6 +451,8 @@ class SyncplayConnection:
             if not isinstance(file_, dict) or not file_:
                 continue
             name = file_.get("name")
+            if name:
+                self._remember_peer_filename(str(name))
             same = bool(
                 want
                 and name
@@ -547,7 +604,7 @@ class SyncplayConnection:
         """
         if not self.pretend_playing:
             return
-        name = self._basename(path_or_name)
+        name = self._syncplay_filename(path_or_name)
         if not name:
             return
         if not force and path_or_name == self._advertised_file and self._ready_advertised:
