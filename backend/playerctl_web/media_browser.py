@@ -26,6 +26,35 @@ from pathlib import Path
 from flask import Flask, jsonify, request
 
 MAX_ENTRIES = 500
+# Cap returned hits only — walk every configured root fully (rclone-cached FS).
+MAX_SEARCH_RESULTS = 400
+
+_VIDEO_EXT = frozenset(
+    {
+        ".mkv",
+        ".mp4",
+        ".webm",
+        ".avi",
+        ".mov",
+        ".m4v",
+        ".wmv",
+        ".flv",
+        ".ts",
+        ".m2ts",
+        ".mpg",
+        ".mpeg",
+        ".ogv",
+        ".3gp",
+        ".vob",
+    }
+)
+
+
+def _is_video_filename(name: str) -> bool:
+    lower = name.lower()
+    # strip simple query-like suffixes if any
+    base = lower.split("?", 1)[0]
+    return any(base.endswith(ext) for ext in _VIDEO_EXT)
 
 DEFAULT_SYNCPLAY_INI = Path("~/.config/syncplay.ini").expanduser()
 
@@ -224,3 +253,93 @@ def register_media_browser(app: Flask) -> None:
             rel = ""
 
         return jsonify({"path": rel, "entries": dirs + files})
+
+    @app.get("/api/media/search")
+    def media_search():
+        """Case-insensitive basename search for video files under all media roots (fully recursive)."""
+        q = (request.args.get("q") or "").strip()
+        if len(q) < 2:
+            return jsonify({"error": "Query too short (min 2 characters)", "results": []}), 400
+
+        roots = _load_roots()
+        if not roots:
+            return (
+                jsonify(
+                    {
+                        "error": "No mediaSearchDirectories in Syncplay config",
+                        "config": str(_config_path()),
+                        "results": [],
+                    }
+                ),
+                404,
+            )
+
+        needle = q.casefold()
+        results: list[dict] = []
+        scanned_videos = 0
+        truncated = False
+
+        for root_idx, root in enumerate(roots):
+            if len(results) >= MAX_SEARCH_RESULTS:
+                truncated = True
+                break
+            try:
+                root_resolved = root.resolve()
+            except OSError:
+                continue
+            # Full recursive walk — no per-scan file budget (rclone cache friendly).
+            for dirpath, dirnames, filenames in os.walk(root_resolved, followlinks=False):
+                if len(results) >= MAX_SEARCH_RESULTS:
+                    truncated = True
+                    break
+                # Prune hidden / symlink dirs but keep descending everywhere else.
+                kept = []
+                for d in dirnames:
+                    if d.startswith("."):
+                        continue
+                    full = Path(dirpath) / d
+                    try:
+                        if full.is_symlink():
+                            continue
+                    except OSError:
+                        continue
+                    kept.append(d)
+                dirnames[:] = kept
+
+                for name in filenames:
+                    if name.startswith("."):
+                        continue
+                    if not _is_video_filename(name):
+                        continue
+                    scanned_videos += 1
+                    if needle not in name.casefold():
+                        continue
+                    full = Path(dirpath) / name
+                    try:
+                        if full.is_symlink() or not full.is_file():
+                            continue
+                        rel = str(full.relative_to(root_resolved)).replace(chr(92), "/")
+                    except (OSError, ValueError):
+                        continue
+                    results.append(
+                        {
+                            "name": name,
+                            "type": "file",
+                            "root": root_idx,
+                            "rel": rel,
+                        }
+                    )
+                    if len(results) >= MAX_SEARCH_RESULTS:
+                        truncated = True
+                        break
+
+        results.sort(key=lambda x: x["name"].lower())
+        return jsonify(
+            {
+                "q": q,
+                "results": results,
+                "count": len(results),
+                "truncated": truncated,
+                "scanned": scanned_videos,
+            }
+        )

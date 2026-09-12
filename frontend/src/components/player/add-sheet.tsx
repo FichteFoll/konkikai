@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  Check,
   ChevronRight,
   ClipboardPaste,
   Folder,
@@ -7,6 +8,8 @@ import {
   Film,
   Home,
   Loader2,
+  Search,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -18,11 +21,12 @@ import {
 } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { playerctlApi, type MediaListEntry } from "@/lib/player/api";
+import {
+  playerctlApi,
+  type MediaListEntry,
+  type MediaSearchHit,
+} from "@/lib/player/api";
 import { cn } from "@/lib/utils";
-import { useMemo } from "react"; // Add this import
-
-
 
 export function AddSheet({
   open,
@@ -44,6 +48,18 @@ export function AddSheet({
   const [browseError, setBrowseError] = useState<string | null>(null);
   const [browseAvailable, setBrowseAvailable] = useState(true);
 
+  /** Selected basenames (Syncplay playlist stores filename only). */
+  const [selected, setSelected] = useState<Set<string>>(() => new Set());
+
+  const [searchQ, setSearchQ] = useState("");
+  const [searchHits, setSearchHits] = useState<MediaSearchHit[]>([]);
+  const [searchLoading, setSearchLoading] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const [searchTruncated, setSearchTruncated] = useState(false);
+  const searchSeq = useRef(0);
+
+  const searching = searchQ.trim().length >= 2;
+
   useEffect(() => {
     if (!open) {
       setValue("");
@@ -51,6 +67,11 @@ export function AddSheet({
       setRelPath("");
       setEntries([]);
       setBrowseError(null);
+      setSelected(new Set());
+      setSearchQ("");
+      setSearchHits([]);
+      setSearchError(null);
+      setSearchTruncated(false);
     }
   }, [open]);
 
@@ -93,15 +114,69 @@ export function AddSheet({
   useEffect(() => {
     if (!open || !browseAvailable || roots.length === 0) return;
     void loadList(rootIndex, relPath);
-    // only re-fetch when root changes; navigation updates relPath explicitly
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, browseAvailable, roots, rootIndex]);
 
-  const submit = (raw: string) => {
+  // Debounced cross-root search
+  useEffect(() => {
+    if (!open || !browseAvailable) return;
+    const q = searchQ.trim();
+    if (q.length < 2) {
+      setSearchHits([]);
+      setSearchError(null);
+      setSearchTruncated(false);
+      setSearchLoading(false);
+      return;
+    }
+    const seq = ++searchSeq.current;
+    setSearchLoading(true);
+    setSearchError(null);
+    const t = window.setTimeout(() => {
+      void playerctlApi
+        .mediaSearch(q)
+        .then((res) => {
+          if (seq !== searchSeq.current) return;
+          setSearchHits(Array.isArray(res.results) ? res.results : []);
+          setSearchTruncated(Boolean(res.truncated));
+        })
+        .catch((e) => {
+          if (seq !== searchSeq.current) return;
+          setSearchHits([]);
+          setSearchError(e instanceof Error ? e.message : "Search failed");
+        })
+        .finally(() => {
+          if (seq !== searchSeq.current) return;
+          setSearchLoading(false);
+        });
+    }, 220);
+    return () => window.clearTimeout(t);
+  }, [open, browseAvailable, searchQ]);
+
+  const submitOne = (raw: string): boolean => {
     const next = raw.trim();
-    if (!next) return;
-    const ok = onAdd(next);
-    if (ok) {
+    if (!next) return false;
+    return onAdd(next);
+  };
+
+  const submitMany = (names: string[]) => {
+    const unique = [...new Set(names.map((n) => n.trim()).filter(Boolean))];
+    if (unique.length === 0) return;
+    let ok = 0;
+    for (const n of unique) {
+      if (submitOne(n)) ok += 1;
+    }
+    if (ok > 0) {
+      toast(ok === 1 ? "Added to Syncplay playlist" : `Added ${ok} items`);
+      if (typeof navigator !== "undefined" && "vibrate" in navigator) {
+        navigator.vibrate(10);
+      }
+      setSelected(new Set());
+      onOpenChange(false);
+    }
+  };
+
+  const submit = (raw: string) => {
+    if (submitOne(raw)) {
       toast("Added to Syncplay playlist");
       if (typeof navigator !== "undefined" && "vibrate" in navigator) {
         navigator.vibrate(10);
@@ -132,7 +207,6 @@ export function AddSheet({
     }
   };
 
-
   const segments = relPath ? relPath.split("/").filter(Boolean) : [];
 
   const goRoot = () => {
@@ -152,23 +226,115 @@ export function AddSheet({
     void loadList(rootIndex, next);
   };
 
-  const pickEntry = (entry: MediaListEntry) => {
-    // Syncplay shared playlist entries are filenames only — it searches
-    // mediaSearchDirectories (and subfolders) by basename.
-    submit(entry.name);
+  const toggleSelect = (name: string) => {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(name)) next.delete(name);
+      else next.add(name);
+      return next;
+    });
   };
 
-  // Extract the heavy list rendering into a memoized block
+  const filesInView = useMemo(() => {
+    if (searching) return searchHits.map((h) => h.name);
+    return entries.filter((e) => e.type === "file").map((e) => e.name);
+  }, [searching, searchHits, entries]);
+
+  const allVisibleSelected =
+    filesInView.length > 0 && filesInView.every((n) => selected.has(n));
+
+  const toggleSelectAllVisible = () => {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (allVisibleSelected) {
+        for (const n of filesInView) next.delete(n);
+      } else {
+        for (const n of filesInView) next.add(n);
+      }
+      return next;
+    });
+  };
+
+  const rootLabel = (r: string) => r.split(/[/\\]/).filter(Boolean).pop() || r;
+
   const mediaList = useMemo(() => {
     if (!browseAvailable) {
       return (
         <p className="px-2 py-6 text-center text-xs text-muted-foreground">
           Media browser needs the backend routes from{" "}
-          <code className="font-mono">media_browser.py</code> (see project docs). You can
-          still type or paste paths above.
+          <code className="font-mono">media_browser.py</code>. You can still type or paste
+          paths above.
         </p>
       );
     }
+
+    if (searching) {
+      if (searchLoading && searchHits.length === 0) {
+        return (
+          <div className="flex items-center justify-center gap-2 py-10 text-sm text-muted-foreground">
+            <Loader2 className="size-4 animate-spin" />
+            Searching…
+          </div>
+        );
+      }
+      if (searchError) {
+        return (
+          <p className="px-2 py-6 text-center text-xs text-muted-foreground">{searchError}</p>
+        );
+      }
+      if (searchHits.length === 0) {
+        return (
+          <p className="px-2 py-6 text-center text-xs text-muted-foreground">No matches</p>
+        );
+      }
+      return (
+        <ul className="flex flex-col gap-0.5">
+          {searchHits.map((hit) => {
+            const isSel = selected.has(hit.name);
+            return (
+              <li key={`${hit.root}:${hit.rel}`}>
+                <button
+                  type="button"
+                  onClick={() => toggleSelect(hit.name)}
+                  className={cn(
+                    "flex w-full items-center gap-3 rounded-xl px-2 py-2.5 text-left hover:bg-secondary",
+                    isSel && "bg-playing/10 ring-1 ring-inset ring-playing/40",
+                  )}
+                >
+                  <span
+                    className={cn(
+                      "inline-flex size-5 shrink-0 items-center justify-center rounded border",
+                      isSel
+                        ? "border-playing bg-playing text-primary-foreground"
+                        : "border-border text-transparent",
+                    )}
+                    aria-hidden
+                  >
+                    <Check className="size-3.5" />
+                  </span>
+                  <Film className="size-4 shrink-0 text-muted-foreground" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-mono text-sm">{hit.name}</span>
+                    <span className="block truncate text-[10px] text-muted-foreground">
+                      {roots[hit.root] ? rootLabel(roots[hit.root]!) + " / " : ""}
+                      {hit.rel.includes("/")
+                        ? hit.rel.split("/").slice(0, -1).join("/")
+                        : ""}
+                    </span>
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+          {searchTruncated ? (
+            <li className="px-2 py-2 text-center text-[10px] text-muted-foreground">
+              Results truncated — refine your search
+            </li>
+          ) : null}
+        </ul>
+      );
+    }
+
     if (browseLoading) {
       return (
         <div className="flex items-center justify-center gap-2 py-10 text-sm text-muted-foreground">
@@ -201,21 +367,46 @@ export function AddSheet({
             ) : (
               <button
                 type="button"
-                onClick={() => pickEntry(entry)}
-                className="flex w-full items-center gap-3 rounded-xl px-2 py-2.5 text-left hover:bg-secondary"
+                onClick={() => toggleSelect(entry.name)}
+                className={cn(
+                  "flex w-full items-center gap-3 rounded-xl px-2 py-2.5 text-left hover:bg-secondary",
+                  selected.has(entry.name) &&
+                    "bg-playing/10 ring-1 ring-inset ring-playing/40",
+                )}
               >
-                <Film className="size-4 shrink-0 text-muted-foreground" />
-                <span className="min-w-0 flex-1 truncate font-mono text-sm">
-                  {entry.name}
+                <span
+                  className={cn(
+                    "inline-flex size-5 shrink-0 items-center justify-center rounded border",
+                    selected.has(entry.name)
+                      ? "border-playing bg-playing text-primary-foreground"
+                      : "border-border text-transparent",
+                  )}
+                  aria-hidden
+                >
+                  <Check className="size-3.5" />
                 </span>
+                <Film className="size-4 shrink-0 text-muted-foreground" />
+                <span className="min-w-0 flex-1 truncate font-mono text-sm">{entry.name}</span>
               </button>
             )}
           </li>
         ))}
       </ul>
     );
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [browseAvailable, browseLoading, browseError, entries]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    browseAvailable,
+    browseLoading,
+    browseError,
+    entries,
+    searching,
+    searchLoading,
+    searchError,
+    searchHits,
+    searchTruncated,
+    selected,
+    roots,
+  ]);
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -224,7 +415,7 @@ export function AddSheet({
           <SheetHeader>
             <SheetTitle>Add to Syncplay</SheetTitle>
             <SheetDescription>
-              Type or paste a filename, or browse Syncplay media directories (playlist stores the filename only).
+              Type or paste a filename, search all media folders, or browse and multi-select.
             </SheetDescription>
           </SheetHeader>
 
@@ -266,60 +457,122 @@ export function AddSheet({
           </Button>
         </div>
 
-        {/* Media browser */}
         <div className="flex min-h-0 flex-1 flex-col border-t border-border">
-          <div className="flex shrink-0 items-center gap-2 overflow-x-auto px-3 py-2">
-            <p className="shrink-0 text-[10px] font-medium tracking-widest text-muted-foreground uppercase">
-              Browse
-            </p>
-            {roots.length > 1
-              ? roots.map((r, i) => (
-                  <button
-                    key={r + i}
-                    type="button"
-                    onClick={() => {
-                      setRootIndex(i);
-                      setRelPath("");
-                    }}
-                    className={cn(
-                      "shrink-0 rounded-full px-2.5 py-1 text-xs",
-                      i === rootIndex ? "bg-secondary font-medium" : "text-muted-foreground",
-                    )}
-                    title={r}
-                  >
-                    {r.split(/[/\\]/).filter(Boolean).pop() || r}
-                  </button>
-                ))
-              : null}
-          </div>
-
-          {/* Breadcrumb */}
-          <div className="flex shrink-0 items-center gap-0.5 overflow-x-auto px-2 pb-2 text-xs">
-            <button
-              type="button"
-              onClick={goRoot}
-              className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-secondary"
-              aria-label="Media root"
-            >
-              <Home className="size-3.5" />
-            </button>
-            {segments.map((seg, i) => (
-              <span key={i} className="flex items-center gap-0.5">
-                <ChevronRight className="size-3 text-muted-foreground" />
+          {/* Search all roots */}
+          <div className="shrink-0 px-3 pt-2 pb-1">
+            <div className="relative">
+              <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                value={searchQ}
+                onChange={(e) => setSearchQ(e.target.value)}
+                placeholder="Search all media folders…"
+                autoComplete="off"
+                autoCapitalize="off"
+                spellCheck={false}
+                className="h-9 pr-9 pl-9 text-sm"
+              />
+              {searchQ ? (
                 <button
                   type="button"
-                  onClick={() => goCrumb(i)}
-                  className="max-w-[8rem] truncate rounded-md px-1.5 py-1 hover:bg-secondary"
+                  className="absolute top-1/2 right-1.5 inline-flex size-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary"
+                  aria-label="Clear search"
+                  onClick={() => setSearchQ("")}
                 >
-                  {seg}
+                  <X className="size-3.5" />
                 </button>
-              </span>
-            ))}
+              ) : null}
+            </div>
           </div>
 
-          <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-4">
-            {mediaList}
-          </div>
+          {!searching ? (
+            <>
+              <div className="flex shrink-0 items-center gap-2 overflow-x-auto px-3 py-2">
+                <p className="shrink-0 text-[10px] font-medium tracking-widest text-muted-foreground uppercase">
+                  Browse
+                </p>
+                {roots.length > 1
+                  ? roots.map((r, i) => (
+                      <button
+                        key={r + i}
+                        type="button"
+                        onClick={() => {
+                          setRootIndex(i);
+                          setRelPath("");
+                        }}
+                        className={cn(
+                          "shrink-0 rounded-full px-2.5 py-1 text-xs",
+                          i === rootIndex ? "bg-secondary font-medium" : "text-muted-foreground",
+                        )}
+                        title={r}
+                      >
+                        {rootLabel(r)}
+                      </button>
+                    ))
+                  : null}
+              </div>
+
+              <div className="flex shrink-0 items-center gap-0.5 overflow-x-auto px-2 pb-2 text-xs">
+                <button
+                  type="button"
+                  onClick={goRoot}
+                  className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-secondary"
+                  aria-label="Media root"
+                >
+                  <Home className="size-3.5" />
+                </button>
+                {segments.map((seg, i) => (
+                  <span key={i} className="flex items-center gap-0.5">
+                    <ChevronRight className="size-3 text-muted-foreground" />
+                    <button
+                      type="button"
+                      onClick={() => goCrumb(i)}
+                      className="max-w-[8rem] truncate rounded-md px-1.5 py-1 hover:bg-secondary"
+                    >
+                      {seg}
+                    </button>
+                  </span>
+                ))}
+              </div>
+            </>
+          ) : (
+            <div className="flex shrink-0 items-center justify-between gap-2 px-3 py-2">
+              <p className="text-xs text-muted-foreground">
+                {searchLoading ? "Searching…" : `${searchHits.length} result${searchHits.length === 1 ? "" : "s"}`}
+                {searchTruncated ? " (truncated)" : ""}
+              </p>
+            </div>
+          )}
+
+          {filesInView.length > 0 ? (
+            <div className="flex shrink-0 items-center justify-between gap-2 px-3 pb-1">
+              <button
+                type="button"
+                onClick={toggleSelectAllVisible}
+                className="text-xs font-medium text-muted-foreground hover:text-foreground"
+              >
+                {allVisibleSelected ? "Deselect all" : "Select all"}
+              </button>
+              {selected.size > 0 ? (
+                <span className="font-mono text-xs tabular-nums text-muted-foreground">
+                  {selected.size} selected
+                </span>
+              ) : null}
+            </div>
+          ) : null}
+
+          <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-4">{mediaList}</div>
+
+          {selected.size > 0 ? (
+            <div className="shrink-0 border-t border-border bg-background/95 px-3 py-2.5 backdrop-blur">
+              <Button
+                type="button"
+                className="w-full"
+                onClick={() => submitMany([...selected])}
+              >
+                Add {selected.size} selected
+              </Button>
+            </div>
+          ) : null}
         </div>
       </SheetContent>
     </Sheet>

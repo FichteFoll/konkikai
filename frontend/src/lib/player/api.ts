@@ -347,6 +347,15 @@ export const playerctlApi = {
       path,
     }),
 
+  /** Substring search across all media roots (files only, basename match). */
+  mediaSearch: (q: string) =>
+    getJson<{
+      q: string;
+      results: MediaSearchHit[];
+      count: number;
+      truncated?: boolean;
+    }>("/api/media/search", { q }),
+
   /** Server-side yt-dlp -J title lookup (avoids browser CORS on oEmbed). */
   resolveTitle: (url: string) =>
     getJson<{ title: string | null; url: string }>("/api/resolve_title", { url }),
