@@ -1,28 +1,23 @@
 import { Toaster as Sonner, type ToasterProps } from "sonner";
 
-/**
- * Transport bar height:
- *   border (1) + py-2.5 (20) + size-16 control (64) + pb-safe (max(1.5rem, safe-area))
- * Plus a small gap so the toast sits cleanly above the bar.
- */
-const TOAST_BOTTOM =
-  "calc(5.5rem + max(1.5rem, env(safe-area-inset-bottom, 0px)) + 0.75rem)";
+/** Clear of notches / status bars; stack grows downward from the top. */
+const TOAST_TOP = "calc(0.75rem + env(safe-area-inset-top, 0px))";
 
 export function Toaster(props: ToasterProps) {
   return (
     <Sonner
       theme="system"
-      className="toaster group"
-      position="bottom-center"
-      offset={{ bottom: TOAST_BOTTOM }}
-      mobileOffset={{ bottom: TOAST_BOTTOM }}
+      className="toaster group pointer-events-none"
+      position="top-center"
+      offset={{ top: TOAST_TOP }}
+      mobileOffset={{ top: TOAST_TOP }}
       gap={10}
-      expand
+      expand={false}
       visibleToasts={5}
       toastOptions={{
         classNames: {
           toast:
-            "group toast bg-card text-foreground shadow-[var(--shadow-border)] border-0",
+            "group toast pointer-events-auto bg-card text-foreground shadow-[var(--shadow-border)] border-0",
           description: "text-muted-foreground",
           actionButton: "bg-primary text-primary-foreground",
           cancelButton: "bg-secondary text-secondary-foreground",

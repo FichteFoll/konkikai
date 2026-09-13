@@ -344,9 +344,12 @@
   z-index: 1;
 }
 
-/* Sonner: clear fixed transport (controls + pb-safe) + gap. */
-[data-sonner-toaster][data-y-position="bottom"] {
-  bottom: calc(5.5rem + max(1.5rem, env(safe-area-inset-bottom, 0px)) + 0.75rem) !important;
+/* Sonner lives at the top; container must not steal hits or paint over the UI. */
+[data-sonner-toaster] {
+  pointer-events: none !important;
+}
+[data-sonner-toast] {
+  pointer-events: auto !important;
 }
 
 /* Circular progress around transport next/prev during long-press. */
