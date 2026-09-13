@@ -453,7 +453,7 @@ const PlaylistRow = memo(function PlaylistRow({
 
   const showPlayNext = displayOffset < -24;
   const showToggleSelect = displayOffset > 24;
-  const meta = item.subtitle || item.artist || item.year || "";
+  const meta = item.subtitle || item.artist || "";
   const dur = item.duration > 0 ? formatTime(item.duration) : "";
   const sub = [meta, dur].filter(Boolean).join(" · ");
 

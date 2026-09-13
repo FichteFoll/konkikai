@@ -284,8 +284,8 @@ export function parseMediaInput(input: string): ParsedMedia {
   const isMediaFile = MEDIA_EXT.test(base);
   const episode = extractEpisode(base);
   const year = extractYear(base);
-  // Host-style signal doesn't exist for local files — episode/year are fine here.
-  const subtitle = formatFileMetaLine({ episode, year });
+  // Subtitle is episode only — years are not shown as secondary lines.
+  const subtitle = formatFileMetaLine({ episode });
 
   if (isMediaFile) {
     return {

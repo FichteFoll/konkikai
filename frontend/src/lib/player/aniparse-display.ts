@@ -1,4 +1,4 @@
-import { formatEpisodeLabel, extractEpisode, extractYear } from "./format";
+import { formatEpisodeLabel, extractEpisode } from "./format";
 
 export type AniparsePayload = {
   available: boolean;
@@ -144,11 +144,10 @@ export function joinSubParts(parts: string[]): string {
 /** Local regex fallback when aniparse unavailable or untrusted. */
 export function displayFromRegex(basename: string): DisplayFields {
   const episodeLabel = extractEpisode(basename);
-  const year = extractYear(basename);
-  const sub = year ? [year] : [];
+  // Episode only on the second line — do not surface parsed years as subtitles.
   return {
     title: null,
     episodeLabel,
-    subParts: sub,
+    subParts: [],
   };
 }
