@@ -328,6 +328,11 @@ export function AddSheet({
 
   const rootLabel = (r: string) => r.split(/[/\\]/).filter(Boolean).pop() || r;
 
+  /**
+   * One grid row: [checkbox | name | menu]. Parent list is a 3-col grid so every
+   * row shares column widths — the whole list scrolls horizontally together.
+   * Checkbox/menu use sticky left/right inside that shared scrollport.
+   */
   const fileRow = (opts: {
     key: string;
     name: string;
@@ -336,19 +341,20 @@ export function AddSheet({
     const isSel = selected.has(opts.name);
     const query = lookupQueryFromFilename(opts.name);
     return (
-      <li
+      <div
         key={opts.key}
+        role="row"
         className={cn(
-          "flex w-full min-w-0 items-stretch select-none",
+          "col-span-3 grid grid-cols-subgrid select-none",
           isSel && "bg-playing/10",
         )}
       >
-        {/* Checkbox — always visible */}
         <button
           type="button"
+          role="gridcell"
           onClick={() => toggleSelect(opts.name)}
           className={cn(
-            "inline-flex w-10 shrink-0 items-center justify-center border-r border-border/40",
+            "sticky left-0 z-[2] inline-flex w-10 items-center justify-center border-r border-border/40 bg-background/95 backdrop-blur-sm",
             isSel && "bg-playing/15",
           )}
           aria-label={isSel ? `Deselect ${opts.name}` : `Select ${opts.name}`}
@@ -366,34 +372,32 @@ export function AddSheet({
           </span>
         </button>
 
-        {/* Name — scrolls horizontally inside the row so long names stay readable */}
         <button
           type="button"
+          role="gridcell"
           onClick={() => toggleSelect(opts.name)}
           onPointerDown={(e) => onRowPointerDown(e, opts.name)}
           onPointerMove={onRowPointerMove}
           onPointerUp={clearCopyTimer}
           onPointerCancel={clearCopyTimer}
           onPointerLeave={clearCopyTimer}
-          className="min-w-0 flex-1 overflow-x-auto text-left hover:bg-secondary/60"
+          className="flex items-center gap-2 px-2 py-2.5 text-left hover:bg-secondary/60"
         >
-          <span className="flex min-w-max items-center gap-2 px-2 py-2.5">
-            <Film className="size-4 shrink-0 text-muted-foreground" />
-            <span className="min-w-max">
-              <span className="block whitespace-nowrap font-mono text-sm">{opts.name}</span>
-              {opts.sub ? (
-                <span className="block whitespace-nowrap text-[10px] text-muted-foreground">
-                  {opts.sub}
-                </span>
-              ) : null}
-            </span>
+          <Film className="size-4 shrink-0 text-muted-foreground" />
+          <span>
+            <span className="block whitespace-nowrap font-mono text-sm">{opts.name}</span>
+            {opts.sub ? (
+              <span className="block whitespace-nowrap text-[10px] text-muted-foreground">
+                {opts.sub}
+              </span>
+            ) : null}
           </span>
         </button>
 
-        {/* Context menu — always on the right, not inside the scroll region */}
         <div
+          role="gridcell"
           className={cn(
-            "flex shrink-0 items-center border-l border-border/40",
+            "sticky right-0 z-[2] flex items-center justify-center border-l border-border/40 bg-background/95 backdrop-blur-sm",
             isSel && "bg-playing/15",
           )}
           onClick={(e) => e.stopPropagation()}
@@ -407,7 +411,7 @@ export function AddSheet({
             triggerClassName="inline-flex size-10 items-center justify-center text-muted-foreground hover:bg-secondary hover:text-foreground"
           />
         </div>
-      </li>
+      </div>
     );
   };
 
@@ -440,7 +444,10 @@ export function AddSheet({
         );
       }
       return (
-        <ul className="flex w-full flex-col gap-0.5">
+        <div
+          role="grid"
+          className="grid min-w-full grid-cols-[2.5rem_max-content_2.5rem] gap-y-0.5"
+        >
           {searchHits.map((hit) =>
             fileRow({
               key: `${hit.root}:${hit.rel}`,
@@ -453,11 +460,11 @@ export function AddSheet({
             }),
           )}
           {searchTruncated ? (
-            <li className="px-2 py-2 text-center text-[10px] text-muted-foreground">
+            <p className="col-span-3 px-2 py-2 text-center text-[10px] text-muted-foreground">
               Results truncated — refine your search
-            </li>
+            </p>
           ) : null}
-        </ul>
+        </div>
       );
     }
 
@@ -477,25 +484,34 @@ export function AddSheet({
     }
 
     return (
-      <ul className="flex w-full flex-col gap-0.5">
+      <div
+        role="grid"
+        className="grid min-w-full grid-cols-[2.5rem_max-content_2.5rem] gap-y-0.5"
+      >
         {entries.map((entry) =>
           entry.type === "dir" ? (
-            <li key={entry.name} className="flex w-full min-w-0">
+            <div
+              key={entry.name}
+              role="row"
+              className="col-span-3 grid grid-cols-subgrid select-none"
+            >
+              <span className="sticky left-0 z-[2] bg-background/95" aria-hidden />
               <button
                 type="button"
+                role="gridcell"
                 onClick={() => openDir(entry.name)}
-                className="flex min-w-0 flex-1 items-center gap-3 px-2 py-2.5 text-left select-none hover:bg-secondary"
+                className="col-span-2 flex items-center gap-3 px-2 py-2.5 text-left hover:bg-secondary"
               >
                 <Folder className="size-4 shrink-0 text-muted-foreground" />
-                <span className="min-w-0 flex-1 truncate text-sm">{entry.name}</span>
+                <span className="whitespace-nowrap text-sm">{entry.name}</span>
                 <FolderOpen className="size-3.5 shrink-0 text-muted-foreground opacity-50" />
               </button>
-            </li>
+            </div>
           ) : (
             fileRow({ key: entry.name, name: entry.name })
           ),
         )}
-      </ul>
+      </div>
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
@@ -663,7 +679,7 @@ export function AddSheet({
           ) : null}
 
           {/* Whole list scrolls horizontally so long names stay readable; checkbox sticks left. */}
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-0 pb-4 select-none">
+          <div className="min-h-0 flex-1 overflow-x-auto overflow-y-auto overscroll-contain px-0 pb-4 select-none">
             {mediaList}
           </div>
 
