@@ -1363,10 +1363,15 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     const trimmed = input.trim();
     if (!trimmed) return null;
     const state = get();
+    // YouTube etc. all share pathname "/watch" → mediaBasename is useless for URLs.
+    // Network/URL entries: exact string match only. Local files: basename match.
+    const incomingIsUrl =
+      isResolvableVideoUrl(trimmed) || isNetworkMediaPath(trimmed);
     const base = mediaBasename(trimmed) || trimmed;
-    // Syncplay stores filenames; treat same basename (or identical path) as a duplicate.
     const dup = state.playlistPaths.some((p) => {
       if (p === trimmed) return true;
+      if (incomingIsUrl) return false;
+      if (isResolvableVideoUrl(p) || isNetworkMediaPath(p)) return false;
       const pb = mediaBasename(p) || p;
       return pb === base;
     });
