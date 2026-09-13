@@ -24,6 +24,9 @@ Matching notes:
 
 from __future__ import annotations
 
+import os
+from pathlib import Path
+
 import json
 import logging
 import re
@@ -582,6 +585,296 @@ def _resolve(title: str) -> dict[str, Any]:
     return result
 
 
+PROGRESS_QUERY = """
+query ($userName: String!, $mediaId: Int!) {
+  MediaList(userName: $userName, mediaId: $mediaId) {
+    progress
+    status
+  }
+  Media(id: $mediaId) {
+    id
+    episodes
+    title {
+      romaji
+      english
+      native
+      userPreferred
+    }
+    synonyms
+  }
+}
+""".strip()
+
+
+def _graphql(query: str, variables: dict[str, Any]) -> dict[str, Any] | None:
+    body = json.dumps({"query": query, "variables": variables}).encode("utf-8")
+    req = urllib.request.Request(
+        ANILIST_GRAPHQL,
+        data=body,
+        headers={
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "User-Agent": "PlayerCTL-Web/1.0 (anilist_resolve)",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+    except (
+        urllib.error.URLError,
+        urllib.error.HTTPError,
+        TimeoutError,
+        json.JSONDecodeError,
+        OSError,
+    ) as e:
+        if logutil is not None:
+            logutil.rate_limit.warning(
+                "anilist-down",
+                "AniList API unreachable (%s)",
+                type(e).__name__,
+                interval_s=120.0,
+            )
+        return None
+    if payload.get("errors"):
+        return payload  # caller may still use data
+    return payload
+
+
+def _media_search_titles(media: dict[str, Any]) -> list[str]:
+    """Romaji first, then english / other names for file search."""
+    titles: list[str] = []
+    t = media.get("title") or {}
+    for key in ("romaji", "english", "userPreferred", "native"):
+        val = t.get(key)
+        if isinstance(val, str) and val.strip():
+            titles.append(val.strip())
+    syn = media.get("synonyms")
+    if isinstance(syn, list):
+        for s in syn:
+            if isinstance(s, str) and s.strip():
+                titles.append(s.strip())
+    # de-dupe casefold
+    seen: set[str] = set()
+    out: list[str] = []
+    for title in titles:
+        k = title.casefold()
+        if k in seen:
+            continue
+        seen.add(k)
+        out.append(title)
+    return out
+
+
+def _episode_patterns(ep: int) -> list[re.Pattern[str]]:
+    """Filename patterns that mean episode `ep` (not a wrong nearby number)."""
+    n = int(ep)
+    bare = str(n)
+    pad2 = f"{n:02d}"
+    pad3 = f"{n:03d}"
+    alts = {bare, pad2, pad3}
+    pats: list[re.Pattern[str]] = []
+    for a in alts:
+        pats.append(re.compile(rf"(?i)(?:^|[^0-9])(?:S\d{{1,2}}[\s._-]*)?(?:E|EP|Episode)[\s._-]*0*{n}(?:[^0-9]|$)"))
+        pats.append(re.compile(rf"(?i)(?:^|[^0-9])0*{n}x0*\d+(?:[^0-9]|$)"))  # weak
+        pats.append(re.compile(rf"(?i)[-–—_\[\(]\s*0*{n}\s*[-–—_\]\)]"))
+        pats.append(re.compile(rf"(?i)(?:^|[\s\[(_.-])0*{n}(?:[\s\])_.-]|$)"))
+    # Prefer explicit E/EP markers — compiled first above
+    # Deduplicate pattern strings
+    uniq: list[re.Pattern[str]] = []
+    seen: set[str] = set()
+    for p in pats:
+        s = p.pattern
+        if s in seen:
+            continue
+        seen.add(s)
+        uniq.append(p)
+    return uniq
+
+
+def _filename_matches_episode(name: str, ep: int) -> bool:
+    stem = Path(name).stem
+    # Strong markers first
+    strong = [
+        re.compile(rf"(?i)(?:^|[^A-Za-z0-9])(?:S\d{{1,2}}[\s._-]*)?(?:E|EP)[\s._-]*0*{ep}(?:[^0-9]|$)"),
+        re.compile(rf"(?i)(?:^|[^A-Za-z0-9])Episode[\s._-]*0*{ep}(?:[^0-9]|$)"),
+        re.compile(rf"(?i)[-–—]\s*0*{ep}\s*[-–—]"),
+        re.compile(rf"(?i)\[0*{ep}\]"),
+    ]
+    if any(p.search(stem) for p in strong):
+        # reject if a different explicit episode marker exists with another number
+        return True
+    # S01E0N style already in strong
+    m = re.search(rf"(?i)\bS(\d{{1,2}})E0*{ep}\b", stem)
+    if m:
+        return True
+    return False
+
+
+def _find_episode_file(titles: list[str], episode: int) -> dict[str, Any] | None:
+    """Walk all media roots; return best matching video basename + rel path."""
+    try:
+        from playerctl_web.media_browser import _is_video_filename, _load_roots
+    except ImportError:
+        from media_browser import _is_video_filename, _load_roots  # type: ignore
+
+    roots = _load_roots()
+    if not roots:
+        return None
+
+    title_folds = [t.casefold() for t in titles if t]
+    # Token sets for looser match: all significant tokens of a title appear in filename
+    def tokens(s: str) -> set[str]:
+        return {w for w in _fold(s).split() if len(w) > 1}
+
+    title_token_sets = [tokens(t) for t in titles if tokens(t)]
+
+    hits: list[dict[str, Any]] = []
+    for root_idx, root in enumerate(roots):
+        try:
+            root_resolved = root.resolve()
+        except OSError:
+            continue
+        for dirpath, dirnames, filenames in os.walk(root_resolved, followlinks=False):
+            dirnames[:] = [
+                d
+                for d in dirnames
+                if not d.startswith(".")
+                and not (Path(dirpath) / d).is_symlink()
+            ]
+            for name in filenames:
+                if name.startswith(".") or not _is_video_filename(name):
+                    continue
+                if not _filename_matches_episode(name, episode):
+                    continue
+                name_fold = name.casefold()
+                stem_fold = Path(name).stem.casefold()
+                score = 0
+                for tf in title_folds:
+                    if tf and tf in name_fold:
+                        score = max(score, 100 + len(tf))
+                if score == 0:
+                    name_tokens = set(_fold(Path(name).stem).split())
+                    for ts in title_token_sets:
+                        if ts and ts.issubset(name_tokens):
+                            score = max(score, 50 + len(ts))
+                        elif ts and len(ts & name_tokens) >= max(2, len(ts) - 1):
+                            score = max(score, 30 + len(ts & name_tokens))
+                if score <= 0:
+                    continue
+                full = Path(dirpath) / name
+                try:
+                    if full.is_symlink() or not full.is_file():
+                        continue
+                    rel = str(full.relative_to(root_resolved)).replace(chr(92), "/")
+                except (OSError, ValueError):
+                    continue
+                hits.append(
+                    {
+                        "name": name,
+                        "rel": rel,
+                        "root": root_idx,
+                        "score": score,
+                    }
+                )
+
+    if not hits:
+        return None
+    hits.sort(key=lambda h: (-h["score"], h["name"].lower()))
+    best = hits[0]
+    return best
+
+
+def _next_episode_for_user(username: str, title: str) -> dict[str, Any]:
+    username = " ".join((username or "").split())
+    title = " ".join((title or "").split())
+    if not username:
+        return {"ok": False, "error": "no_username", "message": "AniList username not set"}
+    if not title:
+        return {"ok": False, "error": "no_title", "message": "No title to look up"}
+
+    resolved = _resolve(title)
+    if resolved.get("mode") == "search" or not resolved.get("id"):
+        return {
+            "ok": False,
+            "error": "ambiguous",
+            "message": f"Could not resolve a single AniList show for “{title}”",
+            "resolve": resolved,
+        }
+    media_id = int(resolved["id"])
+
+    payload = _graphql(PROGRESS_QUERY, {"userName": username, "mediaId": media_id})
+    if payload is None:
+        return {
+            "ok": False,
+            "error": "anilist_down",
+            "message": "AniList API unreachable",
+        }
+
+    # GraphQL may return errors for missing MediaList (user has not listed the show)
+    data = payload.get("data") or {}
+    media = data.get("Media")
+    if not isinstance(media, dict) or not media.get("id"):
+        return {
+            "ok": False,
+            "error": "media_missing",
+            "message": "AniList returned no media details",
+        }
+
+    entry = data.get("MediaList")
+    progress = 0
+    if isinstance(entry, dict) and entry.get("progress") is not None:
+        try:
+            progress = int(entry["progress"])
+        except (TypeError, ValueError):
+            progress = 0
+    next_ep = progress + 1
+    total = media.get("episodes")
+    try:
+        total_i = int(total) if total is not None else None
+    except (TypeError, ValueError):
+        total_i = None
+    if total_i is not None and next_ep > total_i:
+        return {
+            "ok": False,
+            "error": "completed",
+            "message": f"Already finished ({progress}/{total_i} episodes on AniList)",
+            "progress": progress,
+            "episodes": total_i,
+            "mediaId": media_id,
+        }
+
+    titles = _media_search_titles(media)
+    if not titles and resolved.get("title"):
+        titles = [str(resolved["title"])]
+
+    # Search per title preference order: try romaji-only first by scoring
+    hit = _find_episode_file(titles, next_ep)
+    if not hit:
+        shown = titles[0] if titles else title
+        return {
+            "ok": False,
+            "error": "no_file",
+            "message": f"No local video for “{shown}” episode {next_ep}",
+            "episode": next_ep,
+            "progress": progress,
+            "titles": titles,
+            "mediaId": media_id,
+        }
+
+    return {
+        "ok": True,
+        "name": hit["name"],
+        "rel": hit["rel"],
+        "root": hit["root"],
+        "episode": next_ep,
+        "progress": progress,
+        "mediaId": media_id,
+        "titles": titles,
+        "anilistTitle": titles[0] if titles else resolved.get("title"),
+    }
+
+
 def register_anilist_resolve(app: Flask) -> None:
     @app.get("/api/anilist_resolve")
     def anilist_resolve():
@@ -593,3 +886,21 @@ def register_anilist_resolve(app: Flask) -> None:
 
         search = " ".join(raw.split())
         return jsonify(_resolve(search))
+
+    @app.post("/api/anilist_next_episode")
+    def anilist_next_episode():
+        """
+        Resolve title → unique show, read AniList user progress, find next episode file.
+
+        Body JSON: { "username": "...", "title": "..." }
+        """
+        body = request.get_json(silent=True) or {}
+        username = body.get("username") if isinstance(body, dict) else None
+        title = body.get("title") if isinstance(body, dict) else None
+        if not isinstance(username, str) or not isinstance(title, str):
+            return jsonify({"ok": False, "error": "bad_request", "message": "username and title required"}), 400
+        result = _next_episode_for_user(username, title)
+        status = 200 if result.get("ok") else 404 if result.get("error") in ("no_file", "ambiguous", "completed") else 400
+        if result.get("error") == "anilist_down":
+            status = 503
+        return jsonify(result), status

@@ -24,6 +24,14 @@ import { playerctlApi } from "@/lib/player/api";
 export function AppShell() {
   const [mounted, setMounted] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
+  const ANILIST_USER_KEY = "pctl-anilist-username";
+  const [anilistUsername, setAnilistUsername] = useState(() => {
+    try {
+      return localStorage.getItem(ANILIST_USER_KEY) ?? "";
+    } catch {
+      return "";
+    }
+  });
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const selectedPlayer = usePlayerStore((s) => s.selectedPlayer);
@@ -369,6 +377,8 @@ export function AppShell() {
             updatePlaylistItem(id, next);
             toast("Updated");
           }}
+          anilistUsername={anilistUsername}
+          onAddPath={(path) => Boolean(addToPlaylist(path))}
         />
       </section>
 
@@ -391,6 +401,16 @@ export function AppShell() {
         onKeepAwake={setKeepAwake}
         onMediaSessionEnabled={setMediaSessionEnabled}
         onAutoplay={setAutoplay}
+        anilistUsername={anilistUsername}
+        onAnilistUsername={(v) => {
+          setAnilistUsername(v);
+          try {
+            if (v) localStorage.setItem(ANILIST_USER_KEY, v);
+            else localStorage.removeItem(ANILIST_USER_KEY);
+          } catch {
+            /* ignore */
+          }
+        }}
       />
 
       {/* Always-reachable transport — centered on the viewport on every breakpoint */}

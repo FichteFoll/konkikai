@@ -6,6 +6,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { isWakeLockSupported } from "@/lib/player/use-wake-lock";
 import type { SkipSeconds, ThemePreference } from "@/lib/player/types";
 import { cn } from "@/lib/utils";
@@ -19,11 +20,13 @@ export function SettingsSheet({
   mediaSessionEnabled,
   mediaSessionReady,
   autoplay,
+  anilistUsername,
   onTheme,
   onSkip,
   onKeepAwake,
   onMediaSessionEnabled,
   onAutoplay,
+  onAnilistUsername,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -39,6 +42,8 @@ export function SettingsSheet({
   onKeepAwake: (value: boolean) => void;
   onMediaSessionEnabled: (value: boolean) => void;
   onAutoplay: (value: boolean) => void;
+  anilistUsername: string;
+  onAnilistUsername: (value: string) => void;
 }) {
   const wakeOk = isWakeLockSupported();
   const secure =
@@ -205,6 +210,26 @@ export function SettingsSheet({
             </li>
           </ul>
         </section>
+
+        <section className="mt-6 space-y-3">
+          <p className="text-xs font-medium tracking-widest text-muted-foreground uppercase">
+            AniList
+          </p>
+          <p className="text-xs text-muted-foreground">
+            Username on this device — enables “Add next episode” on playlist rows.
+          </p>
+          <Input
+            value={anilistUsername}
+            onChange={(e) => onAnilistUsername(e.target.value.trimStart())}
+            onBlur={(e) => onAnilistUsername(e.target.value.trim())}
+            placeholder="AniList username"
+            autoComplete="username"
+            autoCapitalize="off"
+            spellCheck={false}
+            className="font-mono text-sm"
+          />
+        </section>
+
       </SheetContent>
     </Sheet>
   );

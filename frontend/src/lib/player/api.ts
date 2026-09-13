@@ -394,6 +394,28 @@ export const playerctlApi = {
    * On-demand AniList link. Uses series title (aniparse). Cached server-side.
    * mode: single | exact → entry page; search → search results.
    */
+  anilistNextEpisode: async (username: string, title: string) => {
+    const res = await fetch(url("/api/anilist_next_episode"), {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        ...clientIdentityHeaders(),
+      },
+      body: JSON.stringify({ username, title }),
+    });
+    const data = (await res.json()) as {
+      ok: boolean;
+      name?: string;
+      episode?: number;
+      progress?: number;
+      message?: string;
+      error?: string;
+      anilistTitle?: string;
+    };
+    return data;
+  },
+
   anilistResolve: (title: string) =>
     getJson<{
       url: string;

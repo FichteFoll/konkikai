@@ -67,20 +67,25 @@ function ImdbIcon({ className }: { className?: string }) {
 const RowMenu = memo(function RowMenu({
   title,
   anilistQuery,
+  anilistUsername,
   onEdit,
   onRemove,
   onResetSwipe,
+  onAddPath,
 }: {
   title: string;
   /** Prefer series title; for "?" rows pass episode title / basename */
   anilistQuery: string;
+  anilistUsername?: string;
   onEdit: () => void;
   onRemove: () => void;
   onResetSwipe: () => void;
+  onAddPath?: (path: string) => boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [anilistBusy, setAnilistBusy] = useState(false);
   const [imdbBusy, setImdbBusy] = useState(false);
+  const [nextBusy, setNextBusy] = useState(false);
 
   const lookupQuery = () => {
     const q = (anilistQuery || title).trim();
@@ -126,6 +131,37 @@ const RowMenu = memo(function RowMenu({
     }
   };
 
+  const addNextEpisode = async () => {
+    const q = lookupQuery();
+    const user = (anilistUsername || "").trim();
+    if (!user || !q || nextBusy || !onAddPath) return;
+    setNextBusy(true);
+    try {
+      const res = await playerctlApi.anilistNextEpisode(user, q);
+      if (res?.ok && res.name) {
+        const ok = onAddPath(res.name);
+        if (ok) {
+          toast(
+            res.episode != null
+              ? `Added episode ${res.episode}`
+              : "Added next episode",
+          );
+          setOpen(false);
+        } else {
+          toast.error("Could not add to playlist");
+        }
+      } else {
+        toast.error(res?.message || "Could not find next episode");
+      }
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Next episode lookup failed");
+    } finally {
+      setNextBusy(false);
+    }
+  };
+
+  const showNext = Boolean((anilistUsername || "").trim());
+
   return (
     <DropdownMenu open={open} onOpenChange={setOpen} modal={false}>
       <DropdownMenuTrigger asChild>
@@ -167,6 +203,19 @@ const RowMenu = memo(function RowMenu({
             <ImdbIcon className="size-3.5 shrink-0" />
             {imdbBusy ? "IMDb…" : "IMDb"}
           </DropdownMenuItem>
+          {showNext ? (
+            <DropdownMenuItem
+              disabled={nextBusy}
+              onSelect={(e) => {
+                e.preventDefault();
+                void addNextEpisode();
+              }}
+              className="gap-2"
+            >
+              <ListPlus className="size-3.5 shrink-0" />
+              {nextBusy ? "Next episode…" : "Add next episode"}
+            </DropdownMenuItem>
+          ) : null}
           <DropdownMenuItem onSelect={onEdit} className="gap-2">
             <Pencil className="size-3.5" />
             Edit path
@@ -209,6 +258,8 @@ const PlaylistRow = memo(function PlaylistRow({
   onSharedSwipeOffset,
   /** Left-swipe reveal label: "Next" (play next) or "Queue" (above separator). */
   leftActionLabel = "Next",
+  anilistUsername = "",
+  onAddPath,
 }: {
   item: MediaItem;
   index: number;
@@ -236,6 +287,8 @@ const PlaylistRow = memo(function PlaylistRow({
   sharedSwiping?: boolean;
   onSharedSwipeOffset?: (offset: number, swiping: boolean) => void;
   leftActionLabel?: string;
+  anilistUsername?: string;
+  onAddPath?: (path: string) => boolean;
 }) {
   const [offsetX, setOffsetX] = useState(0);
   const [swiping, setSwiping] = useState(false);
@@ -584,6 +637,8 @@ const PlaylistRow = memo(function PlaylistRow({
               onEdit={handleEdit}
               onRemove={handleRemove}
               onResetSwipe={resetSwipe}
+              anilistUsername={anilistUsername}
+              onAddPath={onAddPath}
             />
           ) : null}
         </div>
@@ -682,6 +737,8 @@ export const Playlist = memo(function Playlist({
   onUpdateItem,
   onSelectionChange,
   selectionClearEpoch = 0,
+  anilistUsername = "",
+  onAddPath,
 }: {
   items: MediaItem[];
   currentId: string | null;
@@ -699,6 +756,8 @@ export const Playlist = memo(function Playlist({
   onSelectionChange?: (state: { selecting: boolean; selectedIds: string[] }) => void;
   /** Increment to force-exit multi-select (e.g. after header Next/Delete). */
   selectionClearEpoch?: number;
+  anilistUsername?: string;
+  onAddPath?: (path: string) => boolean;
 }) {
   const [editing, setEditing] = useState<MediaItem | null>(null);
   const [dragFrom, setDragFrom] = useState<number | null>(null);
@@ -1417,6 +1476,8 @@ export const Playlist = memo(function Playlist({
                 ? "Queue"
                 : "Next"
             }
+            anilistUsername={anilistUsername}
+            onAddPath={onAddPath}
             onGripPointerDown={onGripPointerDown}
             onToggleSelect={toggleSelect}
             onShiftSelect={shiftSelect}
