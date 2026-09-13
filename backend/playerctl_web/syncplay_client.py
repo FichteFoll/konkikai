@@ -33,6 +33,17 @@ def _env_flag(name: str) -> bool:
     return v in ("1", "true", "yes", "on")
 
 
+def _env_flag_default_on(name: str) -> bool:
+    """True unless the env var is an explicit off value (0/false/no/off)."""
+    raw = os.environ.get(name)
+    if raw is None or not str(raw).strip():
+        return True
+    v = str(raw).strip().lower()
+    if v in ("0", "false", "no", "off"):
+        return False
+    return v in ("1", "true", "yes", "on")
+
+
 class SyncplayConnection:
     def __init__(self, server, room, name):
         self.server = server
@@ -61,9 +72,11 @@ class SyncplayConnection:
         #   Syncplay autoplay needs ≥2 ready clients. Never cause "Slowing down due
         #   to time difference with …_pCTLweb". Report at/above room global, silent
         #   adjustment jumps, no doSeek, never lead the room.
-        self.pretend_playing = _env_flag("PLAYERCTL_SYNCPLAY_PRETEND_PLAYING") or _env_flag(
-            "SYNCPLAY_PRETEND_PLAYING"
-        )
+        # Autoplay (virtual ready client) is on by default; set either env var to
+        # 0/false/off to disable at startup.
+        self.pretend_playing = _env_flag_default_on(
+            "PLAYERCTL_SYNCPLAY_PRETEND_PLAYING"
+        ) and _env_flag_default_on("SYNCPLAY_PRETEND_PLAYING")
         self._advertised_file: str | None = None
         self._ready_advertised = False
         # basename -> full file.name last seen from a peer (URLs keep full path).
