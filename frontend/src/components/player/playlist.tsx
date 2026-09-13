@@ -7,29 +7,16 @@ import {
   type CSSProperties,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import {
-  Check,
-  GripVertical,
-  ListPlus,
-  MoreVertical,
-  Pencil,
-  Trash2,
-} from "lucide-react";
+import { Check, GripVertical, ListPlus } from "lucide-react";
 import {
   isQueueAboveSeparatorAction,
   isQueueAboveSeparatorActionMany,
 } from "@/lib/player/store";
 import { toast } from "sonner";
-import { playerctlApi } from "@/lib/player/api";
+import { MediaLinksMenu } from "@/components/player/media-links-menu";
 import { cn } from "@/lib/utils";
 import { formatTime } from "@/lib/player/format";
 import type { MediaItem } from "@/lib/player/types";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 
 const SWIPE_THRESHOLD = 72;
 /** Hold row body this long (without moving) to copy the parsed title. */
@@ -39,30 +26,6 @@ const COPY_LONG_PRESS_MS = 480;
 const GRIP_LONG_PRESS_MS = 450;
 /** Movement beyond this cancels long-press and starts a normal drag. */
 const GRIP_MOVE_PX = 8;
-
-/** Simplified AniList mark (Simple Icons–style path), inherits currentColor. */
-function AniListIcon({ className }: { className?: string }) {
-  return (
-    <svg
-      className={className}
-      viewBox="0 0 24 24"
-      fill="currentColor"
-      aria-hidden
-    >
-      <path d="M6.361 2.943 0 21.056h4.033l1.086-3.483h6.66l1.086 3.483H17L10.639 2.943zm1.72 5.037 2.101 6.72H5.98zm7.377 8.037h2.403L22.418 2.943h-4.034z" />
-    </svg>
-  );
-}
-
-
-/** Mount Radix menu only while open. */
-function ImdbIcon({ className }: { className?: string }) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="currentColor" aria-hidden>
-      <path d="M2.5 5.5h3.2l.9 7.1.9-7.1h3.1v13h-2.3v-9.2l-1.2 9.2H5.8L4.6 9.3v9.2H2.5v-13zm12.2 0h2.3c2.4 0 4 1.3 4 3.7v5.6c0 2.4-1.6 3.7-4 3.7h-2.3v-13zm2.3 2.1v8.8c1.1 0 1.8-.6 1.8-1.8V9.4c0-1.2-.7-1.8-1.8-1.8z" />
-    </svg>
-  );
-}
 
 const RowMenu = memo(function RowMenu({
   title,
@@ -74,7 +37,6 @@ const RowMenu = memo(function RowMenu({
   onAddPath,
 }: {
   title: string;
-  /** Prefer series title; for "?" rows pass episode title / basename */
   anilistQuery: string;
   anilistUsername?: string;
   onEdit: () => void;
@@ -82,154 +44,16 @@ const RowMenu = memo(function RowMenu({
   onResetSwipe: () => void;
   onAddPath?: (path: string) => boolean;
 }) {
-  const [open, setOpen] = useState(false);
-  const [anilistBusy, setAnilistBusy] = useState(false);
-  const [imdbBusy, setImdbBusy] = useState(false);
-  const [nextBusy, setNextBusy] = useState(false);
-
-  const lookupQuery = () => {
-    const q = (anilistQuery || title).trim();
-    if (!q || q === "…" || q === "?") return null;
-    return q;
-  };
-
-  const openAniList = async () => {
-    const q = lookupQuery();
-    if (!q || anilistBusy) return;
-    setAnilistBusy(true);
-    try {
-      const res = await playerctlApi.anilistResolve(q);
-      if (res?.url) {
-        window.open(res.url, "_blank", "noopener,noreferrer");
-      } else {
-        toast.error("Could not open AniList");
-      }
-    } catch {
-      const fallback = `https://anilist.co/search/anime?search=${encodeURIComponent(q)}`;
-      window.open(fallback, "_blank", "noopener,noreferrer");
-    } finally {
-      setAnilistBusy(false);
-    }
-  };
-
-  const openImdb = async () => {
-    const q = lookupQuery();
-    if (!q || imdbBusy) return;
-    setImdbBusy(true);
-    try {
-      const res = await playerctlApi.imdbResolve(q);
-      if (res?.url) {
-        window.open(res.url, "_blank", "noopener,noreferrer");
-      } else {
-        toast.error("Could not open IMDb");
-      }
-    } catch {
-      const fallback = `https://www.imdb.com/find/?q=${encodeURIComponent(q)}&s=tt`;
-      window.open(fallback, "_blank", "noopener,noreferrer");
-    } finally {
-      setImdbBusy(false);
-    }
-  };
-
-  const addNextEpisode = async () => {
-    const q = lookupQuery();
-    const user = (anilistUsername || "").trim();
-    if (!user || !q || nextBusy || !onAddPath) return;
-    setNextBusy(true);
-    try {
-      const res = await playerctlApi.anilistNextEpisode(user, q);
-      if (res?.ok && res.name) {
-        const ok = onAddPath(res.name);
-        if (ok) {
-          toast(
-            res.episode != null
-              ? `Added episode ${res.episode}`
-              : "Added next episode",
-          );
-          setOpen(false);
-        } else {
-          toast.error("Could not add to playlist");
-        }
-      } else {
-        toast.error(res?.message || "Could not find next episode");
-      }
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Next episode lookup failed");
-    } finally {
-      setNextBusy(false);
-    }
-  };
-
-  const showNext = Boolean((anilistUsername || "").trim());
-
   return (
-    <DropdownMenu open={open} onOpenChange={setOpen} modal={false}>
-      <DropdownMenuTrigger asChild>
-        <button
-          type="button"
-          aria-label={`Options for ${title}`}
-          className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground opacity-80 transition-opacity hover:bg-secondary hover:text-foreground"
-          onClick={(e) => e.stopPropagation()}
-          onPointerDown={(e) => {
-            e.stopPropagation();
-            onResetSwipe();
-          }}
-          onPointerUp={(e) => e.stopPropagation()}
-        >
-          <MoreVertical className="size-4" />
-        </button>
-      </DropdownMenuTrigger>
-      {open ? (
-        <DropdownMenuContent align="end" className="w-48">
-          <DropdownMenuItem
-            disabled={anilistBusy}
-            onSelect={(e) => {
-              e.preventDefault();
-              void openAniList();
-            }}
-            className="gap-2"
-          >
-            <AniListIcon className="size-3.5 shrink-0" />
-            {anilistBusy ? "AniList…" : "AniList"}
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            disabled={imdbBusy}
-            onSelect={(e) => {
-              e.preventDefault();
-              void openImdb();
-            }}
-            className="gap-2"
-          >
-            <ImdbIcon className="size-3.5 shrink-0" />
-            {imdbBusy ? "IMDb…" : "IMDb"}
-          </DropdownMenuItem>
-          {showNext ? (
-            <DropdownMenuItem
-              disabled={nextBusy}
-              onSelect={(e) => {
-                e.preventDefault();
-                void addNextEpisode();
-              }}
-              className="gap-2"
-            >
-              <ListPlus className="size-3.5 shrink-0" />
-              {nextBusy ? "Next episode…" : "Add next episode"}
-            </DropdownMenuItem>
-          ) : null}
-          <DropdownMenuItem onSelect={onEdit} className="gap-2">
-            <Pencil className="size-3.5" />
-            Edit path
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            onSelect={onRemove}
-            className="gap-2 text-destructive focus:text-destructive"
-          >
-            <Trash2 className="size-3.5" />
-            Remove
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      ) : null}
-    </DropdownMenu>
+    <MediaLinksMenu
+      label={title}
+      anilistQuery={anilistQuery}
+      anilistUsername={anilistUsername}
+      onAddPath={onAddPath}
+      onEdit={onEdit}
+      onRemove={onRemove}
+      onResetSwipe={onResetSwipe}
+    />
   );
 });
 

@@ -26,6 +26,10 @@ import {
   type MediaSearchHit,
 } from "@/lib/player/api";
 import { cn } from "@/lib/utils";
+import {
+  MediaLinksMenu,
+  lookupQueryFromFilename,
+} from "@/components/player/media-links-menu";
 
 const COPY_HOLD_MS = 480;
 const COPY_MOVE_CANCEL_PX = 10;
@@ -34,10 +38,12 @@ export function AddSheet({
   open,
   onOpenChange,
   onAdd,
+  anilistUsername = "",
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onAdd: (value: string) => boolean;
+  anilistUsername?: string;
 }) {
   const [value, setValue] = useState("");
   const [pasting, setPasting] = useState(false);
@@ -310,8 +316,39 @@ export function AddSheet({
     sub?: string;
   }) => {
     const isSel = selected.has(opts.name);
+    const query = lookupQueryFromFilename(opts.name);
     return (
-      <li key={opts.key} className="flex min-w-max">
+      <li
+        key={opts.key}
+        className={cn(
+          "flex w-full min-w-0 items-stretch select-none",
+          isSel && "bg-playing/10",
+        )}
+      >
+        {/* Checkbox — always visible */}
+        <button
+          type="button"
+          onClick={() => toggleSelect(opts.name)}
+          className={cn(
+            "inline-flex w-10 shrink-0 items-center justify-center border-r border-border/40",
+            isSel && "bg-playing/15",
+          )}
+          aria-label={isSel ? `Deselect ${opts.name}` : `Select ${opts.name}`}
+        >
+          <span
+            className={cn(
+              "inline-flex size-5 items-center justify-center rounded border",
+              isSel
+                ? "border-playing bg-playing text-primary-foreground"
+                : "border-border text-transparent",
+            )}
+            aria-hidden
+          >
+            <Check className="size-3.5" />
+          </span>
+        </button>
+
+        {/* Name — scrolls horizontally inside the row so long names stay readable */}
         <button
           type="button"
           onClick={() => toggleSelect(opts.name)}
@@ -320,30 +357,9 @@ export function AddSheet({
           onPointerUp={clearCopyTimer}
           onPointerCancel={clearCopyTimer}
           onPointerLeave={clearCopyTimer}
-          className={cn(
-            "flex min-w-max items-stretch text-left select-none hover:bg-secondary",
-            isSel && "bg-playing/10",
-          )}
+          className="min-w-0 flex-1 overflow-x-auto text-left hover:bg-secondary/60"
         >
-          <span
-            className={cn(
-              "sticky left-0 z-[1] inline-flex w-10 shrink-0 items-center justify-center border-r border-border/40 bg-background/95 backdrop-blur-sm",
-              isSel && "bg-playing/15",
-            )}
-            aria-hidden
-          >
-            <span
-              className={cn(
-                "inline-flex size-5 items-center justify-center rounded border",
-                isSel
-                  ? "border-playing bg-playing text-primary-foreground"
-                  : "border-border text-transparent",
-              )}
-            >
-              <Check className="size-3.5" />
-            </span>
-          </span>
-          <span className="flex min-w-max items-center gap-2 px-2 py-2.5 pr-4">
+          <span className="flex min-w-max items-center gap-2 px-2 py-2.5">
             <Film className="size-4 shrink-0 text-muted-foreground" />
             <span className="min-w-max">
               <span className="block whitespace-nowrap font-mono text-sm">{opts.name}</span>
@@ -355,6 +371,24 @@ export function AddSheet({
             </span>
           </span>
         </button>
+
+        {/* Context menu — always on the right, not inside the scroll region */}
+        <div
+          className={cn(
+            "flex shrink-0 items-center border-l border-border/40",
+            isSel && "bg-playing/15",
+          )}
+          onClick={(e) => e.stopPropagation()}
+          onPointerDown={(e) => e.stopPropagation()}
+        >
+          <MediaLinksMenu
+            label={opts.name}
+            anilistQuery={query}
+            anilistUsername={anilistUsername}
+            onAddPath={onAdd}
+            triggerClassName="inline-flex size-10 items-center justify-center text-muted-foreground hover:bg-secondary hover:text-foreground"
+          />
+        </div>
       </li>
     );
   };
@@ -388,7 +422,7 @@ export function AddSheet({
         );
       }
       return (
-        <ul className="flex min-w-max flex-col gap-0.5">
+        <ul className="flex w-full flex-col gap-0.5">
           {searchHits.map((hit) =>
             fileRow({
               key: `${hit.root}:${hit.rel}`,
@@ -425,17 +459,17 @@ export function AddSheet({
     }
 
     return (
-      <ul className="flex min-w-max flex-col gap-0.5">
+      <ul className="flex w-full flex-col gap-0.5">
         {entries.map((entry) =>
           entry.type === "dir" ? (
-            <li key={entry.name} className="flex min-w-max">
+            <li key={entry.name} className="flex w-full min-w-0">
               <button
                 type="button"
                 onClick={() => openDir(entry.name)}
-                className="flex min-w-max items-center gap-3 rounded-xl px-2 py-2.5 pr-4 text-left select-none hover:bg-secondary"
+                className="flex min-w-0 flex-1 items-center gap-3 px-2 py-2.5 text-left select-none hover:bg-secondary"
               >
                 <Folder className="size-4 shrink-0 text-muted-foreground" />
-                <span className="whitespace-nowrap text-sm">{entry.name}</span>
+                <span className="min-w-0 flex-1 truncate text-sm">{entry.name}</span>
                 <FolderOpen className="size-3.5 shrink-0 text-muted-foreground opacity-50" />
               </button>
             </li>
@@ -458,6 +492,7 @@ export function AddSheet({
     searchTruncated,
     selected,
     roots,
+    anilistUsername,
   ]);
 
   return (
@@ -610,7 +645,7 @@ export function AddSheet({
           ) : null}
 
           {/* Whole list scrolls horizontally so long names stay readable; checkbox sticks left. */}
-          <div className="min-h-0 flex-1 overflow-x-auto overflow-y-auto overscroll-contain px-0 pb-4 select-none">
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-0 pb-4 select-none">
             {mediaList}
           </div>
 
