@@ -142,7 +142,11 @@ export const MediaLinksMenu = memo(function MediaLinksMenu({
           );
           setOpen(false);
         } else {
-          toast.error("Could not add to playlist");
+          toast.error(
+            res.episode != null
+              ? `Episode ${res.episode} is already in the playlist`
+              : "Already in playlist",
+          );
         }
       } else {
         toast.error(res?.message || "Could not find next episode");

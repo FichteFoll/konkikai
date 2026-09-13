@@ -1363,6 +1363,14 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     const trimmed = input.trim();
     if (!trimmed) return null;
     const state = get();
+    const base = mediaBasename(trimmed) || trimmed;
+    // Syncplay stores filenames; treat same basename (or identical path) as a duplicate.
+    const dup = state.playlistPaths.some((p) => {
+      if (p === trimmed) return true;
+      const pb = mediaBasename(p) || p;
+      return pb === base;
+    });
+    if (dup) return null;
     const paths = [...state.playlistPaths, trimmed];
     // Preserve aniparse / yt-dlp titles on existing rows
     const playlist = mergeResolvedTitles(

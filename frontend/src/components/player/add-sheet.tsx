@@ -192,26 +192,44 @@ export function AddSheet({
     const unique = [...new Set(names.map((n) => n.trim()).filter(Boolean))];
     if (unique.length === 0) return;
     let ok = 0;
+    let skipped = 0;
     for (const n of unique) {
       if (submitOne(n)) ok += 1;
+      else skipped += 1;
     }
     if (ok > 0) {
-      toast(ok === 1 ? "Added to Syncplay playlist" : `Added ${ok} items`);
+      const extra =
+        skipped > 0
+          ? ` (${skipped} already in playlist)`
+          : "";
+      toast(
+        (ok === 1 ? "Added to Syncplay playlist" : `Added ${ok} items`) + extra,
+      );
       if (typeof navigator !== "undefined" && "vibrate" in navigator) {
         navigator.vibrate(10);
       }
       setSelected(new Set());
       onOpenChange(false);
+    } else if (skipped > 0) {
+      toast.error(
+        skipped === 1
+          ? "Already in playlist"
+          : `All ${skipped} selected items are already in the playlist`,
+      );
     }
   };
 
   const submit = (raw: string) => {
-    if (submitOne(raw)) {
+    const next = raw.trim();
+    if (!next) return;
+    if (submitOne(next)) {
       toast("Added to Syncplay playlist");
       if (typeof navigator !== "undefined" && "vibrate" in navigator) {
         navigator.vibrate(10);
       }
       onOpenChange(false);
+    } else {
+      toast.error("Already in playlist");
     }
   };
 
