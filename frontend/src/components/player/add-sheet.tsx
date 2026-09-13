@@ -15,7 +15,6 @@ import { toast } from "sonner";
 import {
   Sheet,
   SheetContent,
-  SheetDescription,
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
@@ -27,6 +26,9 @@ import {
   type MediaSearchHit,
 } from "@/lib/player/api";
 import { cn } from "@/lib/utils";
+
+const COPY_HOLD_MS = 480;
+const COPY_MOVE_CANCEL_PX = 10;
 
 export function AddSheet({
   open,
@@ -48,7 +50,6 @@ export function AddSheet({
   const [browseError, setBrowseError] = useState<string | null>(null);
   const [browseAvailable, setBrowseAvailable] = useState(true);
 
-  /** Selected basenames (Syncplay playlist stores filename only). */
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
 
   const [searchQ, setSearchQ] = useState("");
@@ -58,7 +59,30 @@ export function AddSheet({
   const [searchTruncated, setSearchTruncated] = useState(false);
   const searchSeq = useRef(0);
 
+  const copyTimerRef = useRef<number | null>(null);
+  const copyStartRef = useRef<{ x: number; y: number; name: string } | null>(null);
+
   const searching = searchQ.trim().length >= 2;
+
+  const clearCopyTimer = useCallback(() => {
+    if (copyTimerRef.current != null) {
+      window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = null;
+    }
+    copyStartRef.current = null;
+  }, []);
+
+  const copyName = useCallback(async (name: string) => {
+    try {
+      await navigator.clipboard.writeText(name);
+      toast("Copied to clipboard");
+      if (typeof navigator !== "undefined" && "vibrate" in navigator) {
+        navigator.vibrate(10);
+      }
+    } catch {
+      toast.error("Could not copy");
+    }
+  }, []);
 
   useEffect(() => {
     if (!open) {
@@ -72,8 +96,9 @@ export function AddSheet({
       setSearchHits([]);
       setSearchError(null);
       setSearchTruncated(false);
+      clearCopyTimer();
     }
-  }, [open]);
+  }, [open, clearCopyTimer]);
 
   const loadRoots = useCallback(async () => {
     try {
@@ -117,7 +142,6 @@ export function AddSheet({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, browseAvailable, roots, rootIndex]);
 
-  // Debounced cross-root search
   useEffect(() => {
     if (!open || !browseAvailable) return;
     const q = searchQ.trim();
@@ -235,6 +259,29 @@ export function AddSheet({
     });
   };
 
+  const onRowPointerDown = (e: React.PointerEvent, name: string) => {
+    if (e.button !== 0) return;
+    clearCopyTimer();
+    copyStartRef.current = { x: e.clientX, y: e.clientY, name };
+    copyTimerRef.current = window.setTimeout(() => {
+      copyTimerRef.current = null;
+      const start = copyStartRef.current;
+      copyStartRef.current = null;
+      if (start) void copyName(start.name);
+    }, COPY_HOLD_MS);
+  };
+
+  const onRowPointerMove = (e: React.PointerEvent) => {
+    const start = copyStartRef.current;
+    if (!start || copyTimerRef.current == null) return;
+    if (
+      Math.abs(e.clientX - start.x) > COPY_MOVE_CANCEL_PX ||
+      Math.abs(e.clientY - start.y) > COPY_MOVE_CANCEL_PX
+    ) {
+      clearCopyTimer();
+    }
+  };
+
   const filesInView = useMemo(() => {
     if (searching) return searchHits.map((h) => h.name);
     return entries.filter((e) => e.type === "file").map((e) => e.name);
@@ -257,13 +304,66 @@ export function AddSheet({
 
   const rootLabel = (r: string) => r.split(/[/\\]/).filter(Boolean).pop() || r;
 
+  const fileRow = (opts: {
+    key: string;
+    name: string;
+    sub?: string;
+  }) => {
+    const isSel = selected.has(opts.name);
+    return (
+      <li key={opts.key} className="flex min-w-max">
+        <button
+          type="button"
+          onClick={() => toggleSelect(opts.name)}
+          onPointerDown={(e) => onRowPointerDown(e, opts.name)}
+          onPointerMove={onRowPointerMove}
+          onPointerUp={clearCopyTimer}
+          onPointerCancel={clearCopyTimer}
+          onPointerLeave={clearCopyTimer}
+          className={cn(
+            "flex min-w-max items-stretch text-left select-none hover:bg-secondary",
+            isSel && "bg-playing/10",
+          )}
+        >
+          <span
+            className={cn(
+              "sticky left-0 z-[1] inline-flex w-10 shrink-0 items-center justify-center border-r border-border/40 bg-background/95 backdrop-blur-sm",
+              isSel && "bg-playing/15",
+            )}
+            aria-hidden
+          >
+            <span
+              className={cn(
+                "inline-flex size-5 items-center justify-center rounded border",
+                isSel
+                  ? "border-playing bg-playing text-primary-foreground"
+                  : "border-border text-transparent",
+              )}
+            >
+              <Check className="size-3.5" />
+            </span>
+          </span>
+          <span className="flex min-w-max items-center gap-2 px-2 py-2.5 pr-4">
+            <Film className="size-4 shrink-0 text-muted-foreground" />
+            <span className="min-w-max">
+              <span className="block whitespace-nowrap font-mono text-sm">{opts.name}</span>
+              {opts.sub ? (
+                <span className="block whitespace-nowrap text-[10px] text-muted-foreground">
+                  {opts.sub}
+                </span>
+              ) : null}
+            </span>
+          </span>
+        </button>
+      </li>
+    );
+  };
+
   const mediaList = useMemo(() => {
     if (!browseAvailable) {
       return (
         <p className="px-2 py-6 text-center text-xs text-muted-foreground">
-          Media browser needs the backend routes from{" "}
-          <code className="font-mono">media_browser.py</code>. You can still type or paste
-          paths above.
+          Media browser unavailable — type or paste a filename above.
         </p>
       );
     }
@@ -288,44 +388,18 @@ export function AddSheet({
         );
       }
       return (
-        <ul className="flex flex-col gap-0.5">
-          {searchHits.map((hit) => {
-            const isSel = selected.has(hit.name);
-            return (
-              <li key={`${hit.root}:${hit.rel}`}>
-                <button
-                  type="button"
-                  onClick={() => toggleSelect(hit.name)}
-                  className={cn(
-                    "flex w-full items-center gap-3 rounded-xl px-2 py-2.5 text-left hover:bg-secondary",
-                    isSel && "bg-playing/10 ring-1 ring-inset ring-playing/40",
-                  )}
-                >
-                  <span
-                    className={cn(
-                      "inline-flex size-5 shrink-0 items-center justify-center rounded border",
-                      isSel
-                        ? "border-playing bg-playing text-primary-foreground"
-                        : "border-border text-transparent",
-                    )}
-                    aria-hidden
-                  >
-                    <Check className="size-3.5" />
-                  </span>
-                  <Film className="size-4 shrink-0 text-muted-foreground" />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate font-mono text-sm">{hit.name}</span>
-                    <span className="block truncate text-[10px] text-muted-foreground">
-                      {roots[hit.root] ? rootLabel(roots[hit.root]!) + " / " : ""}
-                      {hit.rel.includes("/")
-                        ? hit.rel.split("/").slice(0, -1).join("/")
-                        : ""}
-                    </span>
-                  </span>
-                </button>
-              </li>
-            );
-          })}
+        <ul className="flex min-w-max flex-col gap-0.5">
+          {searchHits.map((hit) =>
+            fileRow({
+              key: `${hit.root}:${hit.rel}`,
+              name: hit.name,
+              sub:
+                (roots[hit.root] ? rootLabel(roots[hit.root]!) + " / " : "") +
+                (hit.rel.includes("/")
+                  ? hit.rel.split("/").slice(0, -1).join("/")
+                  : ""),
+            }),
+          )}
           {searchTruncated ? (
             <li className="px-2 py-2 text-center text-[10px] text-muted-foreground">
               Results truncated — refine your search
@@ -351,46 +425,24 @@ export function AddSheet({
     }
 
     return (
-      <ul className="flex flex-col gap-0.5">
-        {entries.map((entry) => (
-          <li key={entry.name}>
-            {entry.type === "dir" ? (
+      <ul className="flex min-w-max flex-col gap-0.5">
+        {entries.map((entry) =>
+          entry.type === "dir" ? (
+            <li key={entry.name} className="flex min-w-max">
               <button
                 type="button"
                 onClick={() => openDir(entry.name)}
-                className="flex w-full items-center gap-3 rounded-xl px-2 py-2.5 text-left hover:bg-secondary"
+                className="flex min-w-max items-center gap-3 rounded-xl px-2 py-2.5 pr-4 text-left select-none hover:bg-secondary"
               >
                 <Folder className="size-4 shrink-0 text-muted-foreground" />
-                <span className="min-w-0 flex-1 truncate text-sm">{entry.name}</span>
+                <span className="whitespace-nowrap text-sm">{entry.name}</span>
                 <FolderOpen className="size-3.5 shrink-0 text-muted-foreground opacity-50" />
               </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => toggleSelect(entry.name)}
-                className={cn(
-                  "flex w-full items-center gap-3 rounded-xl px-2 py-2.5 text-left hover:bg-secondary",
-                  selected.has(entry.name) &&
-                    "bg-playing/10 ring-1 ring-inset ring-playing/40",
-                )}
-              >
-                <span
-                  className={cn(
-                    "inline-flex size-5 shrink-0 items-center justify-center rounded border",
-                    selected.has(entry.name)
-                      ? "border-playing bg-playing text-primary-foreground"
-                      : "border-border text-transparent",
-                  )}
-                  aria-hidden
-                >
-                  <Check className="size-3.5" />
-                </span>
-                <Film className="size-4 shrink-0 text-muted-foreground" />
-                <span className="min-w-0 flex-1 truncate font-mono text-sm">{entry.name}</span>
-              </button>
-            )}
-          </li>
-        ))}
+            </li>
+          ) : (
+            fileRow({ key: entry.name, name: entry.name })
+          ),
+        )}
       </ul>
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -413,14 +465,11 @@ export function AddSheet({
       <SheetContent side="bottom" className="flex max-h-[90dvh] flex-col overflow-hidden p-0">
         <div className="shrink-0 px-4 pt-2 pb-3">
           <SheetHeader>
-            <SheetTitle>Add to Syncplay</SheetTitle>
-            <SheetDescription>
-              Type or paste a filename, search all media folders, or browse and multi-select.
-            </SheetDescription>
+            <SheetTitle className="sr-only">Add files</SheetTitle>
           </SheetHeader>
 
           <form
-            className="mt-4 flex gap-2"
+            className="flex gap-2"
             onSubmit={(e) => {
               e.preventDefault();
               submit(value);
@@ -429,7 +478,7 @@ export function AddSheet({
             <Input
               value={value}
               onChange={(e) => setValue(e.target.value)}
-              placeholder="Show Name S01E01.mkv"
+              placeholder="Filename or paste…"
               autoComplete="off"
               autoCapitalize="off"
               spellCheck={false}
@@ -450,15 +499,13 @@ export function AddSheet({
                 <ClipboardPaste className="size-4" />
               )}
             </Button>
+            <Button type="submit" className="shrink-0">
+              Add
+            </Button>
           </form>
-
-          <Button type="button" className="mt-3 w-full" onClick={() => submit(value)}>
-            Add
-          </Button>
         </div>
 
         <div className="flex min-h-0 flex-1 flex-col border-t border-border">
-          {/* Search all roots */}
           <div className="shrink-0 px-3 pt-2 pb-1">
             <div className="relative">
               <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -537,7 +584,9 @@ export function AddSheet({
           ) : (
             <div className="flex shrink-0 items-center justify-between gap-2 px-3 py-2">
               <p className="text-xs text-muted-foreground">
-                {searchLoading ? "Searching…" : `${searchHits.length} result${searchHits.length === 1 ? "" : "s"}`}
+                {searchLoading
+                  ? "Searching…"
+                  : `${searchHits.length} result${searchHits.length === 1 ? "" : "s"}`}
                 {searchTruncated ? " (truncated)" : ""}
               </p>
             </div>
@@ -560,7 +609,10 @@ export function AddSheet({
             </div>
           ) : null}
 
-          <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-4">{mediaList}</div>
+          {/* Whole list scrolls horizontally so long names stay readable; checkbox sticks left. */}
+          <div className="min-h-0 flex-1 overflow-x-auto overflow-y-auto overscroll-contain px-0 pb-4 select-none">
+            {mediaList}
+          </div>
 
           {selected.size > 0 ? (
             <div className="shrink-0 border-t border-border bg-background/95 px-3 py-2.5 backdrop-blur">
