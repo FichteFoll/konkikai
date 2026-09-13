@@ -8,7 +8,6 @@ import {
   type HTMLAttributes,
   type ReactNode,
 } from "react";
-import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 type SheetCtx = {
@@ -111,14 +110,6 @@ export function SheetContent({
         {...rest}
       >
         <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-border" aria-hidden />
-        <button
-          type="button"
-          onClick={close}
-          className="absolute top-3 right-3 inline-flex size-9 items-center justify-center rounded-full text-muted-foreground hover:bg-secondary"
-          aria-label="Close"
-        >
-          <X className="size-4" />
-        </button>
         {children}
       </div>
     </div>
@@ -129,7 +120,7 @@ export function SheetHeader({
   className,
   ...rest
 }: HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn("pr-10 text-left", className)} {...rest} />;
+  return <div className={cn("text-left", className)} {...rest} />;
 }
 
 export function SheetTitle({
