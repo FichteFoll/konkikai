@@ -42,6 +42,10 @@ MAX_RESULTS = 2000
 # path -> {status, error?, local_path?}
 _downloads: dict[str, dict[str, Any]] = {}
 _downloads_lock = threading.Lock()
+# FIFO of remote_path strings waiting to run; at most MAX_CONCURRENT active.
+_download_queue: list[str] = []
+_download_active = 0
+MAX_CONCURRENT_DOWNLOADS = 2
 
 
 def _host() -> str:
@@ -520,6 +524,64 @@ def _ftp_download(remote_path: str, local_path: Path) -> None:
 
 
 
+def _pump_download_queue() -> None:
+    """Start queued downloads until MAX_CONCURRENT_DOWNLOADS are active."""
+    global _download_active
+    while True:
+        with _downloads_lock:
+            if _download_active >= MAX_CONCURRENT_DOWNLOADS:
+                return
+            if not _download_queue:
+                return
+            remote_path = _download_queue.pop(0)
+            info = _downloads.get(remote_path) or {}
+            name = info.get("name") or _basename(remote_path)
+            dest = Path(info["local_path"]) if info.get("local_path") else _download_dir() / name
+            _downloads[remote_path] = {
+                "status": "downloading",
+                "name": name,
+                "local_path": str(dest),
+            }
+            _download_active += 1
+            active = _download_active
+            queued = len(_download_queue)
+
+        def worker(path: str = remote_path, dest_path: Path = dest, label: str = name) -> None:
+            global _download_active
+            try:
+                logger.info(
+                    "SFTP download running (%d active, %d queued): %s",
+                    active,
+                    queued,
+                    label,
+                )
+                _ftp_download(path, dest_path)
+                with _downloads_lock:
+                    _downloads[path] = {
+                        "status": "done",
+                        "name": label,
+                        "local_path": str(dest_path),
+                    }
+                logger.info("FTP download done: %s → %s", path, dest_path)
+            except Exception as e:
+                logger.warning("FTP download failed for %s: %s", path, e)
+                with _downloads_lock:
+                    _downloads[path] = {
+                        "status": "error",
+                        "name": label,
+                        "local_path": str(dest_path),
+                        "error": str(e),
+                    }
+            finally:
+                with _downloads_lock:
+                    _download_active = max(0, _download_active - 1)
+                _pump_download_queue()
+
+        threading.Thread(
+            target=worker, name=f"ftp-dl-{name[:40]}", daemon=True
+        ).start()
+
+
 def start_download(remote_path: str) -> dict[str, Any]:
     remote_path = (remote_path or "").strip()
     if not remote_path:
@@ -538,6 +600,8 @@ def start_download(remote_path: str) -> dict[str, Any]:
                 "name": name,
                 "local_path": str(dest),
                 "message": "Download already in progress",
+                "active": _download_active,
+                "queued": len(_download_queue),
             }
         if dest.is_file() and dest.stat().st_size > 0:
             _downloads[remote_path] = {
@@ -558,40 +622,33 @@ def start_download(remote_path: str) -> dict[str, Any]:
             "name": name,
             "local_path": str(dest),
         }
+        if remote_path not in _download_queue:
+            _download_queue.append(remote_path)
+        position = _download_queue.index(remote_path) + 1
+        will_wait = _download_active >= MAX_CONCURRENT_DOWNLOADS
 
-    def worker() -> None:
-        with _downloads_lock:
-            _downloads[remote_path] = {
-                "status": "downloading",
-                "name": name,
-                "local_path": str(dest),
-            }
-        try:
-            _ftp_download(remote_path, dest)
-            with _downloads_lock:
-                _downloads[remote_path] = {
-                    "status": "done",
-                    "name": name,
-                    "local_path": str(dest),
-                }
-            logger.info("FTP download done: %s → %s", remote_path, dest)
-        except Exception as e:
-            logger.warning("FTP download failed for %s: %s", remote_path, e)
-            with _downloads_lock:
-                _downloads[remote_path] = {
-                    "status": "error",
-                    "name": name,
-                    "local_path": str(dest),
-                    "error": str(e),
-                }
+    _pump_download_queue()
 
-    threading.Thread(target=worker, name=f"ftp-dl-{name[:40]}", daemon=True).start()
+    with _downloads_lock:
+        status = (_downloads.get(remote_path) or {}).get("status") or "queued"
+        active = _download_active
+        queued = len(_download_queue)
+
     return {
         "ok": True,
-        "status": "queued",
+        "status": status,
         "path": remote_path,
         "name": name,
         "local_path": str(dest),
+        "active": active,
+        "queued": queued,
+        "message": (
+            "Download started"
+            if status == "downloading"
+            else f"Queued (position {position}, max {MAX_CONCURRENT_DOWNLOADS} concurrent)"
+            if will_wait
+            else "Queued"
+        ),
     }
 
 
