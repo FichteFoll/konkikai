@@ -13,6 +13,8 @@ Env:
   FTP_PORT / SFTP_PORT SFTP port (default 22)
   FTP_TIMEOUT          socket timeout seconds (default 90)
   FTP_DOWNLOAD_DIR     local download root (default ~/PlayerCTL Downloads)
+  SFTP_ROOT_SERVER     server share root (default empty)
+  SFTP_ROOT_CLOUD      cloud share root (default empty)
 
 Credentials from ~/.netrc. Machine may be the bare host, host:port, or
 sftp://host:port (as used by lftp).
@@ -101,6 +103,34 @@ def _http_get(url: str, timeout: float = 45.0) -> tuple[int, bytes]:
     except urllib.error.HTTPError as e:
         body = e.read() if hasattr(e, "read") else b""
         return int(e.code), body
+
+
+def _sftp_root_server() -> str:
+    return (os.environ.get("SFTP_ROOT_SERVER") or "").strip().strip("/")
+
+
+def _sftp_root_cloud() -> str:
+    return (
+        os.environ.get("SFTP_ROOT_CLOUD") or ""
+    ).strip().strip("/")
+
+
+def _with_sftp_root(path: str, source: str) -> str:
+    """catalog search paths are relative to Server/Cloud share roots — prepend for SFTP."""
+    path = (path or "").replace("\\", "/").strip().lstrip("/")
+    if not path:
+        return path
+    roots = (_sftp_root_server(), _sftp_root_cloud())
+    # Already absolute under a known root
+    low = path.casefold()
+    for root in roots:
+        if low == root.casefold() or low.startswith(root.casefold() + "/"):
+            return path
+    if source == "server":
+        return f"{_sftp_root_server()}/{path}"
+    if source == "cloud":
+        return f"{_sftp_root_cloud()}/{path}"
+    return path
 
 
 def _basename(path: str) -> str:
@@ -197,7 +227,7 @@ def _search_server_files(q: str) -> list[dict[str, Any]]:
         out.append(
             {
                 "name": _basename(item),
-                "path": item,
+                "path": _with_sftp_root(item, "server"),
                 "source": "server",
             }
         )
@@ -251,7 +281,7 @@ def _search_cloud_files(q: str) -> list[dict[str, Any]]:
         out.append(
             {
                 "name": name or display_title,
-                "path": path,
+                "path": _with_sftp_root(path, "cloud"),
                 "source": "cloud",
                 "title": display_title,
             }
