@@ -37,7 +37,16 @@ from flask import Flask, jsonify, request
 
 logger = logging.getLogger(__name__)
 
-MAX_RESULTS = 2000
+MAX_RESULTS = 5000
+# Cached /api/server/files body — full catalog is ~1MB and slow to re-fetch.
+_server_catalog_cache: list[str] | None = None
+_server_catalog_cached_at = 0.0
+_server_catalog_refreshing = False
+_server_catalog_lock = threading.Lock()
+# Serve stale catalog freely; only force a blocking fetch when missing or >24h.
+_SERVER_CATALOG_HARD_TTL = 24 * 3600.0
+# After this age, kick a background refresh while still serving the old list.
+_SERVER_CATALOG_SOFT_TTL = 3600.0
 
 # path -> {status, error?, local_path?}
 _downloads: dict[str, dict[str, Any]] = {}
@@ -99,24 +108,91 @@ def _basename(path: str) -> str:
     return p.split("/")[-1] if p else path
 
 
-def _search_server_files(q: str) -> list[dict[str, Any]]:
-    """GET /api/server/files → filter .files[] by substring (no FTP walk)."""
-    status, body = _http_get(f"{_host()}/api/server/files")
-    if status != 200:
-        raise RuntimeError(f"server catalog HTTP {status}")
+def _fetch_server_catalog() -> list[str]:
+    """Blocking HTTP fetch of /api/server/files."""
     import json
 
+    status, body = _http_get(f"{_host()}/api/server/files", timeout=60.0)
+    if status != 200:
+        raise RuntimeError(f"server catalog HTTP {status}")
     data = json.loads(body.decode("utf-8", errors="replace"))
     files = data.get("files") if isinstance(data, dict) else None
     if not isinstance(files, list):
-        # Some deployments may return a flat list — soft empty
-        return []
+        files = []
+    return [f for f in files if isinstance(f, str)]
+
+
+def _store_server_catalog(files: list[str]) -> None:
+    global _server_catalog_cache, _server_catalog_cached_at
+    import time
+
+    with _server_catalog_lock:
+        _server_catalog_cache = files
+        _server_catalog_cached_at = time.monotonic()
+    logger.info("server catalog cached (%d files)", len(files))
+
+
+def _refresh_server_catalog_bg() -> None:
+    """Background refresh; single-flight."""
+    global _server_catalog_refreshing
+    try:
+        files = _fetch_server_catalog()
+        _store_server_catalog(files)
+    except Exception as e:
+        logger.info("server catalog background refresh failed: %s", e)
+    finally:
+        with _server_catalog_lock:
+            _server_catalog_refreshing = False
+
+
+def _load_server_catalog() -> list[str]:
+    """Return server file list — prefer cache; block only if missing or >24h old.
+
+    Soft-stale cache (older than 1h, younger than 24h) is served immediately and
+    a background refresh is started. Catalog changes rarely; a later search picks
+    up new files after the async refresh completes.
+    """
+    import time
+
+    global _server_catalog_refreshing
+
+    now = time.monotonic()
+    with _server_catalog_lock:
+        cache = _server_catalog_cache
+        cached_at = _server_catalog_cached_at
+        age = (now - cached_at) if cache is not None else None
+        refreshing = _server_catalog_refreshing
+
+    # Usable cache (< 24h): return immediately
+    if cache is not None and age is not None and age < _SERVER_CATALOG_HARD_TTL:
+        if age >= _SERVER_CATALOG_SOFT_TTL and not refreshing:
+            with _server_catalog_lock:
+                if not _server_catalog_refreshing:
+                    _server_catalog_refreshing = True
+                    threading.Thread(
+                        target=_refresh_server_catalog_bg,
+                        name="catalog-refresh",
+                        daemon=True,
+                    ).start()
+                    logger.info(
+                        "server catalog soft-stale (%.0fh) — background refresh",
+                        age / 3600.0,
+                    )
+        return cache
+
+    # No cache or hard-expired: must fetch before answering
+    files = _fetch_server_catalog()
+    _store_server_catalog(files)
+    return files
+
+
+def _search_server_files(q: str) -> list[dict[str, Any]]:
+    """Filter cached /api/server/files files by substring (no FTP walk)."""
+    files = _load_server_catalog()
     needle = q.casefold()
     out: list[dict[str, Any]] = []
     for item in files:
-        if not isinstance(item, str):
-            continue
-        if needle not in item.casefold() and needle not in _basename(item).casefold():
+        if needle not in item.casefold():
             continue
         out.append(
             {
@@ -125,8 +201,6 @@ def _search_server_files(q: str) -> list[dict[str, Any]]:
                 "source": "server",
             }
         )
-        if len(out) >= MAX_RESULTS:
-            break
     return out
 
 
@@ -149,33 +223,16 @@ def _search_cloud_files(q: str) -> list[dict[str, Any]]:
     import json
 
     term = urllib.parse.quote(q, safe="")
-    # Prefer cloud v2 (current UI); fall back to legacy /api/cloud/…
-    urls = [
-        f"{_host()}/api/cloud/v2/search/{term}?folder=false",
-        f"{_host()}/api/cloud/search/{term}?folder=false",
-    ]
-    data = None
-    last_err: Exception | None = None
-    for url in urls:
-        try:
-            status, body = _http_get(url)
-            if status != 200:
-                last_err = RuntimeError(f"cloud search HTTP {status}")
-                continue
-            text = body.decode("utf-8", errors="replace").strip()
-            if not text:
-                last_err = RuntimeError("cloud search empty body")
-                continue
-            parsed = json.loads(text)
-            if isinstance(parsed, list):
-                data = parsed
-                break
-            last_err = RuntimeError("cloud search: unexpected JSON shape")
-        except Exception as e:
-            last_err = e
-            continue
-    if data is None:
-        raise RuntimeError(str(last_err) if last_err else "cloud search failed")
+    url = f"{_host()}/api/cloud/v2/search/{term}?folder=false"
+    status, body = _http_get(url, timeout=30.0)
+    if status != 200:
+        raise RuntimeError(f"cloud search HTTP {status}")
+    text = body.decode("utf-8", errors="replace").strip()
+    if not text:
+        raise RuntimeError("cloud search empty body")
+    data = json.loads(text)
+    if not isinstance(data, list):
+        raise RuntimeError("cloud search: unexpected JSON shape")
 
     out: list[dict[str, Any]] = []
     for entry in data:
@@ -183,7 +240,6 @@ def _search_cloud_files(q: str) -> list[dict[str, Any]]:
             continue
         title = entry.get("title")
         path = entry.get("path")
-        # Legacy shape: {title, id} without path — skip path resolution (broken host)
         if not isinstance(path, str) or not path.strip():
             if isinstance(title, str) and title.strip():
                 path = title.strip()
@@ -191,11 +247,7 @@ def _search_cloud_files(q: str) -> list[dict[str, Any]]:
                 continue
         path = path.strip()
         name = _basename(path)
-        if isinstance(title, str) and title.strip():
-            # Prefer filename from path; keep title for display subline
-            display_title = title.strip()
-        else:
-            display_title = name
+        display_title = title.strip() if isinstance(title, str) and title.strip() else name
         out.append(
             {
                 "name": name or display_title,
@@ -204,12 +256,13 @@ def _search_cloud_files(q: str) -> list[dict[str, Any]]:
                 "title": display_title,
             }
         )
-        if len(out) >= MAX_RESULTS:
-            break
     return out
 
 
 def unified_search(q: str) -> dict[str, Any]:
+    import time
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+
     q = " ".join((q or "").split())
     if len(q) < 2:
         return {"ok": False, "error": "query_too_short", "results": []}
@@ -222,21 +275,25 @@ def unified_search(q: str) -> dict[str, Any]:
             "results": [],
         }
 
+    t0 = time.monotonic()
     server_hits: list[dict[str, Any]] = []
     cloud_hits: list[dict[str, Any]] = []
     warnings: list[str] = []
 
-    try:
-        server_hits = _search_server_files(q)
-    except Exception as e:
-        logger.info("FTP server search unavailable: %s", e)
-        warnings.append(f"server: {e}")
-
-    try:
-        cloud_hits = _search_cloud_files(q)
-    except Exception as e:
-        logger.info("FTP cloud search unavailable: %s", e)
-        warnings.append(f"cloud: {e}")
+    # Cloud is fast (~0.3–0.6s); server catalog is larger but cached. Run in parallel.
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        fut_server = pool.submit(_search_server_files, q)
+        fut_cloud = pool.submit(_search_cloud_files, q)
+        for fut, label in ((fut_server, "server"), (fut_cloud, "cloud")):
+            try:
+                hits = fut.result()
+                if label == "server":
+                    server_hits = hits
+                else:
+                    cloud_hits = hits
+            except Exception as e:
+                logger.info("FTP %s search unavailable: %s", label, e)
+                warnings.append(f"{label}: {e}")
 
     if not server_hits and not cloud_hits and warnings:
         return {
@@ -247,26 +304,37 @@ def unified_search(q: str) -> dict[str, Any]:
             "results": [],
         }
 
-    # Server priority: first path wins (by basename key, then full path)
-    by_base: dict[str, dict[str, Any]] = {}
-    for hit in server_hits:
-        key = hit["name"].casefold()
-        if key not in by_base:
-            by_base[key] = hit
+    # Dedup by full path (not basename) — basename collapse was dropping releases.
+    # Server wins when the same path appears in both.
+    by_path: dict[str, dict[str, Any]] = {}
     for hit in cloud_hits:
-        key = hit["name"].casefold()
-        if key not in by_base:
-            by_base[key] = hit
+        key = hit["path"].replace("\\", "/").casefold()
+        by_path[key] = hit
+    for hit in server_hits:
+        key = hit["path"].replace("\\", "/").casefold()
+        by_path[key] = hit  # server overwrites cloud
 
-    results = list(by_base.values())
+    results = list(by_path.values())
     results.sort(key=lambda h: h["name"].casefold())
-    truncated = len(results) >= MAX_RESULTS
+    truncated = len(results) > MAX_RESULTS
+    results = results[:MAX_RESULTS]
+    elapsed_ms = int((time.monotonic() - t0) * 1000)
+    logger.info(
+        "catalog search q=%r → %d hits (server=%d cloud=%d) in %dms%s",
+        q,
+        len(results),
+        len(server_hits),
+        len(cloud_hits),
+        elapsed_ms,
+        f" warnings={warnings}" if warnings else "",
+    )
     return {
         "ok": True,
-        "results": results[:MAX_RESULTS],
-        "count": min(len(results), MAX_RESULTS),
+        "results": results,
+        "count": len(results),
         "truncated": truncated,
         "warnings": warnings,
+        "ms": elapsed_ms,
     }
 
 
