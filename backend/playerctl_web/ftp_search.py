@@ -1,8 +1,11 @@
 """
 FTP search + background download for PlayerCTL-Web.
 
-IMPORTANT: never walk the FTP tree. Search only via the catalog HTTP API
-(server catalog + cloud index), matching the search helper script.
+Search never walks the FTP tree — catalog queries go through the catalog HTTP API
+(server + cloud), matching the search helper script.
+
+Interactive FTP browse lists a single directory at a time via FTP (user
+navigation only). Recursive search / tree walks are not performed.
 
 Env:
   SEARCH_API_HOST      default https://search.example.com
@@ -251,7 +254,11 @@ def _netrc_auth(host: str) -> tuple[str, str] | None:
     return None
 
 
-def _ftp_download(remote_path: str, local_path: Path) -> None:
+
+def _ftp_connect():
+    """Open an authenticated FTP connection using FTP_HOST + ~/.netrc."""
+    import ftplib
+
     host = _ftp_host()
     if not host:
         raise RuntimeError("FTP_HOST is not set")
@@ -260,26 +267,110 @@ def _ftp_download(remote_path: str, local_path: Path) -> None:
         raise RuntimeError(f"No ~/.netrc credentials for {host}")
     login, password = auth
 
-    local_path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = local_path.with_suffix(local_path.suffix + ".part")
-
-    import ftplib
-
-    # Support host:port
     hostname = host
     port = 21
     if ":" in host and not host.startswith("["):
-        # simple host:port
         h, _, p = host.rpartition(":")
         if p.isdigit():
             hostname, port = h, int(p)
 
     ftp = ftplib.FTP()
     ftp.connect(hostname, port, timeout=60)
+    ftp.login(login, password)
+    ftp.set_pasv(True)
+    return ftp
+
+
+def _normalize_ftp_path(path: str) -> str:
+    """Reject .. and normalize to absolute-style FTP path."""
+    raw = (path or "").replace("\\", "/").strip()
+    if raw in ("", "."):
+        return "/"
+    parts = []
+    for part in raw.split("/"):
+        if not part or part == ".":
+            continue
+        if part == "..":
+            if parts:
+                parts.pop()
+            continue
+        parts.append(part)
+    return "/" + "/".join(parts) if parts else "/"
+
+
+def list_ftp_dir(path: str = "/") -> dict:
+    """List one FTP directory (non-recursive)."""
+    target = _normalize_ftp_path(path)
+    ftp = _ftp_connect()
     try:
-        ftp.login(login, password)
-        ftp.set_pasv(True)
-        # remote_path may be absolute ftp path
+        entries = []
+        try:
+            for name, facts in ftp.mlsd(target if target != "/" else "/"):
+                if name in (".", "..") or name.startswith("."):
+                    continue
+                typ = (facts.get("type") or "").lower()
+                if typ in ("dir", "cdir", "pdir"):
+                    entries.append({"name": name, "type": "dir"})
+                else:
+                    entries.append({"name": name, "type": "file"})
+        except Exception:
+            lines = []
+            try:
+                ftp.dir(target if target != "/" else "/", lines.append)
+            except Exception:
+                ftp.cwd(target if target != "/" else "/")
+                ftp.dir(lines.append)
+            for line in lines:
+                parts = line.split(maxsplit=8)
+                if len(parts) < 9:
+                    name = parts[-1] if parts else line.strip()
+                    if not name or name in (".", "..") or name.startswith("."):
+                        continue
+                    entries.append({"name": name, "type": "file"})
+                    continue
+                flag, name = parts[0], parts[8]
+                if name in (".", "..") or name.startswith("."):
+                    continue
+                entries.append(
+                    {
+                        "name": name,
+                        "type": "dir" if flag.startswith("d") else "file",
+                    }
+                )
+
+        dirs = sorted(
+            (e for e in entries if e["type"] == "dir"),
+            key=lambda e: e["name"].casefold(),
+        )
+        files = sorted(
+            (e for e in entries if e["type"] == "file"),
+            key=lambda e: e["name"].casefold(),
+        )
+        MAX_LIST = 1000
+        combined = dirs + files
+        truncated = len(combined) > MAX_LIST
+        combined = combined[:MAX_LIST]
+        return {
+            "ok": True,
+            "path": target,
+            "entries": combined,
+            "truncated": truncated,
+        }
+    finally:
+        try:
+            ftp.quit()
+        except Exception:
+            try:
+                ftp.close()
+            except Exception:
+                pass
+
+
+def _ftp_download(remote_path: str, local_path: Path) -> None:
+    local_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = local_path.with_suffix(local_path.suffix + ".part")
+    ftp = _ftp_connect()
+    try:
         rp = remote_path
         with open(tmp, "wb") as f:
             ftp.retrbinary(f"RETR {rp}", f.write)
@@ -370,6 +461,24 @@ def start_download(remote_path: str) -> dict[str, Any]:
 
 
 def register_ftp_search(app: Flask) -> None:
+    @app.get("/api/ftp/list")
+    def ftp_list():
+        """List a single FTP directory for the FTP browse tab (non-recursive)."""
+        path = request.args.get("path") or "/"
+        try:
+            return jsonify(list_ftp_dir(path))
+        except Exception as e:
+            logger.info("FTP list failed for %r: %s", path, e)
+            return jsonify(
+                {
+                    "ok": False,
+                    "error": "list_failed",
+                    "message": str(e),
+                    "path": path,
+                    "entries": [],
+                }
+            )
+
     @app.get("/api/ftp/search")
     def ftp_search():
         q = (request.args.get("q") or "").strip()

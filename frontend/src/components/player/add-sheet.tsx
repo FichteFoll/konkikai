@@ -70,6 +70,11 @@ export function AddSheet({
   const [searchMode, setSearchMode] = useState<"local" | "ftp">("local");
   /** Pseudo-root tab for FTP search hub. */
   const [ftpTab, setFtpTab] = useState(false);
+  /** Current FTP browse path (absolute-style). */
+  const [ftpRelPath, setFtpRelPath] = useState("/");
+  const [ftpEntries, setFtpEntries] = useState<MediaListEntry[]>([]);
+  const [ftpBrowseLoading, setFtpBrowseLoading] = useState(false);
+  const [ftpBrowseError, setFtpBrowseError] = useState<string | null>(null);
   const [ftpHits, setFtpHits] = useState<FtpSearchHit[]>([]);
   /** FTP multi-select: path → basename */
   const [ftpSelected, setFtpSelected] = useState<Map<string, string>>(() => new Map());
@@ -113,6 +118,9 @@ export function AddSheet({
       setSearchTruncated(false);
       setSearchMode("local");
       setFtpTab(false);
+      setFtpRelPath("/");
+      setFtpEntries([]);
+      setFtpBrowseError(null);
       setFtpHits([]);
       setFtpSelected(new Map());
       clearCopyTimer();
@@ -150,6 +158,26 @@ export function AddSheet({
     }
   }, []);
 
+  const loadFtpList = useCallback(async (path: string) => {
+    setFtpBrowseLoading(true);
+    setFtpBrowseError(null);
+    try {
+      const res = await playerctlApi.ftpList(path || "/");
+      if (!res.ok) {
+        setFtpEntries([]);
+        setFtpBrowseError(res.message || res.error || "FTP list failed");
+        return;
+      }
+      setFtpEntries(Array.isArray(res.entries) ? res.entries : []);
+      setFtpRelPath(res.path || path || "/");
+    } catch (e) {
+      setFtpEntries([]);
+      setFtpBrowseError(e instanceof Error ? e.message : "FTP list failed");
+    } finally {
+      setFtpBrowseLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     if (!open) return;
     void loadRoots();
@@ -160,6 +188,12 @@ export function AddSheet({
     void loadList(rootIndex, relPath);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, browseAvailable, roots, rootIndex, ftpTab]);
+
+  useEffect(() => {
+    if (!open || !ftpTab || searching) return;
+    void loadFtpList(ftpRelPath || "/");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, ftpTab, searching]);
 
   useEffect(() => {
     if (!open) return;
@@ -368,6 +402,30 @@ export function AddSheet({
     void loadList(rootIndex, next);
   };
 
+  const openFtpDir = (name: string) => {
+    const base = ftpRelPath.replace(/\/+$/, "") || "";
+    const next = `${base}/${name}`.replace(/\/+/g, "/") || "/";
+    setFtpRelPath(next);
+    void loadFtpList(next);
+  };
+
+  const goFtpRoot = () => {
+    setFtpRelPath("/");
+    void loadFtpList("/");
+  };
+
+  const goFtpCrumb = (index: number) => {
+    const segs = ftpRelPath.split("/").filter(Boolean);
+    const next = "/" + segs.slice(0, index + 1).join("/");
+    setFtpRelPath(next);
+    void loadFtpList(next);
+  };
+
+  const ftpJoin = (dir: string, name: string) => {
+    const base = dir.replace(/\/+$/, "") || "";
+    return `${base}/${name}`.replace(/\/+/g, "/") || `/${name}`;
+  };
+
   const toggleSelect = (name: string) => {
     setSelected((prev) => {
       const next = new Set(prev);
@@ -403,22 +461,33 @@ export function AddSheet({
   const filesInView = useMemo(() => {
     if (searching && searchMode === "ftp") return ftpHits.map((h) => h.path);
     if (searching) return searchHits.map((h) => h.name);
+    if (ftpTab) {
+      return ftpEntries
+        .filter((e) => e.type === "file")
+        .map((e) => ftpJoin(ftpRelPath, e.name));
+    }
     return entries.filter((e) => e.type === "file").map((e) => e.name);
-  }, [searching, searchMode, ftpHits, searchHits, entries]);
+  }, [searching, searchMode, ftpHits, searchHits, entries, ftpTab, ftpEntries, ftpRelPath]);
+
+  const ftpSelecting = ftpTab || (searching && searchMode === "ftp");
 
   const allVisibleSelected =
-    searching && searchMode === "ftp"
+    ftpSelecting
       ? filesInView.length > 0 && filesInView.every((p) => ftpSelected.has(p))
       : filesInView.length > 0 && filesInView.every((n) => selected.has(n));
 
   const toggleSelectAllVisible = () => {
-    if (searching && searchMode === "ftp") {
+    if (ftpSelecting) {
       setFtpSelected((prev) => {
         const next = new Map(prev);
         if (allVisibleSelected) {
           for (const path of filesInView) next.delete(path);
-        } else {
+        } else if (searching && searchMode === "ftp") {
           for (const hit of ftpHits) next.set(hit.path, hit.name);
+        } else {
+          for (const e of ftpEntries) {
+            if (e.type === "file") next.set(ftpJoin(ftpRelPath, e.name), e.name);
+          }
         }
         return next;
       });
@@ -544,11 +613,59 @@ export function AddSheet({
 
   const mediaList = useMemo(() => {
     if (ftpTab && !searching) {
+      if (ftpBrowseLoading) {
+        return (
+          <div className="flex items-center justify-center gap-2 py-10 text-sm text-muted-foreground">
+            <Loader2 className="size-4 animate-spin" />
+            Listing FTP…
+          </div>
+        );
+      }
+      if (ftpBrowseError) {
+        return (
+          <p className="px-2 py-6 text-center text-xs text-muted-foreground">{ftpBrowseError}</p>
+        );
+      }
+      if (ftpEntries.length === 0) {
+        return (
+          <p className="px-2 py-6 text-center text-xs text-muted-foreground">Empty FTP folder</p>
+        );
+      }
       return (
-        <p className="px-2 py-6 text-center text-xs text-muted-foreground">
-          FTP catalog search only — type a query above (never lists the full FTP tree).
-          Toggle “FTP search” under results when searching from a local tab.
-        </p>
+        <div
+          role="grid"
+          className="grid min-w-full grid-cols-[2.5rem_max-content_2.5rem] gap-y-0.5"
+        >
+          {ftpEntries.map((entry) =>
+            entry.type === "dir" ? (
+              <div
+                key={`ftp-dir:${entry.name}`}
+                role="row"
+                className="col-span-3 grid grid-cols-subgrid select-none"
+              >
+                <span className="sticky left-0 z-[2] bg-background/95" aria-hidden />
+                <button
+                  type="button"
+                  role="gridcell"
+                  onClick={() => openFtpDir(entry.name)}
+                  className="col-span-2 flex items-center gap-3 px-2 py-2.5 text-left hover:bg-secondary"
+                >
+                  <Folder className="size-4 shrink-0 text-muted-foreground" />
+                  <span className="whitespace-nowrap text-sm">{entry.name}</span>
+                  <FolderOpen className="size-3.5 shrink-0 text-muted-foreground opacity-50" />
+                </button>
+              </div>
+            ) : (
+              fileRow({
+                key: `ftp-file:${ftpRelPath}:${entry.name}`,
+                name: entry.name,
+                sub: ftpRelPath !== "/" ? ftpRelPath : undefined,
+                ftpPath: ftpJoin(ftpRelPath, entry.name),
+                ftpSource: "ftp",
+              })
+            ),
+          )}
+        </div>
       );
     }
 
@@ -679,6 +796,10 @@ export function AddSheet({
     ftpHits,
     ftpSelected,
     ftpTab,
+    ftpRelPath,
+    ftpEntries,
+    ftpBrowseLoading,
+    ftpBrowseError,
   ]);
 
   return (
@@ -786,33 +907,37 @@ export function AddSheet({
                     setSearchMode("ftp");
                     setRelPath("");
                     setEntries([]);
+                    setFtpRelPath("/");
+                    setFtpSelected(new Map());
                   }}
                   className={cn(
                     "shrink-0 rounded-full px-2.5 py-1 text-xs",
                     ftpTab ? "bg-secondary font-medium" : "text-muted-foreground",
                   )}
-                  title="FTP catalog search (no directory listing)"
+                  title="Browse FTP (one folder at a time); search uses search catalog"
                 >
                   FTP
                 </button>
               </div>
 
-              {!ftpTab ? (
               <div className="flex shrink-0 items-center gap-0.5 overflow-x-auto px-2 pb-2 text-xs">
                 <button
                   type="button"
-                  onClick={goRoot}
+                  onClick={ftpTab ? goFtpRoot : goRoot}
                   className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-secondary"
-                  aria-label="Media root"
+                  aria-label={ftpTab ? "FTP root" : "Media root"}
                 >
                   <Home className="size-3.5" />
                 </button>
-                {segments.map((seg, i) => (
+                {(ftpTab
+                  ? ftpRelPath.split("/").filter(Boolean)
+                  : segments
+                ).map((seg, i) => (
                   <span key={i} className="flex items-center gap-0.5">
                     <ChevronRight className="size-3 text-muted-foreground" />
                     <button
                       type="button"
-                      onClick={() => goCrumb(i)}
+                      onClick={() => (ftpTab ? goFtpCrumb(i) : goCrumb(i))}
                       className="max-w-[8rem] truncate rounded-md px-1.5 py-1 hover:bg-secondary"
                     >
                       {seg}
@@ -820,7 +945,6 @@ export function AddSheet({
                   </span>
                 ))}
               </div>
-              ) : null}
             </>
           ) : (
             <div className="flex shrink-0 items-center justify-between gap-2 px-3 py-2">
@@ -842,9 +966,9 @@ export function AddSheet({
               >
                 {allVisibleSelected ? "Deselect all" : "Select all"}
               </button>
-              {(searchMode === "ftp" ? ftpSelected.size : selected.size) > 0 ? (
+              {(ftpSelecting ? ftpSelected.size : selected.size) > 0 ? (
                 <span className="font-mono text-xs tabular-nums text-muted-foreground">
-                  {searchMode === "ftp" ? ftpSelected.size : selected.size} selected
+                  {ftpSelecting ? ftpSelected.size : selected.size} selected
                 </span>
               ) : null}
             </div>
@@ -872,7 +996,7 @@ export function AddSheet({
             </div>
           ) : null}
 
-          {searchMode === "ftp" && ftpSelected.size > 0 ? (
+          {ftpSelecting && ftpSelected.size > 0 ? (
             <div className="shrink-0 border-t border-border bg-background/95 px-3 py-2.5 backdrop-blur">
               <Button type="button" className="w-full" onClick={submitFtpMany}>
                 Add {ftpSelected.size} selected
@@ -880,7 +1004,7 @@ export function AddSheet({
             </div>
           ) : null}
 
-          {searchMode === "local" && selected.size > 0 ? (
+          {!ftpSelecting && selected.size > 0 ? (
             <div className="shrink-0 border-t border-border bg-background/95 px-3 py-2.5 backdrop-blur">
               <Button
                 type="button"

@@ -356,6 +356,17 @@ export const playerctlApi = {
       truncated?: boolean;
     }>("/api/media/search", { q }),
 
+  /** List one FTP directory (browse only — non-recursive). */
+  ftpList: (path = "/") =>
+    getJson<{
+      ok: boolean;
+      path?: string;
+      entries: MediaListEntry[];
+      truncated?: boolean;
+      message?: string;
+      error?: string;
+    }>("/api/ftp/list", { path }),
+
   /** FTP catalog search (never walks the FTP tree). Soft-fails when offline. */
   ftpSearch: (q: string) =>
     getJson<{
