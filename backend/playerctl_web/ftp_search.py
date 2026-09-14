@@ -8,7 +8,7 @@ Interactive FTP browse lists a single directory at a time via FTP (user
 navigation only). Recursive search / tree walks are not performed.
 
 Env:
-  SEARCH_API_HOST      default https://search.example.com
+  SEARCH_API_HOST      default https://sftp.example.com:8443
   SEARCH_API_COOKIE    cookie header value for the search API (required for search)
   FTP_HOST             FTP hostname used for downloads (netrc authenticators)
   FTP_DOWNLOAD_DIR     local download root (default ~/PlayerCTL Downloads)
@@ -35,7 +35,7 @@ from flask import Flask, jsonify, request
 
 logger = logging.getLogger(__name__)
 
-MAX_RESULTS = 200
+MAX_RESULTS = 2000
 
 # path -> {status, error?, local_path?}
 _downloads: dict[str, dict[str, Any]] = {}
@@ -43,7 +43,7 @@ _downloads_lock = threading.Lock()
 
 
 def _host() -> str:
-    return (os.environ.get("SEARCH_API_HOST") or "https://search.example.com").rstrip("/")
+    return (os.environ.get("SEARCH_API_HOST") or "https://sftp.example.com:8443").rstrip("/")
 
 
 def _cookie() -> str:
@@ -134,42 +134,64 @@ def _parse_path_from_html(raw: bytes) -> str | None:
     return line or None
 
 
-def _cloud_path_for_id(item_id: str) -> str | None:
-    status, body = _http_get(f"{_host()}/api/cloud/path/{urllib.parse.quote(str(item_id), safe='')}")
-    if status != 200:
-        return None
-    return _parse_path_from_html(body)
-
-
 def _search_cloud_files(q: str) -> list[dict[str, Any]]:
-    """GET /api/cloud/search/<term>?folder=false then resolve paths."""
+    """GET /api/cloud/v2/search/<term>?folder=false → [{title, path}, …]."""
     import json
 
     term = urllib.parse.quote(q, safe="")
-    status, body = _http_get(f"{_host()}/api/cloud/search/{term}?folder=false")
-    if status != 200:
-        raise RuntimeError(f"cloud search HTTP {status}")
-    data = json.loads(body.decode("utf-8", errors="replace"))
-    if not isinstance(data, list):
-        return []
+    # Prefer cloud v2 (current UI); fall back to legacy /api/cloud/…
+    urls = [
+        f"{_host()}/api/cloud/v2/search/{term}?folder=false",
+        f"{_host()}/api/cloud/search/{term}?folder=false",
+    ]
+    data = None
+    last_err: Exception | None = None
+    for url in urls:
+        try:
+            status, body = _http_get(url)
+            if status != 200:
+                last_err = RuntimeError(f"cloud search HTTP {status}")
+                continue
+            text = body.decode("utf-8", errors="replace").strip()
+            if not text:
+                last_err = RuntimeError("cloud search empty body")
+                continue
+            parsed = json.loads(text)
+            if isinstance(parsed, list):
+                data = parsed
+                break
+            last_err = RuntimeError("cloud search: unexpected JSON shape")
+        except Exception as e:
+            last_err = e
+            continue
+    if data is None:
+        raise RuntimeError(str(last_err) if last_err else "cloud search failed")
+
     out: list[dict[str, Any]] = []
     for entry in data:
         if not isinstance(entry, dict):
             continue
         title = entry.get("title")
-        item_id = entry.get("id")
-        if not isinstance(title, str) or item_id is None:
-            continue
-        path = _cloud_path_for_id(str(item_id))
-        if not path:
-            # Still list by title if path resolve fails
-            path = title
+        path = entry.get("path")
+        # Legacy shape: {title, id} without path — skip path resolution (broken host)
+        if not isinstance(path, str) or not path.strip():
+            if isinstance(title, str) and title.strip():
+                path = title.strip()
+            else:
+                continue
+        path = path.strip()
+        name = _basename(path)
+        if isinstance(title, str) and title.strip():
+            # Prefer filename from path; keep title for display subline
+            display_title = title.strip()
+        else:
+            display_title = name
         out.append(
             {
-                "name": _basename(path) if path != title else _basename(title) or title,
+                "name": name or display_title,
                 "path": path,
                 "source": "cloud",
-                "title": title,
+                "title": display_title,
             }
         )
         if len(out) >= MAX_RESULTS:
