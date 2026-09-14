@@ -84,6 +84,17 @@ export function AddSheet({
 
   const searching = searchQ.trim().length >= 2;
 
+  /**
+   * QtWebEngine (qutebrowser) paints sticky+blur unreliably on long lists.
+   * Mobile and Chromium/Firefox get sticky checkbox/menu; Qt still gets full
+   * horizontal list scroll, just without position:sticky.
+   */
+  const isQtWebEngine = useMemo(() => {
+    if (typeof navigator === "undefined") return false;
+    return /QtWebEngine|qutebrowser|\bQt\/\d/i.test(navigator.userAgent);
+  }, []);
+  const stickyChrome = !isQtWebEngine;
+
   const clearCopyTimer = useCallback(() => {
     if (copyTimerRef.current != null) {
       window.clearTimeout(copyTimerRef.current);
@@ -507,9 +518,8 @@ export function AddSheet({
   const rootLabel = (r: string) => r.split(/[/\\]/).filter(Boolean).pop() || r;
 
   /**
-   * One grid row: [checkbox | name | menu]. Parent list is a 3-col grid so every
-   * row shares column widths — the whole list scrolls horizontally together.
-   * Checkbox/menu use sticky left/right inside that shared scrollport.
+   * Full filenames always horizontal-scroll with the list (min-w-max rows).
+   * Sticky checkbox/menu only when not QtWebEngine — avoids qutebrowser flicker.
    */
   const fileRow = (opts: {
     key: string;
@@ -537,20 +547,19 @@ export function AddSheet({
       }
     };
     return (
-      <div
+      <li
         key={opts.key}
-        role="row"
         className={cn(
-          "col-span-3 grid grid-cols-subgrid select-none",
+          "flex min-w-max items-stretch select-none",
           isSel && "bg-playing/10",
         )}
       >
         <button
           type="button"
-          role="gridcell"
           onClick={toggle}
           className={cn(
-            "sticky left-0 z-[2] inline-flex w-10 items-center justify-center border-r border-border/40 bg-background/95 backdrop-blur-sm",
+            "inline-flex w-10 shrink-0 items-center justify-center border-r border-border/40 bg-background",
+            stickyChrome && "sticky left-0 z-[2]",
             isSel && "bg-playing/15",
           )}
           aria-label={isSel ? `Deselect ${opts.name}` : `Select ${opts.name}`}
@@ -570,17 +579,16 @@ export function AddSheet({
 
         <button
           type="button"
-          role="gridcell"
           onClick={toggle}
           onPointerDown={(e) => onRowPointerDown(e, opts.name)}
           onPointerMove={onRowPointerMove}
           onPointerUp={clearCopyTimer}
           onPointerCancel={clearCopyTimer}
           onPointerLeave={clearCopyTimer}
-          className="flex items-center gap-2 px-2 py-2.5 text-left hover:bg-secondary/60"
+          className="flex shrink-0 items-center gap-2 px-2 py-2.5 text-left hover:bg-secondary/60"
         >
           <Film className="size-4 shrink-0 text-muted-foreground" />
-          <span>
+          <span className="shrink-0">
             <span className="block whitespace-nowrap font-mono text-sm">{opts.name}</span>
             {opts.sub ? (
               <span className="block whitespace-nowrap text-[10px] text-muted-foreground">
@@ -591,9 +599,9 @@ export function AddSheet({
         </button>
 
         <div
-          role="gridcell"
           className={cn(
-            "sticky right-0 z-[2] flex items-center justify-center border-l border-border/40 bg-background/95 backdrop-blur-sm",
+            "flex shrink-0 items-center border-l border-border/40 bg-background",
+            stickyChrome && "sticky right-0 z-[2]",
             isSel && "bg-playing/15",
           )}
           onClick={(e) => e.stopPropagation()}
@@ -607,7 +615,7 @@ export function AddSheet({
             triggerClassName="inline-flex size-10 items-center justify-center text-muted-foreground hover:bg-secondary hover:text-foreground"
           />
         </div>
-      </div>
+      </li>
     );
   };
 
@@ -632,29 +640,20 @@ export function AddSheet({
         );
       }
       return (
-        <div
-          role="grid"
-          className="grid min-w-full grid-cols-[2.5rem_max-content_2.5rem] gap-y-0.5"
-        >
+        <ul className="flex min-w-max flex-col gap-0.5">
           {ftpEntries.map((entry) =>
             entry.type === "dir" ? (
-              <div
-                key={`ftp-dir:${entry.name}`}
-                role="row"
-                className="col-span-3 grid grid-cols-subgrid select-none"
-              >
-                <span className="sticky left-0 z-[2] bg-background/95" aria-hidden />
+              <li key={`ftp-dir:${entry.name}`} className="flex min-w-max select-none">
                 <button
                   type="button"
-                  role="gridcell"
                   onClick={() => openFtpDir(entry.name)}
-                  className="col-span-2 flex items-center gap-3 px-2 py-2.5 text-left hover:bg-secondary"
+                  className="flex shrink-0 items-center gap-3 px-2 py-2.5 text-left hover:bg-secondary"
                 >
                   <Folder className="size-4 shrink-0 text-muted-foreground" />
                   <span className="whitespace-nowrap text-sm">{entry.name}</span>
                   <FolderOpen className="size-3.5 shrink-0 text-muted-foreground opacity-50" />
                 </button>
-              </div>
+              </li>
             ) : (
               fileRow({
                 key: `ftp-file:${ftpRelPath}:${entry.name}`,
@@ -665,7 +664,7 @@ export function AddSheet({
               })
             ),
           )}
-        </div>
+        </ul>
       );
     }
 
@@ -699,10 +698,7 @@ export function AddSheet({
         );
       }
       return (
-        <div
-          role="grid"
-          className="grid min-w-full grid-cols-[2.5rem_max-content_2.5rem] gap-y-0.5"
-        >
+        <ul className="flex min-w-max flex-col gap-0.5">
           {searchMode === "ftp"
             ? ftpHits.map((hit) =>
                 fileRow({
@@ -725,11 +721,11 @@ export function AddSheet({
                 }),
               )}
           {searchTruncated ? (
-            <p className="col-span-3 px-2 py-2 text-center text-[10px] text-muted-foreground">
+            <li className="px-2 py-2 text-center text-[10px] text-muted-foreground">
               Results truncated — refine your search
-            </p>
+            </li>
           ) : null}
-        </div>
+        </ul>
       );
     }
 
@@ -749,34 +745,25 @@ export function AddSheet({
     }
 
     return (
-      <div
-        role="grid"
-        className="grid min-w-full grid-cols-[2.5rem_max-content_2.5rem] gap-y-0.5"
-      >
+      <ul className="flex min-w-max flex-col gap-0.5">
         {entries.map((entry) =>
           entry.type === "dir" ? (
-            <div
-              key={entry.name}
-              role="row"
-              className="col-span-3 grid grid-cols-subgrid select-none"
-            >
-              <span className="sticky left-0 z-[2] bg-background/95" aria-hidden />
+            <li key={entry.name} className="flex min-w-max select-none">
               <button
                 type="button"
-                role="gridcell"
                 onClick={() => openDir(entry.name)}
-                className="col-span-2 flex items-center gap-3 px-2 py-2.5 text-left hover:bg-secondary"
+                className="flex shrink-0 items-center gap-3 px-2 py-2.5 text-left hover:bg-secondary"
               >
                 <Folder className="size-4 shrink-0 text-muted-foreground" />
                 <span className="whitespace-nowrap text-sm">{entry.name}</span>
                 <FolderOpen className="size-3.5 shrink-0 text-muted-foreground opacity-50" />
               </button>
-            </div>
+            </li>
           ) : (
             fileRow({ key: entry.name, name: entry.name })
           ),
         )}
-      </div>
+      </ul>
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
@@ -800,6 +787,7 @@ export function AddSheet({
     ftpEntries,
     ftpBrowseLoading,
     ftpBrowseError,
+    stickyChrome,
   ]);
 
   return (
