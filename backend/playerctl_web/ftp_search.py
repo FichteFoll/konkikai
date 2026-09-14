@@ -338,11 +338,18 @@ def _sftp_connect():
             f"(tried host, host:port, sftp://host:port)"
         )
     login, password = auth
-    timeout = float(os.environ.get("FTP_TIMEOUT") or "90")
+    timeout = float(os.environ.get("FTP_TIMEOUT") or "300")
 
     transport = paramiko.Transport((host, port))
     transport.banner_timeout = timeout
     transport.auth_timeout = timeout
+    # Large transfers + SFTP server: avoid mid-transfer rekey / tiny windows
+    try:
+        transport.default_window_size = paramiko.common.MAX_WINDOW_SIZE
+        transport.packetizer.REKEY_BYTES = pow(2, 40)
+        transport.packetizer.REKEY_PACKETS = pow(2, 40)
+    except Exception:
+        pass
     transport.connect(username=login, password=password)
     sftp = paramiko.SFTPClient.from_transport(transport)
     if sftp is None:
@@ -425,34 +432,92 @@ def list_ftp_dir(path: str = "/") -> dict:
 
 
 def _ftp_download(remote_path: str, local_path: Path) -> None:
-    """Download a single file over SFTP into local_path."""
-    local_path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = local_path.with_suffix(local_path.suffix + ".part")
-    try:
-        if tmp.exists():
-            tmp.unlink()
-    except OSError:
-        pass
+    """Download over SFTP with curl, writing directly to the final filename.
 
-    norm = _normalize_ftp_path(remote_path)
+    Syncplay (and mpv) can read the file as it grows — no .part staging.
+    curl is used instead of paramiko get: the SFTP server with paramiko aborts ~1–2MB
+    with [Errno 9] Bad file descriptor.
+    """
+    import subprocess
+    import tempfile
+    from urllib.parse import quote
+
+    local_path.parent.mkdir(parents=True, exist_ok=True)
+
+    cleaned = " ".join((remote_path or "").split())
+    norm = _normalize_ftp_path(cleaned)
     remote = norm.lstrip("/")
     if not remote:
         raise RuntimeError("empty remote path")
 
-    sftp = _sftp_connect()
+    host = _ftp_hostname()
+    port = _ftp_port()
+    auth = _netrc_auth(host)
+    if not auth:
+        raise RuntimeError(f"No ~/.netrc credentials for {host}")
+    login, password = auth
+
+    # Percent-encode each path segment (keep slashes)
+    url_path = "/".join(quote(seg, safe="") for seg in remote.split("/"))
+    url = f"sftp://{host}:{port}/{url_path}"
+
+    timeout = float(os.environ.get("FTP_TIMEOUT") or "0")  # 0 = unlimited in curl
+
+    netrc_path = None
     try:
-        try:
-            sftp.get(remote, str(tmp))
-        except FileNotFoundError:
-            sftp.get(norm, str(tmp))
-        tmp.replace(local_path)
+        # curl --netrc-file avoids putting the password on the process argv
+        fd, netrc_path = tempfile.mkstemp(prefix="playerctl_sftp_", text=True)
+        with os.fdopen(fd, "w") as fh:
+            fh.write(f"machine {host} login {login} password {password}\n")
+        os.chmod(netrc_path, 0o600)
+
+        cmd = [
+            "curl",
+            "-sS",
+            "-k",  # SFTP server host key is not in known_hosts
+            "--netrc-file",
+            netrc_path,
+            "--connect-timeout",
+            "30",
+            "--max-time",
+            str(int(timeout) if timeout > 0 else 0),
+            # Write as data arrives so players can read a growing file
+            "-o",
+            str(local_path),
+            url,
+        ]
+        logger.info("SFTP curl download start → %s", local_path.name)
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if proc.returncode != 0:
+            err = (proc.stderr or proc.stdout or "").strip() or f"curl exit {proc.returncode}"
+            # Remove empty/partial broken file on hard failure
+            try:
+                if local_path.is_file() and local_path.stat().st_size == 0:
+                    local_path.unlink()
+            except OSError:
+                pass
+            raise RuntimeError(err)
+        size = local_path.stat().st_size if local_path.is_file() else 0
+        if size <= 0:
+            raise RuntimeError("download produced empty file")
+        logger.info(
+            "SFTP download ok remote=%s → %s (%d bytes)",
+            remote,
+            local_path,
+            size,
+        )
     finally:
-        _sftp_close(sftp)
-        try:
-            if tmp.exists():
-                tmp.unlink()
-        except OSError:
-            pass
+        if netrc_path:
+            try:
+                os.unlink(netrc_path)
+            except OSError:
+                pass
+
 
 
 def start_download(remote_path: str) -> dict[str, Any]:
