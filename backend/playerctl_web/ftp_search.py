@@ -1,19 +1,21 @@
 """
-FTP search + background download for PlayerCTL-Web.
+catalog search + SFTP browse/download for PlayerCTL-Web.
 
-Search never walks the FTP tree — catalog queries go through the catalog HTTP API
-(server + cloud), matching the search helper script.
+Search never walks the remote tree — catalog queries use the catalog HTTP API
+(server + cloud v2), matching the search helper script.
 
-Interactive FTP browse lists a single directory at a time via FTP (user
-navigation only). Recursive search / tree walks are not performed.
+Interactive browse lists one SFTP directory at a time (user navigation only).
 
 Env:
   SEARCH_API_HOST      default https://sftp.example.com:8443
   SEARCH_API_COOKIE    cookie header value for the search API (required for search)
-  FTP_HOST             FTP hostname used for downloads (netrc authenticators)
+  FTP_HOST / SFTP_HOST SFTP hostname (default sftp.example.com)
+  FTP_PORT / SFTP_PORT SFTP port (default 22)
+  FTP_TIMEOUT          socket timeout seconds (default 90)
   FTP_DOWNLOAD_DIR     local download root (default ~/PlayerCTL Downloads)
 
-FTP credentials come from ~/.netrc for FTP_HOST (machine … login … password …).
+Credentials from ~/.netrc. Machine may be the bare host, host:port, or
+sftp://host:port (as used by lftp).
 """
 
 from __future__ import annotations
@@ -51,7 +53,11 @@ def _cookie() -> str:
 
 
 def _ftp_host() -> str:
-    return (os.environ.get("FTP_HOST") or "").strip()
+    return (
+        os.environ.get("SFTP_HOST")
+        or os.environ.get("FTP_HOST")
+        or "sftp.example.com"
+    ).strip()
 
 
 def _download_dir() -> Path:
@@ -67,7 +73,7 @@ def _ssl_ctx() -> ssl.SSLContext:
     return ctx
 
 
-def _http_get(url: str, timeout: float = 20.0) -> tuple[int, bytes]:
+def _http_get(url: str, timeout: float = 45.0) -> tuple[int, bytes]:
     headers = {
         "User-Agent": "PlayerCTL-Web/1.0 (ftp_search)",
         "Accept": "application/json, text/html, */*",
@@ -260,55 +266,111 @@ def unified_search(q: str) -> dict[str, Any]:
     }
 
 
+
+def _ftp_port() -> int:
+    for key in ("SFTP_PORT", "FTP_PORT"):
+        raw = (os.environ.get(key) or "").strip()
+        if raw.isdigit():
+            return int(raw)
+    host = _ftp_host()
+    if ":" in host and not host.startswith("["):
+        _h, _, p = host.rpartition(":")
+        if p.isdigit():
+            return int(p)
+    return 22
+
+
+def _ftp_hostname() -> str:
+    host = _ftp_host()
+    if ":" in host and not host.startswith("["):
+        h, _, p = host.rpartition(":")
+        if p.isdigit():
+            return h
+    return host
+
+
 def _netrc_auth(host: str) -> tuple[str, str] | None:
     try:
         nrc = netrc.netrc()
     except (FileNotFoundError, netrc.NetrcParseError) as e:
         logger.warning("netrc unavailable: %s", e)
         return None
-    # Try exact host, then without port
-    for candidate in (host, host.split(":")[0]):
+    port = _ftp_port()
+    bare = host.split(":")[0]
+    candidates = [
+        host,
+        bare,
+        f"{bare}:{port}",
+        f"sftp://{bare}",
+        f"sftp://{bare}:{port}",
+        f"sftp://{host}",
+    ]
+    try:
+        for machine in list((nrc.hosts or {}).keys()):
+            if bare in machine and machine not in candidates:
+                candidates.append(machine)
+    except Exception:
+        pass
+    for candidate in candidates:
         auth = nrc.authenticators(candidate)
         if auth:
             login, _account, password = auth
-            if login and password:
+            if login and password is not None:
                 return login, password
     return None
 
 
+def _sftp_connect():
+    """Open SFTP client (paramiko) using host/port + ~/.netrc."""
+    try:
+        import paramiko
+    except ImportError as e:
+        raise RuntimeError(
+            "paramiko is required for SFTP browse/download (pip install paramiko)"
+        ) from e
 
-def _ftp_connect():
-    """Open an authenticated FTP connection using FTP_HOST + ~/.netrc."""
-    import ftplib
-
-    host = _ftp_host()
-    if not host:
-        raise RuntimeError("FTP_HOST is not set")
+    host = _ftp_hostname()
+    port = _ftp_port()
     auth = _netrc_auth(host)
     if not auth:
-        raise RuntimeError(f"No ~/.netrc credentials for {host}")
+        raise RuntimeError(
+            f"No ~/.netrc credentials for {host} "
+            f"(tried host, host:port, sftp://host:port)"
+        )
     login, password = auth
+    timeout = float(os.environ.get("FTP_TIMEOUT") or "90")
 
-    hostname = host
-    port = 21
-    if ":" in host and not host.startswith("["):
-        h, _, p = host.rpartition(":")
-        if p.isdigit():
-            hostname, port = h, int(p)
+    transport = paramiko.Transport((host, port))
+    transport.banner_timeout = timeout
+    transport.auth_timeout = timeout
+    transport.connect(username=login, password=password)
+    sftp = paramiko.SFTPClient.from_transport(transport)
+    if sftp is None:
+        transport.close()
+        raise RuntimeError("SFTP negotiation failed")
+    sftp._playerctl_transport = transport  # type: ignore[attr-defined]
+    return sftp
 
-    ftp = ftplib.FTP()
-    ftp.connect(hostname, port, timeout=60)
-    ftp.login(login, password)
-    ftp.set_pasv(True)
-    return ftp
+
+def _sftp_close(sftp) -> None:
+    try:
+        sftp.close()
+    except Exception:
+        pass
+    transport = getattr(sftp, "_playerctl_transport", None)
+    if transport is not None:
+        try:
+            transport.close()
+        except Exception:
+            pass
 
 
 def _normalize_ftp_path(path: str) -> str:
-    """Reject .. and normalize to absolute-style FTP path."""
+    """Normalize to absolute-style path without '..' segments."""
     raw = (path or "").replace("\\", "/").strip()
     if raw in ("", "."):
         return "/"
-    parts = []
+    parts: list[str] = []
     for part in raw.split("/"):
         if not part or part == ".":
             continue
@@ -321,45 +383,24 @@ def _normalize_ftp_path(path: str) -> str:
 
 
 def list_ftp_dir(path: str = "/") -> dict:
-    """List one FTP directory (non-recursive)."""
-    target = _normalize_ftp_path(path)
-    ftp = _ftp_connect()
-    try:
-        entries = []
-        try:
-            for name, facts in ftp.mlsd(target if target != "/" else "/"):
-                if name in (".", "..") or name.startswith("."):
-                    continue
-                typ = (facts.get("type") or "").lower()
-                if typ in ("dir", "cdir", "pdir"):
-                    entries.append({"name": name, "type": "dir"})
-                else:
-                    entries.append({"name": name, "type": "file"})
-        except Exception:
-            lines = []
-            try:
-                ftp.dir(target if target != "/" else "/", lines.append)
-            except Exception:
-                ftp.cwd(target if target != "/" else "/")
-                ftp.dir(lines.append)
-            for line in lines:
-                parts = line.split(maxsplit=8)
-                if len(parts) < 9:
-                    name = parts[-1] if parts else line.strip()
-                    if not name or name in (".", "..") or name.startswith("."):
-                        continue
-                    entries.append({"name": name, "type": "file"})
-                    continue
-                flag, name = parts[0], parts[8]
-                if name in (".", "..") or name.startswith("."):
-                    continue
-                entries.append(
-                    {
-                        "name": name,
-                        "type": "dir" if flag.startswith("d") else "file",
-                    }
-                )
+    """List one SFTP directory (non-recursive)."""
+    import stat as stat_mod
 
+    target = _normalize_ftp_path(path)
+    sftp = _sftp_connect()
+    try:
+        remote = "." if target == "/" else target.lstrip("/")
+        try:
+            attrs = sftp.listdir_attr(remote if remote else ".")
+        except FileNotFoundError:
+            attrs = sftp.listdir_attr(target)
+        entries: list[dict[str, str]] = []
+        for a in attrs:
+            name = a.filename
+            if not name or name in (".", "..") or name.startswith("."):
+                continue
+            is_dir = bool(a.st_mode and stat_mod.S_ISDIR(a.st_mode))
+            entries.append({"name": name, "type": "dir" if is_dir else "file"})
         dirs = sorted(
             (e for e in entries if e["type"] == "dir"),
             key=lambda e: e["name"].casefold(),
@@ -368,10 +409,11 @@ def list_ftp_dir(path: str = "/") -> dict:
             (e for e in entries if e["type"] == "file"),
             key=lambda e: e["name"].casefold(),
         )
-        MAX_LIST = 1000
+        MAX_LIST = 2000
         combined = dirs + files
         truncated = len(combined) > MAX_LIST
         combined = combined[:MAX_LIST]
+        logger.info("SFTP list ok path=%s entries=%d", target, len(combined))
         return {
             "ok": True,
             "path": target,
@@ -379,32 +421,38 @@ def list_ftp_dir(path: str = "/") -> dict:
             "truncated": truncated,
         }
     finally:
-        try:
-            ftp.quit()
-        except Exception:
-            try:
-                ftp.close()
-            except Exception:
-                pass
+        _sftp_close(sftp)
 
 
 def _ftp_download(remote_path: str, local_path: Path) -> None:
+    """Download a single file over SFTP into local_path."""
     local_path.parent.mkdir(parents=True, exist_ok=True)
     tmp = local_path.with_suffix(local_path.suffix + ".part")
-    ftp = _ftp_connect()
     try:
-        rp = remote_path
-        with open(tmp, "wb") as f:
-            ftp.retrbinary(f"RETR {rp}", f.write)
+        if tmp.exists():
+            tmp.unlink()
+    except OSError:
+        pass
+
+    norm = _normalize_ftp_path(remote_path)
+    remote = norm.lstrip("/")
+    if not remote:
+        raise RuntimeError("empty remote path")
+
+    sftp = _sftp_connect()
+    try:
+        try:
+            sftp.get(remote, str(tmp))
+        except FileNotFoundError:
+            sftp.get(norm, str(tmp))
         tmp.replace(local_path)
     finally:
+        _sftp_close(sftp)
         try:
-            ftp.quit()
-        except Exception:
-            try:
-                ftp.close()
-            except Exception:
-                pass
+            if tmp.exists():
+                tmp.unlink()
+        except OSError:
+            pass
 
 
 def start_download(remote_path: str) -> dict[str, Any]:
@@ -522,7 +570,9 @@ def register_ftp_search(app: Flask) -> None:
             {
                 "search_configured": bool(_cookie()),
                 "host": _host(),
-                "ftp_host": _ftp_host() or None,
+                "ftp_host": _ftp_hostname() if _ftp_host() else None,
+                "ftp_port": _ftp_port(),
+                "protocol": "sftp",
                 "download_dir": str(_download_dir()),
             }
         )
