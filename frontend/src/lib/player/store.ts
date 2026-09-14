@@ -321,6 +321,13 @@ let aniparseBatch: Promise<void> | null = null;
 let localTrustUntil = 0;
 let pendingRefreshSelected = false;
 const LOCAL_TRUST_MS = 1000;
+/**
+ * Bumped on each status request and when a tab becomes visible again so a
+ * late response from a frozen mobile tab cannot rewind the seek bar.
+ */
+let statusPollSeq = 0;
+/** Reject server samples this many seconds behind the local playing clock. */
+const STALE_BACKWARD_S = 4;
 /** Monotonic id so stale chapter-seek responses cannot rewind the UI. */
 let chapterSeekSeq = 0;
 
@@ -1648,8 +1655,13 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     }
     pollInFlight = true;
     const id = get().selectedPlayer;
+    const seq = ++statusPollSeq;
     try {
       const snap = await playerctlApi.status(id);
+      // Tab was backgrounded / a newer poll started — drop this sample.
+      if (seq !== statusPollSeq) {
+        return;
+      }
       const status = normalizeStatus(snap.result);
       if (looksLikeOurMediaSession(snap)) {
         pollInFlight = false;
@@ -1699,6 +1711,17 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
                   Math.max(0, predicted - (prev.basePosition || 0)) * 1000)
               : null;
         } else if (playbackSteady && statusOut === "Playing" && prev.startedAt != null) {
+          position = predicted;
+          basePosition = prev.basePosition;
+          startedAt = prev.startedAt;
+        } else if (
+          // Mobile Firefox often delivers a status sample that started before the
+          // tab was frozen; applying it rewinds the bar by minutes. Keep the local
+          // playing clock when the server is clearly behind.
+          statusOut === "Playing" &&
+          prev.startedAt != null &&
+          serverPosition + STALE_BACKWARD_S < predicted
+        ) {
           position = predicted;
           basePosition = prev.basePosition;
           startedAt = prev.startedAt;
@@ -1819,6 +1842,11 @@ export function startPlayerBackendSync() {
 
   const onVisibility = () => {
     if (document.visibilityState === "visible") {
+      // Invalidate any status response that was in flight while frozen.
+      statusPollSeq += 1;
+      // Hold the local playing clock briefly so the first post-resume poll
+      // cannot snap the bar backward (common on mobile Firefox).
+      grantLocalTrust(2500);
       const s = usePlayerStore.getState();
       void s.refreshSelected();
       void s.refreshPlaylist();
@@ -1826,6 +1854,10 @@ export function startPlayerBackendSync() {
       armTimers();
     } else {
       clearTimers();
+      // Drop in-flight status so a delayed reply cannot apply after resume.
+      statusPollSeq += 1;
+      pollInFlight = false;
+      pendingRefreshSelected = false;
     }
   };
   document.addEventListener("visibilitychange", onVisibility);
