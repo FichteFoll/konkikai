@@ -356,6 +356,29 @@ export const playerctlApi = {
       truncated?: boolean;
     }>("/api/media/search", { q }),
 
+  /** FTP catalog search (never walks the FTP tree). Soft-fails when offline. */
+  ftpSearch: (q: string) =>
+    getJson<{
+      ok: boolean;
+      results: FtpSearchHit[];
+      count?: number;
+      truncated?: boolean;
+      message?: string;
+      error?: string;
+      warnings?: string[];
+    }>("/api/ftp/search", { q }),
+
+  /** Queue a background FTP download into FTP_DOWNLOAD_DIR (netrc auth). */
+  ftpDownload: (path: string) =>
+    postJson<{
+      ok: boolean;
+      status?: string;
+      name?: string;
+      local_path?: string;
+      message?: string;
+      error?: string;
+    }>("/api/ftp/download", { path }),
+
   /** Server-side yt-dlp -J title lookup (avoids browser CORS on oEmbed). */
   resolveTitle: (url: string) =>
     getJson<{ title: string | null; url: string }>("/api/resolve_title", { url }),

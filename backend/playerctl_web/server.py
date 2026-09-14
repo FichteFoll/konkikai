@@ -13,6 +13,7 @@ from playerctl_web import (
     anilist_resolve,
     imdb_resolve,
     mpv_ipc,
+    ftp_search,
 )
 from flask_caching import Cache
 from playerctl_web import logutil
@@ -29,6 +30,7 @@ parse_media.register_parse_media(app)
 anilist_resolve.register_anilist_resolve(app)
 imdb_resolve.register_imdb_resolve(app)
 mpv_ipc.register_mpv_ipc(app)
+ftp_search.register_ftp_search(app)
 
 @app.before_request
 def _track_client_session():

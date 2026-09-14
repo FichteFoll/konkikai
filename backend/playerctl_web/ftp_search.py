@@ -1,0 +1,397 @@
+"""
+FTP search + background download for PlayerCTL-Web.
+
+IMPORTANT: never walk the FTP tree. Search only via the catalog HTTP API
+(server catalog + cloud index), matching the search helper script.
+
+Env:
+  SEARCH_API_HOST      default https://search.example.com
+  SEARCH_API_COOKIE    cookie header value for the search API (required for search)
+  FTP_HOST             FTP hostname used for downloads (netrc authenticators)
+  FTP_DOWNLOAD_DIR     local download root (default ~/PlayerCTL Downloads)
+
+FTP credentials come from ~/.netrc for FTP_HOST (machine … login … password …).
+"""
+
+from __future__ import annotations
+
+import html as html_lib
+import logging
+import netrc
+import os
+import re
+import ssl
+import threading
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+from typing import Any
+
+from flask import Flask, jsonify, request
+
+logger = logging.getLogger(__name__)
+
+MAX_RESULTS = 200
+
+# path -> {status, error?, local_path?}
+_downloads: dict[str, dict[str, Any]] = {}
+_downloads_lock = threading.Lock()
+
+
+def _host() -> str:
+    return (os.environ.get("SEARCH_API_HOST") or "https://search.example.com").rstrip("/")
+
+
+def _cookie() -> str:
+    return (os.environ.get("SEARCH_API_COOKIE") or "").strip()
+
+
+def _ftp_host() -> str:
+    return (os.environ.get("FTP_HOST") or "").strip()
+
+
+def _download_dir() -> Path:
+    raw = (os.environ.get("FTP_DOWNLOAD_DIR") or "~/PlayerCTL Downloads").strip()
+    return Path(raw).expanduser().resolve()
+
+
+def _ssl_ctx() -> ssl.SSLContext:
+    # Search host uses a self-signed / mismatched cert (same as the search helper script with --insecure).
+    ctx = ssl.create_default_context()
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+    return ctx
+
+
+def _http_get(url: str, timeout: float = 20.0) -> tuple[int, bytes]:
+    headers = {
+        "User-Agent": "PlayerCTL-Web/1.0 (ftp_search)",
+        "Accept": "application/json, text/html, */*",
+    }
+    cookie = _cookie()
+    if cookie:
+        headers["Cookie"] = cookie
+    req = urllib.request.Request(url, headers=headers, method="GET")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout, context=_ssl_ctx()) as resp:
+            return int(resp.status), resp.read()
+    except urllib.error.HTTPError as e:
+        body = e.read() if hasattr(e, "read") else b""
+        return int(e.code), body
+
+
+def _basename(path: str) -> str:
+    p = path.replace("\\", "/").rstrip("/")
+    return p.split("/")[-1] if p else path
+
+
+def _search_server_files(q: str) -> list[dict[str, Any]]:
+    """GET /api/server/files → filter .files[] by substring (no FTP walk)."""
+    status, body = _http_get(f"{_host()}/api/server/files")
+    if status != 200:
+        raise RuntimeError(f"server catalog HTTP {status}")
+    import json
+
+    data = json.loads(body.decode("utf-8", errors="replace"))
+    files = data.get("files") if isinstance(data, dict) else None
+    if not isinstance(files, list):
+        # Some deployments may return a flat list — soft empty
+        return []
+    needle = q.casefold()
+    out: list[dict[str, Any]] = []
+    for item in files:
+        if not isinstance(item, str):
+            continue
+        if needle not in item.casefold() and needle not in _basename(item).casefold():
+            continue
+        out.append(
+            {
+                "name": _basename(item),
+                "path": item,
+                "source": "server",
+            }
+        )
+        if len(out) >= MAX_RESULTS:
+            break
+    return out
+
+
+def _parse_path_from_html(raw: bytes) -> str | None:
+    text = raw.decode("utf-8", errors="replace")
+    # hq 'input' attr value — first input value
+    m = re.search(r'<input[^>]*\svalue=["\']([^"\']+)["\']', text, re.I)
+    if m:
+        return html_lib.unescape(m.group(1)).strip() or None
+    m = re.search(r"value=([^\s>]+)", text, re.I)
+    if m:
+        return html_lib.unescape(m.group(1).strip("\"'")) or None
+    # plain text body
+    line = text.strip().splitlines()[0].strip() if text.strip() else ""
+    return line or None
+
+
+def _cloud_path_for_id(item_id: str) -> str | None:
+    status, body = _http_get(f"{_host()}/api/cloud/path/{urllib.parse.quote(str(item_id), safe='')}")
+    if status != 200:
+        return None
+    return _parse_path_from_html(body)
+
+
+def _search_cloud_files(q: str) -> list[dict[str, Any]]:
+    """GET /api/cloud/search/<term>?folder=false then resolve paths."""
+    import json
+
+    term = urllib.parse.quote(q, safe="")
+    status, body = _http_get(f"{_host()}/api/cloud/search/{term}?folder=false")
+    if status != 200:
+        raise RuntimeError(f"cloud search HTTP {status}")
+    data = json.loads(body.decode("utf-8", errors="replace"))
+    if not isinstance(data, list):
+        return []
+    out: list[dict[str, Any]] = []
+    for entry in data:
+        if not isinstance(entry, dict):
+            continue
+        title = entry.get("title")
+        item_id = entry.get("id")
+        if not isinstance(title, str) or item_id is None:
+            continue
+        path = _cloud_path_for_id(str(item_id))
+        if not path:
+            # Still list by title if path resolve fails
+            path = title
+        out.append(
+            {
+                "name": _basename(path) if path != title else _basename(title) or title,
+                "path": path,
+                "source": "cloud",
+                "title": title,
+            }
+        )
+        if len(out) >= MAX_RESULTS:
+            break
+    return out
+
+
+def unified_search(q: str) -> dict[str, Any]:
+    q = " ".join((q or "").split())
+    if len(q) < 2:
+        return {"ok": False, "error": "query_too_short", "results": []}
+
+    if not _cookie():
+        return {
+            "ok": False,
+            "error": "not_configured",
+            "message": "SEARCH_API_COOKIE is not set",
+            "results": [],
+        }
+
+    server_hits: list[dict[str, Any]] = []
+    cloud_hits: list[dict[str, Any]] = []
+    warnings: list[str] = []
+
+    try:
+        server_hits = _search_server_files(q)
+    except Exception as e:
+        logger.info("FTP server search unavailable: %s", e)
+        warnings.append(f"server: {e}")
+
+    try:
+        cloud_hits = _search_cloud_files(q)
+    except Exception as e:
+        logger.info("FTP cloud search unavailable: %s", e)
+        warnings.append(f"cloud: {e}")
+
+    if not server_hits and not cloud_hits and warnings:
+        return {
+            "ok": False,
+            "error": "offline",
+            "message": "FTP search is offline or unreachable",
+            "detail": warnings,
+            "results": [],
+        }
+
+    # Server priority: first path wins (by basename key, then full path)
+    by_base: dict[str, dict[str, Any]] = {}
+    for hit in server_hits:
+        key = hit["name"].casefold()
+        if key not in by_base:
+            by_base[key] = hit
+    for hit in cloud_hits:
+        key = hit["name"].casefold()
+        if key not in by_base:
+            by_base[key] = hit
+
+    results = list(by_base.values())
+    results.sort(key=lambda h: h["name"].casefold())
+    truncated = len(results) >= MAX_RESULTS
+    return {
+        "ok": True,
+        "results": results[:MAX_RESULTS],
+        "count": min(len(results), MAX_RESULTS),
+        "truncated": truncated,
+        "warnings": warnings,
+    }
+
+
+def _netrc_auth(host: str) -> tuple[str, str] | None:
+    try:
+        nrc = netrc.netrc()
+    except (FileNotFoundError, netrc.NetrcParseError) as e:
+        logger.warning("netrc unavailable: %s", e)
+        return None
+    # Try exact host, then without port
+    for candidate in (host, host.split(":")[0]):
+        auth = nrc.authenticators(candidate)
+        if auth:
+            login, _account, password = auth
+            if login and password:
+                return login, password
+    return None
+
+
+def _ftp_download(remote_path: str, local_path: Path) -> None:
+    host = _ftp_host()
+    if not host:
+        raise RuntimeError("FTP_HOST is not set")
+    auth = _netrc_auth(host)
+    if not auth:
+        raise RuntimeError(f"No ~/.netrc credentials for {host}")
+    login, password = auth
+
+    local_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = local_path.with_suffix(local_path.suffix + ".part")
+
+    import ftplib
+
+    # Support host:port
+    hostname = host
+    port = 21
+    if ":" in host and not host.startswith("["):
+        # simple host:port
+        h, _, p = host.rpartition(":")
+        if p.isdigit():
+            hostname, port = h, int(p)
+
+    ftp = ftplib.FTP()
+    ftp.connect(hostname, port, timeout=60)
+    try:
+        ftp.login(login, password)
+        ftp.set_pasv(True)
+        # remote_path may be absolute ftp path
+        rp = remote_path
+        with open(tmp, "wb") as f:
+            ftp.retrbinary(f"RETR {rp}", f.write)
+        tmp.replace(local_path)
+    finally:
+        try:
+            ftp.quit()
+        except Exception:
+            try:
+                ftp.close()
+            except Exception:
+                pass
+
+
+def start_download(remote_path: str) -> dict[str, Any]:
+    remote_path = (remote_path or "").strip()
+    if not remote_path:
+        return {"ok": False, "error": "path_required"}
+
+    name = _basename(remote_path)
+    dest = _download_dir() / name
+
+    with _downloads_lock:
+        cur = _downloads.get(remote_path)
+        if cur and cur.get("status") in ("queued", "downloading"):
+            return {
+                "ok": True,
+                "status": cur["status"],
+                "path": remote_path,
+                "name": name,
+                "local_path": str(dest),
+                "message": "Download already in progress",
+            }
+        if dest.is_file() and dest.stat().st_size > 0:
+            _downloads[remote_path] = {
+                "status": "done",
+                "local_path": str(dest),
+                "name": name,
+            }
+            return {
+                "ok": True,
+                "status": "done",
+                "path": remote_path,
+                "name": name,
+                "local_path": str(dest),
+                "message": "Already downloaded",
+            }
+        _downloads[remote_path] = {
+            "status": "queued",
+            "name": name,
+            "local_path": str(dest),
+        }
+
+    def worker() -> None:
+        with _downloads_lock:
+            _downloads[remote_path] = {
+                "status": "downloading",
+                "name": name,
+                "local_path": str(dest),
+            }
+        try:
+            _ftp_download(remote_path, dest)
+            with _downloads_lock:
+                _downloads[remote_path] = {
+                    "status": "done",
+                    "name": name,
+                    "local_path": str(dest),
+                }
+            logger.info("FTP download done: %s → %s", remote_path, dest)
+        except Exception as e:
+            logger.warning("FTP download failed for %s: %s", remote_path, e)
+            with _downloads_lock:
+                _downloads[remote_path] = {
+                    "status": "error",
+                    "name": name,
+                    "local_path": str(dest),
+                    "error": str(e),
+                }
+
+    threading.Thread(target=worker, name=f"ftp-dl-{name[:40]}", daemon=True).start()
+    return {
+        "ok": True,
+        "status": "queued",
+        "path": remote_path,
+        "name": name,
+        "local_path": str(dest),
+    }
+
+
+def register_ftp_search(app: Flask) -> None:
+    @app.get("/api/ftp/search")
+    def ftp_search():
+        q = (request.args.get("q") or "").strip()
+        result = unified_search(q)
+        # Soft-fail: always 200 with ok flag so the UI can keep working
+        return jsonify(result)
+
+    @app.post("/api/ftp/download")
+    def ftp_download():
+        body = request.get_json(silent=True) or {}
+        path = body.get("path") if isinstance(body, dict) else None
+        if not isinstance(path, str):
+            return jsonify({"ok": False, "error": "path required"}), 400
+        return jsonify(start_download(path))
+
+    @app.get("/api/ftp/status")
+    def ftp_status():
+        return jsonify(
+            {
+                "search_configured": bool(_cookie()),
+                "host": _host(),
+                "ftp_host": _ftp_host() or None,
+                "download_dir": str(_download_dir()),
+            }
+        )
