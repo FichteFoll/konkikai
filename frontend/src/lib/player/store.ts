@@ -714,8 +714,13 @@ export function getDisplayPosition(
 ): number {
   const runtime = state.players[state.selectedPlayer];
   if (!runtime) return 0;
-  if (runtime.status !== "Playing" || runtime.startedAt == null) {
+  if (runtime.status !== "Playing") {
     return runtime.position;
+  }
+  // Playing without a clock base — fall back to last known position (poll should
+  // re-anchor on the next status). Avoid appearing frozen at 0 after long runs.
+  if (runtime.startedAt == null) {
+    return runtime.position || runtime.basePosition || 0;
   }
   const elapsed = (now - runtime.startedAt) / 1000;
   const pos = runtime.basePosition + elapsed;
@@ -1711,9 +1716,18 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
                   Math.max(0, predicted - (prev.basePosition || 0)) * 1000)
               : null;
         } else if (playbackSteady && statusOut === "Playing" && prev.startedAt != null) {
-          position = predicted;
-          basePosition = prev.basePosition;
-          startedAt = prev.startedAt;
+          // Re-anchor every ~20s so a free-running local clock cannot drift
+          // forever or appear frozen after long desktop sessions.
+          const anchorAgeS = (Date.now() - prev.startedAt) / 1000;
+          if (anchorAgeS >= 20 && posDrift >= 0.35 && posDrift < STALE_BACKWARD_S) {
+            position = serverPosition;
+            basePosition = serverPosition;
+            startedAt = Date.now();
+          } else {
+            position = predicted;
+            basePosition = prev.basePosition;
+            startedAt = prev.startedAt;
+          }
         } else if (
           // Mobile Firefox often delivers a status sample that started before the
           // tab was frozen; applying it rewinds the bar by minutes. Keep the local

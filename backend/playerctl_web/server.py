@@ -182,7 +182,8 @@ def build_player_snapshot(player):
         "title": title,
         "artist": artist,
         "length": int(length) // 1000000,
-        "position": int(float(position)),
+        # Sub-second position so long-lived UI clocks can re-anchor smoothly.
+        "position": float(position),
         "volume": volume,
         "thumbnail": url_for("get_thumbnail", hash_=thumb_hash, player=player) if thumb_hash else None,
     }
