@@ -1694,14 +1694,22 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
         // During local-trust window, keep optimistic position & status so the
         // bar / play button do not snap back to a stale server sample.
         const statusOut = trusting ? prev.status : status;
+        const nextDuration = duration || prev.duration;
         const posDrift = Math.abs(predicted - serverPosition);
+        // Local free-run past the reported end (or short/wrong duration metadata)
+        // clamps the seek bar to 100%. Once that happens, server is always
+        // "behind" predicted and STALE_BACKWARD would refuse every resync.
+        const pastReportedEnd =
+          nextDuration > 0 && predicted >= nextDuration - 0.05;
 
         // Metadata-only changes must not reset the playback clock (that was
         // invalidating seek-bar deps and causing visible jumps every poll).
         const playbackSteady =
           prev.status === statusOut &&
           (statusOut !== "Playing" ||
-            (prev.startedAt != null && (trusting || posDrift < 1.25)));
+            (prev.startedAt != null &&
+              (trusting || posDrift < 1.25) &&
+              !pastReportedEnd));
 
         let position: number;
         let basePosition: number;
@@ -1715,6 +1723,16 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
                 Date.now() -
                   Math.max(0, predicted - (prev.basePosition || 0)) * 1000)
               : null;
+        } else if (
+          // Must re-anchor once we hit the duration ceiling while still playing,
+          // otherwise the bar stays at 100% forever.
+          statusOut === "Playing" &&
+          pastReportedEnd &&
+          serverPosition + 0.5 < nextDuration
+        ) {
+          position = serverPosition;
+          basePosition = serverPosition;
+          startedAt = Date.now();
         } else if (playbackSteady && statusOut === "Playing" && prev.startedAt != null) {
           // Re-anchor every ~20s so a free-running local clock cannot drift
           // forever or appear frozen after long desktop sessions.
@@ -1731,9 +1749,11 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
         } else if (
           // Mobile Firefox often delivers a status sample that started before the
           // tab was frozen; applying it rewinds the bar by minutes. Keep the local
-          // playing clock when the server is clearly behind.
+          // playing clock when the server is clearly behind — but not when we have
+          // already hit the duration clamp (see pastReportedEnd above).
           statusOut === "Playing" &&
           prev.startedAt != null &&
+          !pastReportedEnd &&
           serverPosition + STALE_BACKWARD_S < predicted
         ) {
           position = predicted;
@@ -1751,7 +1771,6 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
 
         const nextTitle = snap.title ?? prev.title;
         const nextArtist = snap.artist ?? prev.artist;
-        const nextDuration = duration || prev.duration;
         const same =
           prev.status === statusOut &&
           posDrift < 1.25 &&
