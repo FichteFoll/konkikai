@@ -369,26 +369,67 @@ def unified_search(q: str) -> dict[str, Any]:
 
 
 
-def _ftp_port() -> int:
+def _parse_sftp_endpoint() -> tuple[str, int]:
+    """Return (hostname, port) for SFTP — never the catalog https search URL.
+
+    Accepts FTP_HOST/SFTP_HOST forms such as:
+      sftp.example.com
+      sftp.example.com:22
+      sftp://sftp.example.com:22
+      https://sftp.example.com:8443   → host only; port falls back to 22
+    """
+    raw = _ftp_host()
+    port = 22
     for key in ("SFTP_PORT", "FTP_PORT"):
-        raw = (os.environ.get(key) or "").strip()
-        if raw.isdigit():
-            return int(raw)
-    host = _ftp_host()
-    if ":" in host and not host.startswith("["):
-        _h, _, p = host.rpartition(":")
+        env_port = (os.environ.get(key) or "").strip()
+        if env_port.isdigit():
+            port = int(env_port)
+            break
+
+    host = raw
+    for prefix in ("sftp://", "ftp://", "ftps://", "https://", "http://"):
+        if host.lower().startswith(prefix):
+            host = host[len(prefix) :]
+            break
+    # drop path/query (https://host:8443/api/… or host/foo)
+    host = host.split("/")[0].split("?")[0]
+    # userinfo@host
+    if "@" in host:
+        host = host.rsplit("@", 1)[-1]
+
+    if host.startswith("[") and "]" in host:
+        # [ipv6]:port
+        bracket, _, rest = host[1:].partition("]")
+        host = bracket
+        if rest.startswith(":") and rest[1:].isdigit():
+            port = int(rest[1:])
+    elif ":" in host:
+        h, _, p = host.rpartition(":")
         if p.isdigit():
-            return int(p)
-    return 22
+            # Ignore web ports — SFTP is 22 unless explicitly SFTP_PORT/FTP_PORT
+            if p in ("22",) or (
+                (os.environ.get("SFTP_PORT") or os.environ.get("FTP_PORT") or "").strip()
+            ):
+                host, port = h, int(p)
+            else:
+                # e.g. pasted https://sftp.example.com:8443 — keep host, default SFTP port
+                host = h
+                # port stays 22 (or env override already applied)
+        else:
+            host = h if h else host
+
+    host = host.strip().strip(".")
+    if not host or host.lower() in ("https", "http", "sftp", "ftp"):
+        host = "sftp.example.com"
+    return host, port
+
+
+def _ftp_port() -> int:
+    return _parse_sftp_endpoint()[1]
 
 
 def _ftp_hostname() -> str:
-    host = _ftp_host()
-    if ":" in host and not host.startswith("["):
-        h, _, p = host.rpartition(":")
-        if p.isdigit():
-            return h
-    return host
+    return _parse_sftp_endpoint()[0]
 
 
 def _netrc_auth(host: str) -> tuple[str, str] | None:
@@ -399,6 +440,10 @@ def _netrc_auth(host: str) -> tuple[str, str] | None:
         return None
     port = _ftp_port()
     bare = host.split(":")[0]
+    # Strip accidental scheme left on host
+    for prefix in ("sftp://", "ftp://", "https://", "http://"):
+        if bare.lower().startswith(prefix):
+            bare = bare[len(prefix) :].split("/")[0]
     candidates = [
         host,
         bare,
@@ -406,6 +451,8 @@ def _netrc_auth(host: str) -> tuple[str, str] | None:
         f"sftp://{bare}",
         f"sftp://{bare}:{port}",
         f"sftp://{host}",
+        # Common machine line from the user's lftp/netrc setup
+        f"sftp://{bare}:22",
     ]
     try:
         for machine in list((nrc.hosts or {}).keys()):
