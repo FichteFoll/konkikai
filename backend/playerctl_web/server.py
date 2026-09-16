@@ -128,14 +128,43 @@ def fetch_syncplay_current():
 
 @app.route('/api/syncplay_playlist', methods=['POST'])
 def update_syncplay_playlist():
+    """Apply playlist changes.
+
+    Preferred body (delta — race-safe across concurrent playerctl clients)::
+
+        {"ops": [{"op": "add", "paths": ["…"]}, …]}
+
+    Legacy full replace still accepted::
+
+        {"playlist": ["…", …]}
+    """
     try:
-        new_playlist = request.json['playlist']
-        if syncplay_connection:
-            syncplay_connection.update_playlist(new_playlist)
-            logger.info("playlist updated (%d items)", len(new_playlist) if isinstance(new_playlist, list) else -1)
-            return jsonify({"message": "Playlist updated successfully"}), 200
-        else:
+        if not syncplay_connection:
             return jsonify({"error": "Syncplay connection not initialized"}), 500
+        body = request.json or {}
+        ops = body.get("ops")
+        if isinstance(ops, list) and ops:
+            result = syncplay_connection.apply_playlist_ops(ops)
+            logger.info(
+                "playlist ops applied (%d ops → %d items)",
+                len(ops),
+                len(result),
+            )
+            return jsonify({
+                "message": "Playlist updated successfully",
+                "playlist": result,
+            }), 200
+        if "playlist" in body:
+            new_playlist = body["playlist"]
+            if not isinstance(new_playlist, list):
+                return jsonify({"error": "playlist must be a list"}), 400
+            syncplay_connection.update_playlist(new_playlist)
+            logger.info("playlist replaced (%d items)", len(new_playlist))
+            return jsonify({
+                "message": "Playlist updated successfully",
+                "playlist": list(new_playlist),
+            }), 200
+        return jsonify({"error": "ops or playlist required"}), 400
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 

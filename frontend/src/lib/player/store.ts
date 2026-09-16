@@ -1181,7 +1181,9 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     else if (from > currentIndex && to <= currentIndex) currentIndex += 1;
     // Keep existing MediaItem objects (aniparse titles, episode labels, …)
     set({ playlistPaths: paths, playlist: items, currentIndex });
-    void playerctlApi.setSyncplayPlaylist(paths);
+    void playerctlApi.applySyncplayPlaylistOps([
+      { op: "move_paths", paths: [movedPath], to },
+    ]);
   },
 
   playNext: (id) => {
@@ -1274,7 +1276,9 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
       playlist.findIndex((item) => item.id === currentId),
     );
     set({ playlistPaths: paths, playlist, currentIndex });
-    void playerctlApi.setSyncplayPlaylist(paths);
+    void playerctlApi.applySyncplayPlaylistOps([
+      { op: "move_paths", paths: moving.map((m) => m.path), to: insertAt },
+    ]);
   },
 
   moveToEndMany: (ids) => {
@@ -1299,7 +1303,9 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
       playlist.findIndex((item) => item.id === currentId),
     );
     set({ playlistPaths: paths, playlist, currentIndex });
-    void playerctlApi.setSyncplayPlaylist(paths);
+    void playerctlApi.applySyncplayPlaylistOps([
+      { op: "move_paths", paths: moving.map((m) => m.path), to: rest.length },
+    ]);
   },
 
   reorderMany: (ids, to) => {
@@ -1333,7 +1339,9 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
       playlist.findIndex((item) => item.id === currentId),
     );
     set({ playlistPaths: paths, playlist, currentIndex });
-    void playerctlApi.setSyncplayPlaylist(paths);
+    void playerctlApi.applySyncplayPlaylistOps([
+      { op: "move_paths", paths: moving.map((m) => m.path), to: insertAt },
+    ]);
   },
 
   removeMany: (ids) => {
@@ -1363,12 +1371,17 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     } else {
       currentIndex = clamp(currentIndex, 0, keptPaths.length - 1);
     }
+    const removedPaths = state.playlistPaths.filter((_, i) =>
+      idSet.has(state.playlist[i]!.id),
+    );
     set({
       playlistPaths: keptPaths,
       playlist: keptItems,
       currentIndex,
     });
-    void playerctlApi.setSyncplayPlaylist(keptPaths);
+    void playerctlApi.applySyncplayPlaylistOps([
+      { op: "remove", paths: removedPaths },
+    ]);
   },
 
   addToPlaylist: (input) => {
@@ -1396,7 +1409,9 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     );
     const item = playlist[playlist.length - 1]!;
     set({ playlistPaths: paths, playlist });
-    void playerctlApi.setSyncplayPlaylist(paths);
+    void playerctlApi.applySyncplayPlaylistOps([
+      { op: "add", paths: [trimmed] },
+    ]);
     void resolvePlaylistTitles();
     void enrichPlaylistWithAniparse();
     return item;
@@ -1418,10 +1433,13 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
       state.playlist,
     );
     // Edited row must re-parse
+    const prevPath = state.playlistPaths[index]!;
     aniparseDone.delete(trimmed);
-    aniparseDone.delete(state.playlistPaths[index]!);
+    aniparseDone.delete(prevPath);
     set({ playlistPaths: paths, playlist });
-    void playerctlApi.setSyncplayPlaylist(paths);
+    void playerctlApi.applySyncplayPlaylistOps([
+      { op: "replace", old: prevPath, new: trimmed },
+    ]);
     void resolvePlaylistTitles();
     void enrichPlaylistWithAniparse();
   },
@@ -1440,7 +1458,12 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     else if (index === currentIndex) currentIndex = Math.min(currentIndex, paths.length - 1);
     if (removed) aniparseDone.delete(removed.source);
     set({ playlistPaths: paths, playlist, currentIndex });
-    void playerctlApi.setSyncplayPlaylist(paths);
+    const removedPath = removed?.source ?? state.playlistPaths[index];
+    if (removedPath) {
+      void playerctlApi.applySyncplayPlaylistOps([
+        { op: "remove", paths: [removedPath] },
+      ]);
+    }
   },
 
   setSkipSeconds: (value) => {

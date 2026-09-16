@@ -288,7 +288,19 @@ export const playerctlApi = {
     getJson<{ current_item: string | null; autoplay?: boolean }>("/api/syncplay_current"),
 
   setSyncplayPlaylist: (playlist: string[]) =>
-    postJson<{ message?: string; error?: string }>("/api/syncplay_playlist", { playlist }),
+    postJson<{ message?: string; error?: string; playlist?: string[] }>(
+      "/api/syncplay_playlist",
+      { playlist },
+    ),
+
+  /** Race-safe playlist mutation — server applies ops to its current list. */
+  applySyncplayPlaylistOps: (
+    ops: Array<Record<string, unknown>>,
+  ) =>
+    postJson<{ message?: string; error?: string; playlist?: string[] }>(
+      "/api/syncplay_playlist",
+      { ops },
+    ),
 
   setSyncplayIndex: (index: number) =>
     postJson<{ message?: string; error?: string }>("/api/syncplay_set_index", { index }),

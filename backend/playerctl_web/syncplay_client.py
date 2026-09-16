@@ -933,6 +933,89 @@ class SyncplayConnection:
             self.playlist = files
         self._send({"Set": {"playlistChange": {"files": files}}})
 
+    def apply_playlist_ops(self, ops: list) -> list:
+        """
+        Apply incremental playlist mutations to the *current* server playlist.
+
+        Concurrent clients each send ops against whatever the server has now, so
+        one user's add is not wiped by another user's concurrent reorder that
+        still held a stale full copy.
+
+        Supported ops (dict):
+          {"op": "add", "paths": [...], "at": optional index}
+          {"op": "remove", "paths": [...]}
+          {"op": "move_paths", "paths": [...], "to": index_in_list_after_removal}
+          {"op": "replace", "old": path, "new": path}
+          {"op": "set", "files": [...]}   # full replace (legacy escape hatch)
+        """
+        if not isinstance(ops, list) or not ops:
+            with self.lock:
+                return list(self.playlist)
+
+        with self.lock:
+            files = list(self.playlist)
+            for raw in ops:
+                if not isinstance(raw, dict):
+                    continue
+                kind = (raw.get("op") or "").strip().lower()
+                if kind == "set":
+                    files = [str(x) for x in (raw.get("files") or []) if x is not None and str(x) != ""]
+                elif kind == "add":
+                    paths = raw.get("paths")
+                    if not paths and raw.get("path"):
+                        paths = [raw["path"]]
+                    paths = [str(p) for p in (paths or []) if p is not None and str(p).strip()]
+                    at = raw.get("at", None)
+                    if at is not None:
+                        try:
+                            at = int(at)
+                        except (TypeError, ValueError):
+                            at = None
+                    for pth in paths:
+                        if pth in files:
+                            continue  # exact-path dedupe
+                        if at is None:
+                            files.append(pth)
+                        else:
+                            at_i = max(0, min(int(at), len(files)))
+                            files.insert(at_i, pth)
+                            at = at_i + 1
+                elif kind == "remove":
+                    paths = {str(p) for p in (raw.get("paths") or []) if p is not None}
+                    if paths:
+                        files = [f for f in files if f not in paths]
+                elif kind == "move_paths":
+                    paths = [str(p) for p in (raw.get("paths") or []) if p is not None and str(p).strip()]
+                    if not paths:
+                        continue
+                    selected = set(paths)
+                    # Extract in current playlist order, then optionally re-order
+                    # to match the paths[] sequence the client sent.
+                    moving = [f for f in files if f in selected]
+                    rest = [f for f in files if f not in selected]
+                    order = {p: i for i, p in enumerate(paths)}
+                    moving.sort(key=lambda p: order.get(p, 10**9))
+                    try:
+                        to = int(raw.get("to", 0))
+                    except (TypeError, ValueError):
+                        to = 0
+                    to = max(0, min(to, len(rest)))
+                    files = rest[:to] + moving + rest[to:]
+                elif kind == "replace":
+                    old_p = raw.get("old")
+                    new_p = raw.get("new")
+                    if old_p is None or new_p is None:
+                        continue
+                    old_p, new_p = str(old_p), str(new_p)
+                    files = [new_p if f == old_p else f for f in files]
+                else:
+                    logger.warning("unknown playlist op %r — ignored", kind)
+            self.playlist = files
+            out = list(files)
+
+        self._send({"Set": {"playlistChange": {"files": out}}})
+        return out
+
     def set_playlist_index(self, index):
         with self.lock:
             self.playlist_index = index
