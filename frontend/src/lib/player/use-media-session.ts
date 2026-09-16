@@ -141,11 +141,16 @@ export function useMediaSession() {
         const s = usePlayerStore.getState();
         s.seekRelative(s.skipSeconds);
       });
-      navigator.mediaSession.setActionHandler("seekto", (details) => {
-        if (typeof details.seekTime === "number") {
-          usePlayerStore.getState().seekAbsolute(details.seekTime);
-        }
-      });
+      // Do NOT handle "seekto". On mobile (especially Firefox), the OS fires
+      // seekto with seekTime=0 or a stale position when the phone sleeps /
+      // the tab is frozen — that was rewinding real mpv playback. Absolute
+      // seeks are only allowed from the on-screen seek bar (and chapter
+      // seeks go through mpv chapter IPC, not seekAbsolute).
+      try {
+        navigator.mediaSession.setActionHandler("seekto", null);
+      } catch {
+        /* older engines may not allow clearing */
+      }
     } catch {
       handlersBound.current = false;
     }
