@@ -1374,6 +1374,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     const removedPaths = state.playlistPaths.filter((_, i) =>
       idSet.has(state.playlist[i]!.id),
     );
+    grantPlaylistIndexTrust(currentIndex);
     set({
       playlistPaths: keptPaths,
       playlist: keptItems,
@@ -1457,6 +1458,8 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     else if (index < currentIndex) currentIndex -= 1;
     else if (index === currentIndex) currentIndex = Math.min(currentIndex, paths.length - 1);
     if (removed) aniparseDone.delete(removed.source);
+    // Hold the rebound index until the server rebinds current-by-path.
+    grantPlaylistIndexTrust(currentIndex);
     set({ playlistPaths: paths, playlist, currentIndex });
     const removedPath = removed?.source ?? state.playlistPaths[index];
     if (removedPath) {

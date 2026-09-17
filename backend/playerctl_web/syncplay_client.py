@@ -245,12 +245,9 @@ class SyncplayConnection:
                 set_data = msg["Set"]
                 if "playlistChange" in set_data:
                     self.playlist = list(set_data["playlistChange"].get("files") or [])
-                    # Keep current_item coherent with index after a full playlist replace.
-                    if (
-                        isinstance(self.playlist_index, int)
-                        and 0 <= self.playlist_index < len(self.playlist)
-                    ):
-                        self._set_current_from_playlist(self.playlist_index)
+                    # Prefer identity of the playing path over a stale numeric index
+                    # (deleting an earlier row must not advance "current" to the next file).
+                    self._rebind_playlist_index_locked()
                 if "playlistIndex" in set_data:
                     idx = set_data["playlistIndex"].get("index")
                     if isinstance(idx, int):
@@ -926,12 +923,43 @@ class SyncplayConnection:
             raise ConnectionError("Syncplay is not connected")
         conn.send(obj)
 
+    def _rebind_playlist_index_locked(self) -> None:
+        """After playlist membership/order changes, keep current by path.
+
+        Must run with self.lock held. Updates playlist_index / current_item only;
+        does not send to the room (caller sends playlistChange / playlistIndex).
+        """
+        files = self.playlist
+        cur = self.current_item
+        if cur is not None:
+            try:
+                idx = files.index(cur)
+                self.playlist_index = idx
+                return
+            except ValueError:
+                pass
+        # Current path gone (deleted) or never set — clamp numeric index.
+        if not files:
+            self.playlist_index = None
+            self.current_item = None
+            return
+        if isinstance(self.playlist_index, int):
+            idx = max(0, min(self.playlist_index, len(files) - 1))
+        else:
+            idx = 0
+        self.playlist_index = idx
+        self.current_item = files[idx]
+
     def update_playlist(self, new_playlist):
         # Official setPlaylist only sends files (no user field).
         files = list(new_playlist)
         with self.lock:
             self.playlist = files
+            self._rebind_playlist_index_locked()
+            idx = self.playlist_index
         self._send({"Set": {"playlistChange": {"files": files}}})
+        if isinstance(idx, int):
+            self._send({"Set": {"playlistIndex": {"index": idx}}})
 
     def apply_playlist_ops(self, ops: list) -> list:
         """
@@ -1008,12 +1036,19 @@ class SyncplayConnection:
                         continue
                     old_p, new_p = str(old_p), str(new_p)
                     files = [new_p if f == old_p else f for f in files]
+                    if self.current_item == old_p:
+                        self.current_item = new_p
                 else:
                     logger.warning("unknown playlist op %r — ignored", kind)
             self.playlist = files
+            self._rebind_playlist_index_locked()
             out = list(files)
+            idx = self.playlist_index
 
         self._send({"Set": {"playlistChange": {"files": out}}})
+        # Publish rebound index so peers/UI do not keep a stale slot after deletes.
+        if isinstance(idx, int):
+            self._send({"Set": {"playlistIndex": {"index": idx}}})
         return out
 
     def set_playlist_index(self, index):
