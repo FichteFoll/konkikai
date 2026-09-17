@@ -15,6 +15,10 @@ Env:
   FTP_DOWNLOAD_DIR     local download root (default ~/PlayerCTL Downloads)
   SFTP_ROOT_SERVER     server share root (default empty)
   SFTP_ROOT_CLOUD      cloud share root (default empty)
+  RCLONE_RC_ADDR       rclone rc address (default 127.0.0.1:5572); empty disables
+  RCLONE_MOUNT_ROOT    local mount root used to map FTP_DOWNLOAD_DIR → vfs dir
+                       (default /data → /data/PlayerCTL Downloads becomes
+                       PlayerCTL Downloads)
 
 Credentials from ~/.netrc. Machine may be the bare host, host:port, or
 sftp://host:port (as used by lftp).
@@ -26,6 +30,7 @@ import html as html_lib
 import logging
 import netrc
 import os
+import shutil
 import re
 import ssl
 import threading
@@ -580,15 +585,91 @@ def list_ftp_dir(path: str = "/") -> dict:
         _sftp_close(sftp)
 
 
+def _rclone_vfs_dir_for_download() -> str | None:
+    """Map FTP_DOWNLOAD_DIR to the rclone VFS path (same folder, mount-relative).
+
+    /data/PlayerCTL Downloads with mount root /data → PlayerCTL Downloads
+    """
+    try:
+        download = _download_dir().resolve()
+    except OSError:
+        return None
+    mount_raw = (os.environ.get("RCLONE_MOUNT_ROOT") or "/data").strip() or "/data"
+    try:
+        mount = Path(mount_raw).expanduser().resolve()
+        rel = download.relative_to(mount)
+    except (OSError, ValueError):
+        # Download dir is not under the mount root — not an rclone path we know.
+        return None
+    return str(rel).replace("\\", "/").strip("/") or None
+
+
+def _rclone_vfs_refresh_download(local_path: Path | None = None) -> None:
+    """Ask rclone to refresh the download dir so a *growing* file is visible.
+
+    VFS dir is derived from FTP_DOWNLOAD_DIR relative to RCLONE_MOUNT_ROOT.
+    Failures are soft — non-rclone mounts and a down rc are fine.
+    """
+    rc_addr = (os.environ.get("RCLONE_RC_ADDR") or "127.0.0.1:5572").strip()
+    if not rc_addr:
+        return
+    remote_dir = _rclone_vfs_dir_for_download()
+    if not remote_dir:
+        logger.debug(
+            "rclone vfs/refresh skipped — FTP_DOWNLOAD_DIR not under RCLONE_MOUNT_ROOT"
+        )
+        return
+
+    rclone = shutil.which("rclone")
+    if not rclone:
+        logger.debug("rclone binary not found — skip VFS refresh")
+        return
+
+    cmd = [
+        rclone,
+        "rc",
+        "vfs/refresh",
+        f"dir={remote_dir}",
+        "recursive=true",
+        "_async=true",
+        f"--rc-addr={rc_addr}",
+    ]
+    try:
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+        )
+        if proc.returncode != 0:
+            err = (proc.stderr or proc.stdout or "").strip() or f"exit {proc.returncode}"
+            logger.info("rclone vfs/refresh soft-fail (%s): %s", remote_dir, err)
+        else:
+            logger.info(
+                "rclone vfs/refresh queued for %s (downloading file visible to VFS)",
+                remote_dir,
+            )
+    except FileNotFoundError:
+        logger.debug("rclone not available — skip VFS refresh")
+    except subprocess.TimeoutExpired:
+        logger.info("rclone vfs/refresh timed out — continuing download")
+    except Exception as e:
+        logger.info("rclone vfs/refresh skipped: %s", e)
+
+
 def _ftp_download(remote_path: str, local_path: Path) -> None:
     """Download over SFTP with curl, writing directly to the final filename.
 
     Syncplay (and mpv) can read the file as it grows — no .part staging.
+    As soon as the local file has data, request an rclone VFS refresh so the
+    path is visible on an rclone mount without waiting for the full transfer.
     curl is used instead of paramiko get: the SFTP server with paramiko aborts ~1–2MB
     with [Errno 9] Bad file descriptor.
     """
     import subprocess
     import tempfile
+    import time
     from urllib.parse import quote
 
     local_path.parent.mkdir(parents=True, exist_ok=True)
@@ -613,6 +694,7 @@ def _ftp_download(remote_path: str, local_path: Path) -> None:
     timeout = float(os.environ.get("FTP_TIMEOUT") or "0")  # 0 = unlimited in curl
 
     netrc_path = None
+    proc = None
     try:
         # curl --netrc-file avoids putting the password on the process argv
         fd, netrc_path = tempfile.mkstemp(prefix="playerctl_sftp_", text=True)
@@ -636,24 +718,43 @@ def _ftp_download(remote_path: str, local_path: Path) -> None:
             url,
         ]
         logger.info("SFTP curl download start → %s", local_path.name)
-        proc = subprocess.run(
+        proc = subprocess.Popen(
             cmd,
-            capture_output=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             text=True,
-            check=False,
         )
+
+        # Wait until the growing file exists with at least one byte, then refresh
+        # VFS so Syncplay/mpv can open it mid-download.
+        refreshed = False
+        deadline = time.monotonic() + 120.0
+        while proc.poll() is None and time.monotonic() < deadline:
+            try:
+                if local_path.is_file() and local_path.stat().st_size > 0:
+                    _rclone_vfs_refresh_download(local_path)
+                    refreshed = True
+                    break
+            except OSError:
+                pass
+            time.sleep(0.25)
+
+        stdout, stderr = proc.communicate()
         if proc.returncode != 0:
-            err = (proc.stderr or proc.stdout or "").strip() or f"curl exit {proc.returncode}"
-            # Remove empty/partial broken file on hard failure
+            err = (stderr or stdout or "").strip() or f"curl exit {proc.returncode}"
             try:
                 if local_path.is_file() and local_path.stat().st_size == 0:
                     local_path.unlink()
             except OSError:
                 pass
             raise RuntimeError(err)
+
         size = local_path.stat().st_size if local_path.is_file() else 0
         if size <= 0:
             raise RuntimeError("download produced empty file")
+        # If the file appeared only after curl exited (tiny file / fast finish)
+        if not refreshed:
+            _rclone_vfs_refresh_download(local_path)
         logger.info(
             "SFTP download ok remote=%s → %s (%d bytes)",
             remote,
@@ -661,6 +762,11 @@ def _ftp_download(remote_path: str, local_path: Path) -> None:
             size,
         )
     finally:
+        if proc is not None and proc.poll() is None:
+            try:
+                proc.kill()
+            except Exception:
+                pass
         if netrc_path:
             try:
                 os.unlink(netrc_path)
