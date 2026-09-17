@@ -237,10 +237,14 @@ export function AppShell() {
 
       <section
         data-playlist-root
-        className="flex flex-col px-4 pb-4 pt-4 [overflow-anchor:none] md:col-span-7 md:min-h-0 md:max-h-[calc(100dvh-5.75rem)] md:overflow-y-auto md:overscroll-contain md:border-l md:border-border md:px-6 md:pb-4 md:pt-safe"
+        className="flex flex-col px-4 pb-4 pt-0 [overflow-anchor:none] md:col-span-7 md:min-h-0 md:max-h-[calc(100dvh-5.75rem)] md:overflow-y-auto md:overscroll-contain md:border-l md:border-border md:px-6 md:pb-4 md:pt-0"
       >
-        {/* Sticky once scrolled past: stays under the section top while list moves. */}
-        <div className="sticky top-0 z-20 -mx-4 mb-3 flex items-end justify-between gap-2 border-b border-border/40 bg-background/90 px-4 py-2.5 backdrop-blur-md md:-mx-6 md:top-0 md:px-6">
+        {/*
+          Top padding lives ON the sticky header (not the scroll section).
+          Section pt-* left a gap above sticky top-0 so rows scrolled through
+          and stayed visible above the title/Add chrome.
+        */}
+        <div className="sticky top-0 z-20 -mx-4 mb-3 flex items-end justify-between gap-2 border-b border-border/40 bg-background px-4 pt-4 pb-2.5 md:-mx-6 md:px-6 md:pt-4">
           <div className="min-w-0 flex-1">
             <h2 className="text-base font-medium tracking-tight text-muted-foreground">
               Syncplay Playlist
