@@ -31,6 +31,7 @@ import logging
 import netrc
 import os
 import shutil
+import subprocess
 import re
 import ssl
 import threading
@@ -702,6 +703,16 @@ def _ftp_download(remote_path: str, local_path: Path) -> None:
             fh.write(f"machine {host} login {login} password {password}\n")
         os.chmod(netrc_path, 0o600)
 
+        # Resume if a partial already exists (failed earlier attempt / retry).
+        # -C - continues from local size; works with SFTP and keeps the final path
+        # so Syncplay/mpv can keep reading a growing file.
+        existing = 0
+        try:
+            if local_path.is_file():
+                existing = int(local_path.stat().st_size)
+        except OSError:
+            existing = 0
+
         cmd = [
             "curl",
             "-sS",
@@ -712,12 +723,21 @@ def _ftp_download(remote_path: str, local_path: Path) -> None:
             "30",
             "--max-time",
             str(int(timeout) if timeout > 0 else 0),
+            "-C",
+            "-",  # resume from current local size when partial exists
             # Write as data arrives so players can read a growing file
             "-o",
             str(local_path),
             url,
         ]
-        logger.info("SFTP curl download start → %s", local_path.name)
+        if existing > 0:
+            logger.info(
+                "SFTP curl download resume → %s (from %d bytes)",
+                local_path.name,
+                existing,
+            )
+        else:
+            logger.info("SFTP curl download start → %s", local_path.name)
         proc = subprocess.Popen(
             cmd,
             stdout=subprocess.PIPE,
@@ -727,13 +747,16 @@ def _ftp_download(remote_path: str, local_path: Path) -> None:
 
         # Wait until the growing file exists with at least one byte, then refresh
         # VFS so Syncplay/mpv can open it mid-download.
-        refreshed = False
+        refreshed = existing > 0
+        if refreshed:
+            _rclone_vfs_refresh_download(local_path)
         deadline = time.monotonic() + 120.0
         while proc.poll() is None and time.monotonic() < deadline:
             try:
                 if local_path.is_file() and local_path.stat().st_size > 0:
-                    _rclone_vfs_refresh_download(local_path)
-                    refreshed = True
+                    if not refreshed:
+                        _rclone_vfs_refresh_download(local_path)
+                        refreshed = True
                     break
             except OSError:
                 pass
@@ -742,11 +765,17 @@ def _ftp_download(remote_path: str, local_path: Path) -> None:
         stdout, stderr = proc.communicate()
         if proc.returncode != 0:
             err = (stderr or stdout or "").strip() or f"curl exit {proc.returncode}"
+            partial = 0
             try:
-                if local_path.is_file() and local_path.stat().st_size == 0:
-                    local_path.unlink()
+                if local_path.is_file():
+                    partial = int(local_path.stat().st_size)
+                    # Keep non-empty partials for a later resume; only drop empties.
+                    if partial == 0:
+                        local_path.unlink()
             except OSError:
                 pass
+            if partial > 0:
+                raise RuntimeError(f"{err} (kept partial {partial} bytes for resume)")
             raise RuntimeError(err)
 
         size = local_path.stat().st_size if local_path.is_file() else 0
