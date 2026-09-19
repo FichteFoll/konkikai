@@ -19,7 +19,7 @@ import { formatTime } from "@/lib/player/format";
 import type { MediaItem } from "@/lib/player/types";
 
 const SWIPE_THRESHOLD = 72;
-/** Hold row body this long (without moving) to copy the parsed title. */
+/** Hold row body this long (without moving): copy title, or range-select when multi-selecting. */
 const COPY_LONG_PRESS_MS = 480;
 
 /** Hold grip this long (without moving) to enter multi-select. */
@@ -121,7 +121,7 @@ const PlaylistRow = memo(function PlaylistRow({
   const lastOffsetRef = useRef(0);
   /** Double-tap detection for play (single tap is intentionally a no-op). */
   const lastTapRef = useRef<{ id: string; t: number } | null>(null);
-  /** Long-press on row body → copy parsed title (not multi-select; that is the grip). */
+  /** Long-press on row body → copy title, or range-select when already multi-selecting. */
   const copyTimerRef = useRef<number | null>(null);
   const copyFiredRef = useRef(false);
   /** Left-swipe on a selected row drives every selected row (Next). Right is always solo. */
@@ -163,11 +163,19 @@ const PlaylistRow = memo(function PlaylistRow({
     axisRef.current = null;
     copyFiredRef.current = false;
     clearCopyTimer();
-    // Long-press copies the parsed title; movement / swipe cancels.
+    // Long-press: in multi-select → range-select from anchor; otherwise copy title.
+    // Movement / swipe cancels.
     copyTimerRef.current = window.setTimeout(() => {
       copyTimerRef.current = null;
       copyFiredRef.current = true;
       lastTapRef.current = null;
+      if (selecting) {
+        onShiftSelect(item.id);
+        if (typeof navigator !== "undefined" && "vibrate" in navigator) {
+          navigator.vibrate(12);
+        }
+        return;
+      }
       const text = copyLabel.trim();
       if (!text) return;
       void (async () => {
@@ -227,7 +235,7 @@ const PlaylistRow = memo(function PlaylistRow({
       return;
     }
 
-    // Long-press already handled (copy) — do not play / toggle select from this up.
+    // Long-press already handled (copy / range-select) — do not play / toggle from this up.
     if (copyFiredRef.current) {
       copyFiredRef.current = false;
       try {
@@ -413,7 +421,7 @@ const PlaylistRow = memo(function PlaylistRow({
           onDoubleClick={onDoubleClick}
           title={
             selecting
-              ? `Tap row to toggle · Swipe left for ${leftActionLabel} · Long-press to copy title · Clear exits multi-select`
+              ? `Tap row to toggle · Long-press for range select · Swipe left for ${leftActionLabel} · Clear exits multi-select`
               : `Double-click to play · Swipe right to select · Swipe left for ${leftActionLabel} · Long-press to copy title · Shift+click to multi-select`
           }
         >

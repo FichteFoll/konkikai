@@ -197,7 +197,8 @@ export function SettingsSheet({
             </li>
             <li>
               <span className="font-medium text-foreground">Long-press a title</span> — copy the
-              parsed name to the clipboard.
+              parsed name; in multi-select, selects the range from the last selected row through
+              this one (inclusive).
             </li>
             <li>
               <span className="font-medium text-foreground">⋯ menu</span> — edit the original
