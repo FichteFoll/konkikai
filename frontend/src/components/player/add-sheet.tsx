@@ -220,6 +220,9 @@ export function AddSheet({
     const seq = ++searchSeq.current;
     setSearchLoading(true);
     setSearchError(null);
+    // Drop the other mode's hit list so results never mix across Local/FTP.
+    if (searchMode === "ftp") setSearchHits([]);
+    else setFtpHits([]);
     const handle = window.setTimeout(() => {
       if (searchMode === "ftp") {
         void playerctlApi
@@ -480,7 +483,10 @@ export function AddSheet({
     return entries.filter((e) => e.type === "file").map((e) => e.name);
   }, [searching, searchMode, ftpHits, searchHits, entries, ftpTab, ftpEntries, ftpRelPath]);
 
-  const ftpSelecting = ftpTab || (searching && searchMode === "ftp");
+  // While searching, mode alone decides; browse uses the FTP tab flag.
+  // (Do not use bare ftpTab during local search — switching Local/FTP used to
+  // leave ftpTab true and desync checkboxes vs "N selected" / Add.)
+  const ftpSelecting = searching ? searchMode === "ftp" : ftpTab;
 
   const allVisibleSelected =
     ftpSelecting
@@ -874,6 +880,7 @@ export function AddSheet({
                     onClick={() => {
                       setFtpTab(false);
                       setSearchMode("local");
+                      setFtpSelected(new Map());
                       setRootIndex(i);
                       setRelPath("");
                     }}
@@ -896,6 +903,7 @@ export function AddSheet({
                     setRelPath("");
                     setEntries([]);
                     setFtpRelPath("/");
+                    setSelected(new Set());
                     setFtpSelected(new Map());
                   }}
                   className={cn(
@@ -976,7 +984,16 @@ export function AddSheet({
                 onClick={() => {
                   const next = searchMode === "ftp" ? "local" : "ftp";
                   setSearchMode(next);
-                  if (next === "ftp") setFtpTab(true);
+                  // Drop the other mode's selection — paths/names are not comparable.
+                  if (next === "ftp") {
+                    setFtpTab(true);
+                    setSelected(new Set());
+                    setSearchHits([]);
+                  } else {
+                    setFtpTab(false);
+                    setFtpSelected(new Map());
+                    setFtpHits([]);
+                  }
                 }}
               >
                 {searchMode === "ftp" ? "Local search" : "FTP search"}
