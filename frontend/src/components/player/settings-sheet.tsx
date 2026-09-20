@@ -1,3 +1,5 @@
+import { useEffect, useState } from "react";
+import { ChevronLeft, ChevronRight, Volume2 } from "lucide-react";
 import {
   Sheet,
   SheetContent,
@@ -49,14 +51,47 @@ export function SettingsSheet({
   const wakeOk = isWakeLockSupported();
   const secure =
     typeof window !== "undefined" ? window.isSecureContext : false;
+  const [page, setPage] = useState<"main" | "audio">("main");
+
+  useEffect(() => {
+    if (!open) setPage("main");
+  }, [open]);
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="bottom" className="max-h-[85dvh] overflow-y-auto pb-8">
-        <SheetHeader>
-          <SheetTitle>Settings</SheetTitle>
-          <SheetDescription>Remote preferences for this device.</SheetDescription>
-        </SheetHeader>
+        {page === "audio" ? (
+          <>
+            <SheetHeader>
+              <div className="flex items-center gap-1">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="size-8 shrink-0"
+                  aria-label="Back to settings"
+                  onClick={() => setPage("main")}
+                >
+                  <ChevronLeft className="size-5" />
+                </Button>
+                <div className="min-w-0">
+                  <SheetTitle>Audio Settings</SheetTitle>
+                  <SheetDescription>
+                    System playback device and volume on the server.
+                  </SheetDescription>
+                </div>
+              </div>
+            </SheetHeader>
+            <div className="mt-6">
+              <AudioSettingsPanel active={open && page === "audio"} />
+            </div>
+          </>
+        ) : (
+          <>
+            <SheetHeader>
+              <SheetTitle>Settings</SheetTitle>
+              <SheetDescription>Remote preferences for this device.</SheetDescription>
+            </SheetHeader>
 
         <section className="mt-6 space-y-3">
           <p className="text-xs font-medium tracking-widest text-muted-foreground uppercase">
@@ -120,9 +155,22 @@ export function SettingsSheet({
 
         <section className="mt-6 space-y-3">
           <p className="text-xs font-medium tracking-widest text-muted-foreground uppercase">
-            Audio output
+            System
           </p>
-          <AudioSettingsPanel active={open} />
+          <button
+            type="button"
+            onClick={() => setPage("audio")}
+            className="flex w-full items-center gap-3 rounded-xl bg-secondary/60 px-3 py-3 text-left hover:bg-secondary"
+          >
+            <Volume2 className="size-5 shrink-0 text-muted-foreground" />
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-medium">Audio Settings</span>
+              <span className="mt-0.5 block text-xs text-muted-foreground">
+                Default playback device and system volume
+              </span>
+            </span>
+            <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+          </button>
         </section>
 
         <section className="mt-6 space-y-3">
@@ -238,7 +286,8 @@ export function SettingsSheet({
             className="font-mono text-sm"
           />
         </section>
-
+          </>
+        )}
       </SheetContent>
     </Sheet>
   );
