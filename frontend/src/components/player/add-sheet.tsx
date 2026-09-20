@@ -26,6 +26,8 @@ import {
   type MediaSearchHit,
   type FtpSearchHit,
 } from "@/lib/player/api";
+import { playlistHasSeparator, usePlayerStore } from "@/lib/player/store";
+import type { MediaItem } from "@/lib/player/types";
 import { cn } from "@/lib/utils";
 import {
   MediaLinksMenu,
@@ -43,9 +45,13 @@ export function AddSheet({
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onAdd: (value: string) => boolean;
+  onAdd: (value: string) => MediaItem | null;
   anilistUsername?: string;
 }) {
+  const playNextMany = usePlayerStore((s) => s.playNextMany);
+  const playlistPaths = usePlayerStore((s) => s.playlistPaths);
+  const queueOrNextLabel = playlistHasSeparator(playlistPaths) ? "Queue" : "Next";
+
   const [value, setValue] = useState("");
   const [pasting, setPasting] = useState(false);
 
@@ -278,9 +284,9 @@ export function AddSheet({
     return () => window.clearTimeout(handle);
   }, [open, browseAvailable, searchQ, searchMode]);
 
-  const submitOne = (raw: string): boolean => {
+  const submitOne = (raw: string): MediaItem | null => {
     const next = raw.trim();
-    if (!next) return false;
+    if (!next) return null;
     return onAdd(next);
   };
 
@@ -298,58 +304,39 @@ export function AddSheet({
       .catch(() => toast.error("Could not start FTP download"));
   };
 
-  const addFtpHit = (hit: FtpSearchHit): boolean => {
+  const addFtpHit = (hit: FtpSearchHit): MediaItem | null => {
     const name = (hit.name || hit.path).trim();
-    if (!name) return false;
-    const ok = onAdd(name);
-    if (ok && hit.path) queueFtpDownload(hit.path, name);
-    return ok;
+    if (!name) return null;
+    const item = onAdd(name);
+    if (item && hit.path) queueFtpDownload(hit.path, name);
+    return item;
   };
 
-  const submitMany = (names: string[]) => {
-    const unique = [...new Set(names.map((n) => n.trim()).filter(Boolean))];
-    if (unique.length === 0) return;
-    let ok = 0;
-    let skipped = 0;
-    for (const n of unique) {
-      if (submitOne(n)) ok += 1;
-      else skipped += 1;
-    }
-    if (ok > 0) {
+  const finishAdd = (
+    added: MediaItem[],
+    skipped: number,
+    queue: boolean,
+  ) => {
+    if (added.length > 0) {
+      if (queue) {
+        playNextMany(added.map((i) => i.id));
+      }
       const extra =
-        skipped > 0
-          ? ` (${skipped} already in playlist)`
-          : "";
+        skipped > 0 ? ` (${skipped} already in playlist)` : "";
+      const verb = queue
+        ? queueOrNextLabel === "Queue"
+          ? "Queued"
+          : "Added next"
+        : "Added";
       toast(
-        (ok === 1 ? "Added to Syncplay playlist" : `Added ${ok} items`) + extra,
+        (added.length === 1
+          ? `${verb} in Syncplay playlist`
+          : `${verb} ${added.length} items`) + extra,
       );
       if (typeof navigator !== "undefined" && "vibrate" in navigator) {
         navigator.vibrate(10);
       }
       setSelected(new Set());
-      onOpenChange(false);
-    } else if (skipped > 0) {
-      toast.error(
-        skipped === 1
-          ? "Already in playlist"
-          : `All ${skipped} selected items are already in the playlist`,
-      );
-    }
-  };
-
-  const submitFtpMany = () => {
-    if (ftpSelected.size === 0) return;
-    let ok = 0;
-    let skipped = 0;
-    for (const [path, name] of ftpSelected) {
-      if (addFtpHit({ name, path, source: "server" })) ok += 1;
-      else skipped += 1;
-    }
-    if (ok > 0) {
-      toast(
-        (ok === 1 ? "Added to Syncplay playlist" : `Added ${ok} items`) +
-          (skipped > 0 ? ` (${skipped} already in playlist)` : ""),
-      );
       setFtpSelected(new Map());
       onOpenChange(false);
     } else if (skipped > 0) {
@@ -359,6 +346,31 @@ export function AddSheet({
           : `All ${skipped} selected items are already in the playlist`,
       );
     }
+  };
+
+  const submitMany = (names: string[], queue = false) => {
+    const unique = [...new Set(names.map((n) => n.trim()).filter(Boolean))];
+    if (unique.length === 0) return;
+    const added: MediaItem[] = [];
+    let skipped = 0;
+    for (const n of unique) {
+      const item = submitOne(n);
+      if (item) added.push(item);
+      else skipped += 1;
+    }
+    finishAdd(added, skipped, queue);
+  };
+
+  const submitFtpMany = (queue = false) => {
+    if (ftpSelected.size === 0) return;
+    const added: MediaItem[] = [];
+    let skipped = 0;
+    for (const [path, name] of ftpSelected) {
+      const item = addFtpHit({ name, path, source: "server" });
+      if (item) added.push(item);
+      else skipped += 1;
+    }
+    finishAdd(added, skipped, queue);
   };
 
   const submit = (raw: string) => {
@@ -617,7 +629,7 @@ export function AddSheet({
             label={opts.name}
             anilistQuery={query}
             anilistUsername={anilistUsername}
-            onAddPath={onAdd}
+            onAddPath={(path) => Boolean(onAdd(path))}
             triggerClassName="inline-flex size-10 items-center justify-center text-muted-foreground hover:bg-secondary hover:text-foreground"
           />
         </div>
@@ -1003,21 +1015,45 @@ export function AddSheet({
 
           {ftpSelecting && ftpSelected.size > 0 ? (
             <div className="shrink-0 border-t border-border bg-background/95 px-3 py-2.5 backdrop-blur">
-              <Button type="button" className="w-full" onClick={submitFtpMany}>
-                Add {ftpSelected.size} selected
-              </Button>
+              <div className="flex gap-2">
+                <Button
+                  type="button"
+                  className="min-w-0 flex-1"
+                  onClick={() => submitFtpMany(false)}
+                >
+                  Add {ftpSelected.size}
+                </Button>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  className="min-w-0 flex-1"
+                  onClick={() => submitFtpMany(true)}
+                >
+                  {`Add & ${queueOrNextLabel}`}
+                </Button>
+              </div>
             </div>
           ) : null}
 
           {!ftpSelecting && selected.size > 0 ? (
             <div className="shrink-0 border-t border-border bg-background/95 px-3 py-2.5 backdrop-blur">
-              <Button
-                type="button"
-                className="w-full"
-                onClick={() => submitMany([...selected])}
-              >
-                Add {selected.size} selected
-              </Button>
+              <div className="flex gap-2">
+                <Button
+                  type="button"
+                  className="min-w-0 flex-1"
+                  onClick={() => submitMany([...selected], false)}
+                >
+                  Add {selected.size}
+                </Button>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  className="min-w-0 flex-1"
+                  onClick={() => submitMany([...selected], true)}
+                >
+                  {`Add & ${queueOrNextLabel}`}
+                </Button>
+              </div>
             </div>
           ) : null}
         </div>

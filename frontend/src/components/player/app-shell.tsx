@@ -389,7 +389,7 @@ export function AppShell() {
       <AddSheet
         open={addOpen}
         onOpenChange={setAddOpen}
-        onAdd={(value) => Boolean(addToPlaylist(value))}
+        onAdd={(value) => addToPlaylist(value)}
         anilistUsername={anilistUsername}
       />
       <SettingsSheet

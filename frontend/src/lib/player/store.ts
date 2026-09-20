@@ -198,6 +198,7 @@ function isPlaylistSeparator(path: string): boolean {
   return /^\s*-{10,}/.test(path);
 }
 
+
 /**
  * Index of the uppermost (first) separator among `paths`, skipping any indices
  * listed in `excludeIndices`. Returns -1 when none are present.
@@ -211,6 +212,11 @@ function findUppermostSeparatorIndex(
     if (isPlaylistSeparator(paths[i]!)) return i;
   }
   return -1;
+}
+
+/** True when the playlist has a separator line (append lands in the queue zone). */
+export function playlistHasSeparator(paths: string[]): boolean {
+  return findUppermostSeparatorIndex(paths) >= 0;
 }
 
 /**
