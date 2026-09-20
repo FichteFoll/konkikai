@@ -403,6 +403,55 @@ export const playerctlApi = {
     }>("/api/ftp/download", { path }),
 
   /** Server-side yt-dlp -J title lookup (avoids browser CORS on oEmbed). */
+  audioSinks: () =>
+    getJson<{
+      ok?: boolean;
+      available: boolean;
+      sinks: Array<{
+        name: string;
+        description: string;
+        volume: number;
+        muted: boolean;
+        default: boolean;
+      }>;
+      default: string | null;
+      message?: string;
+    }>("/api/audio/sinks"),
+
+  setAudioDefaultSink: (name: string, moveStreams = true) =>
+    postJson<{
+      ok?: boolean;
+      default?: string;
+      moved?: number;
+      sinks?: Array<{
+        name: string;
+        description: string;
+        volume: number;
+        muted: boolean;
+        default: boolean;
+      }>;
+      error?: string;
+    }>("/api/audio/default_sink", { name, move_streams: moveStreams }),
+
+  setAudioSinkVolume: (name: string, volume: number, muted?: boolean) =>
+    postJson<{
+      ok?: boolean;
+      name?: string;
+      volume?: number;
+      muted?: boolean;
+      error?: string;
+    }>("/api/audio/sink_volume", {
+      name,
+      volume,
+      ...(muted !== undefined ? { muted } : {}),
+    }),
+
+  setAudioSinkMute: (name: string, muted: boolean) =>
+    postJson<{ ok?: boolean; name?: string; muted?: boolean; error?: string }>(
+      "/api/audio/sink_mute",
+      { name, muted },
+    ),
+
   resolveTitle: (url: string) =>
     getJson<{ title: string | null; url: string }>("/api/resolve_title", { url }),
 

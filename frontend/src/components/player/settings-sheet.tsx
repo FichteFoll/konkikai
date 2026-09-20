@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { isWakeLockSupported } from "@/lib/player/use-wake-lock";
 import type { SkipSeconds, ThemePreference } from "@/lib/player/types";
 import { cn } from "@/lib/utils";
+import { AudioSettingsPanel } from "@/components/player/audio-settings";
 
 export function SettingsSheet({
   open,
@@ -115,6 +116,13 @@ export function SettingsSheet({
               onChange={(e) => onAutoplay(e.target.checked)}
             />
           </label>
+        </section>
+
+        <section className="mt-6 space-y-3">
+          <p className="text-xs font-medium tracking-widest text-muted-foreground uppercase">
+            Audio output
+          </p>
+          <AudioSettingsPanel active={open} />
         </section>
 
         <section className="mt-6 space-y-3">
