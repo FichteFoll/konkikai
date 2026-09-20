@@ -3,7 +3,6 @@ import { ChevronLeft, ChevronRight, Volume2 } from "lucide-react";
 import {
   Sheet,
   SheetContent,
-  SheetDescription,
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
@@ -76,9 +75,6 @@ export function SettingsSheet({
                 </Button>
                 <div className="min-w-0">
                   <SheetTitle>Audio Settings</SheetTitle>
-                  <SheetDescription>
-                    System playback device and volume on the server.
-                  </SheetDescription>
                 </div>
               </div>
             </SheetHeader>
@@ -90,7 +86,6 @@ export function SettingsSheet({
           <>
             <SheetHeader>
               <SheetTitle>Settings</SheetTitle>
-              <SheetDescription>Remote preferences for this device.</SheetDescription>
             </SheetHeader>
 
         <section className="mt-6 space-y-3">
@@ -163,12 +158,7 @@ export function SettingsSheet({
             className="flex w-full items-center gap-3 rounded-xl bg-secondary/60 px-3 py-3 text-left hover:bg-secondary"
           >
             <Volume2 className="size-5 shrink-0 text-muted-foreground" />
-            <span className="min-w-0 flex-1">
-              <span className="block text-sm font-medium">Audio Settings</span>
-              <span className="mt-0.5 block text-xs text-muted-foreground">
-                Default playback device and system volume
-              </span>
-            </span>
+            <span className="min-w-0 flex-1 text-sm font-medium">Audio Settings</span>
             <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
           </button>
         </section>

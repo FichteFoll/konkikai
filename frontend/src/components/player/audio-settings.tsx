@@ -201,10 +201,6 @@ export function AudioSettingsPanel({ active }: { active: boolean }) {
           </div>
         </div>
       ))}
-      <p className="px-0.5 text-[10px] text-muted-foreground">
-        Choosing a device sets the system default and moves active streams onto it
-        (same idea as pavucontrol).
-      </p>
     </div>
   );
 }
