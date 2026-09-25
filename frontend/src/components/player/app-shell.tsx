@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ListPlus, Plus, Settings, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
+import {
+  useAnilistSync,
+  readAnilistLoggedIn,
+  writeAnilistLoggedIn,
+} from "@/lib/player/use-anilist-sync";
 import { NowPlaying } from "@/components/player/now-playing";
 import { Transport } from "@/components/player/transport";
 import { PlayerSwitcher } from "@/components/player/player-switcher";
@@ -32,7 +37,61 @@ export function AppShell() {
       return "";
     }
   });
+  const [anilistLoggedIn, setAnilistLoggedIn] = useState(() => readAnilistLoggedIn());
+  const [anilistAuthConfigured, setAnilistAuthConfigured] = useState(true);
   const [settingsOpen, setSettingsOpen] = useState(false);
+
+  useAnilistSync(anilistLoggedIn);
+
+  // OAuth return + status probe
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("anilist_login") === "1") {
+      const user = params.get("anilist_user");
+      setAnilistLoggedIn(true);
+      writeAnilistLoggedIn(true);
+      if (user) {
+        setAnilistUsername(user);
+        try {
+          localStorage.setItem(ANILIST_USER_KEY, user);
+        } catch {
+          /* ignore */
+        }
+      }
+      toast.success(user ? `AniList: logged in as ${user}` : "AniList: logged in");
+      params.delete("anilist_login");
+      params.delete("anilist_user");
+      const next = `${window.location.pathname}${params.toString() ? `?${params}` : ""}${window.location.hash}`;
+      window.history.replaceState({}, "", next);
+    } else if (params.get("anilist_error")) {
+      toast.error(`AniList login failed (${params.get("anilist_error")})`);
+      params.delete("anilist_error");
+      const next = `${window.location.pathname}${params.toString() ? `?${params}` : ""}${window.location.hash}`;
+      window.history.replaceState({}, "", next);
+    }
+
+    void playerctlApi.anilistAuthStatus().then(
+      (res) => {
+        setAnilistAuthConfigured(res.configured !== false);
+        if (res.loggedIn) {
+          setAnilistLoggedIn(true);
+          writeAnilistLoggedIn(true);
+          if (res.username) {
+            setAnilistUsername(res.username);
+            try {
+              localStorage.setItem(ANILIST_USER_KEY, res.username);
+            } catch {
+              /* ignore */
+            }
+          }
+        } else {
+          setAnilistLoggedIn(false);
+          writeAnilistLoggedIn(false);
+        }
+      },
+      () => {},
+    );
+  }, []);
 
   const selectedPlayer = usePlayerStore((s) => s.selectedPlayer);
   const availablePlayers = usePlayerStore((s) => s.availablePlayers);
@@ -382,6 +441,7 @@ export function AppShell() {
             toast("Updated");
           }}
           anilistUsername={anilistUsername}
+          anilistLoggedIn={anilistLoggedIn}
           onAddPath={(path) => Boolean(addToPlaylist(path))}
         />
       </section>
@@ -407,6 +467,8 @@ export function AppShell() {
         onMediaSessionEnabled={setMediaSessionEnabled}
         onAutoplay={setAutoplay}
         anilistUsername={anilistUsername}
+        anilistLoggedIn={anilistLoggedIn}
+        anilistAuthConfigured={anilistAuthConfigured}
         onAnilistUsername={(v) => {
           setAnilistUsername(v);
           try {
@@ -415,6 +477,17 @@ export function AppShell() {
           } catch {
             /* ignore */
           }
+        }}
+        onAnilistLogin={() => {
+          const url = playerctlApi.anilistOAuthStartUrl(anilistUsername);
+          window.location.href = url;
+        }}
+        onAnilistLogout={() => {
+          void playerctlApi.anilistLogout().finally(() => {
+            setAnilistLoggedIn(false);
+            writeAnilistLoggedIn(false);
+            toast("AniList: logged out");
+          });
         }}
       />
 

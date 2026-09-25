@@ -452,6 +452,68 @@ export const playerctlApi = {
       { name, muted },
     ),
 
+  anilistAuthStatus: () =>
+    getJson<{
+      ok?: boolean;
+      loggedIn: boolean;
+      configured?: boolean;
+      username?: string | null;
+      userId?: number | null;
+      avatar?: string | null;
+    }>("/api/anilist/auth/status"),
+
+  anilistOAuthStartUrl: (username?: string) => {
+    const q = new URLSearchParams({ redirect: "1" });
+    if (username?.trim()) q.set("username", username.trim());
+    return `${resolveBase()}/api/anilist/oauth/start?${q.toString()}`;
+  },
+
+  anilistLogout: () => postJson<{ ok?: boolean }>("/api/anilist/auth/logout", {}),
+
+  anilistProgress: (body: {
+    title: string;
+    episode: number;
+    source: string;
+    playedSeconds: number;
+    duration?: number;
+  }) =>
+    postJson<{
+      ok?: boolean;
+      updated?: boolean;
+      skipped?: string;
+      error?: string;
+      toast?: {
+        message?: string;
+        title?: string;
+        episode?: number;
+        coverImage?: string | null;
+      };
+      message?: string;
+    }>("/api/anilist/progress", body),
+
+  anilistToasts: () =>
+    getJson<{
+      ok?: boolean;
+      toasts: Array<{
+        id?: string;
+        kind?: string;
+        message?: string;
+        title?: string;
+        episode?: number;
+        coverImage?: string | null;
+      }>;
+    }>("/api/anilist/toasts"),
+
+  anilistMatch: (title: string) =>
+    getJson<{
+      ok?: boolean;
+      matched: boolean;
+      id?: number | null;
+      title?: string | null;
+      mode?: string;
+      url?: string;
+    }>("/api/anilist/match", { title }),
+
   resolveTitle: (url: string) =>
     getJson<{ title: string | null; url: string }>("/api/resolve_title", { url }),
 

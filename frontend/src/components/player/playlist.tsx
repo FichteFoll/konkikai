@@ -17,6 +17,8 @@ import { MediaLinksMenu } from "@/components/player/media-links-menu";
 import { cn } from "@/lib/utils";
 import { formatTime } from "@/lib/player/format";
 import type { MediaItem } from "@/lib/player/types";
+import { playerctlApi } from "@/lib/player/api";
+import { seriesTitleForAnilist } from "@/lib/player/use-anilist-sync";
 
 const SWIPE_THRESHOLD = 72;
 /** Hold row body this long (without moving): copy title, or range-select when multi-selecting. */
@@ -83,6 +85,7 @@ const PlaylistRow = memo(function PlaylistRow({
   /** Left-swipe reveal label: "Next" (play next) or "Queue" (above separator). */
   leftActionLabel = "Next",
   anilistUsername = "",
+  anilistUnmatched = false,
   onAddPath,
 }: {
   item: MediaItem;
@@ -112,6 +115,7 @@ const PlaylistRow = memo(function PlaylistRow({
   onSharedSwipeOffset?: (offset: number, swiping: boolean) => void;
   leftActionLabel?: string;
   anilistUsername?: string;
+  anilistUnmatched?: boolean;
   onAddPath?: (path: string) => boolean;
 }) {
   const [offsetX, setOffsetX] = useState(0);
@@ -389,7 +393,10 @@ const PlaylistRow = memo(function PlaylistRow({
             ? "bg-playing/10"
             : active && !dimmed
               ? "bg-secondary"
-              : "bg-background",
+              : anilistUnmatched
+                ? "bg-red-500/[0.07]"
+                : "bg-background",
+          anilistUnmatched && !(selecting && selected) && "ring-1 ring-inset ring-red-500/15",
         )}
       >
         <button
@@ -570,6 +577,7 @@ export const Playlist = memo(function Playlist({
   onSelectionChange,
   selectionClearEpoch = 0,
   anilistUsername = "",
+  anilistLoggedIn = false,
   onAddPath,
 }: {
   items: MediaItem[];
@@ -589,15 +597,54 @@ export const Playlist = memo(function Playlist({
   /** Increment to force-exit multi-select (e.g. after header Next/Delete). */
   selectionClearEpoch?: number;
   anilistUsername?: string;
+  anilistLoggedIn?: boolean;
   onAddPath?: (path: string) => boolean;
 }) {
   const [editing, setEditing] = useState<MediaItem | null>(null);
+  /** source → matched? only populated when logged in */
+  const [anilistMatch, setAnilistMatch] = useState<Record<string, boolean>>({});
   const [dragFrom, setDragFrom] = useState<number | null>(null);
   const [selecting, setSelecting] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   /** Shared horizontal swipe offset for all selected rows while multi-selecting. */
   const [bulkSwipeOffset, setBulkSwipeOffset] = useState(0);
   const [bulkSwiping, setBulkSwiping] = useState(false);
+
+  // When logged in, resolve AniList matches for red-hue (backend caches aggressively).
+  useEffect(() => {
+    if (!anilistLoggedIn) {
+      setAnilistMatch({});
+      return;
+    }
+    let cancelled = false;
+    const run = async () => {
+      const next: Record<string, boolean> = {};
+      const pending = items.filter((it) => {
+        if (/^\s*-{10,}/.test(it.source)) return false;
+        return true;
+      });
+      // sequential small pool to be nice to API (server cache helps)
+      for (const it of pending) {
+        if (cancelled) return;
+        const title = seriesTitleForAnilist(it);
+        if (!title || title.length < 2) {
+          next[it.source] = false;
+          continue;
+        }
+        try {
+          const res = await playerctlApi.anilistMatch(title);
+          next[it.source] = Boolean(res.matched);
+        } catch {
+          // leave unknown — no red
+        }
+      }
+      if (!cancelled) setAnilistMatch((prev) => ({ ...prev, ...next }));
+    };
+    void run();
+    return () => {
+      cancelled = true;
+    };
+  }, [anilistLoggedIn, items]);
   const onSharedSwipeOffset = useCallback((offset: number, swiping: boolean) => {
     setBulkSwipeOffset(offset);
     setBulkSwiping(swiping);
@@ -1309,6 +1356,9 @@ export const Playlist = memo(function Playlist({
                 : "Next"
             }
             anilistUsername={anilistUsername}
+            anilistUnmatched={
+              anilistLoggedIn && anilistMatch[item.source] === false
+            }
             onAddPath={onAddPath}
             onGripPointerDown={onGripPointerDown}
             onToggleSelect={toggleSelect}

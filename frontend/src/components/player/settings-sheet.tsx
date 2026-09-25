@@ -23,12 +23,16 @@ export function SettingsSheet({
   mediaSessionReady,
   autoplay,
   anilistUsername,
+  anilistLoggedIn = false,
+  anilistAuthConfigured = true,
   onTheme,
   onSkip,
   onKeepAwake,
   onMediaSessionEnabled,
   onAutoplay,
   onAnilistUsername,
+  onAnilistLogin,
+  onAnilistLogout,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -45,7 +49,11 @@ export function SettingsSheet({
   onMediaSessionEnabled: (value: boolean) => void;
   onAutoplay: (value: boolean) => void;
   anilistUsername: string;
+  anilistLoggedIn?: boolean;
+  anilistAuthConfigured?: boolean;
   onAnilistUsername: (value: string) => void;
+  onAnilistLogin?: () => void;
+  onAnilistLogout?: () => void;
 }) {
   const wakeOk = isWakeLockSupported();
   const secure =
@@ -262,19 +270,50 @@ export function SettingsSheet({
           <p className="text-xs font-medium tracking-widest text-muted-foreground uppercase">
             AniList
           </p>
-          <p className="text-xs text-muted-foreground">
-            Username on this device — enables “Add next episode” on playlist rows.
-          </p>
-          <Input
-            value={anilistUsername}
-            onChange={(e) => onAnilistUsername(e.target.value.trimStart())}
-            onBlur={(e) => onAnilistUsername(e.target.value.trim())}
-            placeholder="AniList username"
-            autoComplete="username"
-            autoCapitalize="off"
-            spellCheck={false}
-            className="font-mono text-sm"
-          />
+          <div className="flex gap-2">
+            <Input
+              value={anilistUsername}
+              onChange={(e) => onAnilistUsername(e.target.value.trimStart())}
+              onBlur={(e) => onAnilistUsername(e.target.value.trim())}
+              placeholder="AniList username"
+              autoComplete="username"
+              autoCapitalize="off"
+              spellCheck={false}
+              className="min-w-0 flex-1 font-mono text-sm"
+            />
+            {anilistLoggedIn ? (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                className="shrink-0"
+                onClick={() => onAnilistLogout?.()}
+              >
+                Log out
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                className="shrink-0"
+                disabled={!anilistAuthConfigured}
+                title={
+                  anilistAuthConfigured
+                    ? "Authorize PlayerCTL on AniList"
+                    : "Server missing ANILIST_CLIENT_ID / SECRET"
+                }
+                onClick={() => onAnilistLogin?.()}
+              >
+                Log in
+              </Button>
+            )}
+          </div>
+          {anilistLoggedIn ? (
+            <p className="text-[10px] text-muted-foreground">
+              Logged in — progress updates when you watch ≥2 min (or the full short file).
+            </p>
+          ) : null}
         </section>
           </>
         )}
