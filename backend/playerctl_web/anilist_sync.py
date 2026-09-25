@@ -2,10 +2,13 @@
 AniList OAuth + watch-progress sync (experimental).
 
 No server env configuration. Each frontend client (X-Client-Id) logs in on its
-own; the backend only stores that client's token and uses it for GraphQL.
+own; the backend stores that client's access token (enough for GraphQL mutations)
+and uses it for progress writes.
 
-OAuth app credentials (client id/secret) are supplied by the frontend for the
-token exchange only — never configured on the server.
+A background watch tracker follows host playerctl/mpv Playing time so AniList
+updates continue while mobile clients are asleep. OAuth client id/secret are
+supplied by the frontend for the token exchange only — never configured on the
+server.
 """
 
 from __future__ import annotations
@@ -13,6 +16,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import threading
 import time
 import urllib.error
@@ -371,6 +375,203 @@ def try_update_progress(
     return {"ok": True, "updated": True, "toast": toast, **toast}
 
 
+
+# --- Server-side playtime tracking (works while phones sleep) -----------------
+# Playback is on the host (mpv); clients only remote-control. Accumulate real
+# Playing time here and push AniList updates for every logged-in session.
+
+_watch_lock = threading.Lock()
+_watch_source: str | None = None
+_watch_accum = 0.0
+_watch_last_tick: float | None = None
+_watch_thread_started = False
+
+
+def _basename(path: str) -> str:
+    path = (path or "").replace("\\", "/").rstrip("/")
+    return path.split("/")[-1] if path else ""
+
+
+def _parse_episode_from_name(name: str) -> int | None:
+    if not name:
+        return None
+    # Prefer anime-style markers over bare numbers in years/resolution
+    for pat in (
+        r"(?:^|[^a-zA-Z0-9])(?:E|EP|Episode[\s._-]*)(\d{1,4})(?:[^a-zA-Z0-9]|$)",
+        r"[\s._-](\d{2,3})[\s._-](?:\[|$)",
+    ):
+        m = re.search(pat, name, re.IGNORECASE)
+        if m:
+            n = int(m.group(1))
+            if 1 <= n <= 9999:
+                return n
+    return None
+
+
+def _series_title_from_name(name: str) -> str:
+    t = _basename(name)
+    t = re.sub(r"\.[^.]+$", "", t)
+    t = re.sub(r"[\s._-]*\[[^\]]*\]", "", t)
+    t = re.sub(r"[\s._-]*\([^\)]*\)", "", t)
+    t = re.sub(r"[\s._-]*[Ss]\d{1,2}[Ee]\d{1,4}.*$", "", t)
+    t = re.sub(r"[\s._-]*[Ee](?:P(?:isode)?)?[\s._-]*\d{1,4}.*$", "", t, flags=re.I)
+    t = re.sub(r"[\s._-]*[Ss]\d{1,2}.*$", "", t)
+    t = re.sub(r"[._]+", " ", t)
+    return " ".join(t.split()).strip()
+
+
+def _playerctl_status() -> tuple[str | None, float]:
+    """Return (status, duration_seconds) from the default/mpv player."""
+    import shutil
+    import subprocess
+
+    pct = shutil.which("playerctl")
+    if not pct:
+        return None, 0.0
+    try:
+        st = subprocess.run(
+            [pct, "status"],
+            capture_output=True,
+            text=True,
+            timeout=3,
+            check=False,
+        )
+        status = (st.stdout or "").strip() or None
+    except Exception:
+        return None, 0.0
+    duration = 0.0
+    try:
+        # mpris:length is microseconds
+        ln = subprocess.run(
+            [pct, "metadata", "mpris:length"],
+            capture_output=True,
+            text=True,
+            timeout=3,
+            check=False,
+        )
+        raw = (ln.stdout or "").strip()
+        if raw.isdigit():
+            duration = int(raw) / 1_000_000.0
+    except Exception:
+        pass
+    return status, duration
+
+
+def _current_media_source() -> str | None:
+    """Prefer Syncplay current item; fall back to playerctl xesam:url / title."""
+    try:
+        from playerctl_web import syncplay_connection as sc
+
+        if sc is not None:
+            item = sc.get_current_item()
+            if item:
+                return str(item)
+    except Exception:
+        pass
+    import shutil
+    import subprocess
+
+    pct = shutil.which("playerctl")
+    if not pct:
+        return None
+    for field in ("xesam:url", "url", "title"):
+        try:
+            r = subprocess.run(
+                [pct, "metadata", field],
+                capture_output=True,
+                text=True,
+                timeout=3,
+                check=False,
+            )
+            val = (r.stdout or "").strip()
+            if val:
+                if val.startswith("file://"):
+                    from urllib.parse import unquote
+
+                    val = unquote(val[7:])
+                return val
+        except Exception:
+            continue
+    return None
+
+
+def _all_session_keys() -> list[str]:
+    with _auth_lock:
+        return list(_load_sessions().keys())
+
+
+def _watch_tick() -> None:
+    global _watch_source, _watch_accum, _watch_last_tick
+    status, duration = _playerctl_status()
+    source = _current_media_source()
+    now = time.monotonic()
+
+    with _watch_lock:
+        if not source or status != "Playing":
+            _watch_last_tick = None
+            if status and status != "Playing":
+                # keep accum across brief seeks/pauses under same file
+                pass
+            return
+
+        if source != _watch_source:
+            _watch_source = source
+            _watch_accum = 0.0
+            _watch_last_tick = now
+            return
+
+        if _watch_last_tick is not None:
+            # Cap per tick so a stalled thread does not dump minutes at once
+            _watch_accum += min(5.0, now - _watch_last_tick)
+        _watch_last_tick = now
+        accum = _watch_accum
+
+    threshold = 120.0
+    if duration > 0:
+        threshold = min(120.0, max(1.0, duration))
+    if accum < threshold - 0.5:
+        return
+
+    episode = _parse_episode_from_name(_basename(source))
+    if episode is None:
+        return
+    title = _series_title_from_name(source)
+    if not title:
+        return
+
+    for key in _all_session_keys():
+        try:
+            try_update_progress(
+                client_key=key,
+                title=title,
+                episode=episode,
+                source=source,
+                played_seconds=accum,
+                duration=duration,
+            )
+        except Exception as e:
+            logger.debug("watch progress for %s failed: %s", key[:12], e)
+
+
+def _watch_loop() -> None:
+    logger.info("AniList server-side watch tracker started")
+    while True:
+        try:
+            _watch_tick()
+        except Exception as e:
+            logger.debug("AniList watch tick error: %s", e)
+        time.sleep(2.0)
+
+
+def start_watch_tracker() -> None:
+    global _watch_thread_started
+    if _watch_thread_started:
+        return
+    _watch_thread_started = True
+    th = threading.Thread(target=_watch_loop, name="anilist-watch", daemon=True)
+    th.start()
+
+
 def register_anilist_sync(app: Flask) -> None:
     @app.get("/api/anilist/auth/status")
     def anilist_auth_status():
@@ -587,3 +788,5 @@ def register_anilist_sync(app: Flask) -> None:
                 "url": resolved.get("url"),
             }
         )
+
+    start_watch_tracker()
