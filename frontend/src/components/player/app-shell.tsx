@@ -38,41 +38,14 @@ export function AppShell() {
     }
   });
   const [anilistLoggedIn, setAnilistLoggedIn] = useState(() => readAnilistLoggedIn());
-  const [anilistAuthConfigured, setAnilistAuthConfigured] = useState(true);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   useAnilistSync(anilistLoggedIn);
 
-  // OAuth return + status probe
+  // Sync AniList session for this browser client (X-Client-Id).
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    if (params.get("anilist_login") === "1") {
-      const user = params.get("anilist_user");
-      setAnilistLoggedIn(true);
-      writeAnilistLoggedIn(true);
-      if (user) {
-        setAnilistUsername(user);
-        try {
-          localStorage.setItem(ANILIST_USER_KEY, user);
-        } catch {
-          /* ignore */
-        }
-      }
-      toast.success(user ? `AniList: logged in as ${user}` : "AniList: logged in");
-      params.delete("anilist_login");
-      params.delete("anilist_user");
-      const next = `${window.location.pathname}${params.toString() ? `?${params}` : ""}${window.location.hash}`;
-      window.history.replaceState({}, "", next);
-    } else if (params.get("anilist_error")) {
-      toast.error(`AniList login failed (${params.get("anilist_error")})`);
-      params.delete("anilist_error");
-      const next = `${window.location.pathname}${params.toString() ? `?${params}` : ""}${window.location.hash}`;
-      window.history.replaceState({}, "", next);
-    }
-
     void playerctlApi.anilistAuthStatus().then(
       (res) => {
-        setAnilistAuthConfigured(res.configured !== false);
         if (res.loggedIn) {
           setAnilistLoggedIn(true);
           writeAnilistLoggedIn(true);
@@ -468,7 +441,6 @@ export function AppShell() {
         onAutoplay={setAutoplay}
         anilistUsername={anilistUsername}
         anilistLoggedIn={anilistLoggedIn}
-        anilistAuthConfigured={anilistAuthConfigured}
         onAnilistUsername={(v) => {
           setAnilistUsername(v);
           try {
@@ -478,16 +450,17 @@ export function AppShell() {
             /* ignore */
           }
         }}
-        onAnilistLogin={() => {
-          const url = playerctlApi.anilistOAuthStartUrl(anilistUsername);
-          window.location.href = url;
-        }}
-        onAnilistLogout={() => {
-          void playerctlApi.anilistLogout().finally(() => {
-            setAnilistLoggedIn(false);
-            writeAnilistLoggedIn(false);
-            toast("AniList: logged out");
-          });
+        onAnilistAuthChange={({ loggedIn, username }) => {
+          setAnilistLoggedIn(loggedIn);
+          writeAnilistLoggedIn(loggedIn);
+          if (username) {
+            setAnilistUsername(username);
+            try {
+              localStorage.setItem(ANILIST_USER_KEY, username);
+            } catch {
+              /* ignore */
+            }
+          }
         }}
       />
 

@@ -12,6 +12,8 @@ import { isWakeLockSupported } from "@/lib/player/use-wake-lock";
 import type { SkipSeconds, ThemePreference } from "@/lib/player/types";
 import { cn } from "@/lib/utils";
 import { AudioSettingsPanel } from "@/components/player/audio-settings";
+import { playerctlApi } from "@/lib/player/api";
+import { toast } from "sonner";
 
 export function SettingsSheet({
   open,
@@ -24,15 +26,13 @@ export function SettingsSheet({
   autoplay,
   anilistUsername,
   anilistLoggedIn = false,
-  anilistAuthConfigured = true,
   onTheme,
   onSkip,
   onKeepAwake,
   onMediaSessionEnabled,
   onAutoplay,
   onAnilistUsername,
-  onAnilistLogin,
-  onAnilistLogout,
+  onAnilistAuthChange,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -50,12 +50,116 @@ export function SettingsSheet({
   onAutoplay: (value: boolean) => void;
   anilistUsername: string;
   anilistLoggedIn?: boolean;
-  anilistAuthConfigured?: boolean;
   onAnilistUsername: (value: string) => void;
-  onAnilistLogin?: () => void;
-  onAnilistLogout?: () => void;
+  /** Notify parent when this device's AniList session changes. */
+  onAnilistAuthChange?: (state: { loggedIn: boolean; username?: string }) => void;
 }) {
   const wakeOk = isWakeLockSupported();
+  const [anilistBusy, setAnilistBusy] = useState(false);
+  const [anilistPinMode, setAnilistPinMode] = useState(false);
+  const [anilistCode, setAnilistCode] = useState("");
+  const OAUTH_CLIENT_KEY = "pctl-anilist-oauth-client";
+  const OAUTH_SECRET_KEY = "pctl-anilist-oauth-secret";
+  const PIN_REDIRECT = "https://anilist.co/api/v2/oauth/pin";
+
+  const readOauthClient = () => {
+    try {
+      return {
+        id: localStorage.getItem(OAUTH_CLIENT_KEY) ?? "",
+        secret: localStorage.getItem(OAUTH_SECRET_KEY) ?? "",
+      };
+    } catch {
+      return { id: "", secret: "" };
+    }
+  };
+
+  const ensureOauthClient = (): { id: string; secret: string } | null => {
+    let { id, secret } = readOauthClient();
+    if (!id || !secret) {
+      id = window.prompt(
+        "Create a free API client at anilist.co/settings/developer, then paste the Client ID (saved only on this device):",
+        id,
+      )?.trim() || "";
+      if (!id) return null;
+      secret =
+        window.prompt(
+          "Paste the Client Secret (saved only on this device, never sent except to exchange the login code):",
+          secret,
+        )?.trim() || "";
+      if (!secret) return null;
+      try {
+        localStorage.setItem(OAUTH_CLIENT_KEY, id);
+        localStorage.setItem(OAUTH_SECRET_KEY, secret);
+      } catch {
+        /* ignore */
+      }
+    }
+    return { id, secret };
+  };
+
+  const startAnilistLogin = async () => {
+    const creds = ensureOauthClient();
+    if (!creds) return;
+    setAnilistBusy(true);
+    try {
+      const res = await playerctlApi.anilistAuthorizeUrl(creds.id, PIN_REDIRECT);
+      if (!res.authorizeUrl) {
+        toast.error(res.error || "Could not start AniList login");
+        return;
+      }
+      window.open(res.authorizeUrl, "_blank", "noopener,noreferrer");
+      setAnilistPinMode(true);
+      setAnilistCode("");
+      toast("Authorize in the AniList tab, then paste the code here");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "AniList login failed");
+    } finally {
+      setAnilistBusy(false);
+    }
+  };
+
+  const submitAnilistCode = async () => {
+    const code = anilistCode.trim();
+    if (!code) return;
+    const creds = ensureOauthClient();
+    if (!creds) return;
+    setAnilistBusy(true);
+    try {
+      const res = await playerctlApi.anilistOAuthExchange({
+        code,
+        client_id: creds.id,
+        client_secret: creds.secret,
+        redirect_uri: PIN_REDIRECT,
+      });
+      if (!res.ok) {
+        toast.error(res.message || res.error || "Login failed");
+        return;
+      }
+      setAnilistPinMode(false);
+      setAnilistCode("");
+      if (res.username) onAnilistUsername(res.username);
+      onAnilistAuthChange?.({ loggedIn: true, username: res.username });
+      toast.success(res.username ? `AniList: logged in as ${res.username}` : "AniList: logged in");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Login failed");
+    } finally {
+      setAnilistBusy(false);
+    }
+  };
+
+  const logoutAnilist = async () => {
+    setAnilistBusy(true);
+    try {
+      await playerctlApi.anilistLogout();
+    } catch {
+      /* ignore */
+    } finally {
+      setAnilistBusy(false);
+      onAnilistAuthChange?.({ loggedIn: false });
+      setAnilistPinMode(false);
+      toast("AniList: logged out");
+    }
+  };
   const secure =
     typeof window !== "undefined" ? window.isSecureContext : false;
   const [page, setPage] = useState<"main" | "audio">("main");
@@ -287,7 +391,8 @@ export function SettingsSheet({
                 variant="secondary"
                 size="sm"
                 className="shrink-0"
-                onClick={() => onAnilistLogout?.()}
+                disabled={anilistBusy}
+                onClick={() => void logoutAnilist()}
               >
                 Log out
               </Button>
@@ -297,22 +402,35 @@ export function SettingsSheet({
                 variant="secondary"
                 size="sm"
                 className="shrink-0"
-                disabled={!anilistAuthConfigured}
-                title={
-                  anilistAuthConfigured
-                    ? "Authorize PlayerCTL on AniList"
-                    : "Server missing ANILIST_CLIENT_ID / SECRET"
-                }
-                onClick={() => onAnilistLogin?.()}
+                disabled={anilistBusy}
+                onClick={() => void startAnilistLogin()}
               >
                 Log in
               </Button>
             )}
           </div>
-          {anilistLoggedIn ? (
-            <p className="text-[10px] text-muted-foreground">
-              Logged in — progress updates when you watch ≥2 min (or the full short file).
-            </p>
+          {anilistPinMode && !anilistLoggedIn ? (
+            <div className="flex gap-2">
+              <Input
+                value={anilistCode}
+                onChange={(e) => setAnilistCode(e.target.value)}
+                placeholder="Paste AniList code"
+                autoComplete="one-time-code"
+                className="min-w-0 flex-1 font-mono text-sm"
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") void submitAnilistCode();
+                }}
+              />
+              <Button
+                type="button"
+                size="sm"
+                className="shrink-0"
+                disabled={anilistBusy || !anilistCode.trim()}
+                onClick={() => void submitAnilistCode()}
+              >
+                Confirm
+              </Button>
+            </div>
           ) : null}
         </section>
           </>

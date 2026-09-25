@@ -462,11 +462,43 @@ export const playerctlApi = {
       avatar?: string | null;
     }>("/api/anilist/auth/status"),
 
-  anilistOAuthStartUrl: (username?: string) => {
-    const q = new URLSearchParams({ redirect: "1" });
-    if (username?.trim()) q.set("username", username.trim());
-    return `${resolveBase()}/api/anilist/oauth/start?${q.toString()}`;
-  },
+  anilistAuthorizeUrl: (clientId: string, redirectUri?: string) =>
+    getJson<{
+      ok?: boolean;
+      authorizeUrl?: string;
+      redirectUri?: string;
+      pinRedirect?: boolean;
+      error?: string;
+    }>("/api/anilist/oauth/authorize_url", {
+      client_id: clientId,
+      redirect_uri: redirectUri,
+    }),
+
+  anilistOAuthExchange: (body: {
+    code: string;
+    client_id: string;
+    client_secret: string;
+    redirect_uri?: string;
+  }) =>
+    postJson<{
+      ok?: boolean;
+      loggedIn?: boolean;
+      username?: string;
+      userId?: number;
+      avatar?: string | null;
+      error?: string;
+      message?: string;
+    }>("/api/anilist/oauth/exchange", body),
+
+  anilistLoginWithToken: (accessToken: string) =>
+    postJson<{
+      ok?: boolean;
+      loggedIn?: boolean;
+      username?: string;
+      userId?: number;
+      avatar?: string | null;
+      error?: string;
+    }>("/api/anilist/auth/login", { accessToken }),
 
   anilistLogout: () => postJson<{ ok?: boolean }>("/api/anilist/auth/logout", {}),
 
