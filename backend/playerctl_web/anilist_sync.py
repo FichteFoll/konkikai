@@ -146,8 +146,20 @@ def _graphql(
                 isinstance(e, dict) and e.get("status") == 429 for e in errs
             ):
                 anilist_resolve._note_rate_limit(None)
-            logger.info("AniList GraphQL errors: %s", errs)
-            return None
+                return None
+            # MediaList missing for user → data.MediaList is null; still usable
+            not_found_only = all(
+                isinstance(e, dict)
+                and (
+                    e.get("status") == 404
+                    or "not found" in str(e.get("message", "")).lower()
+                )
+                for e in errs
+            )
+            if not_found_only and data.get("data") is not None:
+                return data.get("data")
+            logger.debug("AniList GraphQL errors: %s", errs)
+            return data.get("data")  # partial data if any
         return data.get("data")
     except urllib.error.HTTPError as e:
         if e.code == 429:
@@ -160,10 +172,14 @@ def _graphql(
                 retry_after = None
             anilist_resolve._note_rate_limit(retry_after)
             return None
-        logger.info("AniList GraphQL failed: %s", e)
+        # 404 on MediaList is normal when the show is not on the user's list
+        if e.code == 404:
+            logger.debug("AniList GraphQL 404 (treated as empty): %s", e)
+            return None
+        logger.warning("AniList GraphQL failed: %s", e)
         return None
     except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as e:
-        logger.info("AniList GraphQL failed: %s", e)
+        logger.warning("AniList GraphQL failed: %s", e)
         return None
 
 
@@ -319,24 +335,29 @@ def try_update_progress(
     resolved = anilist_resolve._resolve(title)
     media_id = resolved.get("id")
     if not isinstance(media_id, int):
-        logger.info(
-            "AniList progress skip no_match title=%r mode=%s rate_limited=%s",
-            title,
-            resolved.get("mode"),
-            resolved.get("rateLimited") or resolved.get("mode") == "rate_limited",
+        rate_limited = bool(
+            resolved.get("rateLimited")
+            or resolved.get("mode") in ("rate_limited", "unavailable")
         )
+        if not rate_limited:
+            # Permanent: unmatched title for this file
+            with _reported_lock:
+                _reported[(user_id, source)] = episode
         return {
             "ok": True,
             "skipped": "no_anilist_match",
             "mode": resolved.get("mode"),
             "title": title,
-            "rateLimited": bool(resolved.get("rateLimited") or resolved.get("mode") == "rate_limited"),
+            "rateLimited": rate_limited,
         }
 
     token = str(auth["access_token"])
 
-    invalidate_user_media_list(user_id, media_id)
-    entry = get_user_media_list(user_id, media_id, token, bypass_cache=True)
+    # Prefer cache — only force-refresh when we are about to mutate
+    entry = get_user_media_list(user_id, media_id, token, bypass_cache=False)
+    if entry is None:
+        # One live lookup (handles first sight + GraphQL 404 → empty)
+        entry = get_user_media_list(user_id, media_id, token, bypass_cache=True)
 
     current_progress = 0
     if entry and isinstance(entry.get("progress"), int):
@@ -354,13 +375,10 @@ def try_update_progress(
         }
 
     if current_progress != episode - 1:
-        logger.info(
-            "AniList progress skip not_next media=%s list=%s playing=%s title=%r",
-            media_id,
-            current_progress,
-            episode,
-            resolved.get("title") or title,
-        )
+        # Permanent for this file: do not re-query AniList every 2s.
+        # (Cour/part mismatches need relations — out of scope for now.)
+        with _reported_lock:
+            _reported[(user_id, source)] = episode
         return {
             "ok": True,
             "skipped": "not_next_episode",
@@ -375,6 +393,37 @@ def try_update_progress(
         status = entry["status"]
         if status in ("PLANNING", "PAUSED", "DROPPED", "REPEATING"):
             status = "CURRENT"
+
+    # Fresh list check right before write
+    invalidate_user_media_list(user_id, media_id)
+    entry2 = get_user_media_list(user_id, media_id, token, bypass_cache=True)
+    if entry2 and isinstance(entry2.get("progress"), int):
+        current_progress = int(entry2["progress"])
+        if current_progress >= episode:
+            with _reported_lock:
+                _reported[(user_id, source)] = episode
+            return {
+                "ok": True,
+                "skipped": "already_at_or_past",
+                "progress": current_progress,
+                "episode": episode,
+                "mediaId": media_id,
+            }
+        if current_progress != episode - 1:
+            with _reported_lock:
+                _reported[(user_id, source)] = episode
+            return {
+                "ok": True,
+                "skipped": "not_next_episode",
+                "progress": current_progress,
+                "episode": episode,
+                "mediaId": media_id,
+                "title": resolved.get("title") or title,
+            }
+        if isinstance(entry2.get("status"), str) and entry2["status"]:
+            status = entry2["status"]
+            if status in ("PLANNING", "PAUSED", "DROPPED", "REPEATING"):
+                status = "CURRENT"
 
     data = _graphql(
         SAVE_PROGRESS,
@@ -751,14 +800,19 @@ def _watch_tick() -> None:
                         episode,
                         title,
                     )
-            elif result.get("skipped") and result.get("skipped") != "already_reported":
-                if first_threshold:
-                    logger.info(
-                        "AniList watch: skip %s ep=%s list=%s",
-                        result.get("skipped"),
-                        episode,
-                        result.get("progress"),
-                    )
+            elif result.get("skipped") in (
+                "already_reported",
+                "already_at_or_past",
+            ):
+                pass  # silent after the permanent mark
+            elif result.get("skipped") and first_threshold:
+                logger.info(
+                    "AniList watch: skip %s ep=%s list=%s title=%r",
+                    result.get("skipped"),
+                    episode,
+                    result.get("progress"),
+                    result.get("title") or title,
+                )
         except Exception as e:
             logger.info("AniList watch progress failed: %s", e)
 
