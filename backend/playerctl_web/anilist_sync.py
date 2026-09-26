@@ -123,6 +123,8 @@ def _graphql(
     variables: dict[str, Any] | None = None,
     token: str | None = None,
 ) -> dict[str, Any] | None:
+    if anilist_resolve.is_rate_limited() or not anilist_resolve._wait_turn():
+        return None
     body = json.dumps({"query": query, "variables": variables or {}}).encode("utf-8")
     headers = {
         "Content-Type": "application/json",
@@ -137,10 +139,29 @@ def _graphql(
             raw = resp.read().decode("utf-8", errors="replace")
         data = json.loads(raw)
         if data.get("errors"):
-            logger.info("AniList GraphQL errors: %s", data["errors"])
+            errs = data["errors"]
+            msg = str(errs)
+            if "Too Many Requests" in msg or any(
+                isinstance(e, dict) and e.get("status") == 429 for e in errs
+            ):
+                anilist_resolve._note_rate_limit(None)
+            logger.info("AniList GraphQL errors: %s", errs)
             return None
         return data.get("data")
-    except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, json.JSONDecodeError) as e:
+    except urllib.error.HTTPError as e:
+        if e.code == 429:
+            retry_after = None
+            try:
+                ra = e.headers.get("Retry-After") if e.headers else None
+                if ra is not None:
+                    retry_after = float(ra)
+            except (TypeError, ValueError):
+                retry_after = None
+            anilist_resolve._note_rate_limit(retry_after)
+            return None
+        logger.info("AniList GraphQL failed: %s", e)
+        return None
+    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as e:
         logger.info("AniList GraphQL failed: %s", e)
         return None
 
@@ -292,11 +313,18 @@ def try_update_progress(
     resolved = anilist_resolve._resolve(title)
     media_id = resolved.get("id")
     if not isinstance(media_id, int):
+        logger.info(
+            "AniList progress skip no_match title=%r mode=%s rate_limited=%s",
+            title,
+            resolved.get("mode"),
+            resolved.get("rateLimited") or resolved.get("mode") == "rate_limited",
+        )
         return {
             "ok": True,
             "skipped": "no_anilist_match",
             "mode": resolved.get("mode"),
             "title": title,
+            "rateLimited": bool(resolved.get("rateLimited") or resolved.get("mode") == "rate_limited"),
         }
 
     token = str(auth["access_token"])
@@ -321,6 +349,13 @@ def try_update_progress(
         }
 
     if current_progress != episode - 1:
+        logger.info(
+            "AniList progress skip not_next media=%s list=%s playing=%s title=%r",
+            media_id,
+            current_progress,
+            episode,
+            resolved.get("title") or title,
+        )
         return {
             "ok": True,
             "skipped": "not_next_episode",
@@ -385,6 +420,7 @@ _watch_source: str | None = None
 _watch_accum = 0.0
 _watch_last_tick: float | None = None
 _watch_thread_started = False
+_watch_logged_no_ep: set[str] = set()
 
 
 def _basename(path: str) -> str:
@@ -397,8 +433,10 @@ def _parse_episode_from_name(name: str) -> int | None:
         return None
     # Prefer anime-style markers over bare numbers in years/resolution
     for pat in (
+        r"[Ss]\d{1,2}[EeXx](\d{1,4})",
         r"(?:^|[^a-zA-Z0-9])(?:E|EP|Episode[\s._-]*)(\d{1,4})(?:[^a-zA-Z0-9]|$)",
-        r"[\s._-](\d{2,3})[\s._-](?:\[|$)",
+        r"[\s._-](\d{2,3})[\s._-](?:\[|\(|$)",
+        r"[\s._-](\d{2,3})\s*\[",
     ):
         m = re.search(pat, name, re.IGNORECASE)
         if m:
@@ -532,16 +570,37 @@ def _watch_tick() -> None:
     if accum < threshold - 0.5:
         return
 
-    episode = _parse_episode_from_name(_basename(source))
+    base = _basename(source)
+    episode = _parse_episode_from_name(base)
     if episode is None:
+        if base not in _watch_logged_no_ep:
+            _watch_logged_no_ep.add(base)
+            logger.info("AniList watch: no episode in %r (accum=%.0fs)", base[:120], accum)
         return
     title = _series_title_from_name(source)
     if not title:
+        logger.info("AniList watch: no title from %r", base[:120])
         return
 
-    for key in _all_session_keys():
+    keys = _all_session_keys()
+    if not keys:
+        logger.info(
+            "AniList watch: threshold met ep=%s title=%r but no logged-in sessions",
+            episode,
+            title,
+        )
+        return
+
+    logger.info(
+        "AniList watch: threshold met accum=%.0fs ep=%s title=%r sessions=%s",
+        accum,
+        episode,
+        title,
+        len(keys),
+    )
+    for key in keys:
         try:
-            try_update_progress(
+            result = try_update_progress(
                 client_key=key,
                 title=title,
                 episode=episode,
@@ -549,8 +608,22 @@ def _watch_tick() -> None:
                 played_seconds=accum,
                 duration=duration,
             )
+            if result.get("updated"):
+                logger.info("AniList watch: updated client=%s", key[:16])
+            elif result.get("skipped"):
+                logger.info(
+                    "AniList watch: skip %s client=%s",
+                    result.get("skipped"),
+                    key[:16],
+                )
+            elif result.get("error"):
+                logger.info(
+                    "AniList watch: error %s client=%s",
+                    result.get("error"),
+                    key[:16],
+                )
         except Exception as e:
-            logger.debug("watch progress for %s failed: %s", key[:12], e)
+            logger.info("AniList watch progress for %s failed: %s", key[:12], e)
 
 
 def _watch_loop() -> None:
@@ -576,6 +649,7 @@ def register_anilist_sync(app: Flask) -> None:
     @app.get("/api/anilist/auth/status")
     def anilist_auth_status():
         sess = _get_session()
+        rl = anilist_resolve.rate_limited_remaining()
         if not sess:
             return jsonify(
                 {
@@ -584,6 +658,8 @@ def register_anilist_sync(app: Flask) -> None:
                     "configured": True,  # no server config required
                     "username": None,
                     "userId": None,
+                    "rateLimited": rl > 0,
+                    "rateLimitedFor": round(rl, 1),
                 }
             )
         return jsonify(
@@ -594,6 +670,8 @@ def register_anilist_sync(app: Flask) -> None:
                 "username": sess.get("username"),
                 "userId": sess.get("user_id"),
                 "avatar": sess.get("avatar"),
+                "rateLimited": rl > 0,
+                "rateLimitedFor": round(rl, 1),
             }
         )
 
@@ -786,6 +864,10 @@ def register_anilist_sync(app: Flask) -> None:
             return jsonify({"ok": False, "matched": False}), 400
         resolved = anilist_resolve._resolve(title)
         mid = resolved.get("id")
+        rate_limited = bool(
+            resolved.get("rateLimited")
+            or resolved.get("mode") in ("rate_limited", "unavailable")
+        )
         return jsonify(
             {
                 "ok": True,
@@ -794,6 +876,13 @@ def register_anilist_sync(app: Flask) -> None:
                 "title": resolved.get("title"),
                 "mode": resolved.get("mode"),
                 "url": resolved.get("url"),
+                "rateLimited": rate_limited,
+                "rateLimitedFor": resolved.get("rateLimitedFor")
+                or (
+                    round(anilist_resolve.rate_limited_remaining(), 1)
+                    if rate_limited
+                    else 0
+                ),
             }
         )
 

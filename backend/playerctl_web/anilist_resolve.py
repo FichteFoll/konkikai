@@ -73,6 +73,59 @@ query ($search: String!) {
 _cache: dict[str, tuple[float, dict[str, Any]]] = {}
 _CACHE_MAX = 1024
 
+# Global AniList rate-limit / cooldown (shared by resolve + sync).
+_rate_lock = __import__("threading").Lock()
+_rate_limited_until = 0.0  # monotonic deadline
+_rate_last_request = 0.0
+_RATE_MIN_INTERVAL = 0.75  # seconds between GraphQL calls when healthy
+_RATE_DEFAULT_BACKOFF = 60.0
+
+
+def rate_limited_remaining() -> float:
+    """Seconds until AniList calls are allowed again (0 if ready)."""
+    with _rate_lock:
+        return max(0.0, _rate_limited_until - time.monotonic())
+
+
+def is_rate_limited() -> bool:
+    return rate_limited_remaining() > 0
+
+
+def _note_rate_limit(retry_after: float | None = None) -> None:
+    global _rate_limited_until
+    wait = float(retry_after) if retry_after and retry_after > 0 else _RATE_DEFAULT_BACKOFF
+    wait = max(15.0, min(wait, 15 * 60.0))
+    with _rate_lock:
+        _rate_limited_until = max(_rate_limited_until, time.monotonic() + wait)
+    if logutil is not None:
+        logutil.rate_limit.warning(
+            "anilist-429",
+            "AniList rate limited — pausing requests for %.0fs",
+            wait,
+            interval_s=30.0,
+        )
+    else:
+        logger.warning("AniList rate limited — pausing for %.0fs", wait)
+
+
+def _wait_turn() -> bool:
+    """Space out requests; return False if currently rate-limited."""
+    global _rate_last_request
+    with _rate_lock:
+        now = time.monotonic()
+        if now < _rate_limited_until:
+            return False
+        gap = now - _rate_last_request
+        delay = _RATE_MIN_INTERVAL - gap if gap < _RATE_MIN_INTERVAL else 0.0
+    if delay > 0:
+        time.sleep(delay)
+    with _rate_lock:
+        if time.monotonic() < _rate_limited_until:
+            return False
+        _rate_last_request = time.monotonic()
+    return True
+
+
 _SEASON_SUFFIX_RE = re.compile(r"\s+S(\d+)\s*$", re.IGNORECASE)
 _NON_ALNUM_RE = re.compile(r"[^\w\s]", re.UNICODE)
 
@@ -332,7 +385,13 @@ def _cache_set(key: str, payload: dict[str, Any], ttl: float) -> None:
 
 
 def _graphql_search(search: str) -> list[dict[str, Any]] | None:
-    """Return media list, or None on transport / GraphQL error."""
+    """Return media list, or None on transport / GraphQL / rate-limit error.
+
+    None means "unknown — do not cache as a permanent miss".
+    """
+    if not _wait_turn():
+        return None
+
     body = json.dumps({"query": QUERY, "variables": {"search": search}}).encode("utf-8")
     req = urllib.request.Request(
         ANILIST_GRAPHQL,
@@ -345,7 +404,7 @@ def _graphql_search(search: str) -> list[dict[str, Any]] | None:
         method="POST",
     )
     try:
-        with urllib.request.urlopen(req, timeout=6) as resp:
+        with urllib.request.urlopen(req, timeout=8) as resp:
             payload = json.loads(resp.read().decode("utf-8"))
     except (
         urllib.error.URLError,
@@ -358,12 +417,22 @@ def _graphql_search(search: str) -> list[dict[str, Any]] | None:
         if isinstance(e, urllib.error.HTTPError):
             reason = getattr(e, "reason", None) or ""
             detail = f"HTTP {e.code} {reason}".strip()
+            retry_after = None
             try:
-                body = e.read().decode("utf-8", "replace").strip()
-                if body:
-                    detail = f"{detail}: {body[:180]}"
+                ra = e.headers.get("Retry-After") if e.headers else None
+                if ra is not None:
+                    retry_after = float(ra)
+            except (TypeError, ValueError):
+                retry_after = None
+            try:
+                err_body = e.read().decode("utf-8", "replace").strip()
+                if err_body:
+                    detail = f"{detail}: {err_body[:180]}"
             except Exception:
                 pass
+            if e.code == 429:
+                _note_rate_limit(retry_after)
+                return None
         elif isinstance(e, urllib.error.URLError):
             detail = f"URLError: {e.reason!r}"
         elif str(e):
@@ -380,15 +449,22 @@ def _graphql_search(search: str) -> list[dict[str, Any]] | None:
         return None
 
     if payload.get("errors"):
+        errs = payload["errors"]
+        msg = str(errs)
+        if "Too Many Requests" in msg or any(
+            isinstance(e, dict) and e.get("status") == 429 for e in errs
+        ):
+            _note_rate_limit(None)
+            return None
         if logutil is not None:
             logutil.rate_limit.warning(
                 "anilist-graphql",
                 "AniList GraphQL errors — falling back to search page: %s",
-                payload["errors"],
+                errs,
                 interval_s=120.0,
             )
         else:
-            logger.warning("AniList GraphQL errors for %r: %s", search, payload["errors"])
+            logger.warning("AniList GraphQL errors for %r: %s", search, errs)
         return None
 
     media_list = (((payload.get("data") or {}).get("Page") or {}).get("media") or [])
@@ -510,6 +586,16 @@ def _resolve(title: str) -> dict[str, Any]:
     if cached is not None:
         return cached
 
+    if is_rate_limited():
+        return {
+            "url": _search_url(title),
+            "mode": "rate_limited",
+            "id": None,
+            "title": None,
+            "rateLimited": True,
+            "rateLimitedFor": round(rate_limited_remaining(), 1),
+        }
+
     variants = _query_variants(title)
     if not variants:
         result = _search_result(title)
@@ -581,7 +667,17 @@ def _resolve(title: str) -> dict[str, Any]:
             )
         else:
             logger.info("AniList fallback search page for %r", search_q)
-    _cache_set(cache_key, result, TTL_ERROR if transport_failed else TTL_SEARCH)
+    if transport_failed or is_rate_limited():
+        # Do NOT cache rate-limit / transport failures as "no match".
+        return {
+            "url": result.get("url") or _search_url(title),
+            "mode": "rate_limited" if is_rate_limited() else "unavailable",
+            "id": None,
+            "title": None,
+            "rateLimited": is_rate_limited(),
+            "rateLimitedFor": round(rate_limited_remaining(), 1),
+        }
+    _cache_set(cache_key, result, TTL_SEARCH)
     return result
 
 
@@ -607,6 +703,8 @@ query ($userName: String!, $mediaId: Int!) {
 
 
 def _graphql(query: str, variables: dict[str, Any]) -> dict[str, Any] | None:
+    if not _wait_turn():
+        return None
     body = json.dumps({"query": query, "variables": variables}).encode("utf-8")
     req = urllib.request.Request(
         ANILIST_GRAPHQL,
@@ -628,6 +726,16 @@ def _graphql(query: str, variables: dict[str, Any]) -> dict[str, Any] | None:
         json.JSONDecodeError,
         OSError,
     ) as e:
+        if isinstance(e, urllib.error.HTTPError) and e.code == 429:
+            retry_after = None
+            try:
+                ra = e.headers.get("Retry-After") if e.headers else None
+                if ra is not None:
+                    retry_after = float(ra)
+            except (TypeError, ValueError):
+                retry_after = None
+            _note_rate_limit(retry_after)
+            return None
         if logutil is not None:
             logutil.rate_limit.warning(
                 "anilist-down",
@@ -637,6 +745,13 @@ def _graphql(query: str, variables: dict[str, Any]) -> dict[str, Any] | None:
             )
         return None
     if payload.get("errors"):
+        errs = payload["errors"]
+        msg = str(errs)
+        if "Too Many Requests" in msg or any(
+            isinstance(e, dict) and e.get("status") == 429 for e in errs
+        ):
+            _note_rate_limit(None)
+            return None
         return payload  # caller may still use data
     return payload
 

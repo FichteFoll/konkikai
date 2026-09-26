@@ -545,6 +545,8 @@ export const playerctlApi = {
       title?: string | null;
       mode?: string;
       url?: string;
+      rateLimited?: boolean;
+      rateLimitedFor?: number;
     }>("/api/anilist/match", { title }),
 
   resolveTitle: (url: string) =>
