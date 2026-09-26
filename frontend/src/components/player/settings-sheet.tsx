@@ -57,60 +57,67 @@ export function SettingsSheet({
   const wakeOk = isWakeLockSupported();
   const [anilistBusy, setAnilistBusy] = useState(false);
   const [anilistPinMode, setAnilistPinMode] = useState(false);
-  const [anilistCode, setAnilistCode] = useState("");
+  const [anilistTokenPaste, setAnilistTokenPaste] = useState("");
+  /** Client ID only (public) — required to open AniList authorize; no secret for token flow. */
   const OAUTH_CLIENT_KEY = "pctl-anilist-oauth-client";
-  const OAUTH_SECRET_KEY = "pctl-anilist-oauth-secret";
-  const PIN_REDIRECT = "https://anilist.co/api/v2/oauth/pin";
 
-  const readOauthClient = () => {
+  const ensureClientId = (): string | null => {
+    let id = "";
     try {
-      return {
-        id: localStorage.getItem(OAUTH_CLIENT_KEY) ?? "",
-        secret: localStorage.getItem(OAUTH_SECRET_KEY) ?? "",
-      };
+      id = localStorage.getItem(OAUTH_CLIENT_KEY) ?? "";
     } catch {
-      return { id: "", secret: "" };
+      id = "";
     }
-  };
-
-  const ensureOauthClient = (): { id: string; secret: string } | null => {
-    let { id, secret } = readOauthClient();
-    if (!id || !secret) {
-      id = window.prompt(
-        "Create a free API client at anilist.co/settings/developer, then paste the Client ID (saved only on this device):",
-        id,
-      )?.trim() || "";
+    if (!id) {
+      id =
+        window
+          .prompt(
+            "Create a free API client at anilist.co/settings/developer, then paste the Client ID (saved only on this device):",
+            "",
+          )
+          ?.trim() || "";
       if (!id) return null;
-      secret =
-        window.prompt(
-          "Paste the Client Secret (saved only on this device, never sent except to exchange the login code):",
-          secret,
-        )?.trim() || "";
-      if (!secret) return null;
       try {
         localStorage.setItem(OAUTH_CLIENT_KEY, id);
-        localStorage.setItem(OAUTH_SECRET_KEY, secret);
       } catch {
         /* ignore */
       }
     }
-    return { id, secret };
+    return id;
+  };
+
+  /** Extract access_token from raw token, full pin URL, or hash fragment. */
+  const extractAccessToken = (raw: string): string | null => {
+    const s = raw.trim();
+    if (!s) return null;
+    // Full URL or hash: ...#access_token=...&token_type=Bearer
+    const fromHash = s.match(/access_token=([^&\s#]+)/i);
+    if (fromHash?.[1]) {
+      try {
+        return decodeURIComponent(fromHash[1]);
+      } catch {
+        return fromHash[1];
+      }
+    }
+    // Bare token (long alphanumeric / jwt-like)
+    if (/^[A-Za-z0-9._\-|]+$/.test(s) && s.length >= 20) return s;
+    return null;
   };
 
   const startAnilistLogin = async () => {
-    const creds = ensureOauthClient();
-    if (!creds) return;
+    const clientId = ensureClientId();
+    if (!clientId) return;
     setAnilistBusy(true);
     try {
-      const res = await playerctlApi.anilistAuthorizeUrl(creds.id, PIN_REDIRECT);
+      const res = await playerctlApi.anilistAuthorizeUrl(clientId);
       if (!res.authorizeUrl) {
         toast.error(res.error || "Could not start AniList login");
         return;
       }
       window.open(res.authorizeUrl, "_blank", "noopener,noreferrer");
       setAnilistPinMode(true);
-      setAnilistCode("");
-      toast("Authorize in the AniList tab, then paste the code here");
+      setAnilistTokenPaste("");
+      toast("Log in on AniList, then copy the token from the pin page URL");
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "AniList login failed");
     } finally {
@@ -118,25 +125,21 @@ export function SettingsSheet({
     }
   };
 
-  const submitAnilistCode = async () => {
-    const code = anilistCode.trim();
-    if (!code) return;
-    const creds = ensureOauthClient();
-    if (!creds) return;
+  const submitAnilistToken = async () => {
+    const token = extractAccessToken(anilistTokenPaste);
+    if (!token) {
+      toast.error("Paste the access_token from the AniList pin page URL");
+      return;
+    }
     setAnilistBusy(true);
     try {
-      const res = await playerctlApi.anilistOAuthExchange({
-        code,
-        client_id: creds.id,
-        client_secret: creds.secret,
-        redirect_uri: PIN_REDIRECT,
-      });
+      const res = await playerctlApi.anilistLoginWithToken(token);
       if (!res.ok) {
-        toast.error(res.message || res.error || "Login failed");
+        toast.error(res.error || "Login failed");
         return;
       }
       setAnilistPinMode(false);
-      setAnilistCode("");
+      setAnilistTokenPaste("");
       if (res.username) onAnilistUsername(res.username);
       onAnilistAuthChange?.({ loggedIn: true, username: res.username });
       toast.success(res.username ? `AniList: logged in as ${res.username}` : "AniList: logged in");
@@ -412,21 +415,21 @@ export function SettingsSheet({
           {anilistPinMode && !anilistLoggedIn ? (
             <div className="flex gap-2">
               <Input
-                value={anilistCode}
-                onChange={(e) => setAnilistCode(e.target.value)}
-                placeholder="Paste AniList code"
-                autoComplete="one-time-code"
+                value={anilistTokenPaste}
+                onChange={(e) => setAnilistTokenPaste(e.target.value)}
+                placeholder="Paste pin URL or access_token"
+                autoComplete="off"
                 className="min-w-0 flex-1 font-mono text-sm"
                 onKeyDown={(e) => {
-                  if (e.key === "Enter") void submitAnilistCode();
+                  if (e.key === "Enter") void submitAnilistToken();
                 }}
               />
               <Button
                 type="button"
                 size="sm"
                 className="shrink-0"
-                disabled={anilistBusy || !anilistCode.trim()}
-                onClick={() => void submitAnilistCode()}
+                disabled={anilistBusy || !anilistTokenPaste.trim()}
+                onClick={() => void submitAnilistToken()}
               >
                 Confirm
               </Button>

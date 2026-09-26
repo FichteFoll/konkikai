@@ -599,23 +599,31 @@ def register_anilist_sync(app: Flask) -> None:
 
     @app.get("/api/anilist/oauth/authorize_url")
     def anilist_oauth_authorize_url():
-        """Build AniList authorize URL. client_id comes from the frontend."""
+        """Build AniList authorize URL. client_id comes from the frontend.
+
+        Default response_type=token → AniList PIN page puts access_token in the
+        URL hash (Trackma-style). No client_secret required.
+        """
         client_id = (request.args.get("client_id") or "").strip()
         if not client_id:
             return jsonify({"ok": False, "error": "client_id_required"}), 400
+        response_type = (request.args.get("response_type") or "token").strip() or "token"
         redirect_uri = (request.args.get("redirect_uri") or OAUTH_PIN_REDIRECT).strip()
         params = {
             "client_id": client_id,
-            "redirect_uri": redirect_uri,
-            "response_type": "code",
+            "response_type": response_type,
         }
+        # token flow uses AniList's pin page; code flow needs redirect_uri
+        if response_type == "code":
+            params["redirect_uri"] = redirect_uri
         url = f"{OAUTH_AUTHORIZE}?{urllib.parse.urlencode(params)}"
         return jsonify(
             {
                 "ok": True,
                 "authorizeUrl": url,
                 "redirectUri": redirect_uri,
-                "pinRedirect": redirect_uri == OAUTH_PIN_REDIRECT,
+                "responseType": response_type,
+                "pinRedirect": True,
             }
         )
 

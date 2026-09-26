@@ -462,16 +462,17 @@ export const playerctlApi = {
       avatar?: string | null;
     }>("/api/anilist/auth/status"),
 
-  anilistAuthorizeUrl: (clientId: string, redirectUri?: string) =>
+  anilistAuthorizeUrl: (clientId: string) =>
     getJson<{
       ok?: boolean;
       authorizeUrl?: string;
       redirectUri?: string;
+      responseType?: string;
       pinRedirect?: boolean;
       error?: string;
     }>("/api/anilist/oauth/authorize_url", {
       client_id: clientId,
-      redirect_uri: redirectUri,
+      response_type: "token",
     }),
 
   anilistOAuthExchange: (body: {
