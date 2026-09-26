@@ -402,14 +402,13 @@ const PlaylistRow = memo(function PlaylistRow({
             className="pointer-events-none absolute inset-y-0 left-0 right-0 z-0 overflow-hidden"
           >
             <span
-              className="absolute inset-y-[-20%] left-1/2 w-[min(100%,18rem)] -translate-x-1/2 bg-cover bg-center opacity-[0.22] dark:opacity-[0.28]"
+              className="absolute inset-y-0 left-1/2 w-[min(50%,9rem)] -translate-x-1/2 bg-cover bg-center opacity-[0.28] dark:opacity-[0.34]"
               style={{
                 backgroundImage: `url(${anilistCoverUrl})`,
-                filter: "blur(6px)",
                 WebkitMaskImage:
-                  "linear-gradient(to right, transparent 0%, black 18%, black 82%, transparent 100%)",
+                  "linear-gradient(to right, transparent 0%, black 22%, black 78%, transparent 100%)",
                 maskImage:
-                  "linear-gradient(to right, transparent 0%, black 18%, black 82%, transparent 100%)",
+                  "linear-gradient(to right, transparent 0%, black 22%, black 78%, transparent 100%)",
               }}
             />
           </span>

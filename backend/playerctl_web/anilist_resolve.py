@@ -352,7 +352,7 @@ def _success_result(media: dict[str, Any], mode: str) -> dict[str, Any]:
     preferred = (_titles_of(media) or [None])[0]
     cover = None
     img = media.get("coverImage") if isinstance(media.get("coverImage"), dict) else {}
-    for k in ("medium", "large"):
+    for k in ("large", "medium"):
         v = img.get(k)
         if isinstance(v, str) and v.startswith("http"):
             cover = v
