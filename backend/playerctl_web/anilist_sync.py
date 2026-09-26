@@ -46,8 +46,8 @@ _pending_toasts: dict[str, list[dict[str, Any]]] = {}
 _toasts_lock = threading.Lock()
 _TOAST_MAX = 40
 
-# (client_id, source) → last reported episode
-_reported: dict[tuple[str, str], int] = {}
+# (anilist_user_id, source) → last reported episode (shared across devices)
+_reported: dict[tuple[int, str], int] = {}
 _reported_lock = threading.Lock()
 
 _auth_lock = threading.Lock()
@@ -305,8 +305,13 @@ def try_update_progress(
     if played_seconds < threshold - 0.5:
         return {"ok": False, "error": "not_enough_watch_time", "need": threshold}
 
+    try:
+        user_id = int(auth["user_id"])
+    except (KeyError, TypeError, ValueError):
+        return {"ok": False, "error": "bad_session"}
+
     with _reported_lock:
-        prev = _reported.get((client_key, source))
+        prev = _reported.get((user_id, source))
         if prev is not None and prev >= episode:
             return {"ok": True, "skipped": "already_reported", "episode": episode}
 
@@ -328,7 +333,6 @@ def try_update_progress(
         }
 
     token = str(auth["access_token"])
-    user_id = int(auth["user_id"])
 
     invalidate_user_media_list(user_id, media_id)
     entry = get_user_media_list(user_id, media_id, token, bypass_cache=True)
@@ -339,7 +343,7 @@ def try_update_progress(
 
     if current_progress >= episode:
         with _reported_lock:
-            _reported[(client_key, source)] = episode
+            _reported[(user_id, source)] = episode
         return {
             "ok": True,
             "skipped": "already_at_or_past",
@@ -389,7 +393,7 @@ def try_update_progress(
         )
 
     with _reported_lock:
-        _reported[(client_key, source)] = episode
+        _reported[(user_id, source)] = episode
 
     toast = {
         "kind": "anilist_progress",
@@ -600,8 +604,10 @@ def _watch_tick() -> None:
             _watch_source = source
             _watch_accum = 0.0
             _watch_last_tick = now
+            # Allow re-parse after filename pattern fixes / restarts
+            _watch_logged_no_ep.discard(_basename(source))
             logger.info(
-                "AniList watch: tracking %r (playing)",
+                "AniList watch: 2min timer started for %r",
                 _basename(source)[:120],
             )
             return
@@ -651,7 +657,19 @@ def _watch_tick() -> None:
     if not keys:
         return
 
+    seen_users: set[int] = set()
     for key in keys:
+        sess = _get_session(key)
+        if not sess:
+            continue
+        try:
+            uid = int(sess["user_id"])
+        except (KeyError, TypeError, ValueError):
+            uid = -1
+        if uid in seen_users:
+            continue
+        if uid >= 0:
+            seen_users.add(uid)
         try:
             result = try_update_progress(
                 client_key=key,
