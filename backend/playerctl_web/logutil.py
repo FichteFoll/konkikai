@@ -280,16 +280,43 @@ def _fmt_duration(seconds: float) -> str:
 sessions = ClientSessions()
 
 
+_configured_level: int | None = None
+
+
 def configure_logging(level: int = logging.INFO) -> None:
-    """Console logging without Werkzeug request spam."""
+    """Console logging without Werkzeug request spam.
+
+    More-verbose levels win if configure_logging is called more than once
+    (e.g. run.py --verbose then server import).
+    """
+    global _configured_level
+    if _configured_level is not None:
+        level = min(_configured_level, level)
+    _configured_level = level
+
     root = logging.getLogger()
+    fmt = logging.Formatter(
+        "%(asctime)s %(levelname)s [%(name)s] %(message)s",
+        datefmt="%H:%M:%S",
+    )
     if not root.handlers:
-        logging.basicConfig(
-            level=level,
-            format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
-            datefmt="%H:%M:%S",
-        )
+        handler = logging.StreamHandler()
+        handler.setFormatter(fmt)
+        root.addHandler(handler)
     else:
-        root.setLevel(level)
+        for h in root.handlers:
+            if isinstance(h, logging.StreamHandler) and h.formatter is None:
+                h.setFormatter(fmt)
+    root.setLevel(level)
+
+    # Ensure package loggers inherit the chosen level (child getLogger(__name__)
+    # modules stay visible under --verbose).
+    pkg = logging.getLogger("playerctl_web")
+    pkg.setLevel(level)
+    for name in list(logging.root.manager.loggerDict):
+        if isinstance(name, str) and name.startswith("playerctl_web"):
+            logging.getLogger(name).setLevel(level)
+
     logging.getLogger("werkzeug").setLevel(logging.WARNING)
     logging.getLogger("urllib3").setLevel(logging.WARNING)
+    logging.getLogger("paramiko").setLevel(logging.WARNING)
