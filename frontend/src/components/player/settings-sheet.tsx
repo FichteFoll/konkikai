@@ -58,33 +58,13 @@ export function SettingsSheet({
   const [anilistBusy, setAnilistBusy] = useState(false);
   const [anilistPinMode, setAnilistPinMode] = useState(false);
   const [anilistTokenPaste, setAnilistTokenPaste] = useState("");
-  /** Client ID only (public) — required to open AniList authorize; no secret for token flow. */
-  const OAUTH_CLIENT_KEY = "pctl-anilist-oauth-client";
-
-  const ensureClientId = (): string | null => {
-    let id = "";
-    try {
-      id = localStorage.getItem(OAUTH_CLIENT_KEY) ?? "";
-    } catch {
-      id = "";
-    }
-    if (!id) {
-      id =
-        window
-          .prompt(
-            "Create a free API client at anilist.co/settings/developer, then paste the Client ID (saved only on this device):",
-            "",
-          )
-          ?.trim() || "";
-      if (!id) return null;
-      try {
-        localStorage.setItem(OAUTH_CLIENT_KEY, id);
-      } catch {
-        /* ignore */
-      }
-    }
-    return id;
-  };
+  /**
+   * Same public OAuth client Trackma uses. response_type=token → AniList pin page
+   * with #access_token=… in the URL (no client secret, no per-user config).
+   * https://github.com/z411/trackma/blob/master/trackma/utils.py
+   */
+  const ANILIST_AUTHORIZE_URL =
+    "https://anilist.co/api/v2/oauth/authorize?client_id=537&response_type=token";
 
   /** Extract access_token from raw token, full pin URL, or hash fragment. */
   const extractAccessToken = (raw: string): string | null => {
@@ -104,24 +84,22 @@ export function SettingsSheet({
     return null;
   };
 
-  const startAnilistLogin = async () => {
-    const clientId = ensureClientId();
-    if (!clientId) return;
-    setAnilistBusy(true);
-    try {
-      const res = await playerctlApi.anilistAuthorizeUrl(clientId);
-      if (!res.authorizeUrl) {
-        toast.error(res.error || "Could not start AniList login");
-        return;
+  const startAnilistLogin = () => {
+    // Open immediately on the click gesture so mobile/desktop popup blockers allow it.
+    const w = window.open(ANILIST_AUTHORIZE_URL, "_blank", "noopener,noreferrer");
+    setAnilistPinMode(true);
+    setAnilistTokenPaste("");
+    if (!w) {
+      // Popup blocked — fall back to same-tab navigation hint via toast + copyable link
+      toast.error("Pop-up blocked — open the AniList link from the address bar or allow pop-ups");
+      try {
+        void navigator.clipboard.writeText(ANILIST_AUTHORIZE_URL);
+        toast("AniList login URL copied to clipboard");
+      } catch {
+        /* ignore */
       }
-      window.open(res.authorizeUrl, "_blank", "noopener,noreferrer");
-      setAnilistPinMode(true);
-      setAnilistTokenPaste("");
-      toast("Log in on AniList, then copy the token from the pin page URL");
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "AniList login failed");
-    } finally {
-      setAnilistBusy(false);
+    } else {
+      toast("Log in on AniList, then paste the pin page URL or access_token here");
     }
   };
 
@@ -406,7 +384,7 @@ export function SettingsSheet({
                 size="sm"
                 className="shrink-0"
                 disabled={anilistBusy}
-                onClick={() => void startAnilistLogin()}
+                onClick={() => startAnilistLogin()}
               >
                 Log in
               </Button>
