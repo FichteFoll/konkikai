@@ -97,15 +97,7 @@ def _note_rate_limit(retry_after: float | None = None) -> None:
     wait = max(15.0, min(wait, 15 * 60.0))
     with _rate_lock:
         _rate_limited_until = max(_rate_limited_until, time.monotonic() + wait)
-    if logutil is not None:
-        logutil.rate_limit.warning(
-            "anilist-429",
-            "AniList rate limited — pausing requests for %.0fs",
-            wait,
-            interval_s=30.0,
-        )
-    else:
-        logger.warning("AniList rate limited — pausing for %.0fs", wait)
+    logger.warning("AniList rate limited — pausing requests for %.0fs", wait)
 
 
 def _wait_turn() -> bool:
@@ -443,6 +435,7 @@ def _graphql_search(search: str) -> list[dict[str, Any]] | None:
                 "AniList API unreachable (%s) — will fall back to search page",
                 detail,
                 interval_s=120.0,
+                logger=logger,
             )
         else:
             logger.warning("AniList resolve failed for %r: %s", search, detail)
@@ -462,6 +455,7 @@ def _graphql_search(search: str) -> list[dict[str, Any]] | None:
                 "AniList GraphQL errors — falling back to search page: %s",
                 errs,
                 interval_s=120.0,
+                logger=logger,
             )
         else:
             logger.warning("AniList GraphQL errors for %r: %s", search, errs)
@@ -664,6 +658,7 @@ def _resolve(title: str) -> dict[str, Any]:
                 "AniList down/empty — search page for %r",
                 search_q,
                 interval_s=60.0,
+                logger=logger,
             )
         else:
             logger.info("AniList fallback search page for %r", search_q)
@@ -742,6 +737,7 @@ def _graphql(query: str, variables: dict[str, Any]) -> dict[str, Any] | None:
                 "AniList API unreachable (%s)",
                 type(e).__name__,
                 interval_s=120.0,
+                logger=logger,
             )
         return None
     if payload.get("errors"):

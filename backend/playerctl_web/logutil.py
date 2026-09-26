@@ -41,7 +41,10 @@ class RateLimitedLog:
             if len(self._last) > 200:
                 cutoff = now - max(interval_s * 2, 120.0)
                 self._last = {k: t for k, t in self._last.items() if t >= cutoff}
-        logger.log(level, msg, *args, **kwargs)
+        log = kwargs.pop("logger", None) or logger
+        if isinstance(log, str):
+            log = logging.getLogger(log)
+        log.log(level, msg, *args, **kwargs)
 
     def warning(self, key: str, msg: str, *args: Any, interval_s: float = 60.0, **kwargs: Any) -> None:
         self.log(logging.WARNING, key, msg, *args, interval_s=interval_s, **kwargs)

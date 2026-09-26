@@ -913,6 +913,18 @@ class SyncplayConnection:
         with self.lock:
             return self.current_item
 
+    def get_playhead(self) -> tuple[float, bool]:
+        """Return (position_seconds, paused) for the pretend/host playhead."""
+        with self.lock:
+            return self._current_playhead()
+
+    def get_duration(self) -> float:
+        with self.lock:
+            try:
+                return float(self._effective_duration() or 0.0)
+            except Exception:
+                return 0.0
+
     def get_playlist_index(self):
         with self.lock:
             return self.playlist_index

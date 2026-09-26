@@ -458,79 +458,124 @@ def _series_title_from_name(name: str) -> str:
     return " ".join(t.split()).strip()
 
 
-def _playerctl_status() -> tuple[str | None, float]:
-    """Return (status, duration_seconds) from the default/mpv player."""
-    import shutil
-    import subprocess
+def _playback_snapshot() -> tuple[str | None, bool, float]:
+    """Return (source_path, is_playing, duration_seconds).
 
-    pct = shutil.which("playerctl")
-    if not pct:
-        return None, 0.0
-    try:
-        st = subprocess.run(
-            [pct, "status"],
-            capture_output=True,
-            text=True,
-            timeout=3,
-            check=False,
-        )
-        status = (st.stdout or "").strip() or None
-    except Exception:
-        return None, 0.0
+    Prefer mpv IPC and Syncplay state — playerctl often cannot see this host's
+    mpv ("No player could handle this command") under Syncplay.
+    """
+    source: str | None = None
+    paused: bool | None = None
     duration = 0.0
-    try:
-        # mpris:length is microseconds
-        ln = subprocess.run(
-            [pct, "metadata", "mpris:length"],
-            capture_output=True,
-            text=True,
-            timeout=3,
-            check=False,
-        )
-        raw = (ln.stdout or "").strip()
-        if raw.isdigit():
-            duration = int(raw) / 1_000_000.0
-    except Exception:
-        pass
-    return status, duration
 
-
-def _current_media_source() -> str | None:
-    """Prefer Syncplay current item; fall back to playerctl xesam:url / title."""
+    # 1) Syncplay current item + playhead (works with pretend-playing)
     try:
         from playerctl_web import syncplay_connection as sc
 
         if sc is not None:
             item = sc.get_current_item()
             if item:
-                return str(item)
+                source = str(item)
+            try:
+                _pos, sc_paused = sc.get_playhead()
+                paused = bool(sc_paused)
+            except Exception:
+                pass
+            try:
+                duration = float(sc.get_duration() or 0.0)
+            except Exception:
+                pass
     except Exception:
         pass
-    import shutil
-    import subprocess
 
-    pct = shutil.which("playerctl")
-    if not pct:
-        return None
-    for field in ("xesam:url", "url", "title"):
+    # 2) mpv IPC — authoritative pause/path/duration when available
+    try:
+        from playerctl_web import mpv_ipc
+
         try:
-            r = subprocess.run(
-                [pct, "metadata", field],
-                capture_output=True,
-                text=True,
-                timeout=3,
-                check=False,
-            )
-            val = (r.stdout or "").strip()
-            if val:
-                if val.startswith("file://"):
-                    from urllib.parse import unquote
-
-                    val = unquote(val[7:])
-                return val
+            preply = mpv_ipc._command(["get_property", "pause"])
+            if preply.get("error") in (None, "success"):
+                paused = bool(preply.get("data"))
         except Exception:
-            continue
-    return None
+            pass
+        try:
+            path_r = mpv_ipc._command(["get_property", "path"])
+            if path_r.get("error") in (None, "success"):
+                pdata = path_r.get("data")
+                if isinstance(pdata, str) and pdata.strip():
+                    source = pdata.strip()
+        except Exception:
+            pass
+        try:
+            dur_r = mpv_ipc._command(["get_property", "duration"])
+            if dur_r.get("error") in (None, "success"):
+                d = dur_r.get("data")
+                if d is not None:
+                    duration = float(d)
+        except Exception:
+            pass
+    except Exception:
+        pass
+
+    # 3) playerctl fallback
+    if source is None or paused is None:
+        import shutil
+        import subprocess
+        from urllib.parse import unquote
+
+        pct = shutil.which("playerctl")
+        if pct:
+            if paused is None:
+                try:
+                    st = subprocess.run(
+                        [pct, "--player=mpv", "status"],
+                        capture_output=True,
+                        text=True,
+                        timeout=3,
+                        check=False,
+                    )
+                    out = (st.stdout or "").strip()
+                    if out == "Playing":
+                        paused = False
+                    elif out in ("Paused", "Stopped"):
+                        paused = True
+                except Exception:
+                    pass
+            if source is None:
+                for field in ("xesam:url", "url", "title"):
+                    try:
+                        r = subprocess.run(
+                            [pct, "--player=mpv", "metadata", field],
+                            capture_output=True,
+                            text=True,
+                            timeout=3,
+                            check=False,
+                        )
+                        val = (r.stdout or "").strip()
+                        if val:
+                            if val.startswith("file://"):
+                                val = unquote(val[7:])
+                            source = val
+                            break
+                    except Exception:
+                        continue
+            if duration <= 0:
+                try:
+                    ln = subprocess.run(
+                        [pct, "--player=mpv", "metadata", "mpris:length"],
+                        capture_output=True,
+                        text=True,
+                        timeout=3,
+                        check=False,
+                    )
+                    raw = (ln.stdout or "").strip()
+                    if raw.isdigit():
+                        duration = int(raw) / 1_000_000.0
+                except Exception:
+                    pass
+
+    is_playing = paused is False
+    return source, is_playing, duration
 
 
 def _all_session_keys() -> list[str]:
@@ -540,22 +585,22 @@ def _all_session_keys() -> list[str]:
 
 def _watch_tick() -> None:
     global _watch_source, _watch_accum, _watch_last_tick
-    status, duration = _playerctl_status()
-    source = _current_media_source()
+    source, is_playing, duration = _playback_snapshot()
     now = time.monotonic()
 
     with _watch_lock:
-        if not source or status != "Playing":
+        if not source or not is_playing:
             _watch_last_tick = None
-            if status and status != "Playing":
-                # keep accum across brief seeks/pauses under same file
-                pass
             return
 
         if source != _watch_source:
             _watch_source = source
             _watch_accum = 0.0
             _watch_last_tick = now
+            logger.info(
+                "AniList watch: tracking %r (playing)",
+                _basename(source)[:120],
+            )
             return
 
         if _watch_last_tick is not None:
@@ -567,6 +612,14 @@ def _watch_tick() -> None:
     threshold = 120.0
     if duration > 0:
         threshold = min(120.0, max(1.0, duration))
+    # Periodic progress (avoid spam: every ~30s of real play)
+    if accum >= 30 and int(accum) % 30 < 3:
+        logger.info(
+            "AniList watch: accum=%.0fs / %.0fs need on %r",
+            accum,
+            threshold,
+            _basename(source or "")[:100],
+        )
     if accum < threshold - 0.5:
         return
 
