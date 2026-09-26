@@ -394,9 +394,11 @@ const PlaylistRow = memo(function PlaylistRow({
             : active && !dimmed
               ? "bg-secondary"
               : anilistUnmatched
-                ? "bg-red-500/[0.07]"
+                ? "bg-red-500/10 dark:bg-red-500/20"
                 : "bg-background",
-          anilistUnmatched && !(selecting && selected) && "ring-1 ring-inset ring-red-500/15",
+          anilistUnmatched &&
+            !(selecting && selected) &&
+            "ring-1 ring-inset ring-red-500/25 dark:ring-red-400/40",
         )}
       >
         <button
@@ -633,6 +635,10 @@ export const Playlist = memo(function Playlist({
         }
         try {
           const res = await playerctlApi.anilistMatch(title);
+          // Rate-limit / transport: leave unknown (no red), retry later
+          if (res.rateLimited || res.mode === "rate_limited" || res.mode === "unavailable") {
+            continue;
+          }
           next[it.source] = Boolean(res.matched);
         } catch {
           // leave unknown — no red
