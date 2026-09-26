@@ -421,6 +421,7 @@ _watch_accum = 0.0
 _watch_last_tick: float | None = None
 _watch_thread_started = False
 _watch_logged_no_ep: set[str] = set()
+_watch_logged_threshold: set[str] = set()
 
 
 def _basename(path: str) -> str:
@@ -454,6 +455,8 @@ def _series_title_from_name(name: str) -> str:
     t = re.sub(r"[\s._-]*[Ss]\d{1,2}[Ee]\d{1,4}.*$", "", t)
     t = re.sub(r"[\s._-]*[Ee](?:P(?:isode)?)?[\s._-]*\d{1,4}.*$", "", t, flags=re.I)
     t = re.sub(r"[\s._-]*[Ss]\d{1,2}.*$", "", t)
+    # Fansub style: "Show Name - 34"
+    t = re.sub(r"[\s._-]+\d{1,4}\s*$", "", t)
     t = re.sub(r"[._]+", " ", t)
     return " ".join(t.split()).strip()
 
@@ -612,14 +615,6 @@ def _watch_tick() -> None:
     threshold = 120.0
     if duration > 0:
         threshold = min(120.0, max(1.0, duration))
-    # Periodic progress (avoid spam: every ~30s of real play)
-    if accum >= 30 and int(accum) % 30 < 3:
-        logger.info(
-            "AniList watch: accum=%.0fs / %.0fs need on %r",
-            accum,
-            threshold,
-            _basename(source or "")[:100],
-        )
     if accum < threshold - 0.5:
         return
 
@@ -628,29 +623,34 @@ def _watch_tick() -> None:
     if episode is None:
         if base not in _watch_logged_no_ep:
             _watch_logged_no_ep.add(base)
-            logger.info("AniList watch: no episode in %r (accum=%.0fs)", base[:120], accum)
+            logger.info("AniList watch: no episode in %r", base[:120])
         return
     title = _series_title_from_name(source)
     if not title:
-        logger.info("AniList watch: no title from %r", base[:120])
         return
 
     keys = _all_session_keys()
+    th_key = f"{source}::{episode}"
+    first_threshold = th_key not in _watch_logged_threshold
+    if first_threshold:
+        _watch_logged_threshold.add(th_key)
+        if not keys:
+            logger.info(
+                "AniList watch: threshold met ep=%s title=%r but no logged-in sessions",
+                episode,
+                title,
+            )
+        else:
+            logger.info(
+                "AniList watch: threshold met ep=%s title=%r sessions=%s",
+                episode,
+                title,
+                len(keys),
+            )
+
     if not keys:
-        logger.info(
-            "AniList watch: threshold met ep=%s title=%r but no logged-in sessions",
-            episode,
-            title,
-        )
         return
 
-    logger.info(
-        "AniList watch: threshold met accum=%.0fs ep=%s title=%r sessions=%s",
-        accum,
-        episode,
-        title,
-        len(keys),
-    )
     for key in keys:
         try:
             result = try_update_progress(
@@ -661,22 +661,29 @@ def _watch_tick() -> None:
                 played_seconds=accum,
                 duration=duration,
             )
+            # One line for the meaningful outcome; suppress repeated already_reported
             if result.get("updated"):
-                logger.info("AniList watch: updated client=%s", key[:16])
-            elif result.get("skipped"):
                 logger.info(
-                    "AniList watch: skip %s client=%s",
-                    result.get("skipped"),
-                    key[:16],
+                    "AniList watch: updated ep=%s title=%r",
+                    episode,
+                    result.get("title") or title,
                 )
-            elif result.get("error"):
+            elif result.get("error") and result.get("error") != "not_logged_in":
                 logger.info(
-                    "AniList watch: error %s client=%s",
+                    "AniList watch: error %s ep=%s",
                     result.get("error"),
-                    key[:16],
+                    episode,
                 )
+            elif result.get("skipped") and result.get("skipped") != "already_reported":
+                if first_threshold:
+                    logger.info(
+                        "AniList watch: skip %s ep=%s list=%s",
+                        result.get("skipped"),
+                        episode,
+                        result.get("progress"),
+                    )
         except Exception as e:
-            logger.info("AniList watch progress for %s failed: %s", key[:12], e)
+            logger.info("AniList watch progress failed: %s", e)
 
 
 def _watch_loop() -> None:
@@ -929,6 +936,7 @@ def register_anilist_sync(app: Flask) -> None:
                 "title": resolved.get("title"),
                 "mode": resolved.get("mode"),
                 "url": resolved.get("url"),
+                "coverImage": resolved.get("coverImage"),
                 "rateLimited": rate_limited,
                 "rateLimitedFor": resolved.get("rateLimitedFor")
                 or (

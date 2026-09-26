@@ -58,6 +58,10 @@ query ($search: String!) {
     media(search: $search, type: ANIME, sort: SEARCH_MATCH) {
       id
       siteUrl
+      coverImage {
+        medium
+        large
+      }
       title {
         romaji
         english
@@ -346,11 +350,19 @@ def _search_result(title: str) -> dict[str, Any]:
 
 def _success_result(media: dict[str, Any], mode: str) -> dict[str, Any]:
     preferred = (_titles_of(media) or [None])[0]
+    cover = None
+    img = media.get("coverImage") if isinstance(media.get("coverImage"), dict) else {}
+    for k in ("medium", "large"):
+        v = img.get(k)
+        if isinstance(v, str) and v.startswith("http"):
+            cover = v
+            break
     return {
         "url": _entry_url(media),
         "mode": mode,
         "id": media.get("id"),
         "title": preferred,
+        "coverImage": cover,
     }
 
 

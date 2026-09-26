@@ -85,7 +85,7 @@ const PlaylistRow = memo(function PlaylistRow({
   /** Left-swipe reveal label: "Next" (play next) or "Queue" (above separator). */
   leftActionLabel = "Next",
   anilistUsername = "",
-  anilistUnmatched = false,
+  anilistCoverUrl = null,
   onAddPath,
 }: {
   item: MediaItem;
@@ -115,7 +115,7 @@ const PlaylistRow = memo(function PlaylistRow({
   onSharedSwipeOffset?: (offset: number, swiping: boolean) => void;
   leftActionLabel?: string;
   anilistUsername?: string;
-  anilistUnmatched?: boolean;
+  anilistCoverUrl?: string | null;
   onAddPath?: (path: string) => boolean;
 }) {
   const [offsetX, setOffsetX] = useState(0);
@@ -388,23 +388,36 @@ const PlaylistRow = memo(function PlaylistRow({
       <div
         style={sheetStyle}
         className={cn(
-          "relative z-10 flex items-center gap-1 px-1 py-1.5",
+          "relative z-10 flex items-center gap-1 overflow-hidden px-1 py-1.5",
           selecting && selected
             ? "bg-playing/10"
             : active && !dimmed
               ? "bg-secondary"
-              : anilistUnmatched
-                ? "bg-red-500/10 dark:bg-red-500/20"
-                : "bg-background",
-          anilistUnmatched &&
-            !(selecting && selected) &&
-            "ring-1 ring-inset ring-red-500/25 dark:ring-red-400/40",
+              : "bg-background",
         )}
       >
+        {anilistCoverUrl ? (
+          <span
+            aria-hidden
+            className="pointer-events-none absolute inset-y-0 left-0 right-0 z-0 overflow-hidden"
+          >
+            <span
+              className="absolute inset-y-[-20%] left-1/2 w-[min(100%,18rem)] -translate-x-1/2 bg-cover bg-center opacity-[0.22] dark:opacity-[0.28]"
+              style={{
+                backgroundImage: `url(${anilistCoverUrl})`,
+                filter: "blur(6px)",
+                WebkitMaskImage:
+                  "linear-gradient(to right, transparent 0%, black 18%, black 82%, transparent 100%)",
+                maskImage:
+                  "linear-gradient(to right, transparent 0%, black 18%, black 82%, transparent 100%)",
+              }}
+            />
+          </span>
+        ) : null}
         <button
           type="button"
           className={cn(
-            "inline-flex size-11 shrink-0 touch-none items-center justify-center rounded-lg text-muted-foreground active:bg-secondary/80",
+            "relative z-[1] inline-flex size-11 shrink-0 touch-none items-center justify-center rounded-lg text-muted-foreground active:bg-secondary/80",
             selecting && selected && "text-playing",
           )}
           aria-label={
@@ -419,7 +432,7 @@ const PlaylistRow = memo(function PlaylistRow({
         </button>
 
         <div
-          className="flex min-w-0 flex-1 touch-pan-y select-none items-center gap-1"
+          className="relative z-[1] flex min-w-0 flex-1 touch-pan-y select-none items-center gap-1"
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
@@ -603,8 +616,8 @@ export const Playlist = memo(function Playlist({
   onAddPath?: (path: string) => boolean;
 }) {
   const [editing, setEditing] = useState<MediaItem | null>(null);
-  /** source → matched? only populated when logged in */
-  const [anilistMatch, setAnilistMatch] = useState<Record<string, boolean>>({});
+  /** source → AniList cover URL when matched (logged in only) */
+  const [anilistCovers, setAnilistCovers] = useState<Record<string, string>>({});
   const [dragFrom, setDragFrom] = useState<number | null>(null);
   const [selecting, setSelecting] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
@@ -612,39 +625,40 @@ export const Playlist = memo(function Playlist({
   const [bulkSwipeOffset, setBulkSwipeOffset] = useState(0);
   const [bulkSwiping, setBulkSwiping] = useState(false);
 
-  // When logged in, resolve AniList matches for red-hue (backend caches aggressively).
+  // When logged in, resolve AniList covers for matched rows (backend caches aggressively).
   useEffect(() => {
     if (!anilistLoggedIn) {
-      setAnilistMatch({});
+      setAnilistCovers({});
       return;
     }
     let cancelled = false;
     const run = async () => {
-      const next: Record<string, boolean> = {};
+      const next: Record<string, string> = {};
       const pending = items.filter((it) => {
         if (/^\s*-{10,}/.test(it.source)) return false;
         return true;
       });
-      // sequential small pool to be nice to API (server cache helps)
+      // sequential — be nice to AniList (server cache helps)
       for (const it of pending) {
         if (cancelled) return;
+        if (anilistCovers[it.source]) continue;
         const title = seriesTitleForAnilist(it);
-        if (!title || title.length < 2) {
-          next[it.source] = false;
-          continue;
-        }
+        if (!title || title.length < 2) continue;
         try {
           const res = await playerctlApi.anilistMatch(title);
-          // Rate-limit / transport: leave unknown (no red), retry later
           if (res.rateLimited || res.mode === "rate_limited" || res.mode === "unavailable") {
             continue;
           }
-          next[it.source] = Boolean(res.matched);
+          if (res.matched && res.coverImage) {
+            next[it.source] = res.coverImage;
+          }
         } catch {
-          // leave unknown — no red
+          /* leave without cover */
         }
       }
-      if (!cancelled) setAnilistMatch((prev) => ({ ...prev, ...next }));
+      if (!cancelled && Object.keys(next).length) {
+        setAnilistCovers((prev) => ({ ...prev, ...next }));
+      }
     };
     void run();
     return () => {
@@ -1362,8 +1376,8 @@ export const Playlist = memo(function Playlist({
                 : "Next"
             }
             anilistUsername={anilistUsername}
-            anilistUnmatched={
-              anilistLoggedIn && anilistMatch[item.source] === false
+            anilistCoverUrl={
+              anilistLoggedIn ? anilistCovers[item.source] ?? null : null
             }
             onAddPath={onAddPath}
             onGripPointerDown={onGripPointerDown}

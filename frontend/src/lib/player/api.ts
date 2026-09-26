@@ -545,6 +545,7 @@ export const playerctlApi = {
       title?: string | null;
       mode?: string;
       url?: string;
+      coverImage?: string | null;
       rateLimited?: boolean;
       rateLimitedFor?: number;
     }>("/api/anilist/match", { title }),
