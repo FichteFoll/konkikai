@@ -549,6 +549,25 @@ export const playerctlApi = {
       rateLimited?: boolean;
       rateLimitedFor?: number;
     }>("/api/anilist/match", { title }),
+  anilistMatchBatch: (titles: string[]) =>
+    postJson<{
+      ok?: boolean;
+      results: Record<
+        string,
+        {
+          matched: boolean;
+          id?: number | null;
+          title?: string | null;
+          mode?: string;
+          url?: string;
+          coverImage?: string | null;
+          rateLimited?: boolean;
+          rateLimitedFor?: number;
+        }
+      >;
+      rateLimited?: boolean;
+      rateLimitedFor?: number;
+    }>("/api/anilist/match_batch", { titles }),
 
   resolveTitle: (url: string) =>
     getJson<{ title: string | null; url: string }>("/api/resolve_title", { url }),

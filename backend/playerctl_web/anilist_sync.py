@@ -28,6 +28,7 @@ from typing import Any
 from flask import Flask, jsonify, request
 
 from playerctl_web import anilist_resolve
+from playerctl_web import parse_media as _parse_media
 
 logger = logging.getLogger("playerctl_web.anilist_sync")
 
@@ -433,25 +434,65 @@ def _basename(path: str) -> str:
     return path.split("/")[-1] if path else ""
 
 
-def _parse_episode_from_name(name: str) -> int | None:
-    if not name:
+
+def _aniparse_dict(name: str) -> dict[str, Any] | None:
+    """Use server aniparse (same as /api/parse_media) when available."""
+    try:
+        base = _basename(name)
+        if not base:
+            return None
+        if not getattr(_parse_media, "ANIPARSE_AVAILABLE", False):
+            return None
+        return _parse_media._parse_cached(base)
+    except Exception:
         return None
-    # Prefer anime-style markers over bare numbers in years/resolution
-    for pat in (
-        r"[Ss]\d{1,2}[EeXx](\d{1,4})",
-        r"(?:^|[^a-zA-Z0-9])(?:E|EP|Episode[\s._-]*)(\d{1,4})(?:[^a-zA-Z0-9]|$)",
-        r"[\s._-](\d{2,3})[\s._-](?:\[|\(|$)",
-        r"[\s._-](\d{2,3})\s*\[",
-    ):
-        m = re.search(pat, name, re.IGNORECASE)
-        if m:
-            n = int(m.group(1))
-            if 1 <= n <= 9999:
-                return n
+
+
+def _parse_episode_from_name(name: str) -> int | None:
+    parsed = _aniparse_dict(name)
+    if parsed:
+        for key in ("episode_number", "episode", "episodes"):
+            val = parsed.get(key)
+            if isinstance(val, (int, float)) and int(val) >= 1:
+                return int(val)
+            if isinstance(val, str) and val.strip().isdigit():
+                n = int(val.strip())
+                if n >= 1:
+                    return n
+            if isinstance(val, list) and val:
+                try:
+                    n = int(val[0])
+                    if n >= 1:
+                        return n
+                except (TypeError, ValueError):
+                    pass
+    # Minimal fallback when aniparse is unavailable
+    stem = re.sub(r"\.[^.]+$", "", _basename(name))
+    m = re.search(r"(?:^|[\s._-])(\d{1,4})v\d+\b", stem, re.I)
+    if not m:
+        m = re.search(r"[Ss]\d{1,2}[EeXx](\d{1,4})", stem)
+    if not m:
+        m = re.search(
+            r"(?:^|[^a-zA-Z0-9])(?:E|EP|Episode[\s._-]*)(\d{1,4})(?:[^a-zA-Z0-9]|$)",
+            stem,
+            re.I,
+        )
+    if not m:
+        m = re.search(r"(?:^|[\s._-])(\d{2,3})$", stem)
+    if m:
+        n = int(m.group(1))
+        if n not in (480, 720, 1080, 2160) and 1 <= n <= 9999:
+            return n
     return None
 
 
 def _series_title_from_name(name: str) -> str:
+    parsed = _aniparse_dict(name)
+    if parsed:
+        for key in ("anime_title", "title", "series", "anime"):
+            val = parsed.get(key)
+            if isinstance(val, str) and val.strip():
+                return val.strip()
     t = _basename(name)
     t = re.sub(r"\.[^.]+$", "", t)
     t = re.sub(r"[\s._-]*\[[^\]]*\]", "", t)
@@ -459,7 +500,7 @@ def _series_title_from_name(name: str) -> str:
     t = re.sub(r"[\s._-]*[Ss]\d{1,2}[Ee]\d{1,4}.*$", "", t)
     t = re.sub(r"[\s._-]*[Ee](?:P(?:isode)?)?[\s._-]*\d{1,4}.*$", "", t, flags=re.I)
     t = re.sub(r"[\s._-]*[Ss]\d{1,2}.*$", "", t)
-    # Fansub style: "Show Name - 34"
+    t = re.sub(r"[\s._-]+\d{1,4}v\d+\s*$", "", t, flags=re.I)
     t = re.sub(r"[\s._-]+\d{1,4}\s*$", "", t)
     t = re.sub(r"[._]+", " ", t)
     return " ".join(t.split()).strip()
@@ -592,8 +633,12 @@ def _all_session_keys() -> list[str]:
 
 def _watch_tick() -> None:
     global _watch_source, _watch_accum, _watch_last_tick
-    source, is_playing, duration = _playback_snapshot()
+    source_raw, is_playing, duration = _playback_snapshot()
     now = time.monotonic()
+    # Identity by basename so mpv full path vs Syncplay relative item don't reset timer
+    source = _basename(source_raw) if source_raw else None
+    if source_raw and not source:
+        source = source_raw
 
     with _watch_lock:
         if not source or not is_playing:
@@ -604,11 +649,13 @@ def _watch_tick() -> None:
             _watch_source = source
             _watch_accum = 0.0
             _watch_last_tick = now
-            # Allow re-parse after filename pattern fixes / restarts
-            _watch_logged_no_ep.discard(_basename(source))
+            _watch_logged_no_ep.discard(source)
+            for k in list(_watch_logged_threshold):
+                if k.startswith(source + "::"):
+                    _watch_logged_threshold.discard(k)
             logger.info(
                 "AniList watch: 2min timer started for %r",
-                _basename(source)[:120],
+                source[:120],
             )
             return
 
@@ -692,6 +739,18 @@ def _watch_tick() -> None:
                     result.get("error"),
                     episode,
                 )
+            elif result.get("rateLimited") or result.get("mode") in (
+                "rate_limited",
+                "unavailable",
+            ):
+                # Keep threshold pending until AniList is usable again
+                _watch_logged_threshold.discard(th_key)
+                if first_threshold:
+                    logger.info(
+                        "AniList watch: deferred (rate limited) ep=%s title=%r",
+                        episode,
+                        title,
+                    )
             elif result.get("skipped") and result.get("skipped") != "already_reported":
                 if first_threshold:
                     logger.info(
@@ -964,5 +1023,46 @@ def register_anilist_sync(app: Flask) -> None:
                 ),
             }
         )
+
+    @app.post("/api/anilist/match_batch")
+    def anilist_match_batch():
+        """Resolve many titles in as few GraphQL calls as possible."""
+        body = request.get_json(silent=True) or {}
+        titles = body.get("titles") or []
+        if not isinstance(titles, list):
+            return jsonify({"ok": False, "error": "titles must be a list"}), 400
+        cleaned: list[str] = []
+        for t in titles:
+            if isinstance(t, str) and t.strip():
+                cleaned.append(t.strip())
+            if len(cleaned) >= 40:
+                break
+        resolved_map = anilist_resolve.resolve_many(cleaned)
+        out: dict[str, Any] = {}
+        for title, resolved in resolved_map.items():
+            mid = resolved.get("id")
+            rate_limited = bool(
+                resolved.get("rateLimited")
+                or resolved.get("mode") in ("rate_limited", "unavailable")
+            )
+            out[title] = {
+                "matched": isinstance(mid, int),
+                "id": mid if isinstance(mid, int) else None,
+                "title": resolved.get("title"),
+                "mode": resolved.get("mode"),
+                "url": resolved.get("url"),
+                "coverImage": resolved.get("coverImage"),
+                "rateLimited": rate_limited,
+                "rateLimitedFor": resolved.get("rateLimitedFor") or 0,
+            }
+        return jsonify(
+            {
+                "ok": True,
+                "results": out,
+                "rateLimited": anilist_resolve.is_rate_limited(),
+                "rateLimitedFor": round(anilist_resolve.rate_limited_remaining(), 1),
+            }
+        )
+
 
     start_watch_tracker()

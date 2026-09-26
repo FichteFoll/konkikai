@@ -635,25 +635,32 @@ export const Playlist = memo(function Playlist({
       const next: Record<string, string> = {};
       const pending = items.filter((it) => {
         if (/^\s*-{10,}/.test(it.source)) return false;
+        if (anilistCovers[it.source]) return false;
         return true;
       });
-      // sequential — be nice to AniList (server cache helps)
+      const titleBySource = new Map<string, string>();
       for (const it of pending) {
-        if (cancelled) return;
-        if (anilistCovers[it.source]) continue;
         const title = seriesTitleForAnilist(it);
-        if (!title || title.length < 2) continue;
-        try {
-          const res = await playerctlApi.anilistMatch(title);
+        if (title && title.length >= 2) titleBySource.set(it.source, title);
+      }
+      if (titleBySource.size === 0) return;
+      try {
+        // One (or few) batched GraphQL call(s) on the server
+        const batch = await playerctlApi.anilistMatchBatch([
+          ...new Set(titleBySource.values()),
+        ]);
+        if (cancelled) return;
+        if (batch.rateLimited && !batch.results) return;
+        for (const [source, title] of titleBySource) {
+          const res = batch.results?.[title];
+          if (!res) continue;
           if (res.rateLimited || res.mode === "rate_limited" || res.mode === "unavailable") {
             continue;
           }
-          if (res.matched && res.coverImage) {
-            next[it.source] = res.coverImage;
-          }
-        } catch {
-          /* leave without cover */
+          if (res.matched && res.coverImage) next[source] = res.coverImage;
         }
+      } catch {
+        /* leave without covers */
       }
       if (!cancelled && Object.keys(next).length) {
         setAnilistCovers((prev) => ({ ...prev, ...next }));

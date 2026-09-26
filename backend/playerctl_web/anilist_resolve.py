@@ -477,6 +477,209 @@ def _graphql_search(search: str) -> list[dict[str, Any]] | None:
     return [m for m in media_list if isinstance(m, dict) and m.get("id")]
 
 
+
+
+def _graphql_search_batch(
+    searches: list[str], *, per_page: int = 5
+) -> dict[str, list[dict[str, Any]] | None]:
+    """Resolve many search strings in one GraphQL request (aliased Page blocks).
+
+    Returns map search → media list (or None on hard failure for that slot).
+    AniList counts this as a single request toward rate limits.
+    """
+    uniq: list[str] = []
+    seen: set[str] = set()
+    for s in searches:
+        s = (s or "").strip()
+        if not s or s in seen:
+            continue
+        seen.add(s)
+        uniq.append(s)
+    if not uniq:
+        return {}
+    if not _wait_turn():
+        return {s: None for s in uniq}
+
+    max_n = 5
+    out: dict[str, list[dict[str, Any]] | None] = {}
+    media_lines = [
+        "      id",
+        "      siteUrl",
+        "      coverImage { medium large }",
+        "      title { romaji english native userPreferred }",
+    ]
+    media_sel = "\n".join(media_lines)
+
+    for offset in range(0, len(uniq), max_n):
+        chunk = uniq[offset : offset + max_n]
+        variables: dict[str, Any] = {}
+        alias_blocks: list[str] = []
+        for i, s in enumerate(chunk):
+            variables["s%d" % i] = s
+            alias_blocks.append(
+                "\n".join(
+                    [
+                        "  m%d: Page(page: 1, perPage: %d) {" % (i, int(per_page)),
+                        "    media(search: $s%d, type: ANIME, sort: SEARCH_MATCH) {" % i,
+                        media_sel,
+                        "    }",
+                        "  }",
+                    ]
+                )
+            )
+        var_defs = ", ".join("$s%d: String!" % i for i in range(len(chunk)))
+        query = "query (%s) {\n%s\n}" % (var_defs, "\n".join(alias_blocks))
+        body = json.dumps({"query": query, "variables": variables}).encode("utf-8")
+        req = urllib.request.Request(
+            ANILIST_GRAPHQL,
+            data=body,
+            headers={
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+                "User-Agent": "PlayerCTL-Web/1.0 (anilist_resolve)",
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                payload = json.loads(resp.read().decode("utf-8"))
+        except (
+            urllib.error.URLError,
+            urllib.error.HTTPError,
+            TimeoutError,
+            json.JSONDecodeError,
+            OSError,
+        ) as e:
+            detail = str(e)
+            err_body = ""
+            if isinstance(e, urllib.error.HTTPError):
+                try:
+                    err_body = e.read().decode("utf-8", "replace")[:300]
+                except Exception:
+                    pass
+                if e.code == 429:
+                    retry_after = None
+                    try:
+                        ra = e.headers.get("Retry-After") if e.headers else None
+                        if ra is not None:
+                            retry_after = float(ra)
+                    except (TypeError, ValueError):
+                        retry_after = None
+                    _note_rate_limit(retry_after)
+                else:
+                    logger.warning(
+                        "AniList batch search failed: %s %s",
+                        detail,
+                        err_body,
+                    )
+            else:
+                logger.warning("AniList batch search failed: %s", detail)
+            for s in chunk:
+                out[s] = None
+            continue
+
+        if payload.get("errors"):
+            errs = payload["errors"]
+            msg = str(errs)
+            if "Too Many Requests" in msg or any(
+                isinstance(er, dict) and er.get("status") == 429 for er in errs
+            ):
+                _note_rate_limit(None)
+            else:
+                logger.warning("AniList batch GraphQL errors: %s", errs)
+        data = payload.get("data") or {}
+        for i, s in enumerate(chunk):
+            block = data.get("m%d" % i) or {}
+            media_list = block.get("media") or []
+            out[s] = [m for m in media_list if isinstance(m, dict) and m.get("id")]
+        if offset + max_n < len(uniq):
+            time.sleep(_RATE_MIN_INTERVAL)
+    return out
+
+
+
+def resolve_many(titles: list[str]) -> dict[str, dict[str, Any]]:
+    """Resolve many titles with shared cache + batched GraphQL for misses.
+
+    On batch failure, falls back to sequential single _resolve (still rate-limited).
+    """
+    results: dict[str, dict[str, Any]] = {}
+    misses: list[str] = []
+    for title in titles:
+        title = (title or "").strip()
+        if not title:
+            continue
+        cache_key = _fold(title) or title
+        cached = _cache_get(cache_key)
+        if cached is not None:
+            results[title] = cached
+            continue
+        if is_rate_limited():
+            results[title] = {
+                "url": _search_url(title),
+                "mode": "rate_limited",
+                "id": None,
+                "title": None,
+                "coverImage": None,
+                "rateLimited": True,
+                "rateLimitedFor": round(rate_limited_remaining(), 1),
+            }
+            continue
+        misses.append(title)
+
+    if not misses:
+        return results
+
+    queries: list[str] = []
+    title_for_query: dict[str, list[str]] = {}
+    for title in misses:
+        variants = _query_variants(title)
+        q = variants[0] if variants else title
+        queries.append(q)
+        title_for_query.setdefault(q, []).append(title)
+
+    batch = _graphql_search_batch(list(dict.fromkeys(queries)))
+    batch_failed = all(v is None for v in batch.values()) if batch else True
+
+    if batch_failed and misses:
+        # Sequential fallback — correct even if slower
+        for title in misses:
+            if title in results:
+                continue
+            results[title] = _resolve(title)
+        return results
+
+    for title in misses:
+        if title in results:
+            continue
+        cache_key = _fold(title) or title
+        variants = _query_variants(title)
+        q = variants[0] if variants else title
+        media_list = batch.get(q)
+        if media_list is None:
+            results[title] = _resolve(title)
+            continue
+        if not media_list:
+            result = _search_result(title)
+            _cache_set(cache_key, result, TTL_SEARCH)
+            results[title] = result
+            continue
+        picked = _pick_media(media_list, title)
+        if picked:
+            media, mode = picked
+            result = _success_result(media, mode)
+            _cache_set(cache_key, result, TTL_SUCCESS)
+            results[title] = result
+            continue
+        result = _search_result(title)
+        _cache_set(cache_key, result, TTL_SEARCH)
+        results[title] = result
+    return results
+
+
+
+
+
 def _season_hint_from_query(query: str) -> int | None:
     _, season = _parse_season_suffix(query)
     if season is not None:
