@@ -66,22 +66,30 @@ export function SettingsSheet({
   const ANILIST_AUTHORIZE_URL =
     "https://anilist.co/api/v2/oauth/authorize?client_id=537&response_type=token";
 
-  /** Extract access_token from raw token, full pin URL, or hash fragment. */
+  /** Accept a bare JWT access token (AniList tokens start with eyJ). */
   const extractAccessToken = (raw: string): string | null => {
     const s = raw.trim();
     if (!s) return null;
-    // Full URL or hash: ...#access_token=...&token_type=Bearer
-    const fromHash = s.match(/access_token=([^&\s#]+)/i);
-    if (fromHash?.[1]) {
-      try {
-        return decodeURIComponent(fromHash[1]);
-      } catch {
-        return fromHash[1];
-      }
-    }
-    // Bare token (long alphanumeric / jwt-like)
-    if (/^[A-Za-z0-9._\-|]+$/.test(s) && s.length >= 20) return s;
+    const token = (s.split(/[\s&]+/)[0] ?? s).trim();
+    if (token.startsWith("eyJ") && token.length >= 20) return token;
+    // Fallback: long opaque token without eyJ prefix
+    if (/^[A-Za-z0-9._\-|]+$/.test(token) && token.length >= 40) return token;
     return null;
+  };
+
+  const tryClipboardToken = async () => {
+    if (!navigator.clipboard?.readText) return;
+    try {
+      const text = (await navigator.clipboard.readText()).trim();
+      // AniList access tokens are JWTs (header starts with eyJ). Ignore URLs / other junk.
+      if (!text.startsWith("eyJ")) return;
+      // Take the first whitespace-delimited token in case the user copied extra text
+      const token = text.split(/[\s&]+/)[0] ?? text;
+      if (token.length < 20) return;
+      setAnilistTokenPaste(token);
+    } catch {
+      /* permission denied or insecure context — user can paste manually */
+    }
   };
 
   const startAnilistLogin = () => {
@@ -90,23 +98,16 @@ export function SettingsSheet({
     setAnilistPinMode(true);
     setAnilistTokenPaste("");
     if (!w) {
-      // Popup blocked — fall back to same-tab navigation hint via toast + copyable link
-      toast.error("Pop-up blocked — open the AniList link from the address bar or allow pop-ups");
-      try {
-        void navigator.clipboard.writeText(ANILIST_AUTHORIZE_URL);
-        toast("AniList login URL copied to clipboard");
-      } catch {
-        /* ignore */
-      }
+      toast.error("Pop-up blocked — allow pop-ups or open anilist.co/api/v2/oauth/authorize?client_id=537&response_type=token");
     } else {
-      toast("Log in on AniList, then paste the pin page URL or access_token here");
+      toast("Log in on AniList, copy the access token, then return here");
     }
   };
 
   const submitAnilistToken = async () => {
     const token = extractAccessToken(anilistTokenPaste);
     if (!token) {
-      toast.error("Paste the access_token from the AniList pin page URL");
+      toast.error("Need an AniList access token (starts with eyJ)");
       return;
     }
     setAnilistBusy(true);
@@ -148,6 +149,25 @@ export function SettingsSheet({
   useEffect(() => {
     if (!open) setPage("main");
   }, [open]);
+
+  // When returning from the AniList tab, pull a JWT token from the clipboard into the field.
+  useEffect(() => {
+    if (!open || !anilistPinMode || anilistLoggedIn) return;
+    const pull = () => {
+      void tryClipboardToken();
+    };
+    const onVis = () => {
+      if (document.visibilityState === "visible") pull();
+    };
+    window.addEventListener("focus", pull);
+    document.addEventListener("visibilitychange", onVis);
+    // Also try once when pin mode opens (user may already have a token)
+    pull();
+    return () => {
+      window.removeEventListener("focus", pull);
+      document.removeEventListener("visibilitychange", onVis);
+    };
+  }, [open, anilistPinMode, anilistLoggedIn]);
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -395,7 +415,7 @@ export function SettingsSheet({
               <Input
                 value={anilistTokenPaste}
                 onChange={(e) => setAnilistTokenPaste(e.target.value)}
-                placeholder="Paste pin URL or access_token"
+                placeholder="Access token (eyJ…)"
                 autoComplete="off"
                 className="min-w-0 flex-1 font-mono text-sm"
                 onKeyDown={(e) => {
