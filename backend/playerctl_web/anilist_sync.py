@@ -134,6 +134,28 @@ def _clear_session(client_key: str) -> None:
         _save_sessions(clients)
 
 
+def _ui_score_to_api(score_in: float, score_format: str | None) -> float:
+    """Map a user-entered score to AniList's API scale (always 0–100).
+
+    AniList stores 0–100 regardless of the account's display format. POINT_10
+    users enter 1–10; we must send 10–100. Sending the raw 1–10 value would
+    store ~10/100 and display as 1/10 — or other wrong extremes depending on
+    client rounding.
+    """
+    fmt = (score_format or "POINT_100").upper().replace("-", "_")
+    if fmt in ("POINT_10", "POINT_10_DECIMAL"):
+        return max(0.0, min(100.0, float(score_in) * 10.0))
+    if fmt == "POINT_5":
+        return max(0.0, min(100.0, float(score_in) * 20.0))
+    if fmt == "POINT_3":
+        # 1/2/3 → ~33/67/100
+        return max(0.0, min(100.0, (float(score_in) / 3.0) * 100.0))
+    # POINT_100 / POINT_100_DECIMAL / unknown: 1–10 treated as /10, else already /100
+    if 0 < score_in <= 10:
+        return max(0.0, min(100.0, float(score_in) * 10.0))
+    return max(0.0, min(100.0, float(score_in)))
+
+
 def _gql_lookup_label(query: str, variables: dict[str, Any] | None) -> str:
     """Short human label for logs: operation + interesting variables."""
     q = query or ""
@@ -267,6 +289,9 @@ query {
     id
     name
     avatar { medium }
+    mediaListOptions {
+      scoreFormat
+    }
   }
 }
 """.strip()
@@ -1070,6 +1095,18 @@ def register_anilist_sync(app: Flask) -> None:
                     "rateLimitedFor": round(rl, 1),
                 }
             )
+        # Backfill score_format for sessions created before we stored it
+        if not sess.get("score_format") and sess.get("access_token"):
+            try:
+                viewer = _viewer_from_token(str(sess["access_token"]))
+                if viewer:
+                    opts = viewer.get("mediaListOptions") or {}
+                    fmt = (opts.get("scoreFormat") if isinstance(opts, dict) else None) or "POINT_100"
+                    sess = dict(sess)
+                    sess["score_format"] = fmt
+                    _set_session(_client_key(), sess)
+            except Exception:
+                pass
         return jsonify(
             {
                 "ok": True,
@@ -1078,6 +1115,7 @@ def register_anilist_sync(app: Flask) -> None:
                 "username": sess.get("username"),
                 "userId": sess.get("user_id"),
                 "avatar": sess.get("avatar"),
+                "scoreFormat": sess.get("score_format") or "POINT_100",
                 "rateLimited": rl > 0,
                 "rateLimitedFor": round(rl, 1),
             }
@@ -1169,11 +1207,14 @@ def register_anilist_sync(app: Flask) -> None:
             return jsonify({"ok": False, "error": "viewer"}), 400
 
         client_key = _client_key()
+        opts = viewer.get("mediaListOptions") or {}
         sess = {
             "access_token": str(access),
             "user_id": int(viewer["id"]),
             "username": str(viewer["name"]),
             "avatar": ((viewer.get("avatar") or {}).get("medium")),
+            "score_format": (opts.get("scoreFormat") if isinstance(opts, dict) else None)
+            or "POINT_100",
             "saved_at": time.time(),
             "last_seen": time.time(),
         }
@@ -1205,11 +1246,14 @@ def register_anilist_sync(app: Flask) -> None:
         if not viewer:
             return jsonify({"ok": False, "error": "invalid_token"}), 401
         client_key = _client_key()
+        opts = viewer.get("mediaListOptions") or {}
         sess = {
             "access_token": token,
             "user_id": int(viewer["id"]),
             "username": str(viewer["name"]),
             "avatar": ((viewer.get("avatar") or {}).get("medium")),
+            "score_format": (opts.get("scoreFormat") if isinstance(opts, dict) else None)
+            or "POINT_100",
             "saved_at": time.time(),
             "last_seen": time.time(),
         }
@@ -1471,14 +1515,22 @@ def register_anilist_sync(app: Flask) -> None:
             score_in = float(body.get("score"))
         except (TypeError, ValueError):
             return jsonify({"ok": False, "error": "bad_score"}), 400
-        # Accept 1–10 (UI) or 0–100 (already scaled)
-        if 0 < score_in <= 10:
-            score = score_in * 10.0
-        elif 0 <= score_in <= 100:
-            score = score_in
-        else:
+        if score_in < 0 or score_in > 100:
             return jsonify({"ok": False, "error": "score out of range"}), 400
+        # Prefer format from body (frontend may pass it); else session
+        score_format = (
+            (body.get("scoreFormat") or body.get("score_format") or sess.get("score_format") or "POINT_100")
+        )
+        score = _ui_score_to_api(score_in, str(score_format))
         token = str(sess.get("access_token") or "")
+        logger.info(
+            "AniList score save media=%s ui=%s format=%s api=%s user=%s",
+            media_id,
+            score_in,
+            score_format,
+            score,
+            sess.get("username"),
+        )
         data = _graphql(SAVE_SCORE, {"mediaId": media_id, "score": score}, token=token)
         if not data or not data.get("SaveMediaListEntry"):
             return jsonify({"ok": False, "error": "update_failed"}), 502
@@ -1498,6 +1550,8 @@ def register_anilist_sync(app: Flask) -> None:
                 "ok": True,
                 "mediaId": media_id,
                 "score": score,
+                "scoreUi": score_in,
+                "scoreFormat": score_format,
                 "status": saved.get("status") if isinstance(saved, dict) else None,
             }
         )
