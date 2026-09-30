@@ -244,11 +244,12 @@ def _graphql(
             return data.get("data")  # partial data if any
         return data.get("data")
     except urllib.error.HTTPError as e:
-        body_snip = ""
+        body_raw = ""
         try:
-            body_snip = e.read().decode("utf-8", "replace")[:180]
+            body_raw = e.read().decode("utf-8", "replace")
         except Exception:
             pass
+        body_snip = body_raw[:240]
         if e.code == 429:
             retry_after = None
             try:
@@ -264,12 +265,33 @@ def _graphql(
                 f" retry_after={retry_after}" if retry_after else "",
             )
             return None
-        # 404 on MediaList is normal when the show is not on the user's list
+        # 404: AniList often returns this for MediaList misses with
+        # {"data":{"MediaList":null}}. Treat as a successful empty entry so
+        # "not on list" paints red instead of staying white (inList undefined).
         if e.code == 404:
+            data_obj = None
+            try:
+                payload = json.loads(body_raw) if body_raw else {}
+                if isinstance(payload, dict):
+                    data_obj = payload.get("data")
+            except json.JSONDecodeError:
+                data_obj = None
+            if isinstance(data_obj, dict):
+                logger.debug(
+                    "AniList HTTP 404 empty MediaList for %s",
+                    lookup,
+                )
+                return data_obj
+            if "MediaList" in (query or ""):
+                logger.debug(
+                    "AniList HTTP 404 MediaList not on list for %s",
+                    lookup,
+                )
+                return {"MediaList": None}
             logger.debug(
-                "AniList HTTP 404 (treated as empty) for %s%s",
+                "AniList HTTP 404 for %s body=%s",
                 lookup,
-                f" body={body_snip!r}" if body_snip else "",
+                body_snip[:120],
             )
             return None
         logger.warning(
