@@ -134,6 +134,43 @@ def _clear_session(client_key: str) -> None:
         _save_sessions(clients)
 
 
+def _gql_lookup_label(query: str, variables: dict[str, Any] | None) -> str:
+    """Short human label for logs: operation + interesting variables."""
+    q = query or ""
+    op = None
+    m = re.search(r"(?:query|mutation)\s+(\w+)", q)
+    if m:
+        op = m.group(1)
+    if not op:
+        m = re.search(r"\{\s*(\w+)", q)
+        op = m.group(1) if m else "GraphQL"
+    parts = [op]
+    if variables:
+        # Prefer ids / search strings that answer "what was looked up?"
+        for key in (
+            "mediaId",
+            "userId",
+            "search",
+            "userName",
+            "progress",
+            "status",
+            "score",
+        ):
+            if key in variables and variables[key] is not None:
+                parts.append(f"{key}={variables[key]!r}")
+        # Aliased batch: m0, m1, …
+        extra = []
+        for k, v in variables.items():
+            if k in ("mediaId", "userId", "search", "userName", "progress", "status", "score"):
+                continue
+            if k.startswith(("m", "s", "e")) and len(k) <= 4:
+                extra.append(f"{k}={v!r}")
+            if len(extra) >= 6:
+                break
+        parts.extend(extra)
+    return " ".join(str(p) for p in parts)[:240]
+
+
 def _graphql(
     query: str,
     variables: dict[str, Any] | None = None,
@@ -141,6 +178,7 @@ def _graphql(
 ) -> dict[str, Any] | None:
     if anilist_resolve.is_rate_limited() or not anilist_resolve._wait_turn():
         return None
+    lookup = _gql_lookup_label(query, variables)
     body = json.dumps({"query": query, "variables": variables or {}}).encode("utf-8")
     headers = {
         "Content-Type": "application/json",
@@ -161,6 +199,7 @@ def _graphql(
                 isinstance(e, dict) and e.get("status") == 429 for e in errs
             ):
                 anilist_resolve._note_rate_limit(None)
+                logger.warning("AniList GraphQL rate limited during %s", lookup)
                 return None
             # MediaList missing for user → data.MediaList is null; still usable
             not_found_only = all(
@@ -172,11 +211,21 @@ def _graphql(
                 for e in errs
             )
             if not_found_only and data.get("data") is not None:
+                logger.debug(
+                    "AniList GraphQL not-found (ok) for %s: %s",
+                    lookup,
+                    errs[0].get("message") if isinstance(errs[0], dict) else errs[0],
+                )
                 return data.get("data")
-            logger.debug("AniList GraphQL errors: %s", errs)
+            logger.warning("AniList GraphQL errors for %s: %s", lookup, errs)
             return data.get("data")  # partial data if any
         return data.get("data")
     except urllib.error.HTTPError as e:
+        body_snip = ""
+        try:
+            body_snip = e.read().decode("utf-8", "replace")[:180]
+        except Exception:
+            pass
         if e.code == 429:
             retry_after = None
             try:
@@ -186,15 +235,29 @@ def _graphql(
             except (TypeError, ValueError):
                 retry_after = None
             anilist_resolve._note_rate_limit(retry_after)
+            logger.warning(
+                "AniList HTTP 429 for %s%s",
+                lookup,
+                f" retry_after={retry_after}" if retry_after else "",
+            )
             return None
         # 404 on MediaList is normal when the show is not on the user's list
         if e.code == 404:
-            logger.debug("AniList GraphQL 404 (treated as empty): %s", e)
+            logger.debug(
+                "AniList HTTP 404 (treated as empty) for %s%s",
+                lookup,
+                f" body={body_snip!r}" if body_snip else "",
+            )
             return None
-        logger.warning("AniList GraphQL failed: %s", e)
+        logger.warning(
+            "AniList HTTP %s for %s%s",
+            e.code,
+            lookup,
+            f" body={body_snip!r}" if body_snip else "",
+        )
         return None
     except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as e:
-        logger.warning("AniList GraphQL failed: %s", e)
+        logger.warning("AniList GraphQL failed for %s: %s", lookup, e)
         return None
 
 

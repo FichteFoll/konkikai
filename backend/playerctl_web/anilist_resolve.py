@@ -581,12 +581,13 @@ def _graphql_search_batch(
                     _note_rate_limit(retry_after)
                 else:
                     logger.warning(
-                        "AniList batch search failed: %s %s",
+                        "AniList batch search failed for %s: %s %s",
+                        chunk[:5],
                         detail,
                         err_body,
                     )
             else:
-                logger.warning("AniList batch search failed: %s", detail)
+                logger.warning("AniList batch search failed for %s: %s", chunk[:5], detail)
             for s in chunk:
                 out[s] = None
             continue
@@ -599,7 +600,11 @@ def _graphql_search_batch(
             ):
                 _note_rate_limit(None)
             else:
-                logger.warning("AniList batch GraphQL errors: %s", errs)
+                logger.warning(
+                    "AniList batch GraphQL errors for %s: %s",
+                    chunk[:5],
+                    errs,
+                )
         data = payload.get("data") or {}
         for i, s in enumerate(chunk):
             block = data.get("m%d" % i) or {}
