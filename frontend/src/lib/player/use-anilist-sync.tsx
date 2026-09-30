@@ -21,13 +21,14 @@ export function seriesTitleForAnilist(item: {
   episodeLabel?: string | null;
   source: string;
 }): string {
-  // Prefer parsed series title; strip trailing episode markers from display title
+  // Prefer parsed series title. Keep S2+ for season matching; S1 is noise.
   let t = (item.title || "").trim();
-  if (!t) {
+  if (!t || t === "?") {
     const base = item.source.split(/[/\\]/).pop() || item.source;
     t = base.replace(/\.[^.]+$/, "");
   }
-  t = t.replace(/\s*[Ss]\d{1,2}\s*$/u, "").trim();
+  // Only strip trailing S1 / S01 — never S2+
+  t = t.replace(/\s+S0*1\s*$/i, "").trim();
   t = t.replace(/\s*[Ee]\d{1,4}\s*$/u, "").trim();
   return t;
 }
@@ -102,8 +103,10 @@ function pumpAnilistToasts() {
           }
           void playerctlApi.anilistScore(payload.mediaId!, n).then(
             (res) => {
-              if (res.ok) toast.success(`Scored ${n}/10`);
-              else toast.error(res.error || "Could not save score");
+              if (res.ok) {
+                const ui = res.scoreUi ?? n;
+                toast.success(`Scored ${ui}/10 (stored ${res.score}/100)`);
+              } else toast.error(res.error || "Could not save score");
             },
             () => toast.error("Could not save score"),
           );

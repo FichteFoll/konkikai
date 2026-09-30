@@ -508,6 +508,8 @@ export const playerctlApi = {
       ok?: boolean;
       mediaId?: number;
       score?: number;
+      scoreUi?: number;
+      scoreFormat?: string;
       status?: string | null;
       error?: string;
     }>("/api/anilist/score", { mediaId, score }),
