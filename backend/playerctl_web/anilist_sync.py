@@ -41,6 +41,7 @@ OAUTH_TOKEN = "https://anilist.co/api/v2/oauth/token"
 OAUTH_PIN_REDIRECT = "https://anilist.co/api/v2/oauth/pin"
 
 _list_cache: dict[tuple[int, int], tuple[float, dict[str, Any] | None]] = {}
+_empty_list_log_at: dict[tuple[int, int], float] = {}
 _LIST_TTL = 6 * 60 * 60
 _list_lock = threading.Lock()
 
@@ -276,18 +277,25 @@ def _graphql(
                     data_obj = payload.get("data")
             except json.JSONDecodeError:
                 data_obj = None
-            if isinstance(data_obj, dict):
-                logger.debug(
-                    "AniList HTTP 404 empty MediaList for %s",
-                    lookup,
-                )
-                return data_obj
-            if "MediaList" in (query or ""):
-                logger.debug(
-                    "AniList HTTP 404 MediaList not on list for %s",
-                    lookup,
-                )
-                return {"MediaList": None}
+            if isinstance(data_obj, dict) or "MediaList" in (query or ""):
+                # Expected when show is not on the user's list — cache handles
+                # repeats; log at most once per (user, media) per 30 minutes.
+                try:
+                    uid = int((variables or {}).get("userId") or 0)
+                    mid = int((variables or {}).get("mediaId") or 0)
+                except (TypeError, ValueError):
+                    uid, mid = 0, 0
+                if uid and mid:
+                    key = (uid, mid)
+                    now = time.monotonic()
+                    last = _empty_list_log_at.get(key, 0.0)
+                    if now - last > 1800:
+                        _empty_list_log_at[key] = now
+                        logger.debug(
+                            "AniList MediaList not on list for %s",
+                            lookup,
+                        )
+                return data_obj if isinstance(data_obj, dict) else {"MediaList": None}
             logger.debug(
                 "AniList HTTP 404 for %s body=%s",
                 lookup,
