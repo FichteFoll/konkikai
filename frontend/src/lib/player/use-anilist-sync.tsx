@@ -32,12 +32,25 @@ export function seriesTitleForAnilist(item: {
   return t;
 }
 
-function showAnilistToast(payload: {
+type AnilistToastPayload = {
   message?: string;
   title?: string;
   episode?: number;
   coverImage?: string | null;
-}) {
+  mediaId?: number;
+  completed?: boolean;
+  needsScore?: boolean;
+  status?: string;
+};
+
+/** Sequential toast queue — never drop backend updates; one at a time. */
+const anilistToastQueue: AnilistToastPayload[] = [];
+let anilistToastBusy = false;
+
+function pumpAnilistToasts() {
+  if (anilistToastBusy || anilistToastQueue.length === 0) return;
+  anilistToastBusy = true;
+  const payload = anilistToastQueue.shift()!;
   const text =
     payload.message ||
     (payload.title && payload.episode
@@ -45,20 +58,73 @@ function showAnilistToast(payload: {
       : payload.title
         ? `AniList: ${payload.title}`
         : "AniList updated");
-  if (payload.coverImage) {
-    const icon: ReactNode = (
-      <img
-        src={payload.coverImage}
-        alt=""
-        width={28}
-        height={40}
-        className="size-7 rounded-sm object-cover"
-      />
-    );
-    toast(text, { duration: 4500, icon });
+  const icon: ReactNode | undefined = payload.coverImage
+    ? (
+        <img
+          src={payload.coverImage}
+          alt=""
+          width={28}
+          height={40}
+          className="size-7 rounded-sm object-cover"
+        />
+      )
+    : undefined;
+
+  const done = () => {
+    // Small gap so the next toast is readable even if dismiss is instant
+    window.setTimeout(() => {
+      anilistToastBusy = false;
+      pumpAnilistToasts();
+    }, 400);
+  };
+
+  const needsScore =
+    Boolean(payload.needsScore || payload.completed) &&
+    typeof payload.mediaId === "number";
+
+  if (needsScore) {
+    toast(text, {
+      duration: 12_000,
+      icon,
+      description: "Tap Score to rate 1–10",
+      action: {
+        label: "Score",
+        onClick: () => {
+          const raw = window.prompt(
+            `Score for ${payload.title || "this show"} (1–10)`,
+            "8",
+          );
+          if (raw == null) return;
+          const n = Number(String(raw).trim().replace(",", "."));
+          if (!Number.isFinite(n) || n < 1 || n > 10) {
+            toast.error("Score must be 1–10");
+            return;
+          }
+          void playerctlApi.anilistScore(payload.mediaId!, n).then(
+            (res) => {
+              if (res.ok) toast.success(`Scored ${n}/10`);
+              else toast.error(res.error || "Could not save score");
+            },
+            () => toast.error("Could not save score"),
+          );
+        },
+      },
+      onDismiss: done,
+      onAutoClose: done,
+    });
   } else {
-    toast(text, { duration: 4000 });
+    toast(text, {
+      duration: 4500,
+      icon,
+      onDismiss: done,
+      onAutoClose: done,
+    });
   }
+}
+
+function showAnilistToast(payload: AnilistToastPayload) {
+  anilistToastQueue.push(payload);
+  pumpAnilistToasts();
 }
 
 /**

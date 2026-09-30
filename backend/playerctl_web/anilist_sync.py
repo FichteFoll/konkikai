@@ -45,7 +45,7 @@ _list_lock = threading.Lock()
 # client_id → list of pending toasts
 _pending_toasts: dict[str, list[dict[str, Any]]] = {}
 _toasts_lock = threading.Lock()
-_TOAST_MAX = 40
+_TOAST_MAX = 200
 
 # (anilist_user_id, source) → last reported episode (shared across devices)
 _reported: dict[tuple[int, str], int] = {}
@@ -103,6 +103,20 @@ def _get_session(client_key: str | None = None) -> dict[str, Any] | None:
         if sess and sess.get("access_token"):
             return dict(sess)
     return None
+
+
+def _touch_session(client_key: str | None = None) -> None:
+    """Mark a client as recently active (for 12h background-update eligibility)."""
+    key = client_key or _client_key()
+    with _auth_lock:
+        clients = _load_sessions()
+        sess = clients.get(key)
+        if not isinstance(sess, dict) or not sess.get("access_token"):
+            return
+        sess = dict(sess)
+        sess["last_seen"] = time.time()
+        clients[key] = sess
+        _save_sessions(clients)
 
 
 def _set_session(client_key: str, sess: dict[str, Any]) -> None:
@@ -215,6 +229,23 @@ mutation ($mediaId: Int, $progress: Int, $status: MediaListStatus) {
     id
     status
     progress
+    media {
+      id
+      episodes
+      title { userPreferred romaji english }
+      coverImage { medium large }
+    }
+  }
+}
+""".strip()
+
+SAVE_SCORE = """
+mutation ($mediaId: Int, $score: Float) {
+  SaveMediaListEntry(mediaId: $mediaId, score: $score) {
+    id
+    status
+    progress
+    score
     media {
       id
       episodes
@@ -388,11 +419,25 @@ def try_update_progress(
             "title": resolved.get("title") or title,
         }
 
-    status = "CURRENT"
-    if entry and isinstance(entry.get("status"), str) and entry["status"]:
-        status = entry["status"]
-        if status in ("PLANNING", "PAUSED", "DROPPED", "REPEATING"):
-            status = "CURRENT"
+    def _pick_status(ent: dict[str, Any] | None, ep: int) -> tuple[str, bool]:
+        """Return (status, completed). PLANNING/PAUSED → CURRENT; final ep → COMPLETED."""
+        st = "CURRENT"
+        if ent and isinstance(ent.get("status"), str) and ent["status"]:
+            st = str(ent["status"])
+        if st in ("PLANNING", "PAUSED"):
+            st = "CURRENT"
+        # episodes total from list entry media
+        total = None
+        if ent and isinstance(ent.get("media"), dict):
+            te = ent["media"].get("episodes")
+            if isinstance(te, int) and te > 0:
+                total = te
+        completed = bool(total is not None and ep >= total)
+        if completed:
+            st = "COMPLETED"
+        return st, completed
+
+    status, will_complete = _pick_status(entry if isinstance(entry, dict) else None, episode)
 
     # Fresh list check right before write
     invalidate_user_media_list(user_id, media_id)
@@ -420,10 +465,7 @@ def try_update_progress(
                 "mediaId": media_id,
                 "title": resolved.get("title") or title,
             }
-        if isinstance(entry2.get("status"), str) and entry2["status"]:
-            status = entry2["status"]
-            if status in ("PLANNING", "PAUSED", "DROPPED", "REPEATING"):
-                status = "CURRENT"
+        status, will_complete = _pick_status(entry2, episode)
 
     data = _graphql(
         SAVE_PROGRESS,
@@ -435,6 +477,21 @@ def try_update_progress(
 
     saved = data["SaveMediaListEntry"]
     media = saved.get("media") if isinstance(saved, dict) else None
+    # Re-check completion from saved media if list entry lacked episodes
+    if not will_complete and isinstance(media, dict):
+        te = media.get("episodes")
+        if isinstance(te, int) and te > 0 and episode >= te and status != "COMPLETED":
+            # Second write to mark completed
+            data2 = _graphql(
+                SAVE_PROGRESS,
+                {"mediaId": media_id, "progress": episode, "status": "COMPLETED"},
+                token=token,
+            )
+            if data2 and data2.get("SaveMediaListEntry"):
+                saved = data2["SaveMediaListEntry"]
+                media = saved.get("media") if isinstance(saved, dict) else media
+                status = "COMPLETED"
+                will_complete = True
     invalidate_user_media_list(user_id, media_id)
     with _list_lock:
         _list_cache[(user_id, media_id)] = (
@@ -445,19 +502,27 @@ def try_update_progress(
     with _reported_lock:
         _reported[(user_id, source)] = episode
 
+    if will_complete or status == "COMPLETED":
+        msg = f"AniList: {_media_title(media)} completed (ep {episode})"
+    else:
+        msg = f"AniList: {_media_title(media)} → ep {episode}"
     toast = {
         "kind": "anilist_progress",
-        "message": f"AniList: {_media_title(media)} → ep {episode}",
+        "message": msg,
         "title": _media_title(media),
         "episode": episode,
         "coverImage": _cover(media),
         "mediaId": media_id,
+        "status": status,
+        "completed": bool(will_complete or status == "COMPLETED"),
+        "needsScore": bool(will_complete or status == "COMPLETED"),
     }
     _push_toast(client_key, toast)
     logger.info(
-        "AniList progress media=%s ep=%s client=%s user=%s",
+        "AniList progress media=%s ep=%s status=%s client=%s user=%s",
         media_id,
         episode,
+        status,
         client_key[:12],
         auth.get("username"),
     )
@@ -675,9 +740,30 @@ def _playback_snapshot() -> tuple[str | None, bool, float]:
     return source, is_playing, duration
 
 
-def _all_session_keys() -> list[str]:
+def _all_session_keys(*, for_background: bool = False) -> list[str]:
+    """Session keys with tokens. Background updates skip clients idle >12h (token kept)."""
     with _auth_lock:
-        return list(_load_sessions().keys())
+        clients = _load_sessions()
+        if not for_background:
+            return [k for k, s in clients.items() if isinstance(s, dict) and s.get("access_token")]
+        now = time.time()
+        max_idle = 12 * 3600
+        out: list[str] = []
+        for k, s in clients.items():
+            if not isinstance(s, dict) or not s.get("access_token"):
+                continue
+            last = s.get("last_seen") or s.get("saved_at") or 0
+            try:
+                last_f = float(last)
+            except (TypeError, ValueError):
+                last_f = 0.0
+            # Never seen since this feature → allow once, then require visits
+            if last_f <= 0:
+                out.append(k)
+                continue
+            if now - last_f <= max_idle:
+                out.append(k)
+        return out
 
 
 def _watch_tick() -> None:
@@ -731,7 +817,7 @@ def _watch_tick() -> None:
     if not title:
         return
 
-    keys = _all_session_keys()
+    keys = _all_session_keys(for_background=True)
     th_key = f"{source}::{episode}"
     first_threshold = th_key not in _watch_logged_threshold
     if first_threshold:
@@ -904,6 +990,7 @@ def fetch_list_status_batch(
 def register_anilist_sync(app: Flask) -> None:
     @app.get("/api/anilist/auth/status")
     def anilist_auth_status():
+        _touch_session()
         sess = _get_session()
         rl = anilist_resolve.rate_limited_remaining()
         if not sess:
@@ -1023,6 +1110,7 @@ def register_anilist_sync(app: Flask) -> None:
             "username": str(viewer["name"]),
             "avatar": ((viewer.get("avatar") or {}).get("medium")),
             "saved_at": time.time(),
+            "last_seen": time.time(),
         }
         _set_session(client_key, sess)
         logger.info(
@@ -1058,6 +1146,7 @@ def register_anilist_sync(app: Flask) -> None:
             "username": str(viewer["name"]),
             "avatar": ((viewer.get("avatar") or {}).get("medium")),
             "saved_at": time.time(),
+            "last_seen": time.time(),
         }
         _set_session(client_key, sess)
         return jsonify(
@@ -1077,6 +1166,7 @@ def register_anilist_sync(app: Flask) -> None:
 
     @app.post("/api/anilist/progress")
     def anilist_progress():
+        _touch_session()
         body = request.get_json(silent=True) or {}
         title = (body.get("title") or "").strip()
         source = (body.get("source") or body.get("path") or "").strip()
@@ -1111,10 +1201,12 @@ def register_anilist_sync(app: Flask) -> None:
 
     @app.get("/api/anilist/toasts")
     def anilist_toasts():
+        _touch_session()
         return jsonify({"ok": True, "toasts": drain_toasts(_client_key())})
 
     @app.get("/api/anilist/match")
     def anilist_match():
+        _touch_session()
         title = (request.args.get("title") or "").strip()
         if not title:
             return jsonify({"ok": False, "matched": False}), 400
@@ -1146,6 +1238,7 @@ def register_anilist_sync(app: Flask) -> None:
     @app.post("/api/anilist/match_batch")
     def anilist_match_batch():
         """Resolve many titles in as few GraphQL calls as possible."""
+        _touch_session()
         body = request.get_json(silent=True) or {}
         titles = body.get("titles") or []
         if not isinstance(titles, list):
@@ -1183,5 +1276,53 @@ def register_anilist_sync(app: Flask) -> None:
             }
         )
 
+
+
+    @app.post("/api/anilist/score")
+    def anilist_score():
+        """Set MediaList score (1–10 from UI → stored 10–100 on AniList)."""
+        _touch_session()
+        sess = _get_session()
+        if not sess:
+            return jsonify({"ok": False, "error": "not_logged_in"}), 401
+        body = request.get_json(silent=True) or {}
+        try:
+            media_id = int(body.get("mediaId"))
+        except (TypeError, ValueError):
+            return jsonify({"ok": False, "error": "bad_mediaId"}), 400
+        try:
+            score_in = float(body.get("score"))
+        except (TypeError, ValueError):
+            return jsonify({"ok": False, "error": "bad_score"}), 400
+        # Accept 1–10 (UI) or 0–100 (already scaled)
+        if 0 < score_in <= 10:
+            score = score_in * 10.0
+        elif 0 <= score_in <= 100:
+            score = score_in
+        else:
+            return jsonify({"ok": False, "error": "score out of range"}), 400
+        token = str(sess.get("access_token") or "")
+        data = _graphql(SAVE_SCORE, {"mediaId": media_id, "score": score}, token=token)
+        if not data or not data.get("SaveMediaListEntry"):
+            return jsonify({"ok": False, "error": "update_failed"}), 502
+        saved = data["SaveMediaListEntry"]
+        try:
+            user_id = int(sess["user_id"])
+            invalidate_user_media_list(user_id, media_id)
+            with _list_lock:
+                _list_cache[(user_id, media_id)] = (
+                    time.monotonic() + _LIST_TTL,
+                    saved if isinstance(saved, dict) else None,
+                )
+        except (KeyError, TypeError, ValueError):
+            pass
+        return jsonify(
+            {
+                "ok": True,
+                "mediaId": media_id,
+                "score": score,
+                "status": saved.get("status") if isinstance(saved, dict) else None,
+            }
+        )
 
     start_watch_tracker()

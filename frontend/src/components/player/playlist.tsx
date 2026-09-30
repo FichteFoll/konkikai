@@ -66,15 +66,9 @@ function anilistTitleTone(
   const s = (status || "").toUpperCase();
   if (s === "DROPPED") return "orange";
   if (s === "COMPLETED") return "green";
-  if (
-    s === "CURRENT" ||
-    s === "PAUSED" ||
-    s === "REPEATING" ||
-    s === "PLANNING"
-  ) {
-    return "yellow";
-  }
-  return "yellow";
+  // Watching (CURRENT) / REPEATING = normal text — the common case
+  if (s === "PAUSED" || s === "PLANNING") return "yellow";
+  return null;
 }
 
 const ANILIST_TONE_CLASS: Record<Exclude<AnilistListTone, null>, string> = {

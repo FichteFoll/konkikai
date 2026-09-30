@@ -503,6 +503,15 @@ export const playerctlApi = {
 
   anilistLogout: () => postJson<{ ok?: boolean }>("/api/anilist/auth/logout", {}),
 
+  anilistScore: (mediaId: number, score: number) =>
+    postJson<{
+      ok?: boolean;
+      mediaId?: number;
+      score?: number;
+      status?: string | null;
+      error?: string;
+    }>("/api/anilist/score", { mediaId, score }),
+
   anilistProgress: (body: {
     title: string;
     episode: number;

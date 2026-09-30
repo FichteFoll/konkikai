@@ -479,7 +479,7 @@ export function SettingsSheet({
                 </li>
                 <li>
                   <span className="font-semibold text-amber-600 dark:text-amber-400">Yellow</span> —{" "}
-                  Watching, Paused, Planning, or Repeating.
+                  Paused or Planning (Watching stays normal text).
                 </li>
               </ul>
             </div>
