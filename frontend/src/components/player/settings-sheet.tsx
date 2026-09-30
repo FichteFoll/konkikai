@@ -433,6 +433,57 @@ export function SettingsSheet({
               </Button>
             </div>
           ) : null}
+
+          {anilistLoggedIn ? (
+            <div className="space-y-2 rounded-lg border border-border/60 bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+              <p className="font-medium text-foreground">Playlist color hints</p>
+              <p>
+                <span className="font-medium text-foreground">Episode numbers</span>
+              </p>
+              <ul className="list-inside list-disc space-y-0.5">
+                <li>
+                  <span className="font-semibold text-red-600 dark:text-red-400">Red</span> — above
+                  the current item, and your AniList progress is still below that episode
+                  (skipped in the queue).
+                </li>
+                <li>
+                  <span className="font-semibold text-orange-600 dark:text-orange-400">Orange</span>{" "}
+                  — at/below current; on your list, but progress is more than one behind (playing
+                  it will not update AniList).
+                </li>
+                <li>
+                  <span className="font-semibold text-emerald-600 dark:text-emerald-400">Green</span>{" "}
+                  — next episode for AniList (progress is one below), or the current row when
+                  progress is already at/above this episode.
+                </li>
+                <li>
+                  <span className="font-semibold text-amber-600 dark:text-amber-400">Yellow</span> — not
+                  the current row, and AniList progress is already at or above this episode.
+                </li>
+              </ul>
+              <p>
+                <span className="font-medium text-foreground">Show titles</span>
+              </p>
+              <ul className="list-inside list-disc space-y-0.5">
+                <li>
+                  <span className="font-semibold text-red-600 dark:text-red-400">Red</span> — not on
+                  your AniList.
+                </li>
+                <li>
+                  <span className="font-semibold text-orange-600 dark:text-orange-400">Orange</span> —{" "}
+                  Dropped.
+                </li>
+                <li>
+                  <span className="font-semibold text-emerald-600 dark:text-emerald-400">Green</span> —{" "}
+                  Completed.
+                </li>
+                <li>
+                  <span className="font-semibold text-amber-600 dark:text-amber-400">Yellow</span> —{" "}
+                  Watching, Paused, Planning, or Repeating.
+                </li>
+              </ul>
+            </div>
+          ) : null}
         </section>
           </>
         )}

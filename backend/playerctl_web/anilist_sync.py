@@ -836,6 +836,71 @@ def start_watch_tracker() -> None:
     th.start()
 
 
+
+def fetch_list_status_batch(
+    user_id: int, token: str, media_ids: list[int]
+) -> dict[int, dict[str, Any]]:
+    """Batch MediaList progress/status for many media ids (one GraphQL request per chunk)."""
+    out: dict[int, dict[str, Any]] = {}
+    if not media_ids:
+        return out
+    # Fill from cache first
+    missing: list[int] = []
+    for mid in media_ids:
+        with _list_lock:
+            hit = _list_cache.get((user_id, mid))
+            if hit is not None and time.monotonic() < hit[0]:
+                entry = hit[1]
+                if entry is None:
+                    out[mid] = {"inList": False, "progress": None, "status": None}
+                else:
+                    out[mid] = {
+                        "inList": True,
+                        "progress": entry.get("progress")
+                        if isinstance(entry.get("progress"), int)
+                        else 0,
+                        "status": entry.get("status"),
+                    }
+                continue
+        missing.append(mid)
+
+    max_n = 10
+    for offset in range(0, len(missing), max_n):
+        chunk = missing[offset : offset + max_n]
+        variables: dict[str, Any] = {"userId": int(user_id)}
+        parts: list[str] = []
+        for i, mid in enumerate(chunk):
+            variables["m%d" % i] = int(mid)
+            parts.append(
+                "  e%d: MediaList(userId: $userId, mediaId: $m%d) { progress status }"
+                % (i, i)
+            )
+        var_defs = ", ".join(
+            ["$userId: Int!"] + ["$m%d: Int!" % i for i in range(len(chunk))]
+        )
+        query = "query (%s) {\n%s\n}" % (var_defs, "\n".join(parts))
+        data = _graphql(query, variables, token=token)
+        for i, mid in enumerate(chunk):
+            entry = None
+            if data and isinstance(data.get("e%d" % i), dict):
+                entry = data["e%d" % i]
+            with _list_lock:
+                _list_cache[(user_id, mid)] = (
+                    time.monotonic() + _LIST_TTL,
+                    entry,
+                )
+            if entry is None:
+                out[mid] = {"inList": False, "progress": None, "status": None}
+            else:
+                prog = entry.get("progress")
+                out[mid] = {
+                    "inList": True,
+                    "progress": int(prog) if isinstance(prog, int) else 0,
+                    "status": entry.get("status"),
+                }
+    return out
+
+
 def register_anilist_sync(app: Flask) -> None:
     @app.get("/api/anilist/auth/status")
     def anilist_auth_status():

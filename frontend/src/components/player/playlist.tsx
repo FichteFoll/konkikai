@@ -20,6 +20,71 @@ import type { MediaItem } from "@/lib/player/types";
 import { playerctlApi } from "@/lib/player/api";
 import { seriesTitleForAnilist } from "@/lib/player/use-anilist-sync";
 
+/** Parse EP08 / E21 style labels to a number. */
+function episodeNumberFromLabel(label?: string | null): number | null {
+  if (!label) return null;
+  const m =
+    label.match(/(?:EP|E)\s*0*(\d{1,4})\b/i) ||
+    label.match(/^\s*0*(\d{1,4})\s*$/);
+  if (!m) return null;
+  const n = Number(m[1]);
+  return Number.isFinite(n) && n >= 1 ? n : null;
+}
+
+type AnilistListTone = "red" | "orange" | "green" | "yellow" | null;
+
+/** Episode number color relative to AniList progress + playlist position. */
+function anilistEpisodeTone(
+  ep: number,
+  progress: number | null | undefined,
+  opts: { aboveCurrent: boolean; isCurrent: boolean },
+): AnilistListTone {
+  if (progress == null || !Number.isFinite(progress)) return null;
+  const p = progress as number;
+  if (opts.aboveCurrent && p < ep) return "red";
+  if (opts.isCurrent) {
+    if (p === ep - 1 || p >= ep) return "green";
+    if (p < ep - 1) return "orange";
+    return "green";
+  }
+  if (p >= ep) return "yellow";
+  if (p === ep - 1) return "green";
+  if (p < ep - 1) return "orange";
+  return null;
+}
+
+/** Show-title color from MediaList status. */
+function anilistTitleTone(
+  inList: boolean | undefined,
+  status: string | null | undefined,
+  matched: boolean | undefined,
+): AnilistListTone {
+  if (!matched) return null;
+  // Wait until list_status responds before painting "not on list"
+  if (inList === undefined) return null;
+  if (!inList) return "red";
+  const s = (status || "").toUpperCase();
+  if (s === "DROPPED") return "orange";
+  if (s === "COMPLETED") return "green";
+  if (
+    s === "CURRENT" ||
+    s === "PAUSED" ||
+    s === "REPEATING" ||
+    s === "PLANNING"
+  ) {
+    return "yellow";
+  }
+  return "yellow";
+}
+
+const ANILIST_TONE_CLASS: Record<Exclude<AnilistListTone, null>, string> = {
+  red: "text-red-600 dark:text-red-400",
+  orange: "text-orange-600 dark:text-orange-400",
+  green: "text-emerald-600 dark:text-emerald-400",
+  yellow: "text-amber-600 dark:text-amber-400",
+};
+
+
 const SWIPE_THRESHOLD = 72;
 /** Hold row body this long (without moving): copy title, or range-select when multi-selecting. */
 const COPY_LONG_PRESS_MS = 480;
@@ -86,6 +151,8 @@ const PlaylistRow = memo(function PlaylistRow({
   leftActionLabel = "Next",
   anilistUsername = "",
   anilistCoverUrl = null,
+  anilistTitleToneClass = null as AnilistListTone,
+  anilistEpisodeToneClass = null as AnilistListTone,
   onAddPath,
 }: {
   item: MediaItem;
@@ -116,6 +183,8 @@ const PlaylistRow = memo(function PlaylistRow({
   leftActionLabel?: string;
   anilistUsername?: string;
   anilistCoverUrl?: string | null;
+  anilistTitleToneClass?: AnilistListTone;
+  anilistEpisodeToneClass?: AnilistListTone;
   onAddPath?: (path: string) => boolean;
 }) {
   const [offsetX, setOffsetX] = useState(0);
@@ -451,14 +520,25 @@ const PlaylistRow = memo(function PlaylistRow({
               <span
                 className={cn(
                   "min-w-0 truncate text-sm font-medium",
-                  active ? "text-foreground" : "text-foreground/90",
+                  anilistTitleToneClass
+                    ? ANILIST_TONE_CLASS[anilistTitleToneClass]
+                    : active
+                      ? "text-foreground"
+                      : "text-foreground/90",
                 )}
                 title={item.title}
               >
                 {item.title}
               </span>
               {item.episodeLabel ? (
-                <span className="shrink-0 font-mono text-xs font-semibold tabular-nums text-muted-foreground">
+                <span
+                  className={cn(
+                    "shrink-0 font-mono text-xs font-semibold tabular-nums",
+                    anilistEpisodeToneClass
+                      ? ANILIST_TONE_CLASS[anilistEpisodeToneClass]
+                      : "text-muted-foreground",
+                  )}
+                >
                   {item.episodeLabel}
                 </span>
               ) : null}
@@ -615,8 +695,18 @@ export const Playlist = memo(function Playlist({
   onAddPath?: (path: string) => boolean;
 }) {
   const [editing, setEditing] = useState<MediaItem | null>(null);
-  /** source → AniList cover URL when matched (logged in only) */
-  const [anilistCovers, setAnilistCovers] = useState<Record<string, string>>({});
+  /** source → AniList match + list status (logged in only) */
+  type AnilistRowInfo = {
+    mediaId?: number;
+    coverImage?: string;
+    matched: boolean;
+    inList?: boolean;
+    progress?: number | null;
+    status?: string | null;
+  };
+  const [anilistInfo, setAnilistInfo] = useState<Record<string, AnilistRowInfo>>(
+    {},
+  );
   const [dragFrom, setDragFrom] = useState<number | null>(null);
   const [selecting, setSelecting] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
@@ -624,46 +714,83 @@ export const Playlist = memo(function Playlist({
   const [bulkSwipeOffset, setBulkSwipeOffset] = useState(0);
   const [bulkSwiping, setBulkSwiping] = useState(false);
 
-  // When logged in, resolve AniList covers for matched rows (backend caches aggressively).
+  // When logged in: match titles → covers + MediaList progress/status for color hints.
   useEffect(() => {
     if (!anilistLoggedIn) {
-      setAnilistCovers({});
+      setAnilistInfo({});
       return;
     }
     let cancelled = false;
     const run = async () => {
-      const next: Record<string, string> = {};
-      const pending = items.filter((it) => {
-        if (/^\s*-{10,}/.test(it.source)) return false;
-        if (anilistCovers[it.source]) return false;
-        return true;
-      });
+      const pending = items.filter((it) => !/^\s*-{10,}/.test(it.source));
       const titleBySource = new Map<string, string>();
       for (const it of pending) {
         const title = seriesTitleForAnilist(it);
         if (title && title.length >= 2) titleBySource.set(it.source, title);
       }
       if (titleBySource.size === 0) return;
+
+      const next: Record<string, AnilistRowInfo> = {};
       try {
-        // One (or few) batched GraphQL call(s) on the server
         const batch = await playerctlApi.anilistMatchBatch([
           ...new Set(titleBySource.values()),
         ]);
         if (cancelled) return;
         if (batch.rateLimited && !batch.results) return;
+
+        const mediaIds: number[] = [];
+        const sourceByMedia = new Map<number, string[]>();
         for (const [source, title] of titleBySource) {
           const res = batch.results?.[title];
-          if (!res) continue;
-          if (res.rateLimited || res.mode === "rate_limited" || res.mode === "unavailable") {
+          if (
+            !res ||
+            res.rateLimited ||
+            res.mode === "rate_limited" ||
+            res.mode === "unavailable"
+          ) {
             continue;
           }
-          if (res.matched && res.coverImage) next[source] = res.coverImage;
+          const mid = typeof res.id === "number" ? res.id : undefined;
+          next[source] = {
+            matched: Boolean(res.matched),
+            mediaId: mid,
+            coverImage: res.coverImage || undefined,
+          };
+          if (res.matched && mid != null) {
+            mediaIds.push(mid);
+            const arr = sourceByMedia.get(mid) || [];
+            arr.push(source);
+            sourceByMedia.set(mid, arr);
+          }
+        }
+
+        if (mediaIds.length > 0) {
+          try {
+            const st = await playerctlApi.anilistListStatus([
+              ...new Set(mediaIds),
+            ]);
+            if (cancelled) return;
+            for (const [midStr, info] of Object.entries(st.results || {})) {
+              const mid = Number(midStr);
+              for (const source of sourceByMedia.get(mid) || []) {
+                const prev = next[source] || { matched: true, mediaId: mid };
+                next[source] = {
+                  ...prev,
+                  inList: info.inList,
+                  progress: info.progress,
+                  status: info.status,
+                };
+              }
+            }
+          } catch {
+            /* covers still useful */
+          }
         }
       } catch {
-        /* leave without covers */
+        /* ignore */
       }
       if (!cancelled && Object.keys(next).length) {
-        setAnilistCovers((prev) => ({ ...prev, ...next }));
+        setAnilistInfo((prev) => ({ ...prev, ...next }));
       }
     };
     void run();
@@ -1358,7 +1485,24 @@ export const Playlist = memo(function Playlist({
   return (
     <>
       <ul ref={listRef} className="flex select-none flex-col gap-0.5 [overflow-anchor:none]">
-        {items.map((item, index) => (
+        {items.map((item, index) => {
+          const info = anilistLoggedIn ? anilistInfo[item.source] : undefined;
+          const currentIndex = items.findIndex((it) => it.id === currentId);
+          const epNum = episodeNumberFromLabel(item.episodeLabel);
+          const aboveCurrent = currentIndex >= 0 && index < currentIndex;
+          const isCurrent = item.id === currentId;
+          const epTone =
+            info && epNum != null && info.inList
+              ? anilistEpisodeTone(epNum, info.progress ?? null, {
+                  aboveCurrent,
+                  isCurrent,
+                })
+              : null;
+          const titleTone =
+            info != null
+              ? anilistTitleTone(info.inList, info.status, info.matched)
+              : null;
+          return (
           <PlaylistRow
             key={item.id}
             item={item}
@@ -1383,8 +1527,10 @@ export const Playlist = memo(function Playlist({
             }
             anilistUsername={anilistUsername}
             anilistCoverUrl={
-              anilistLoggedIn ? anilistCovers[item.source] ?? null : null
+              anilistLoggedIn ? info?.coverImage ?? null : null
             }
+            anilistTitleToneClass={anilistLoggedIn ? titleTone : null}
+            anilistEpisodeToneClass={anilistLoggedIn ? epTone : null}
             onAddPath={onAddPath}
             onGripPointerDown={onGripPointerDown}
             onToggleSelect={toggleSelect}
@@ -1431,7 +1577,8 @@ export const Playlist = memo(function Playlist({
               setBulkSwiping(false);
             }}
           />
-        ))}
+          );
+        })}
       </ul>
 
       {/* Drag ghost — positioned via transform only, no React re-renders on move */}

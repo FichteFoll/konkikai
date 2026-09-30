@@ -569,6 +569,23 @@ export const playerctlApi = {
       rateLimitedFor?: number;
     }>("/api/anilist/match_batch", { titles }),
 
+  /** MediaList progress/status for many media ids (requires login). */
+  anilistListStatus: (mediaIds: number[]) =>
+    postJson<{
+      ok?: boolean;
+      results: Record<
+        string,
+        {
+          inList: boolean;
+          progress: number | null;
+          status: string | null;
+        }
+      >;
+      rateLimited?: boolean;
+      rateLimitedFor?: number;
+      error?: string;
+    }>("/api/anilist/list_status", { mediaIds }),
+
   resolveTitle: (url: string) =>
     getJson<{ title: string | null; url: string }>("/api/resolve_title", { url }),
 
