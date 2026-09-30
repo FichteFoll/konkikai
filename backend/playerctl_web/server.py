@@ -4,7 +4,7 @@ import base64
 import logging
 import playerctl_web.thumbnail as thumbnail
 from urllib.parse import unquote
-from flask import Flask, render_template, jsonify, request, redirect, make_response, url_for
+from flask import Flask, jsonify, request, redirect, make_response, url_for
 from playerctl_web import (
     syncplay_connection,
     media_browser,
@@ -38,7 +38,7 @@ anilist_sync.register_anilist_sync(app)
 
 @app.before_request
 def _track_client_session():
-    # API polls only — ignore static / legacy index.
+    # Session tracking for API polls only.
     path = request.path or ""
     if not path.startswith("/api"):
         return
@@ -172,10 +172,16 @@ def update_syncplay_playlist():
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
-@app.route('/')
+@app.route("/")
 def index():
-    players = get_players()
-    return render_template('index.html', players=players)
+    """API-only process — UI is the React frontend (Vite)."""
+    return jsonify(
+        {
+            "ok": True,
+            "service": "playerctl-web",
+            "message": "API only; open the frontend (not this port in a browser).",
+        }
+    )
 
 @app.route('/api/players')
 def get_players():
