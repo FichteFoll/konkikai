@@ -24,6 +24,8 @@ Matching notes:
 
 from __future__ import annotations
 
+from playerctl_web import anilist_catalog
+
 import os
 from pathlib import Path
 
@@ -128,6 +130,17 @@ _NON_ALNUM_RE = re.compile(r"[^\w\s]", re.UNICODE)
 
 def _fold(s: str) -> str:
     """casefold + strip diacritics + drop punctuation — for compare & alt search."""
+    # Visual colon lookalikes (e.g. ᎓ in Re᎓Creators)
+    s = (s or "").translate(
+        str.maketrans(
+            {
+                "Ꮣ": ":",
+                "：": ":",
+                "∶": ":",
+                "ː": ":",
+            }
+        )
+    )
     # NFKC first: fullwidth punctuation / compatibility chars → ASCII-ish
     s = unicodedata.normalize("NFKC", s or "")
     s = unicodedata.normalize("NFKD", s)
@@ -668,6 +681,10 @@ def resolve_many(titles: list[str]) -> dict[str, dict[str, Any]]:
         if picked:
             media, mode = picked
             result = _success_result(media, mode)
+            try:
+                anilist_catalog.remember_media(media, query=title, score=100.0)
+            except Exception:
+                pass
             _cache_set(cache_key, result, TTL_SUCCESS)
             results[title] = result
             continue
@@ -795,6 +812,15 @@ def _resolve(title: str) -> dict[str, Any]:
     if cached is not None:
         return cached
 
+    # Local catalog / title_map (rapidfuzz) — same id for colors, links, progress
+    try:
+        local = anilist_catalog.try_match(title)
+        if local and isinstance(local.get("id"), int):
+            _cache_set(cache_key, local, TTL_SUCCESS)
+            return local
+    except Exception as e:
+        logger.debug("catalog match failed: %s", e)
+
     if is_rate_limited():
         return {
             "url": _search_url(title),
@@ -828,6 +854,10 @@ def _resolve(title: str) -> dict[str, Any]:
             media, mode = picked
             # Also accept pick against the original cleaned title
             result = _success_result(media, mode)
+            try:
+                anilist_catalog.remember_media(media, query=title, score=100.0)
+            except Exception:
+                pass
             _cache_set(cache_key, result, TTL_SUCCESS)
             return result
 
@@ -841,6 +871,10 @@ def _resolve(title: str) -> dict[str, Any]:
         if picked is not None:
             media, mode = picked
             result = _success_result(media, mode)
+            try:
+                anilist_catalog.remember_media(media, query=title, score=100.0)
+            except Exception:
+                pass
             _cache_set(cache_key, result, TTL_SUCCESS)
             return result
 
@@ -849,6 +883,10 @@ def _resolve(title: str) -> dict[str, Any]:
         if picked is not None:
             media, mode = picked
             result = _success_result(media, mode)
+            try:
+                anilist_catalog.remember_media(media, query=title, score=100.0)
+            except Exception:
+                pass
             _cache_set(cache_key, result, TTL_SUCCESS)
             return result
 

@@ -604,6 +604,10 @@ export const playerctlApi = {
       ok?: boolean;
       clearedListEntries?: number;
       clearedReported?: number;
+      ingestedEntries?: number;
+      ingestedMedia?: number;
+      catalogMedia?: number;
+      catalogTitleMap?: number;
       error?: string;
     }>("/api/anilist/cache/flush", {}),
 

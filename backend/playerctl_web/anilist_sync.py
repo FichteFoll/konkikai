@@ -28,6 +28,7 @@ from typing import Any
 from flask import Flask, jsonify, request
 
 from playerctl_web import anilist_resolve
+from playerctl_web import anilist_catalog
 from playerctl_web import parse_media as _parse_media
 
 logger = logging.getLogger("playerctl_web.anilist_sync")
@@ -1329,7 +1330,7 @@ def register_anilist_sync(app: Flask) -> None:
 
     @app.post("/api/anilist/cache/flush")
     def anilist_cache_flush():
-        """Drop this user's MediaList + reported-episode caches (visual refresh only)."""
+        """Clear this user's list cache, redownload their lists into the shared catalog."""
         _touch_session()
         sess = _get_session()
         if not sess:
@@ -1338,6 +1339,7 @@ def register_anilist_sync(app: Flask) -> None:
             user_id = int(sess["user_id"])
         except (KeyError, TypeError, ValueError):
             return jsonify({"ok": False, "error": "bad_session"}), 401
+        token = str(sess.get("access_token") or "")
         n_list = 0
         with _list_lock:
             for key in list(_list_cache.keys()):
@@ -1350,17 +1352,43 @@ def register_anilist_sync(app: Flask) -> None:
                 if key[0] == user_id:
                     _reported.pop(key, None)
                     n_rep += 1
+
+        ingest = {"entries": 0, "media": 0}
+        if token:
+            def _gql(query, variables, token=None):
+                return _graphql(query, variables, token=token)
+
+            try:
+                ingest = anilist_catalog.ingest_user_lists(user_id, token, _gql)
+                # Warm MediaList cache from fresh list rows
+                rows = ingest.pop("list_rows", {}) or {}
+                with _list_lock:
+                    for mid, row in rows.items():
+                        _list_cache[(user_id, int(mid))] = (
+                            time.monotonic() + _LIST_TTL,
+                            row,
+                        )
+            except Exception as e:
+                logger.warning("AniList list ingest on flush failed: %s", e)
+
+        stats = anilist_catalog.catalog_stats()
         logger.info(
-            "AniList cache flush user=%s list_entries=%s reported=%s",
+            "AniList cache flush user=%s cleared_list=%s reported=%s ingest_entries=%s catalog=%s",
             sess.get("username"),
             n_list,
             n_rep,
+            ingest.get("entries"),
+            stats,
         )
         return jsonify(
             {
                 "ok": True,
                 "clearedListEntries": n_list,
                 "clearedReported": n_rep,
+                "ingestedEntries": ingest.get("entries", 0),
+                "ingestedMedia": ingest.get("media", 0),
+                "catalogMedia": stats.get("media", 0),
+                "catalogTitleMap": stats.get("titleMap", 0),
             }
         )
 

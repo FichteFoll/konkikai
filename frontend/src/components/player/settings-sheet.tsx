@@ -451,7 +451,13 @@ export function SettingsSheet({
                       return;
                     }
                     window.dispatchEvent(new Event("pctl-anilist-cache-flushed"));
-                    toast.success("AniList list cache cleared — refreshing playlist colors");
+                    toast.success(
+                      `AniList lists reloaded` +
+                        (typeof res.ingestedEntries === "number"
+                          ? ` (${res.ingestedEntries} entries)`
+                          : "") +
+                        " — refreshing colors",
+                    );
                   } catch (e) {
                     toast.error(e instanceof Error ? e.message : "Could not flush cache");
                   } finally {
