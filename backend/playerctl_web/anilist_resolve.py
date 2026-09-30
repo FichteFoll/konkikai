@@ -1081,7 +1081,7 @@ def _filename_matches_episode(name: str, ep: int) -> bool:
 
 
 def _season_hint_from_text(text: str) -> int | None:
-    """Extract S2 / Season 2 style season from a title or filename."""
+    """Extract S2 / Season 2 / trailing '2' style season from a title or filename."""
     s = text or ""
     m = re.search(r"\bS(\d{1,2})(?:E\d{1,4})?\b", s, re.I)
     if m:
@@ -1092,13 +1092,91 @@ def _season_hint_from_text(text: str) -> int | None:
     m = re.search(r"\b(\d{1,2})(?:st|nd|rd|th)\s+Season\b", s, re.I)
     if m:
         return int(m.group(1))
+    # "Mahou Shoujo Club 2" / "Title 2nd Season" already handled; trailing " 2"
+    m = re.search(r"(?:^|[\s\-_])(\d{1,2})$", s.strip())
+    if m:
+        n = int(m.group(1))
+        if 2 <= n <= 20:
+            return n
+    # Roman numerals II–X at end
+    romans = {
+        "II": 2, "III": 3, "IV": 4, "V": 5,
+        "VI": 6, "VII": 7, "VIII": 8, "IX": 9, "X": 10,
+    }
+    m = re.search(r"(?:^|[\s\-_])(II|III|IV|V|VI|VII|VIII|IX|X)\b", s.strip(), re.I)
+    if m:
+        return romans.get(m.group(1).upper())
     return None
 
 
+def _series_query_from_filename(name: str) -> str:
+    """Series title for catalog/resolve — same idea as playlist aniparse path."""
+    base = Path(name.replace("\\", "/")).name
+    try:
+        from playerctl_web.parse_media import ANIPARSE_AVAILABLE, _parse_cached
+        if ANIPARSE_AVAILABLE:
+            parsed = _parse_cached(base)
+            if isinstance(parsed, dict):
+                for key in (
+                    "anime_title",
+                    "anime_title_romaji",
+                    "title",
+                    "series",
+                    "anime_series",
+                ):
+                    val = parsed.get(key)
+                    if isinstance(val, str) and val.strip():
+                        return val.strip()
+    except Exception:
+        pass
+    return Path(base).stem
+
+
+def _file_resolves_to_media(name: str, media_id: int) -> bool:
+    """True when this file's series maps to the given AniList media id."""
+    queries: list[str] = []
+    series = _series_query_from_filename(name)
+    if series:
+        queries.append(series)
+    # Full stem sometimes carries season better than aniparse alone
+    stem = Path(name.replace("\\", "/")).stem
+    if stem and stem not in queries:
+        queries.append(stem)
+
+    for q in queries:
+        try:
+            from playerctl_web import anilist_catalog
+
+            hit = anilist_catalog.try_match(q)
+            if isinstance(hit, dict) and hit.get("id") == media_id:
+                return True
+        except Exception:
+            pass
+        try:
+            resolved = _resolve(q)
+            if (
+                isinstance(resolved, dict)
+                and resolved.get("id") == media_id
+                and resolved.get("mode") not in ("search", None)
+            ):
+                return True
+        except Exception:
+            pass
+    return False
+
+
 def _find_episode_file(
-    titles: list[str], episode: int, *, season: int | None = None
+    titles: list[str],
+    episode: int,
+    *,
+    media_id: int | None = None,
 ) -> dict[str, Any] | None:
-    """Walk all media roots; return best matching video basename + rel path."""
+    """Walk media roots for episode `episode` belonging to AniList media_id.
+
+    Coarse title filter ranks candidates; acceptance requires the same media id
+    the rest of the app would assign (catalog try_match / resolve). Never return
+    a file for a different show just because the episode number matches.
+    """
     try:
         from playerctl_web.media_browser import _is_video_filename, _load_roots
     except ImportError:
@@ -1109,7 +1187,7 @@ def _find_episode_file(
         return None
 
     title_folds = [t.casefold() for t in titles if t]
-    # Token sets for looser match: all significant tokens of a title appear in filename
+
     def tokens(s: str) -> set[str]:
         return {w for w in _fold(s).split() if len(w) > 1}
 
@@ -1134,7 +1212,6 @@ def _find_episode_file(
                 if not _filename_matches_episode(name, episode):
                     continue
                 name_fold = name.casefold()
-                stem_fold = Path(name).stem.casefold()
                 score = 0
                 for tf in title_folds:
                     if tf and tf in name_fold:
@@ -1148,17 +1225,6 @@ def _find_episode_file(
                             score = max(score, 30 + len(ts & name_tokens))
                 if score <= 0:
                     continue
-                # Season is only a soft hint — the resolved AniList media titles
-                # already identify S2 vs S1. Never hard-reject S1 filenames solely
-                # because the query asked for S2 (different media ids, not S# tags).
-                file_season = _season_hint_from_text(name) or _season_hint_from_text(
-                    str(Path(dirpath).name)
-                )
-                if season is not None and file_season is not None:
-                    if file_season == season:
-                        score += 80
-                    elif season >= 2 and file_season != season:
-                        score -= 40
                 full = Path(dirpath) / name
                 try:
                     if full.is_symlink() or not full.is_file():
@@ -1178,8 +1244,21 @@ def _find_episode_file(
     if not hits:
         return None
     hits.sort(key=lambda h: (-h["score"], h["name"].lower()))
-    best = hits[0]
-    return best
+
+    if media_id is None:
+        return hits[0]
+
+    for hit in hits:
+        if _file_resolves_to_media(hit["name"], int(media_id)):
+            return hit
+    logger.info(
+        "episode file: no candidate for media_id=%s ep=%s among %s title-hits",
+        media_id,
+        episode,
+        len(hits),
+    )
+    return None
+
 
 
 def _next_episode_for_user(
@@ -1194,8 +1273,6 @@ def _next_episode_for_user(
         return {"ok": False, "error": "no_username", "message": "AniList username not set"}
     if not title:
         return {"ok": False, "error": "no_title", "message": "No title to look up"}
-
-    season_hint = _season_hint_from_text(title)
 
     resolved = _resolve(title)
     if resolved.get("mode") == "search" or not resolved.get("id"):
@@ -1261,11 +1338,10 @@ def _next_episode_for_user(
     titles = _media_search_titles(media)
     if not titles and resolved.get("title"):
         titles = [str(resolved["title"])]
-    # Prefer the query title first when it carries a season marker
     if title and title not in titles:
         titles = [title] + titles
 
-    hit = _find_episode_file(titles, next_ep, season=season_hint)
+    hit = _find_episode_file(titles, next_ep, media_id=media_id)
     if not hit:
         shown = titles[0] if titles else title
         return {
@@ -1289,7 +1365,6 @@ def _next_episode_for_user(
         "titles": titles,
         "anilistTitle": titles[0] if titles else resolved.get("title"),
         "mode": mode,
-        "season": season_hint,
         "afterEpisode": after_episode,
     }
 
@@ -1444,22 +1519,16 @@ def _watching_next_batch(
                     }
                 )
                 break
-            hit = _find_episode_file(titles, next_ep, season=None)
+            hit = _find_episode_file(titles, next_ep, media_id=int(media["id"]))
             if hit:
-                path = hit.get("name") or hit.get("rel")
-                try:
-                    from playerctl_web.media_browser import _load_roots
-                    roots = _load_roots()
-                    root_idx = int(hit.get("root") or 0)
-                    rel = hit.get("rel") or hit.get("name")
-                    if roots and 0 <= root_idx < len(roots) and rel:
-                        path = str(Path(roots[root_idx]) / rel)
-                except Exception:
-                    path = hit.get("name") or path
+                # Syncplay playlist entries are filenames only (not full paths).
+                path = hit.get("name") or Path(hit.get("rel") or "").name
+                if not path:
+                    continue
                 added.append(
                     {
                         "path": path,
-                        "name": hit.get("name"),
+                        "name": path,
                         "episode": next_ep,
                         "title": show,
                         "mediaId": media["id"],
@@ -1548,10 +1617,15 @@ def _watching_next_batch(
                 }
             )
             if local_path:
+                ftp_name = (
+                    (dl or {}).get("name")
+                    or pick.get("name")
+                    or Path(str(local_path)).name
+                )
                 added.append(
                     {
-                        "path": local_path,
-                        "name": (dl or {}).get("name") or pick.get("name"),
+                        "path": Path(str(ftp_name)).name,
+                        "name": Path(str(ftp_name)).name,
                         "episode": next_ep,
                         "title": show,
                         "mediaId": media["id"],
