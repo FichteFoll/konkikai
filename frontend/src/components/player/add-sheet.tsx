@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Check,
   ChevronRight,
-  ClipboardPaste,
   Folder,
   FolderOpen,
   Film,
@@ -42,18 +41,19 @@ export function AddSheet({
   onOpenChange,
   onAdd,
   anilistUsername = "",
+  anilistLoggedIn = false,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onAdd: (value: string) => MediaItem | null;
   anilistUsername?: string;
+  anilistLoggedIn?: boolean;
 }) {
   const playNextMany = usePlayerStore((s) => s.playNextMany);
   const playlistPaths = usePlayerStore((s) => s.playlistPaths);
   const queueOrNextLabel = playlistHasSeparator(playlistPaths) ? "Queue" : "Next";
 
   const [value, setValue] = useState("");
-  const [pasting, setPasting] = useState(false);
 
   const [roots, setRoots] = useState<string[]>([]);
   const [rootIndex, setRootIndex] = useState(0);
@@ -84,6 +84,10 @@ export function AddSheet({
   const [ftpHits, setFtpHits] = useState<FtpSearchHit[]>([]);
   /** FTP multi-select: path → basename */
   const [ftpSelected, setFtpSelected] = useState<Map<string, string>>(() => new Map());
+  const [watchingOpen, setWatchingOpen] = useState(false);
+  const [watchingCount, setWatchingCount] = useState("1");
+  const [watchingFtp, setWatchingFtp] = useState(false);
+  const [watchingBusy, setWatchingBusy] = useState(false);
 
   const copyTimerRef = useRef<number | null>(null);
   const copyStartRef = useRef<{ x: number; y: number; name: string } | null>(null);
@@ -124,7 +128,6 @@ export function AddSheet({
   useEffect(() => {
     if (!open) {
       setValue("");
-      setPasting(false);
       setRelPath("");
       setEntries([]);
       setBrowseError(null);
@@ -384,28 +387,6 @@ export function AddSheet({
       onOpenChange(false);
     } else {
       toast.error("Already in playlist");
-    }
-  };
-
-  const paste = async () => {
-    if (pasting) return;
-    setPasting(true);
-    try {
-      if (!navigator.clipboard?.readText) {
-        toast.error("Clipboard unavailable — paste with the keyboard into the field");
-        return;
-      }
-      const text = await navigator.clipboard.readText();
-      if (!text.trim()) {
-        toast.error("Clipboard is empty");
-        return;
-      }
-      setValue(text.trim());
-      toast("Pasted");
-    } catch {
-      toast.error("Clipboard blocked — paste with the keyboard into the field");
-    } finally {
-      setPasting(false);
     }
   };
 
@@ -826,27 +807,28 @@ export function AddSheet({
             <Input
               value={value}
               onChange={(e) => setValue(e.target.value)}
-              placeholder="Filename or paste…"
+              placeholder="Filename or URL…"
               autoComplete="off"
               autoCapitalize="off"
               spellCheck={false}
               className="font-mono text-sm"
             />
-            <Button
-              type="button"
-              variant="secondary"
-              size="icon"
-              aria-label="Paste from clipboard"
-              title="Paste from clipboard"
-              disabled={pasting}
-              onClick={() => void paste()}
-            >
-              {pasting ? (
-                <Loader2 className="size-4 animate-spin" />
-              ) : (
-                <ClipboardPaste className="size-4" />
-              )}
-            </Button>
+            {anilistLoggedIn ? (
+              <Button
+                type="button"
+                variant="secondary"
+                className="shrink-0"
+                title="Add next episodes from your AniList watching list"
+                disabled={watchingBusy}
+                onClick={() => setWatchingOpen(true)}
+              >
+                {watchingBusy ? (
+                  <Loader2 className="size-4 animate-spin" />
+                ) : (
+                  "AniList · Add"
+                )}
+              </Button>
+            ) : null}
             <Button type="submit" className="shrink-0">
               Add
             </Button>
@@ -1057,7 +1039,101 @@ export function AddSheet({
             </div>
           ) : null}
         </div>
-      </SheetContent>
+      
+      {watchingOpen ? (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4">
+          <div
+            className="w-full max-w-sm rounded-xl border border-border bg-background p-4 shadow-lg"
+            role="dialog"
+            aria-label="Add from AniList watching"
+          >
+            <p className="text-sm font-medium">Add from watching</p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Next episodes for every show on your AniList watching list.
+            </p>
+            <label className="mt-3 flex flex-col gap-1 text-xs">
+              <span className="text-muted-foreground">Episodes per show</span>
+              <Input
+                type="number"
+                min={1}
+                max={20}
+                value={watchingCount}
+                onChange={(e) => setWatchingCount(e.target.value)}
+                className="h-9"
+              />
+            </label>
+            <label className="mt-3 flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={watchingFtp}
+                onChange={(e) => setWatchingFtp(e.target.checked)}
+                className="size-4 rounded border-border"
+              />
+              Also search FTP (download + add)
+            </label>
+            <div className="mt-4 flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                disabled={watchingBusy}
+                onClick={() => setWatchingOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                disabled={watchingBusy}
+                onClick={() => {
+                  void (async () => {
+                    const n = Math.max(1, Math.min(20, Number(watchingCount) || 1));
+                    const user = anilistUsername.trim();
+                    if (!user) {
+                      toast.error("Set an AniList username in settings first");
+                      return;
+                    }
+                    setWatchingBusy(true);
+                    try {
+                      const res = await playerctlApi.anilistWatchingNext({
+                        username: user,
+                        count: n,
+                        includeFtp: watchingFtp,
+                      });
+                      if (!res.ok) {
+                        toast.error(res.message || res.error || "AniList request failed");
+                        return;
+                      }
+                      let added = 0;
+                      for (const row of res.added || []) {
+                        if (row.path && onAdd(row.path)) added += 1;
+                      }
+                      const ftpN = res.ftpStarted?.length ?? 0;
+                      const skipN = res.skipped?.length ?? 0;
+                      toast.success(
+                        `Added ${added} file${added === 1 ? "" : "s"}` +
+                          (ftpN ? ` · ${ftpN} FTP download${ftpN === 1 ? "" : "s"}` : "") +
+                          (skipN ? ` · ${skipN} skipped` : ""),
+                      );
+                      setWatchingOpen(false);
+                      if (added > 0) onOpenChange(false);
+                    } catch (e) {
+                      toast.error(
+                        e instanceof Error ? e.message : "Could not add from watching",
+                      );
+                    } finally {
+                      setWatchingBusy(false);
+                    }
+                  })();
+                }}
+              >
+                {watchingBusy ? "Working…" : "Add"}
+              </Button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+</SheetContent>
     </Sheet>
   );
 }

@@ -424,6 +424,7 @@ export function AppShell() {
         onOpenChange={setAddOpen}
         onAdd={(value) => addToPlaylist(value)}
         anilistUsername={anilistUsername}
+        anilistLoggedIn={anilistLoggedIn}
       />
       <SettingsSheet
         open={settingsOpen}

@@ -673,6 +673,43 @@ export const playerctlApi = {
    * On-demand AniList link. Uses series title (aniparse). Cached server-side.
    * mode: single | exact → entry page; search → search results.
    */
+  /** Next N episodes for every CURRENT (watching) show; optional FTP fill-in. */
+  anilistWatchingNext: async (body: {
+    username: string;
+    count: number;
+    includeFtp?: boolean;
+  }) => {
+    const res = await fetch(url("/api/anilist/watching_next"), {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        ...clientIdentityHeaders(),
+      },
+      body: JSON.stringify({
+        username: body.username,
+        count: body.count,
+        includeFtp: body.includeFtp ?? false,
+      }),
+    });
+    return (await res.json()) as {
+      ok: boolean;
+      added?: Array<{
+        path: string;
+        name?: string;
+        episode?: number;
+        title?: string;
+        mediaId?: number;
+        source?: string;
+      }>;
+      skipped?: Array<{ title?: string; episode?: number; reason?: string }>;
+      ftpStarted?: Array<{ remote?: string; local_path?: string; name?: string }>;
+      watchingCount?: number;
+      message?: string;
+      error?: string;
+    };
+  },
+
   anilistNextEpisode: async (
     username: string,
     title: string,

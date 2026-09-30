@@ -1148,22 +1148,17 @@ def _find_episode_file(
                             score = max(score, 30 + len(ts & name_tokens))
                 if score <= 0:
                     continue
+                # Season is only a soft hint — the resolved AniList media titles
+                # already identify S2 vs S1. Never hard-reject S1 filenames solely
+                # because the query asked for S2 (different media ids, not S# tags).
                 file_season = _season_hint_from_text(name) or _season_hint_from_text(
                     str(Path(dirpath).name)
                 )
-                if season is not None and season >= 2:
-                    if file_season is not None and file_season != season:
-                        continue  # hard reject wrong season (S2 query must not pick S1)
+                if season is not None and file_season is not None:
                     if file_season == season:
-                        score += 200
-                    # Prefer paths that mention the season
-                    if re.search(rf"(?i)\bS0*{season}\b", name) or re.search(
-                        rf"(?i)\bS0*{season}\b", str(dirpath)
-                    ):
-                        score += 50
-                elif season is not None and season == 1:
-                    if file_season is not None and file_season >= 2:
-                        score -= 100
+                        score += 80
+                    elif season >= 2 and file_season != season:
+                        score -= 40
                 full = Path(dirpath) / name
                 try:
                     if full.is_symlink() or not full.is_file():
@@ -1299,6 +1294,219 @@ def _next_episode_for_user(
     }
 
 
+
+WATCHING_COLLECTION = """
+query ($userName: String) {
+  MediaListCollection(userName: $userName, type: ANIME, status: CURRENT) {
+    lists {
+      entries {
+        progress
+        status
+        media {
+          id
+          episodes
+          siteUrl
+          synonyms
+          title { romaji english native userPreferred }
+        }
+      }
+    }
+  }
+}
+""".strip()
+
+
+def _watching_next_batch(
+    username: str,
+    count: int,
+    *,
+    include_ftp: bool = False,
+) -> dict[str, Any]:
+    """For each CURRENT list entry, find up to `count` next episode files."""
+    username = " ".join((username or "").split())
+    count = max(1, min(int(count), 20))
+    if not username:
+        return {"ok": False, "error": "no_username", "message": "AniList username not set"}
+
+    payload = _graphql(WATCHING_COLLECTION, {"userName": username})
+    if payload is None:
+        return {"ok": False, "error": "anilist_down", "message": "AniList API unreachable"}
+    data = (payload.get("data") or {}) if isinstance(payload, dict) else {}
+    lists = ((data.get("MediaListCollection") or {}).get("lists") or [])
+    entries: list[dict[str, Any]] = []
+    for lst in lists:
+        if not isinstance(lst, dict):
+            continue
+        for ent in lst.get("entries") or []:
+            if isinstance(ent, dict):
+                entries.append(ent)
+
+    added: list[dict[str, Any]] = []
+    skipped: list[dict[str, Any]] = []
+    ftp_started: list[dict[str, Any]] = []
+
+    ftp_mod = None
+    if include_ftp:
+        try:
+            from playerctl_web import ftp_search as ftp_mod
+        except Exception as e:
+            logger.warning("FTP module unavailable for watching batch: %s", e)
+
+    for ent in entries:
+        media = ent.get("media")
+        if not isinstance(media, dict) or not isinstance(media.get("id"), int):
+            continue
+        try:
+            progress = int(ent.get("progress") or 0)
+        except (TypeError, ValueError):
+            progress = 0
+        total = media.get("episodes")
+        try:
+            total_i = int(total) if total is not None else None
+        except (TypeError, ValueError):
+            total_i = None
+        titles = _media_search_titles(media)
+        if not titles:
+            continue
+        show = titles[0]
+        for i in range(1, count + 1):
+            next_ep = progress + i
+            if total_i is not None and next_ep > total_i:
+                skipped.append(
+                    {
+                        "title": show,
+                        "episode": next_ep,
+                        "reason": "past_end",
+                        "total": total_i,
+                    }
+                )
+                break
+            hit = _find_episode_file(titles, next_ep, season=None)
+            if hit:
+                path = hit.get("name") or hit.get("rel")
+                try:
+                    from playerctl_web.media_browser import _load_roots
+                    roots = _load_roots()
+                    root_idx = int(hit.get("root") or 0)
+                    rel = hit.get("rel") or hit.get("name")
+                    if roots and 0 <= root_idx < len(roots) and rel:
+                        path = str(Path(roots[root_idx]) / rel)
+                except Exception:
+                    path = hit.get("name") or path
+                added.append(
+                    {
+                        "path": path,
+                        "name": hit.get("name"),
+                        "episode": next_ep,
+                        "title": show,
+                        "mediaId": media["id"],
+                        "source": "local",
+                    }
+                )
+                continue
+
+            if not include_ftp or ftp_mod is None:
+                skipped.append(
+                    {
+                        "title": show,
+                        "episode": next_ep,
+                        "reason": "no_local_file",
+                        "mediaId": media["id"],
+                    }
+                )
+                continue
+
+            # FTP search: title + padded episode
+            q = f"{show} {next_ep:02d}"
+            try:
+                search = ftp_mod.unified_search(q)
+            except Exception as e:
+                skipped.append(
+                    {
+                        "title": show,
+                        "episode": next_ep,
+                        "reason": "ftp_search_failed",
+                        "message": str(e),
+                    }
+                )
+                continue
+            results = (search or {}).get("results") or []
+            # Prefer filenames that match episode
+            pick = None
+            for r in results:
+                name = (r.get("name") or r.get("path") or "")
+                if _filename_matches_episode(name, next_ep):
+                    pick = r
+                    break
+            if pick is None and results:
+                pick = results[0]
+            if not pick:
+                skipped.append(
+                    {
+                        "title": show,
+                        "episode": next_ep,
+                        "reason": "no_ftp_hit",
+                        "mediaId": media["id"],
+                    }
+                )
+                continue
+            remote = pick.get("path") or pick.get("remote_path")
+            if not remote:
+                skipped.append(
+                    {
+                        "title": show,
+                        "episode": next_ep,
+                        "reason": "bad_ftp_path",
+                    }
+                )
+                continue
+            try:
+                dl = ftp_mod.start_download(str(remote))
+            except Exception as e:
+                skipped.append(
+                    {
+                        "title": show,
+                        "episode": next_ep,
+                        "reason": "ftp_download_failed",
+                        "message": str(e),
+                    }
+                )
+                continue
+            local_path = (dl or {}).get("local_path")
+            ftp_started.append(
+                {
+                    "remote": remote,
+                    "local_path": local_path,
+                    "name": (dl or {}).get("name") or pick.get("name"),
+                    "episode": next_ep,
+                    "title": show,
+                    "mediaId": media["id"],
+                    "status": (dl or {}).get("status"),
+                }
+            )
+            if local_path:
+                added.append(
+                    {
+                        "path": local_path,
+                        "name": (dl or {}).get("name") or pick.get("name"),
+                        "episode": next_ep,
+                        "title": show,
+                        "mediaId": media["id"],
+                        "source": "ftp",
+                    }
+                )
+
+    return {
+        "ok": True,
+        "added": added,
+        "skipped": skipped,
+        "ftpStarted": ftp_started,
+        "watchingCount": len(entries),
+        "count": count,
+        "includeFtp": include_ftp,
+    }
+
+
 def register_anilist_resolve(app: Flask) -> None:
     @app.get("/api/anilist_resolve")
     def anilist_resolve():
@@ -1310,6 +1518,22 @@ def register_anilist_resolve(app: Flask) -> None:
 
         search = " ".join(raw.split())
         return jsonify(_resolve(search))
+
+    @app.post("/api/anilist/watching_next")
+    def anilist_watching_next():
+        """Add next N episodes for every CURRENT (watching) show on the user's list."""
+        body = request.get_json(silent=True) or {}
+        username = body.get("username") if isinstance(body, dict) else None
+        if not isinstance(username, str) or not username.strip():
+            return jsonify({"ok": False, "error": "bad_request", "message": "username required"}), 400
+        try:
+            count = int(body.get("count") or 1)
+        except (TypeError, ValueError):
+            return jsonify({"ok": False, "error": "bad_request", "message": "count must be an integer"}), 400
+        include_ftp = bool(body.get("includeFtp") or body.get("include_ftp"))
+        result = _watching_next_batch(username.strip(), count, include_ftp=include_ftp)
+        status = 200 if result.get("ok") else 503 if result.get("error") == "anilist_down" else 400
+        return jsonify(result), status
 
     @app.post("/api/anilist_next_episode")
     def anilist_next_episode():
