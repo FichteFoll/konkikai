@@ -37,24 +37,72 @@ type AnilistListTone = "red" | "orange" | "green" | "yellow" | null;
 function anilistEpisodeTone(
   ep: number,
   progress: number | null | undefined,
-  opts: { aboveCurrent: boolean; isCurrent: boolean },
+  opts: {
+    aboveCurrent: boolean;
+    isCurrent: boolean;
+    /** Positions of this show's episodes in the playlist. */
+    epPositions?: Array<{ ep: number; index: number }> | null;
+    thisIndex?: number;
+    currentIndex?: number;
+  },
 ): AnilistListTone {
   if (progress == null || !Number.isFinite(progress)) return null;
   const p = progress as number;
-  // Above current in the playlist: red only if still unwatched on AniList.
-  // Already at/past progress → no episode color (not a skip warning).
+  const thisIndex = opts.thisIndex ?? -1;
+  const currentIndex = opts.currentIndex ?? -1;
+  const positions = opts.epPositions;
+
+  /**
+   * Highlight (red/orange) only when there is a real ordering problem:
+   * some episode k with progress < k < ep is missing from the path between
+   * the currently playing row and this row.
+   *
+   * Avoid highlight only if every intermediate k appears at an index j with
+   * j < thisIndex and j >= currentIndex (i.e. between current and this, when
+   * this is after current). When this is at/above current, intermediates
+   * cannot satisfy that window — keep the highlight for wrong order/skips.
+   */
+  const shouldHighlightGap = (target: number): boolean => {
+    if (target <= p + 1) return false;
+    if (!positions || positions.length === 0) return true;
+    for (let k = p + 1; k < target; k++) {
+      const locs = positions.filter((x) => x.ep === k);
+      if (locs.length === 0) return true;
+      if (currentIndex < 0 || thisIndex < 0) {
+        if (!locs.some((x) => x.index < thisIndex)) return true;
+        continue;
+      }
+      if (thisIndex > currentIndex) {
+        // Later in queue: intermediates must sit between current and this
+        if (
+          !locs.some(
+            (x) => x.index >= currentIndex && x.index < thisIndex,
+          )
+        ) {
+          return true;
+        }
+      } else {
+        // At or above current: always highlight gaps (order/skip warning)
+        return true;
+      }
+    }
+    return false;
+  };
+
   if (opts.aboveCurrent) {
-    if (p < ep) return "red";
+    if (p < ep && shouldHighlightGap(ep)) return "red";
     return null;
   }
   if (opts.isCurrent) {
     if (p === ep - 1 || p >= ep) return "green";
-    if (p < ep - 1) return "orange";
+    if (p < ep - 1 && shouldHighlightGap(ep)) return "orange";
+    if (p < ep - 1) return null;
     return "green";
   }
+  // Already watched → blue (former yellow)
   if (p >= ep) return "yellow";
   if (p === ep - 1) return "green";
-  if (p < ep - 1) return "orange";
+  if (p < ep - 1 && shouldHighlightGap(ep)) return "orange";
   return null;
 }
 
@@ -78,9 +126,11 @@ function anilistTitleTone(
 
 const ANILIST_TONE_CLASS: Record<Exclude<AnilistListTone, null>, string> = {
   red: "text-red-600 dark:text-red-400",
-  orange: "text-orange-600 dark:text-orange-400",
+  // Gap / order warnings (formerly orange) — yellow for clearer contrast vs blue
+  orange: "text-yellow-500 dark:text-yellow-300",
   green: "text-emerald-600 dark:text-emerald-400",
-  yellow: "text-yellow-500 dark:text-yellow-300",
+  // Already watched / paused / planning (formerly yellow) → blue
+  yellow: "text-blue-600 dark:text-blue-400",
 };
 
 
@@ -1494,21 +1544,24 @@ export const Playlist = memo(function Playlist({
     );
   }
 
-  // Episode numbers present in the playlist per AniList mediaId (gap detection).
-  const playlistEpsByMedia = new Map<number, Set<number>>();
+  // Episode positions per AniList mediaId (order-aware gap detection).
+  const epPositionsByMedia = new Map<
+    number,
+    Array<{ ep: number; index: number }>
+  >();
   if (anilistLoggedIn) {
-    for (const it of items) {
+    items.forEach((it, index) => {
       const info = anilistInfo[it.source];
       const mid = info?.mediaId;
       const ep = episodeNumberFromLabel(it.episodeLabel);
-      if (mid == null || ep == null) continue;
-      let set = playlistEpsByMedia.get(mid);
-      if (!set) {
-        set = new Set();
-        playlistEpsByMedia.set(mid, set);
+      if (mid == null || ep == null) return;
+      let arr = epPositionsByMedia.get(mid);
+      if (!arr) {
+        arr = [];
+        epPositionsByMedia.set(mid, arr);
       }
-      set.add(ep);
-    }
+      arr.push({ ep, index });
+    });
   }
 
   return (
@@ -1525,10 +1578,12 @@ export const Playlist = memo(function Playlist({
               ? anilistEpisodeTone(epNum, info.progress ?? null, {
                   aboveCurrent,
                   isCurrent,
-                  playlistEps:
+                  epPositions:
                     info.mediaId != null
-                      ? playlistEpsByMedia.get(info.mediaId) ?? null
+                      ? epPositionsByMedia.get(info.mediaId) ?? null
                       : null,
+                  thisIndex: index,
+                  currentIndex,
                 })
               : null;
           const titleTone =

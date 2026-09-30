@@ -478,14 +478,15 @@ export function SettingsSheet({
               <ul className="list-inside list-disc space-y-0.5">
                 <li>
                   <span className="font-semibold text-red-600 dark:text-red-400">Red</span> — above
-                  the current item, and intermediate episodes between your AniList progress and
-                  that number are missing from the playlist (real skip). If the next episode is
-                  already queued, later numbers stay uncolored.
+                  the current item, with a real skip/order problem: some episode between your
+                  AniList progress and this number is not sitting between the current row and
+                  this one.
                 </li>
                 <li>
-                  <span className="font-semibold text-orange-600 dark:text-orange-400">Orange</span>{" "}
-                  — at/below current; on your list, but progress is more than one behind (playing
-                  it will not update AniList).
+                  <span className="font-semibold text-yellow-500 dark:text-yellow-300">Yellow</span>{" "}
+                  — at/below current, more than one ahead of your list, and intermediate
+                  episodes are not between the current row and this one (playing it would not
+                  advance AniList, or order is wrong).
                 </li>
                 <li>
                   <span className="font-semibold text-emerald-600 dark:text-emerald-400">Green</span>{" "}
@@ -493,30 +494,31 @@ export function SettingsSheet({
                   progress is already at/above this episode.
                 </li>
                 <li>
-                  <span className="font-semibold text-yellow-500 dark:text-yellow-300">Yellow</span> — not
-                  the current row, and AniList progress is already at or above this episode.
+                  <span className="font-semibold text-blue-600 dark:text-blue-400">Blue</span> — not
+                  the current row, and your list progress is already at/above this episode.
                 </li>
               </ul>
-              <p>
+              <p className="pt-1">
                 <span className="font-medium text-foreground">Show titles</span>
               </p>
               <ul className="list-inside list-disc space-y-0.5">
                 <li>
-                  <span className="font-semibold text-red-600 dark:text-red-400">Red</span> — not on
-                  your AniList.
-                </li>
-                <li>
-                  <span className="font-semibold text-orange-600 dark:text-orange-400">Orange</span> —{" "}
-                  Dropped.
-                </li>
-                <li>
-                  <span className="font-semibold text-emerald-600 dark:text-emerald-400">Green</span> —{" "}
-                  Completed.
+                  <span className="font-semibold text-red-600 dark:text-red-400">Red</span> — matched
+                  on AniList but not on your list.
                 </li>
                 <li>
                   <span className="font-semibold text-yellow-500 dark:text-yellow-300">Yellow</span> —{" "}
-                  Paused or Planning (Watching stays normal text).
+                  dropped.
                 </li>
+                <li>
+                  <span className="font-semibold text-emerald-600 dark:text-emerald-400">Green</span>{" "}
+                  — completed.
+                </li>
+                <li>
+                  <span className="font-semibold text-blue-600 dark:text-blue-400">Blue</span> — paused
+                  or planning.
+                </li>
+                <li>Watching / repeating — normal text.</li>
               </ul>
             </div>
           ) : null}
