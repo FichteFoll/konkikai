@@ -344,6 +344,19 @@ query ($userId: Int, $mediaId: Int) {
 }
 """.strip()
 
+MEDIA_BY_ID = """
+query ($id: Int) {
+  Media(id: $id) {
+    id
+    episodes
+    title { userPreferred romaji english }
+    coverImage { large medium }
+  }
+}
+""".strip()
+
+_cover_cache: dict[int, str | None] = {}
+
 SAVE_PROGRESS = """
 mutation ($mediaId: Int, $progress: Int, $status: MediaListStatus) {
   SaveMediaListEntry(mediaId: $mediaId, progress: $progress, status: $status) {
@@ -444,11 +457,54 @@ def _cover(media: dict[str, Any] | None) -> str | None:
     if not media:
         return None
     img = media.get("coverImage") or {}
-    for k in ("medium", "large"):
-        v = img.get(k)
-        if isinstance(v, str) and v.startswith("http"):
-            return v
+    if isinstance(img, str) and img.startswith("http"):
+        return img
+    if isinstance(img, dict):
+        for k in ("large", "medium"):
+            v = img.get(k)
+            if isinstance(v, str) and v.startswith("http"):
+                return v
     return None
+
+
+def _cover_for_media_id(
+    media_id: int, list_entry: dict[str, Any] | None = None
+) -> str | None:
+    """Cover for a media id (list entry → catalog → GraphQL Media)."""
+    if list_entry and isinstance(list_entry.get("media"), dict):
+        c = _cover(list_entry["media"])
+        if c:
+            _cover_cache[media_id] = c
+            return c
+    if media_id in _cover_cache:
+        return _cover_cache[media_id]
+    try:
+        from playerctl_web import anilist_catalog
+
+        anilist_catalog._load()
+        with anilist_catalog._lock:
+            ent = anilist_catalog._catalog.get(str(media_id))
+        if ent and isinstance(ent.get("coverImage"), str):
+            c = ent["coverImage"]
+            if c.startswith("http"):
+                _cover_cache[media_id] = c
+                return c
+    except Exception:
+        pass
+    if anilist_resolve.is_rate_limited():
+        return None
+    data = _graphql(MEDIA_BY_ID, {"id": int(media_id)})
+    media = (data or {}).get("Media") if isinstance(data, dict) else None
+    c = _cover(media if isinstance(media, dict) else None)
+    _cover_cache[media_id] = c
+    if c and isinstance(media, dict):
+        try:
+            from playerctl_web import anilist_catalog
+
+            anilist_catalog.remember_media(media)
+        except Exception:
+            pass
+    return c
 
 
 def _viewer_from_token(token: str) -> dict[str, Any] | None:
@@ -1124,7 +1180,12 @@ def fetch_list_status_batch(
             if hit is not None and time.monotonic() < hit[0]:
                 entry = hit[1]
                 if entry is None:
-                    out[mid] = {"inList": False, "progress": None, "status": None}
+                    out[mid] = {
+                        "inList": False,
+                        "progress": None,
+                        "status": None,
+                        "coverImage": _cover_for_media_id(mid, None),
+                    }
                 else:
                     out[mid] = {
                         "inList": True,
@@ -1132,6 +1193,7 @@ def fetch_list_status_batch(
                         if isinstance(entry.get("progress"), int)
                         else 0,
                         "status": entry.get("status"),
+                        "coverImage": _cover_for_media_id(mid, entry),
                     }
                 continue
         missing.append(mid)
@@ -1150,13 +1212,19 @@ def fetch_list_status_batch(
             if hit is None or time.monotonic() >= hit[0]:
                 # Failed request — do not mark as not-on-list
                 continue
-            out[mid] = {"inList": False, "progress": None, "status": None}
+            out[mid] = {
+                "inList": False,
+                "progress": None,
+                "status": None,
+                "coverImage": _cover_for_media_id(mid, None),
+            }
         else:
             prog = entry.get("progress")
             out[mid] = {
                 "inList": True,
                 "progress": int(prog) if isinstance(prog, int) else 0,
                 "status": entry.get("status"),
+                "coverImage": _cover_for_media_id(mid, entry),
             }
         # Light spacing so a flush of dozens of ids is less likely to 429
         if i + 1 < len(missing):
@@ -1619,12 +1687,14 @@ def register_anilist_sync(app: Flask) -> None:
         for key, pr in pair_redirects.items():
             dest = int(pr["mediaId"])
             row = status_map.get(dest) or {}
+            cover = row.get("coverImage") or _cover_for_media_id(dest, None)
             redirects_out[key] = {
                 "mediaId": dest,
                 "episode": int(pr["episode"]),
                 "inList": row.get("inList"),
                 "progress": row.get("progress"),
                 "status": row.get("status"),
+                "coverImage": cover,
             }
         return jsonify(
             {

@@ -874,6 +874,7 @@ export const Playlist = memo(function Playlist({
                 inList: r.inList ?? prev.inList,
                 progress: r.progress ?? prev.progress,
                 status: r.status ?? prev.status,
+                coverImage: r.coverImage || prev.coverImage,
               };
             }
           } catch {

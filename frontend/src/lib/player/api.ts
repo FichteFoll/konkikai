@@ -611,6 +611,7 @@ export const playerctlApi = {
           inList?: boolean;
           progress?: number | null;
           status?: string | null;
+          coverImage?: string | null;
         }
       >;
       rateLimited?: boolean;
