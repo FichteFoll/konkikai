@@ -1316,21 +1316,11 @@ query ($userName: String) {
 """.strip()
 
 
-def _watching_next_batch(
-    username: str,
-    count: int,
-    *,
-    include_ftp: bool = False,
-) -> dict[str, Any]:
-    """For each CURRENT list entry, find up to `count` next episode files."""
-    username = " ".join((username or "").split())
-    count = max(1, min(int(count), 20))
-    if not username:
-        return {"ok": False, "error": "no_username", "message": "AniList username not set"}
-
+def _fetch_watching_entries(username: str) -> list[dict[str, Any]] | None:
+    """CURRENT list entries for a user, or None on transport failure."""
     payload = _graphql(WATCHING_COLLECTION, {"userName": username})
     if payload is None:
-        return {"ok": False, "error": "anilist_down", "message": "AniList API unreachable"}
+        return None
     data = (payload.get("data") or {}) if isinstance(payload, dict) else {}
     lists = ((data.get("MediaListCollection") or {}).get("lists") or [])
     entries: list[dict[str, Any]] = []
@@ -1340,6 +1330,79 @@ def _watching_next_batch(
         for ent in lst.get("entries") or []:
             if isinstance(ent, dict):
                 entries.append(ent)
+    return entries
+
+
+def _watching_media_ids(entries: list[dict[str, Any]]) -> set[int]:
+    out: set[int] = set()
+    for ent in entries:
+        media = ent.get("media")
+        if isinstance(media, dict) and isinstance(media.get("id"), int):
+            out.add(int(media["id"]))
+    return out
+
+
+def _watching_next_batch(
+    username: str,
+    count: int,
+    *,
+    include_ftp: bool = False,
+    extra_usernames: list[str] | None = None,
+) -> dict[str, Any]:
+    """Next episodes for shows on the prompting user's watching list.
+
+    Progress / which episode is "next" always follows `username`.
+    Optional extra usernames restrict to media that appear on *every*
+    configured watching list (intersection).
+    """
+    username = " ".join((username or "").split())
+    count = max(1, min(int(count), 20))
+    if not username:
+        return {"ok": False, "error": "no_username", "message": "AniList username not set"}
+
+    extras: list[str] = []
+    seen_u = {username.casefold()}
+    for u in extra_usernames or []:
+        if not isinstance(u, str):
+            continue
+        name = " ".join(u.split())
+        if not name or name.casefold() in seen_u:
+            continue
+        seen_u.add(name.casefold())
+        extras.append(name)
+
+    entries = _fetch_watching_entries(username)
+    if entries is None:
+        return {"ok": False, "error": "anilist_down", "message": "AniList API unreachable"}
+
+    required_ids: set[int] | None = None
+    for other in extras:
+        other_entries = _fetch_watching_entries(other)
+        if other_entries is None:
+            return {
+                "ok": False,
+                "error": "anilist_down",
+                "message": f"AniList unreachable for user {other!r}",
+            }
+        ids = _watching_media_ids(other_entries)
+        required_ids = ids if required_ids is None else (required_ids & ids)
+
+    if required_ids is not None:
+        before = len(entries)
+        filtered: list[dict[str, Any]] = []
+        for ent in entries:
+            media = ent.get("media")
+            if isinstance(media, dict) and isinstance(media.get("id"), int):
+                if int(media["id"]) in required_ids:
+                    filtered.append(ent)
+        entries = filtered
+        logger.info(
+            "watching_next intersect primary=%s extras=%s shows %s → %s",
+            username,
+            extras,
+            before,
+            len(entries),
+        )
 
     added: list[dict[str, Any]] = []
     skipped: list[dict[str, Any]] = []
@@ -1504,6 +1567,8 @@ def _watching_next_batch(
         "watchingCount": len(entries),
         "count": count,
         "includeFtp": include_ftp,
+        "username": username,
+        "extraUsernames": extras,
     }
 
 
@@ -1531,7 +1596,18 @@ def register_anilist_resolve(app: Flask) -> None:
         except (TypeError, ValueError):
             return jsonify({"ok": False, "error": "bad_request", "message": "count must be an integer"}), 400
         include_ftp = bool(body.get("includeFtp") or body.get("include_ftp"))
-        result = _watching_next_batch(username.strip(), count, include_ftp=include_ftp)
+        raw_extras = body.get("extraUsernames") or body.get("extra_usernames") or []
+        extras: list[str] = []
+        if isinstance(raw_extras, str):
+            raw_extras = [x.strip() for x in raw_extras.replace(";", ",").split(",")]
+        if isinstance(raw_extras, list):
+            extras = [str(x).strip() for x in raw_extras if str(x).strip()]
+        result = _watching_next_batch(
+            username.strip(),
+            count,
+            include_ftp=include_ftp,
+            extra_usernames=extras,
+        )
         status = 200 if result.get("ok") else 503 if result.get("error") == "anilist_down" else 400
         return jsonify(result), status
 

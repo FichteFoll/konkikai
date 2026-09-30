@@ -29,6 +29,7 @@ import { playlistHasSeparator, usePlayerStore } from "@/lib/player/store";
 import type { MediaItem } from "@/lib/player/types";
 import { cn } from "@/lib/utils";
 import {
+  AniListIcon,
   MediaLinksMenu,
   lookupQueryFromFilename,
 } from "@/components/player/media-links-menu";
@@ -88,6 +89,19 @@ export function AddSheet({
   const [watchingCount, setWatchingCount] = useState("1");
   const [watchingFtp, setWatchingFtp] = useState(false);
   const [watchingBusy, setWatchingBusy] = useState(false);
+  const [watchingExtras, setWatchingExtras] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem("pctl-anilist-watching-extras");
+      if (!raw) return [];
+      const parsed = JSON.parse(raw) as unknown;
+      return Array.isArray(parsed)
+        ? parsed.filter((x): x is string => typeof x === "string" && x.trim().length > 0)
+        : [];
+    } catch {
+      return [];
+    }
+  });
+  const [watchingExtraInput, setWatchingExtraInput] = useState("");
 
   const copyTimerRef = useRef<number | null>(null);
   const copyStartRef = useRef<{ x: number; y: number; name: string } | null>(null);
@@ -817,7 +831,7 @@ export function AddSheet({
               <Button
                 type="button"
                 variant="secondary"
-                className="shrink-0"
+                className="inline-flex shrink-0 items-center gap-1.5"
                 title="Add next episodes from your AniList watching list"
                 disabled={watchingBusy}
                 onClick={() => setWatchingOpen(true)}
@@ -825,7 +839,10 @@ export function AddSheet({
                 {watchingBusy ? (
                   <Loader2 className="size-4 animate-spin" />
                 ) : (
-                  "AniList · Add"
+                  <>
+                    <AniListIcon className="size-3.5 shrink-0" />
+                    Add
+                  </>
                 )}
               </Button>
             ) : null}
@@ -1049,7 +1066,8 @@ export function AddSheet({
           >
             <p className="text-sm font-medium">Add from watching</p>
             <p className="mt-1 text-xs text-muted-foreground">
-              Next episodes for every show on your AniList watching list.
+              Next episodes use <span className="font-medium text-foreground">your</span> list
+              progress. Extra usernames only keep shows that appear on every watching list.
             </p>
             <label className="mt-3 flex flex-col gap-1 text-xs">
               <span className="text-muted-foreground">Episodes per show</span>
@@ -1062,6 +1080,75 @@ export function AddSheet({
                 className="h-9"
               />
             </label>
+            <div className="mt-3 space-y-1.5">
+              <p className="text-xs text-muted-foreground">Also require these users (watching)</p>
+              {watchingExtras.length > 0 ? (
+                <ul className="flex flex-wrap gap-1.5">
+                  {watchingExtras.map((u) => (
+                    <li
+                      key={u}
+                      className="inline-flex items-center gap-1 rounded-full border border-border bg-secondary/40 px-2 py-0.5 text-xs"
+                    >
+                      {u}
+                      <button
+                        type="button"
+                        className="text-muted-foreground hover:text-foreground"
+                        aria-label={`Remove ${u}`}
+                        onClick={() => {
+                          setWatchingExtras((prev) => {
+                            const next = prev.filter((x) => x !== u);
+                            try {
+                              localStorage.setItem(
+                                "pctl-anilist-watching-extras",
+                                JSON.stringify(next),
+                              );
+                            } catch {
+                              /* ignore */
+                            }
+                            return next;
+                          });
+                        }}
+                      >
+                        <X className="size-3" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+              <form
+                className="flex gap-2"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const name = watchingExtraInput.trim();
+                  if (!name) return;
+                  setWatchingExtras((prev) => {
+                    if (prev.some((x) => x.casefold() === name.casefold())) return prev;
+                    const next = [...prev, name];
+                    try {
+                      localStorage.setItem(
+                        "pctl-anilist-watching-extras",
+                        JSON.stringify(next),
+                      );
+                    } catch {
+                      /* ignore */
+                    }
+                    return next;
+                  });
+                  setWatchingExtraInput("");
+                }}
+              >
+                <Input
+                  value={watchingExtraInput}
+                  onChange={(e) => setWatchingExtraInput(e.target.value)}
+                  placeholder="AniList username"
+                  className="h-9 text-sm"
+                  autoComplete="off"
+                />
+                <Button type="submit" variant="secondary" size="sm" className="shrink-0">
+                  Add user
+                </Button>
+              </form>
+            </div>
             <label className="mt-3 flex items-center gap-2 text-sm">
               <input
                 type="checkbox"
@@ -1099,6 +1186,7 @@ export function AddSheet({
                         username: user,
                         count: n,
                         includeFtp: watchingFtp,
+                        extraUsernames: watchingExtras,
                       });
                       if (!res.ok) {
                         toast.error(res.message || res.error || "AniList request failed");

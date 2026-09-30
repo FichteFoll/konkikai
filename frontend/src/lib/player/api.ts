@@ -678,6 +678,7 @@ export const playerctlApi = {
     username: string;
     count: number;
     includeFtp?: boolean;
+    extraUsernames?: string[];
   }) => {
     const res = await fetch(url("/api/anilist/watching_next"), {
       method: "POST",
@@ -690,6 +691,7 @@ export const playerctlApi = {
         username: body.username,
         count: body.count,
         includeFtp: body.includeFtp ?? false,
+        extraUsernames: body.extraUsernames ?? [],
       }),
     });
     return (await res.json()) as {
