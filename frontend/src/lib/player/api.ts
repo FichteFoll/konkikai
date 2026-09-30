@@ -581,7 +581,14 @@ export const playerctlApi = {
     }>("/api/anilist/match_batch", { titles }),
 
   /** MediaList progress/status for many media ids (requires login). */
-  anilistListStatus: (mediaIds: number[], opts?: { bypassCache?: boolean }) =>
+  anilistListStatus: (
+    mediaIds: number[],
+    opts?: {
+      bypassCache?: boolean;
+      /** mediaId → episode for anime-relations redirects */
+      episodes?: Record<number, number>;
+    },
+  ) =>
     postJson<{
       ok?: boolean;
       results: Record<
@@ -590,6 +597,8 @@ export const playerctlApi = {
           inList: boolean;
           progress: number | null;
           status: string | null;
+          redirectedTo?: number;
+          redirectedFrom?: number;
         }
       >;
       rateLimited?: boolean;
@@ -598,6 +607,7 @@ export const playerctlApi = {
     }>("/api/anilist/list_status", {
       mediaIds,
       bypassCache: opts?.bypassCache ?? false,
+      episodes: opts?.episodes ?? undefined,
     }),
 
   /** Clear this user's MediaList + reported-episode caches on the server. */

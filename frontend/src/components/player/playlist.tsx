@@ -771,9 +771,15 @@ export const Playlist = memo(function Playlist({
           try {
             const fresh = anilistForceFreshRef.current;
             anilistForceFreshRef.current = false;
+            const episodes: Record<number, number> = {};
+            for (const it of pending) {
+              const mid = next[it.source]?.mediaId;
+              const ep = episodeNumberFromLabel(it.episodeLabel);
+              if (mid != null && ep != null) episodes[mid] = ep;
+            }
             const st = await playerctlApi.anilistListStatus(
               [...new Set(mediaIds)],
-              { bypassCache: fresh },
+              { bypassCache: fresh, episodes },
             );
             if (cancelled) return;
             for (const [midStr, info] of Object.entries(st.results || {})) {

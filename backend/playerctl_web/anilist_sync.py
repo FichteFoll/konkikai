@@ -29,6 +29,7 @@ from flask import Flask, jsonify, request
 
 from playerctl_web import anilist_resolve
 from playerctl_web import anilist_catalog
+from playerctl_web import anime_relations
 from playerctl_web import parse_media as _parse_media
 
 logger = logging.getLogger("playerctl_web.anilist_sync")
@@ -474,6 +475,12 @@ def try_update_progress(
             "title": title,
             "rateLimited": rate_limited,
         }
+
+    # Multi-cour continuous numbering → destination AniList id/episode
+    try:
+        media_id, episode = anime_relations.redirect(int(media_id), int(episode))
+    except Exception:
+        pass
 
     token = str(auth["access_token"])
 
@@ -1397,10 +1404,16 @@ def register_anilist_sync(app: Flask) -> None:
             return jsonify({"ok": False, "error": "not_logged_in"}), 401
         body = request.get_json(silent=True) or {}
         raw_ids = body.get("mediaIds") or body.get("ids") or []
+        raw_items = body.get("items") or []
+        # Optional episodes keyed by mediaId (string) for relation redirects
+        ep_map_in = body.get("episodes") or {}
+        if not isinstance(ep_map_in, dict):
+            ep_map_in = {}
         if not isinstance(raw_ids, list):
-            return jsonify({"ok": False, "error": "mediaIds must be a list"}), 400
+            raw_ids = []
         ids: list[int] = []
         seen: set[int] = set()
+        ep_by_mid: dict[int, int] = {}
         for x in raw_ids:
             try:
                 mid = int(x)
@@ -1412,6 +1425,55 @@ def register_anilist_sync(app: Flask) -> None:
             ids.append(mid)
             if len(ids) >= 50:
                 break
+        if isinstance(raw_items, list):
+            for it in raw_items:
+                if not isinstance(it, dict):
+                    continue
+                try:
+                    mid = int(it.get("mediaId"))
+                except (TypeError, ValueError):
+                    continue
+                if mid < 1:
+                    continue
+                if mid not in seen:
+                    if len(ids) >= 50:
+                        continue
+                    seen.add(mid)
+                    ids.append(mid)
+                try:
+                    ep = int(it.get("episode"))
+                    if ep >= 1:
+                        ep_by_mid[mid] = ep
+                except (TypeError, ValueError):
+                    pass
+        for k, v in ep_map_in.items():
+            try:
+                mid = int(k)
+                ep = int(v)
+            except (TypeError, ValueError):
+                continue
+            if mid >= 1 and ep >= 1:
+                ep_by_mid[mid] = ep
+        if not ids:
+            return jsonify({"ok": False, "error": "mediaIds must be a list"}), 400
+        # Apply anime-relations redirects before list lookup
+        redirect_map: dict[int, int] = {}  # original → redirected
+        resolved_ids: list[int] = []
+        seen_r: set[int] = set()
+        for mid in ids:
+            ep = ep_by_mid.get(mid)
+            if ep:
+                try:
+                    new_id, _new_ep = anime_relations.redirect(mid, ep)
+                except Exception:
+                    new_id = mid
+            else:
+                new_id = mid
+            redirect_map[mid] = new_id
+            if new_id not in seen_r:
+                seen_r.add(new_id)
+                resolved_ids.append(new_id)
+        ids = resolved_ids
         try:
             user_id = int(sess["user_id"])
         except (KeyError, TypeError, ValueError):
@@ -1425,7 +1487,20 @@ def register_anilist_sync(app: Flask) -> None:
                 for mid in ids:
                     _list_cache.pop((user_id, mid), None)
         status_map = fetch_list_status_batch(user_id, token, ids)
-        results = {str(k): v for k, v in status_map.items()}
+        # Key results by the caller's original mediaId (pre-relation)
+        results: dict[str, Any] = {}
+        for orig, dest in redirect_map.items():
+            row = status_map.get(dest)
+            if row is None:
+                continue
+            out_row = dict(row)
+            if dest != orig:
+                out_row["redirectedTo"] = dest
+                out_row["redirectedFrom"] = orig
+            results[str(orig)] = out_row
+        # Also include dest keys for convenience
+        for k, v in status_map.items():
+            results.setdefault(str(k), v)
         return jsonify(
             {
                 "ok": True,
@@ -1459,6 +1534,11 @@ def register_anilist_sync(app: Flask) -> None:
                 if key[0] == user_id:
                     _reported.pop(key, None)
                     n_rep += 1
+
+        try:
+            anime_relations.ensure_loaded(force=True)
+        except Exception as e:
+            logger.debug("anime-relations refresh on flush: %s", e)
 
         ingest = {"entries": 0, "media": 0}
         if token:

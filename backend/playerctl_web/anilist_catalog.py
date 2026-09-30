@@ -17,6 +17,8 @@ import unicodedata
 from pathlib import Path
 from typing import Any
 
+from playerctl_web import anime_relations
+
 logger = logging.getLogger("playerctl_web.anilist_catalog")
 
 try:
@@ -296,6 +298,52 @@ def remember_success_result(result: dict[str, Any], query: str, score: float = 1
     remember_media(media, query=query, score=score)
 
 
+def _episode_from_query(raw: str) -> int | None:
+    """Best-effort episode number from a filename or label."""
+    s = (raw or "").replace("\\", "/").split("/")[-1]
+    m = re.search(r"\bS\d{1,2}E(\d{1,4})\b", s, re.I)
+    if m:
+        return int(m.group(1))
+    m = re.search(r"\b(?:E|EP|Episode)\s*0*(\d{1,4})\b", s, re.I)
+    if m:
+        return int(m.group(1))
+    m = re.search(r"(?:^|[\s._-])(\d{1,4})v\d+\b", s, re.I)
+    if m:
+        n = int(m.group(1))
+        if n not in (480, 720, 1080, 2160):
+            return n
+    return None
+
+
+def _apply_relations(result: dict[str, Any], query: str) -> dict[str, Any]:
+    mid = result.get("id")
+    if not isinstance(mid, int):
+        return result
+    ep = _episode_from_query(query)
+    if not ep:
+        return result
+    new_id, new_ep = anime_relations.redirect(mid, ep)
+    if new_id == mid:
+        result = dict(result)
+        result["episode"] = new_ep
+        return result
+    # Prefer catalog entry for the redirected id
+    _load()
+    entry = _catalog.get(str(new_id))
+    if entry:
+        out = _entry_to_result(entry, mode=(result.get("mode") or "catalog") + "+rel")
+        out["episode"] = new_ep
+        out["redirectedFrom"] = mid
+        return out
+    out = dict(result)
+    out["id"] = new_id
+    out["url"] = f"https://anilist.co/anime/{new_id}"
+    out["episode"] = new_ep
+    out["redirectedFrom"] = mid
+    out["mode"] = (result.get("mode") or "catalog") + "+rel"
+    return out
+
+
 def _entry_to_result(entry: dict[str, Any], mode: str = "catalog") -> dict[str, Any]:
     titles = entry.get("titles") or []
     title = titles[0] if titles else None
@@ -345,7 +393,7 @@ def try_match(query: str) -> dict[str, Any] | None:
                     ms = _season_from_media_titles(entry.get("titles") or [])
                     if ms is not None and ms != season and ms == 1:
                         continue
-                return _entry_to_result(entry, mode="catalog_map")
+                return _apply_relations(_entry_to_result(entry, mode="catalog_map"), query)
 
     if not _HAS_FUZZ or not _catalog:
         return None
@@ -452,7 +500,7 @@ def try_match(query: str) -> dict[str, Any] | None:
             score=best_score,
         )
 
-    return _entry_to_result(entry, mode="catalog_fuzz")
+    return _apply_relations(_entry_to_result(entry, mode="catalog_fuzz"), query)
 
 
 MEDIA_LIST_COLLECTION = """
