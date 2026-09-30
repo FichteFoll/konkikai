@@ -1494,6 +1494,23 @@ export const Playlist = memo(function Playlist({
     );
   }
 
+  // Episode numbers present in the playlist per AniList mediaId (gap detection).
+  const playlistEpsByMedia = new Map<number, Set<number>>();
+  if (anilistLoggedIn) {
+    for (const it of items) {
+      const info = anilistInfo[it.source];
+      const mid = info?.mediaId;
+      const ep = episodeNumberFromLabel(it.episodeLabel);
+      if (mid == null || ep == null) continue;
+      let set = playlistEpsByMedia.get(mid);
+      if (!set) {
+        set = new Set();
+        playlistEpsByMedia.set(mid, set);
+      }
+      set.add(ep);
+    }
+  }
+
   return (
     <>
       <ul ref={listRef} className="flex select-none flex-col gap-0.5 [overflow-anchor:none]">
@@ -1508,6 +1525,10 @@ export const Playlist = memo(function Playlist({
               ? anilistEpisodeTone(epNum, info.progress ?? null, {
                   aboveCurrent,
                   isCurrent,
+                  playlistEps:
+                    info.mediaId != null
+                      ? playlistEpsByMedia.get(info.mediaId) ?? null
+                      : null,
                 })
               : null;
           const titleTone =

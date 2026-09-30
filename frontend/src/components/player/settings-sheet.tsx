@@ -478,8 +478,9 @@ export function SettingsSheet({
               <ul className="list-inside list-disc space-y-0.5">
                 <li>
                   <span className="font-semibold text-red-600 dark:text-red-400">Red</span> — above
-                  the current item, and your AniList progress is still below that episode
-                  (skipped in the queue). Already watched episodes above current stay uncolored.
+                  the current item, and intermediate episodes between your AniList progress and
+                  that number are missing from the playlist (real skip). If the next episode is
+                  already queued, later numbers stay uncolored.
                 </li>
                 <li>
                   <span className="font-semibold text-orange-600 dark:text-orange-400">Orange</span>{" "}
