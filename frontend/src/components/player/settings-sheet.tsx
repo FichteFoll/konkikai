@@ -486,7 +486,7 @@ export function SettingsSheet({
                   progress is already at/above this episode.
                 </li>
                 <li>
-                  <span className="font-semibold text-amber-600 dark:text-amber-400">Yellow</span> — not
+                  <span className="font-semibold text-yellow-500 dark:text-yellow-300">Yellow</span> — not
                   the current row, and AniList progress is already at or above this episode.
                 </li>
               </ul>
@@ -507,7 +507,7 @@ export function SettingsSheet({
                   Completed.
                 </li>
                 <li>
-                  <span className="font-semibold text-amber-600 dark:text-amber-400">Yellow</span> —{" "}
+                  <span className="font-semibold text-yellow-500 dark:text-yellow-300">Yellow</span> —{" "}
                   Paused or Planning (Watching stays normal text).
                 </li>
               </ul>

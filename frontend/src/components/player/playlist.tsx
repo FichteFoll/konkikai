@@ -75,7 +75,7 @@ const ANILIST_TONE_CLASS: Record<Exclude<AnilistListTone, null>, string> = {
   red: "text-red-600 dark:text-red-400",
   orange: "text-orange-600 dark:text-orange-400",
   green: "text-emerald-600 dark:text-emerald-400",
-  yellow: "text-amber-600 dark:text-amber-400",
+  yellow: "text-yellow-500 dark:text-yellow-300",
 };
 
 
