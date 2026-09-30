@@ -41,7 +41,12 @@ function anilistEpisodeTone(
 ): AnilistListTone {
   if (progress == null || !Number.isFinite(progress)) return null;
   const p = progress as number;
-  if (opts.aboveCurrent && p < ep) return "red";
+  // Above current in the playlist: red only if still unwatched on AniList.
+  // Already at/past progress → no episode color (not a skip warning).
+  if (opts.aboveCurrent) {
+    if (p < ep) return "red";
+    return null;
+  }
   if (opts.isCurrent) {
     if (p === ep - 1 || p >= ep) return "green";
     if (p < ep - 1) return "orange";

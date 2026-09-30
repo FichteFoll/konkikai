@@ -479,7 +479,7 @@ export function SettingsSheet({
                 <li>
                   <span className="font-semibold text-red-600 dark:text-red-400">Red</span> — above
                   the current item, and your AniList progress is still below that episode
-                  (skipped in the queue).
+                  (skipped in the queue). Already watched episodes above current stay uncolored.
                 </li>
                 <li>
                   <span className="font-semibold text-orange-600 dark:text-orange-400">Orange</span>{" "}
