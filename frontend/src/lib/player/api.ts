@@ -510,6 +510,7 @@ export const playerctlApi = {
       score?: number;
       scoreUi?: number;
       scoreFormat?: string;
+      scoreConfirmed?: number;
       status?: string | null;
       error?: string;
     }>("/api/anilist/score", { mediaId, score }),
@@ -672,7 +673,11 @@ export const playerctlApi = {
    * On-demand AniList link. Uses series title (aniparse). Cached server-side.
    * mode: single | exact → entry page; search → search results.
    */
-  anilistNextEpisode: async (username: string, title: string) => {
+  anilistNextEpisode: async (
+    username: string,
+    title: string,
+    opts?: { afterEpisode?: number },
+  ) => {
     const res = await fetch(url("/api/anilist_next_episode"), {
       method: "POST",
       headers: {
@@ -680,7 +685,11 @@ export const playerctlApi = {
         "Content-Type": "application/json",
         ...clientIdentityHeaders(),
       },
-      body: JSON.stringify({ username, title }),
+      body: JSON.stringify({
+        username,
+        title,
+        afterEpisode: opts?.afterEpisode,
+      }),
     });
     const data = (await res.json()) as {
       ok: boolean;

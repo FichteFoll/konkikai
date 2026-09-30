@@ -60,6 +60,8 @@ export const MediaLinksMenu = memo(function MediaLinksMenu({
   label,
   anilistQuery,
   anilistUsername,
+  /** When set (playlist row), add the episode after this number — not AniList progress. */
+  afterEpisode,
   onAddPath,
   onEdit,
   onRemove,
@@ -70,6 +72,7 @@ export const MediaLinksMenu = memo(function MediaLinksMenu({
   label: string;
   anilistQuery: string;
   anilistUsername?: string;
+  afterEpisode?: number | null;
   onAddPath?: (path: string) => boolean;
   onEdit?: () => void;
   onRemove?: () => void;

@@ -92,8 +92,8 @@ function pumpAnilistToasts() {
         label: "Score",
         onClick: () => {
           const raw = window.prompt(
-            `Score for ${payload.title || "this show"} (1–10)`,
-            "8",
+            `Score for ${payload.title || "this show"} (1–10, empty to skip)`,
+            "",
           );
           if (raw == null) return;
           const n = Number(String(raw).trim().replace(",", "."));
@@ -105,7 +105,12 @@ function pumpAnilistToasts() {
             (res) => {
               if (res.ok) {
                 const ui = res.scoreUi ?? n;
-                toast.success(`Scored ${ui}/10 (stored ${res.score}/100)`);
+                const confirmed = res.scoreConfirmed;
+                toast.success(
+                  confirmed != null
+                    ? `Scored ${ui}/10 (AniList stored ${confirmed})`
+                    : `Scored ${ui}/10 (API ${res.score}/100)`,
+                );
               } else toast.error(res.error || "Could not save score");
             },
             () => toast.error("Could not save score"),

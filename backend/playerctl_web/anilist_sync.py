@@ -1741,6 +1741,20 @@ def register_anilist_sync(app: Flask) -> None:
         if not data or not data.get("SaveMediaListEntry"):
             return jsonify({"ok": False, "error": "update_failed"}), 502
         saved = data["SaveMediaListEntry"]
+        confirmed = None
+        if isinstance(saved, dict) and saved.get("score") is not None:
+            try:
+                confirmed = float(saved["score"])
+            except (TypeError, ValueError):
+                confirmed = None
+        if confirmed is not None and abs(confirmed - score) > 0.5:
+            logger.warning(
+                "AniList score mismatch media=%s sent=%s got=%s format=%s",
+                media_id,
+                score,
+                confirmed,
+                score_format,
+            )
         try:
             user_id = int(sess["user_id"])
             invalidate_user_media_list(user_id, media_id)
@@ -1758,6 +1772,7 @@ def register_anilist_sync(app: Flask) -> None:
                 "score": score,
                 "scoreUi": score_in,
                 "scoreFormat": score_format,
+                "scoreConfirmed": confirmed,
                 "status": saved.get("status") if isinstance(saved, dict) else None,
             }
         )

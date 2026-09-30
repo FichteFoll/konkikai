@@ -1080,7 +1080,24 @@ def _filename_matches_episode(name: str, ep: int) -> bool:
     return False
 
 
-def _find_episode_file(titles: list[str], episode: int) -> dict[str, Any] | None:
+def _season_hint_from_text(text: str) -> int | None:
+    """Extract S2 / Season 2 style season from a title or filename."""
+    s = text or ""
+    m = re.search(r"\bS(\d{1,2})(?:E\d{1,4})?\b", s, re.I)
+    if m:
+        return int(m.group(1))
+    m = re.search(r"\bSeason\s*(\d{1,2})\b", s, re.I)
+    if m:
+        return int(m.group(1))
+    m = re.search(r"\b(\d{1,2})(?:st|nd|rd|th)\s+Season\b", s, re.I)
+    if m:
+        return int(m.group(1))
+    return None
+
+
+def _find_episode_file(
+    titles: list[str], episode: int, *, season: int | None = None
+) -> dict[str, Any] | None:
     """Walk all media roots; return best matching video basename + rel path."""
     try:
         from playerctl_web.media_browser import _is_video_filename, _load_roots
@@ -1131,6 +1148,22 @@ def _find_episode_file(titles: list[str], episode: int) -> dict[str, Any] | None
                             score = max(score, 30 + len(ts & name_tokens))
                 if score <= 0:
                     continue
+                file_season = _season_hint_from_text(name) or _season_hint_from_text(
+                    str(Path(dirpath).name)
+                )
+                if season is not None and season >= 2:
+                    if file_season is not None and file_season != season:
+                        continue  # hard reject wrong season (S2 query must not pick S1)
+                    if file_season == season:
+                        score += 200
+                    # Prefer paths that mention the season
+                    if re.search(rf"(?i)\bS0*{season}\b", name) or re.search(
+                        rf"(?i)\bS0*{season}\b", str(dirpath)
+                    ):
+                        score += 50
+                elif season is not None and season == 1:
+                    if file_season is not None and file_season >= 2:
+                        score -= 100
                 full = Path(dirpath) / name
                 try:
                     if full.is_symlink() or not full.is_file():
@@ -1154,13 +1187,20 @@ def _find_episode_file(titles: list[str], episode: int) -> dict[str, Any] | None
     return best
 
 
-def _next_episode_for_user(username: str, title: str) -> dict[str, Any]:
+def _next_episode_for_user(
+    username: str,
+    title: str,
+    *,
+    after_episode: int | None = None,
+) -> dict[str, Any]:
     username = " ".join((username or "").split())
     title = " ".join((title or "").split())
     if not username:
         return {"ok": False, "error": "no_username", "message": "AniList username not set"}
     if not title:
         return {"ok": False, "error": "no_title", "message": "No title to look up"}
+
+    season_hint = _season_hint_from_text(title)
 
     resolved = _resolve(title)
     if resolved.get("mode") == "search" or not resolved.get("id"):
@@ -1197,7 +1237,15 @@ def _next_episode_for_user(username: str, title: str) -> dict[str, Any]:
             progress = int(entry["progress"])
         except (TypeError, ValueError):
             progress = 0
-    next_ep = progress + 1
+
+    # Playlist context menu: next after *this* row. AniList list: next after progress.
+    if after_episode is not None and after_episode >= 0:
+        next_ep = int(after_episode) + 1
+        mode = "after_row"
+    else:
+        next_ep = progress + 1
+        mode = "anilist_progress"
+
     total = media.get("episodes")
     try:
         total_i = int(total) if total is not None else None
@@ -1207,7 +1255,9 @@ def _next_episode_for_user(username: str, title: str) -> dict[str, Any]:
         return {
             "ok": False,
             "error": "completed",
-            "message": f"Already finished ({progress}/{total_i} episodes on AniList)",
+            "message": f"Already finished ({progress}/{total_i} episodes on AniList)"
+            if mode == "anilist_progress"
+            else f"Episode {next_ep} is past the end of this show ({total_i} episodes)",
             "progress": progress,
             "episodes": total_i,
             "mediaId": media_id,
@@ -1216,9 +1266,11 @@ def _next_episode_for_user(username: str, title: str) -> dict[str, Any]:
     titles = _media_search_titles(media)
     if not titles and resolved.get("title"):
         titles = [str(resolved["title"])]
+    # Prefer the query title first when it carries a season marker
+    if title and title not in titles:
+        titles = [title] + titles
 
-    # Search per title preference order: try romaji-only first by scoring
-    hit = _find_episode_file(titles, next_ep)
+    hit = _find_episode_file(titles, next_ep, season=season_hint)
     if not hit:
         shown = titles[0] if titles else title
         return {
@@ -1241,6 +1293,9 @@ def _next_episode_for_user(username: str, title: str) -> dict[str, Any]:
         "mediaId": media_id,
         "titles": titles,
         "anilistTitle": titles[0] if titles else resolved.get("title"),
+        "mode": mode,
+        "season": season_hint,
+        "afterEpisode": after_episode,
     }
 
 
@@ -1266,9 +1321,16 @@ def register_anilist_resolve(app: Flask) -> None:
         body = request.get_json(silent=True) or {}
         username = body.get("username") if isinstance(body, dict) else None
         title = body.get("title") if isinstance(body, dict) else None
+        after_raw = body.get("afterEpisode") if isinstance(body, dict) else None
+        after_episode = None
+        if after_raw is not None:
+            try:
+                after_episode = int(after_raw)
+            except (TypeError, ValueError):
+                return jsonify({"ok": False, "error": "bad_request", "message": "afterEpisode must be an integer"}), 400
         if not isinstance(username, str) or not isinstance(title, str):
             return jsonify({"ok": False, "error": "bad_request", "message": "username and title required"}), 400
-        result = _next_episode_for_user(username, title)
+        result = _next_episode_for_user(username, title, after_episode=after_episode)
         status = 200 if result.get("ok") else 404 if result.get("error") in ("no_file", "ambiguous", "completed") else 400
         if result.get("error") == "anilist_down":
             status = 503

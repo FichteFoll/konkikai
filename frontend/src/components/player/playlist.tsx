@@ -147,6 +147,7 @@ const RowMenu = memo(function RowMenu({
   title,
   anilistQuery,
   anilistUsername,
+  afterEpisode,
   onEdit,
   onRemove,
   onResetSwipe,
@@ -155,6 +156,7 @@ const RowMenu = memo(function RowMenu({
   title: string;
   anilistQuery: string;
   anilistUsername?: string;
+  afterEpisode?: number | null;
   onEdit: () => void;
   onRemove: () => void;
   onResetSwipe: () => void;
@@ -165,6 +167,7 @@ const RowMenu = memo(function RowMenu({
       label={title}
       anilistQuery={anilistQuery}
       anilistUsername={anilistUsername}
+      afterEpisode={afterEpisode}
       onAddPath={onAddPath}
       onEdit={onEdit}
       onRemove={onRemove}
@@ -608,6 +611,7 @@ const PlaylistRow = memo(function PlaylistRow({
             <RowMenu
               title={item.title}
               anilistQuery={seriesTitleForAnilist(item)}
+              afterEpisode={episodeNumberFromLabel(item.episodeLabel)}
               onEdit={handleEdit}
               onRemove={handleRemove}
               onResetSwipe={resetSwipe}
