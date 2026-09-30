@@ -276,9 +276,13 @@ def get_user_media_list(
                 _list_cache.pop(key, None)
 
     data = _graphql(MEDIA_LIST_QUERY, {"userId": user_id, "mediaId": media_id}, token=token)
+    if data is None:
+        # Transport / hard GraphQL failure — do not cache as "not on list"
+        return None
     entry = None
-    if data and isinstance(data.get("MediaList"), dict):
+    if isinstance(data.get("MediaList"), dict):
         entry = data["MediaList"]
+    # MediaList null means not on list — safe to cache
     with _list_lock:
         _list_cache[key] = (time.monotonic() + _LIST_TTL, entry)
         if len(_list_cache) > 2048:
@@ -926,11 +930,16 @@ def start_watch_tracker() -> None:
 def fetch_list_status_batch(
     user_id: int, token: str, media_ids: list[int]
 ) -> dict[int, dict[str, Any]]:
-    """Batch MediaList progress/status for many media ids (one GraphQL request per chunk)."""
+    """Resolve MediaList progress/status for many media ids.
+
+    Uses the proven single-MediaList query (aliased multi-MediaList batches have
+    returned HTTP 400 from AniList). Never caches transport failures as "not on
+    list" — that permanently painted the playlist red until process restart.
+    """
     out: dict[int, dict[str, Any]] = {}
     if not media_ids:
         return out
-    # Fill from cache first
+
     missing: list[int] = []
     for mid in media_ids:
         with _list_lock:
@@ -950,41 +959,33 @@ def fetch_list_status_batch(
                 continue
         missing.append(mid)
 
-    max_n = 10
-    for offset in range(0, len(missing), max_n):
-        chunk = missing[offset : offset + max_n]
-        variables: dict[str, Any] = {"userId": int(user_id)}
-        parts: list[str] = []
-        for i, mid in enumerate(chunk):
-            variables["m%d" % i] = int(mid)
-            parts.append(
-                "  e%d: MediaList(userId: $userId, mediaId: $m%d) { progress status }"
-                % (i, i)
-            )
-        var_defs = ", ".join(
-            ["$userId: Int!"] + ["$m%d: Int!" % i for i in range(len(chunk))]
-        )
-        query = "query (%s) {\n%s\n}" % (var_defs, "\n".join(parts))
-        data = _graphql(query, variables, token=token)
-        for i, mid in enumerate(chunk):
-            entry = None
-            if data and isinstance(data.get("e%d" % i), dict):
-                entry = data["e%d" % i]
+    for i, mid in enumerate(missing):
+        if anilist_resolve.is_rate_limited():
+            # Do not invent not-on-list; leave unfilled so UI keeps prior state
+            break
+        # get_user_media_list writes the cache only on a completed GraphQL round-trip
+        entry = get_user_media_list(user_id, mid, token, bypass_cache=True)
+        if entry is None:
+            # Distinguish "empty MediaList" (cached null by get_user_media_list)
+            # from hard failure: if cache was not updated, skip writing out.
             with _list_lock:
-                _list_cache[(user_id, mid)] = (
-                    time.monotonic() + _LIST_TTL,
-                    entry,
-                )
-            if entry is None:
-                out[mid] = {"inList": False, "progress": None, "status": None}
-            else:
-                prog = entry.get("progress")
-                out[mid] = {
-                    "inList": True,
-                    "progress": int(prog) if isinstance(prog, int) else 0,
-                    "status": entry.get("status"),
-                }
+                hit = _list_cache.get((user_id, mid))
+            if hit is None or time.monotonic() >= hit[0]:
+                # Failed request — do not mark as not-on-list
+                continue
+            out[mid] = {"inList": False, "progress": None, "status": None}
+        else:
+            prog = entry.get("progress")
+            out[mid] = {
+                "inList": True,
+                "progress": int(prog) if isinstance(prog, int) else 0,
+                "status": entry.get("status"),
+            }
+        # Light spacing so a flush of dozens of ids is less likely to 429
+        if i + 1 < len(missing):
+            time.sleep(0.15)
     return out
+
 
 
 def register_anilist_sync(app: Flask) -> None:
