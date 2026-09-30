@@ -333,6 +333,7 @@ query ($userId: Int, $mediaId: Int) {
     id
     status
     progress
+    score
     media {
       id
       episodes
@@ -349,6 +350,7 @@ mutation ($mediaId: Int, $progress: Int, $status: MediaListStatus) {
     id
     status
     progress
+    score
     media {
       id
       episodes
@@ -549,27 +551,71 @@ def try_update_progress(
             "title": resolved.get("title") or title,
         }
 
+    def _episodes_total(ent: dict[str, Any] | None, media: dict[str, Any] | None = None) -> int | None:
+        for obj in (ent,):
+            if obj and isinstance(obj.get("media"), dict):
+                te = obj["media"].get("episodes")
+                if isinstance(te, int) and te > 0:
+                    return te
+        if media and isinstance(media.get("episodes"), int) and media["episodes"] > 0:
+            return int(media["episodes"])
+        return None
+
+    def _has_score(ent: dict[str, Any] | None) -> bool:
+        if not ent:
+            return False
+        sc = ent.get("score")
+        try:
+            return sc is not None and float(sc) > 0
+        except (TypeError, ValueError):
+            return False
+
     def _pick_status(ent: dict[str, Any] | None, ep: int) -> tuple[str, bool]:
-        """Return (status, completed). PLANNING/PAUSED → CURRENT; final ep → COMPLETED."""
+        """Return (status, completed). PLANNING/PAUSED → CURRENT; final ep → COMPLETED.
+
+        Episode numbers *beyond* the show's episode count never count as completion
+        (wrong match / continuous numbering without relations).
+        """
         st = "CURRENT"
         if ent and isinstance(ent.get("status"), str) and ent["status"]:
             st = str(ent["status"])
         if st in ("PLANNING", "PAUSED"):
             st = "CURRENT"
-        # episodes total from list entry media
-        total = None
-        if ent and isinstance(ent.get("media"), dict):
-            te = ent["media"].get("episodes")
-            if isinstance(te, int) and te > 0:
-                total = te
-        completed = bool(total is not None and ep >= total)
+        total = _episodes_total(ent)
+        # Exactly the final episode completes; past the end does not.
+        completed = bool(total is not None and ep == total)
         if completed:
             st = "COMPLETED"
+        elif total is not None and ep > total:
+            # Keep prior list status if any; never force COMPLETED for overflow
+            if st == "COMPLETED":
+                st = "CURRENT"
         return st, completed
 
     status, will_complete = _pick_status(entry if isinstance(entry, dict) else None, episode)
 
+    total_eps = _episodes_total(entry if isinstance(entry, dict) else None)
+    if total_eps is not None and episode > total_eps:
+        with _reported_lock:
+            _reported[(user_id, source)] = episode
+        logger.info(
+            "AniList progress skip episode_beyond_total media=%s ep=%s total=%s title=%r",
+            media_id,
+            episode,
+            total_eps,
+            resolved.get("title") or title,
+        )
+        return {
+            "ok": True,
+            "skipped": "episode_beyond_total",
+            "episode": episode,
+            "total": total_eps,
+            "mediaId": media_id,
+            "title": resolved.get("title") or title,
+        }
+
     # Fresh list check right before write
+    entry2: dict[str, Any] | None = None
     invalidate_user_media_list(user_id, media_id)
     entry2 = get_user_media_list(user_id, media_id, token, bypass_cache=True)
     if entry2 and isinstance(entry2.get("progress"), int):
@@ -610,7 +656,7 @@ def try_update_progress(
     # Re-check completion from saved media if list entry lacked episodes
     if not will_complete and isinstance(media, dict):
         te = media.get("episodes")
-        if isinstance(te, int) and te > 0 and episode >= te and status != "COMPLETED":
+        if isinstance(te, int) and te > 0 and episode == te and status != "COMPLETED":
             # Second write to mark completed
             data2 = _graphql(
                 SAVE_PROGRESS,
@@ -632,7 +678,12 @@ def try_update_progress(
     with _reported_lock:
         _reported[(user_id, source)] = episode
 
-    if will_complete or status == "COMPLETED":
+    # Score prompt only when we just completed the real final episode and no score yet
+    already_scored = _has_score(entry2 if isinstance(entry2, dict) else None) or _has_score(
+        saved if isinstance(saved, dict) else None
+    )
+    really_completed = bool(will_complete)
+    if really_completed:
         msg = f"AniList: {_media_title(media)} completed (ep {episode})"
     else:
         msg = f"AniList: {_media_title(media)} → ep {episode}"
@@ -644,8 +695,8 @@ def try_update_progress(
         "coverImage": _cover(media),
         "mediaId": media_id,
         "status": status,
-        "completed": bool(will_complete or status == "COMPLETED"),
-        "needsScore": bool(will_complete or status == "COMPLETED"),
+        "completed": really_completed,
+        "needsScore": bool(really_completed and not already_scored),
     }
     _push_toast(client_key, toast)
     logger.info(
