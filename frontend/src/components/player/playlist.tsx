@@ -745,9 +745,15 @@ export const Playlist = memo(function Playlist({
     progress?: number | null;
     status?: string | null;
   };
-  const [anilistInfo, setAnilistInfo] = useState<Record<string, AnilistRowInfo>>(
-    {},
-  );
+  const [anilistInfo, setAnilistInfo] = useState<
+    Record<
+      string,
+      AnilistRowInfo & {
+        /** Episode after anime-relations (continuous → cour-local). */
+        effectiveEpisode?: number;
+      }
+    >
+  >({});
   /** Bumped when user flushes AniList list cache from settings. */
   const [anilistRefreshTick, setAnilistRefreshTick] = useState(0);
   const anilistForceFreshRef = useRef(false);
@@ -822,14 +828,18 @@ export const Playlist = memo(function Playlist({
             const fresh = anilistForceFreshRef.current;
             anilistForceFreshRef.current = false;
             const episodes: Record<number, number> = {};
+            const items: { mediaId: number; episode: number }[] = [];
             for (const it of pending) {
               const mid = next[it.source]?.mediaId;
               const ep = episodeNumberFromLabel(it.episodeLabel);
-              if (mid != null && ep != null) episodes[mid] = ep;
+              if (mid != null && ep != null) {
+                episodes[mid] = ep;
+                items.push({ mediaId: mid, episode: ep });
+              }
             }
             const st = await playerctlApi.anilistListStatus(
               [...new Set(mediaIds)],
-              { bypassCache: fresh, episodes },
+              { bypassCache: fresh, episodes, items },
             );
             if (cancelled) return;
             for (const [midStr, info] of Object.entries(st.results || {})) {
@@ -843,6 +853,24 @@ export const Playlist = memo(function Playlist({
                   status: info.status,
                 };
               }
+            }
+            // Continuous → local episode (Teekyuu 79 → 7) for coloring
+            const redirects = st.redirects || {};
+            for (const it of pending) {
+              const mid = next[it.source]?.mediaId;
+              const ep = episodeNumberFromLabel(it.episodeLabel);
+              if (mid == null || ep == null) continue;
+              const r = redirects[`${mid}:${ep}`];
+              if (!r) continue;
+              const prev = next[it.source] || { matched: true, mediaId: mid };
+              next[it.source] = {
+                ...prev,
+                mediaId: r.mediaId ?? prev.mediaId,
+                effectiveEpisode: r.episode,
+                inList: r.inList ?? prev.inList,
+                progress: r.progress ?? prev.progress,
+                status: r.status ?? prev.status,
+              };
             }
           } catch {
             /* covers still useful */
@@ -1553,7 +1581,8 @@ export const Playlist = memo(function Playlist({
     items.forEach((it, index) => {
       const info = anilistInfo[it.source];
       const mid = info?.mediaId;
-      const ep = episodeNumberFromLabel(it.episodeLabel);
+      const ep =
+        info?.effectiveEpisode ?? episodeNumberFromLabel(it.episodeLabel);
       if (mid == null || ep == null) return;
       let arr = epPositionsByMedia.get(mid);
       if (!arr) {
@@ -1570,7 +1599,8 @@ export const Playlist = memo(function Playlist({
         {items.map((item, index) => {
           const info = anilistLoggedIn ? anilistInfo[item.source] : undefined;
           const currentIndex = items.findIndex((it) => it.id === currentId);
-          const epNum = episodeNumberFromLabel(item.episodeLabel);
+          const fileEp = episodeNumberFromLabel(item.episodeLabel);
+          const epNum = info?.effectiveEpisode ?? fileEp;
           const aboveCurrent = currentIndex >= 0 && index < currentIndex;
           const isCurrent = item.id === currentId;
           const epTone =

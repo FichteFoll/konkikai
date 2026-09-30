@@ -1486,23 +1486,56 @@ def register_anilist_sync(app: Flask) -> None:
                 ep_by_mid[mid] = ep
         if not ids:
             return jsonify({"ok": False, "error": "mediaIds must be a list"}), 400
-        # Apply anime-relations redirects before list lookup
-        redirect_map: dict[int, int] = {}  # original → redirected
+        # Apply anime-relations redirects before list lookup.
+        # Track per (mediaId, episode) so continuous numbering (Teekyuu 79 → S7 E7)
+        # does not collapse when several eps share the same matched id.
+        redirect_map: dict[int, int] = {}  # original mid → dest mid (last wins)
+        pair_redirects: dict[str, dict[str, int]] = {}  # "mid:ep" → {mediaId, episode}
         resolved_ids: list[int] = []
         seen_r: set[int] = set()
         for mid in ids:
             ep = ep_by_mid.get(mid)
             if ep:
                 try:
-                    new_id, _new_ep = anime_relations.redirect(mid, ep)
+                    new_id, new_ep = anime_relations.redirect(mid, ep)
                 except Exception:
-                    new_id = mid
+                    new_id, new_ep = mid, ep
+                pair_redirects["%s:%s" % (mid, ep)] = {
+                    "mediaId": int(new_id),
+                    "episode": int(new_ep),
+                }
             else:
                 new_id = mid
             redirect_map[mid] = new_id
             if new_id not in seen_r:
                 seen_r.add(new_id)
                 resolved_ids.append(new_id)
+        # Also resolve pairs from raw items that share a mid with different eps
+        if isinstance(raw_items, list):
+            for it in raw_items:
+                if not isinstance(it, dict):
+                    continue
+                try:
+                    mid = int(it.get("mediaId"))
+                    ep = int(it.get("episode"))
+                except (TypeError, ValueError):
+                    continue
+                if mid < 1 or ep < 1:
+                    continue
+                key = "%s:%s" % (mid, ep)
+                if key in pair_redirects:
+                    continue
+                try:
+                    new_id, new_ep = anime_relations.redirect(mid, ep)
+                except Exception:
+                    new_id, new_ep = mid, ep
+                pair_redirects[key] = {
+                    "mediaId": int(new_id),
+                    "episode": int(new_ep),
+                }
+                if new_id not in seen_r:
+                    seen_r.add(new_id)
+                    resolved_ids.append(new_id)
         ids = resolved_ids
         try:
             user_id = int(sess["user_id"])
@@ -1528,13 +1561,25 @@ def register_anilist_sync(app: Flask) -> None:
                 out_row["redirectedTo"] = dest
                 out_row["redirectedFrom"] = orig
             results[str(orig)] = out_row
-        # Also include dest keys for convenience
         for k, v in status_map.items():
             results.setdefault(str(k), v)
+        # Per-episode relation map for continuous numbering (Teekyuu 79 → E7)
+        redirects_out: dict[str, Any] = {}
+        for key, pr in pair_redirects.items():
+            dest = int(pr["mediaId"])
+            row = status_map.get(dest) or {}
+            redirects_out[key] = {
+                "mediaId": dest,
+                "episode": int(pr["episode"]),
+                "inList": row.get("inList"),
+                "progress": row.get("progress"),
+                "status": row.get("status"),
+            }
         return jsonify(
             {
                 "ok": True,
                 "results": results,
+                "redirects": redirects_out,
                 "rateLimited": anilist_resolve.is_rate_limited(),
                 "rateLimitedFor": round(anilist_resolve.rate_limited_remaining(), 1),
             }

@@ -587,6 +587,7 @@ export const playerctlApi = {
       bypassCache?: boolean;
       /** mediaId → episode for anime-relations redirects */
       episodes?: Record<number, number>;
+      items?: { mediaId: number; episode: number }[];
     },
   ) =>
     postJson<{
@@ -601,6 +602,16 @@ export const playerctlApi = {
           redirectedFrom?: number;
         }
       >;
+      redirects?: Record<
+        string,
+        {
+          mediaId: number;
+          episode: number;
+          inList?: boolean;
+          progress?: number | null;
+          status?: string | null;
+        }
+      >;
       rateLimited?: boolean;
       rateLimitedFor?: number;
       error?: string;
@@ -608,6 +619,7 @@ export const playerctlApi = {
       mediaIds,
       bypassCache: opts?.bypassCache ?? false,
       episodes: opts?.episodes ?? undefined,
+      items: opts?.items ?? undefined,
     }),
 
   /** Clear this user's MediaList + reported-episode caches on the server. */

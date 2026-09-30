@@ -165,8 +165,27 @@ def ensure_loaded(*, force: bool = False) -> None:
         )
 
 
+def _map_range(
+    episode: int, src_lo: int, src_hi: int, dst_lo: int, dst_hi: int
+) -> int:
+    src_span = src_hi - src_lo
+    dst_span = dst_hi - dst_lo
+    if src_span <= 0:
+        return dst_lo
+    offset = episode - src_lo
+    if dst_span <= 0:
+        return dst_lo
+    dest_ep = dst_lo + int(round(offset * (dst_span / src_span)))
+    return max(dst_lo, min(dst_hi, dest_ep))
+
+
 def redirect(anilist_id: int, episode: int) -> tuple[int, int]:
-    """Map (mediaId, episode) through relation rules. Identity if no rule matches."""
+    """Map (mediaId, episode) through relation rules. Identity if no rule matches.
+
+    Handles both:
+    - Source continuous id (Teekyuu 15125 ep79 → Teekyuu 7 21513 ep7)
+    - Dest id with continuous episode still on the label (21513 ep79 → 21513 ep7)
+    """
     if not isinstance(anilist_id, int) or anilist_id < 1:
         return anilist_id, episode
     if not isinstance(episode, int) or episode < 1:
@@ -174,23 +193,14 @@ def redirect(anilist_id: int, episode: int) -> tuple[int, int]:
     ensure_loaded()
     with _lock:
         rules = list(_rules)
+
+    # 1) Forward: this id is the relation source
     for sal, src_lo, src_hi, dal, dst_lo, dst_hi in rules:
         if sal != anilist_id:
             continue
         if episode < src_lo or episode > src_hi:
             continue
-        # Linear map source range → dest range
-        src_span = src_hi - src_lo
-        dst_span = dst_hi - dst_lo
-        if src_span <= 0:
-            dest_ep = dst_lo
-        else:
-            offset = episode - src_lo
-            if dst_span <= 0:
-                dest_ep = dst_lo
-            else:
-                dest_ep = dst_lo + int(round(offset * (dst_span / src_span)))
-                dest_ep = max(dst_lo, min(dst_hi, dest_ep))
+        dest_ep = _map_range(episode, src_lo, src_hi, dst_lo, dst_hi)
         if dal != anilist_id or dest_ep != episode:
             logger.debug(
                 "anime-relations %s ep%s → %s ep%s",
@@ -200,6 +210,25 @@ def redirect(anilist_id: int, episode: int) -> tuple[int, int]:
                 dest_ep,
             )
         return dal, dest_ep
+
+    # 2) Continuous numbering left on a destination media id (matched S7, label E79)
+    for sal, src_lo, src_hi, dal, dst_lo, dst_hi in rules:
+        if dal != anilist_id:
+            continue
+        if episode < src_lo or episode > src_hi:
+            continue
+        # Episode is continuous; map to local number on this same media
+        dest_ep = _map_range(episode, src_lo, src_hi, dst_lo, dst_hi)
+        if dest_ep != episode:
+            logger.debug(
+                "anime-relations %s ep%s → %s ep%s (continuous→local)",
+                anilist_id,
+                episode,
+                anilist_id,
+                dest_ep,
+            )
+        return anilist_id, dest_ep
+
     return anilist_id, episode
 
 
