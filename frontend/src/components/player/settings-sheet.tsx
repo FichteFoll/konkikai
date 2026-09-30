@@ -435,6 +435,35 @@ export function SettingsSheet({
           ) : null}
 
           {anilistLoggedIn ? (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              className="w-full"
+              disabled={anilistBusy}
+              onClick={() => {
+                void (async () => {
+                  setAnilistBusy(true);
+                  try {
+                    const res = await playerctlApi.anilistCacheFlush();
+                    if (!res.ok) {
+                      toast.error(res.error || "Could not flush cache");
+                      return;
+                    }
+                    window.dispatchEvent(new Event("pctl-anilist-cache-flushed"));
+                    toast.success("AniList list cache cleared — refreshing playlist colors");
+                  } catch (e) {
+                    toast.error(e instanceof Error ? e.message : "Could not flush cache");
+                  } finally {
+                    setAnilistBusy(false);
+                  }
+                })();
+              }}
+            >
+              Flush list cache
+            </Button>
+          ) : null}
+          {anilistLoggedIn ? (
             <div className="space-y-2 rounded-lg border border-border/60 bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
               <p className="font-medium text-foreground">Playlist color hints</p>
               <p>

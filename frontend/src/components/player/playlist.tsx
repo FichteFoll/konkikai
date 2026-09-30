@@ -701,6 +701,18 @@ export const Playlist = memo(function Playlist({
   const [anilistInfo, setAnilistInfo] = useState<Record<string, AnilistRowInfo>>(
     {},
   );
+  /** Bumped when user flushes AniList list cache from settings. */
+  const [anilistRefreshTick, setAnilistRefreshTick] = useState(0);
+  const anilistForceFreshRef = useRef(false);
+  useEffect(() => {
+    const onFlush = () => {
+      anilistForceFreshRef.current = true;
+      setAnilistInfo({});
+      setAnilistRefreshTick((n) => n + 1);
+    };
+    window.addEventListener("pctl-anilist-cache-flushed", onFlush);
+    return () => window.removeEventListener("pctl-anilist-cache-flushed", onFlush);
+  }, []);
   const [dragFrom, setDragFrom] = useState<number | null>(null);
   const [selecting, setSelecting] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
@@ -760,9 +772,12 @@ export const Playlist = memo(function Playlist({
 
         if (mediaIds.length > 0) {
           try {
-            const st = await playerctlApi.anilistListStatus([
-              ...new Set(mediaIds),
-            ]);
+            const fresh = anilistForceFreshRef.current;
+            anilistForceFreshRef.current = false;
+            const st = await playerctlApi.anilistListStatus(
+              [...new Set(mediaIds)],
+              { bypassCache: fresh },
+            );
             if (cancelled) return;
             for (const [midStr, info] of Object.entries(st.results || {})) {
               const mid = Number(midStr);
@@ -791,7 +806,7 @@ export const Playlist = memo(function Playlist({
     return () => {
       cancelled = true;
     };
-  }, [anilistLoggedIn, items]);
+  }, [anilistLoggedIn, items, anilistRefreshTick]);
   const onSharedSwipeOffset = useCallback((offset: number, swiping: boolean) => {
     setBulkSwipeOffset(offset);
     setBulkSwiping(swiping);

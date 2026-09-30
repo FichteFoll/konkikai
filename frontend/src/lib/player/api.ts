@@ -579,7 +579,7 @@ export const playerctlApi = {
     }>("/api/anilist/match_batch", { titles }),
 
   /** MediaList progress/status for many media ids (requires login). */
-  anilistListStatus: (mediaIds: number[]) =>
+  anilistListStatus: (mediaIds: number[], opts?: { bypassCache?: boolean }) =>
     postJson<{
       ok?: boolean;
       results: Record<
@@ -593,7 +593,19 @@ export const playerctlApi = {
       rateLimited?: boolean;
       rateLimitedFor?: number;
       error?: string;
-    }>("/api/anilist/list_status", { mediaIds }),
+    }>("/api/anilist/list_status", {
+      mediaIds,
+      bypassCache: opts?.bypassCache ?? false,
+    }),
+
+  /** Clear this user's MediaList + reported-episode caches on the server. */
+  anilistCacheFlush: () =>
+    postJson<{
+      ok?: boolean;
+      clearedListEntries?: number;
+      clearedReported?: number;
+      error?: string;
+    }>("/api/anilist/cache/flush", {}),
 
   resolveTitle: (url: string) =>
     getJson<{ title: string | null; url: string }>("/api/resolve_title", { url }),

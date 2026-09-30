@@ -1278,6 +1278,91 @@ def register_anilist_sync(app: Flask) -> None:
 
 
 
+
+    @app.post("/api/anilist/list_status")
+    def anilist_list_status():
+        """Batch MediaList progress/status for media ids (logged-in client only)."""
+        _touch_session()
+        sess = _get_session()
+        if not sess:
+            return jsonify({"ok": False, "error": "not_logged_in"}), 401
+        body = request.get_json(silent=True) or {}
+        raw_ids = body.get("mediaIds") or body.get("ids") or []
+        if not isinstance(raw_ids, list):
+            return jsonify({"ok": False, "error": "mediaIds must be a list"}), 400
+        ids: list[int] = []
+        seen: set[int] = set()
+        for x in raw_ids:
+            try:
+                mid = int(x)
+            except (TypeError, ValueError):
+                continue
+            if mid < 1 or mid in seen:
+                continue
+            seen.add(mid)
+            ids.append(mid)
+            if len(ids) >= 50:
+                break
+        try:
+            user_id = int(sess["user_id"])
+        except (KeyError, TypeError, ValueError):
+            return jsonify({"ok": False, "error": "bad_session"}), 401
+        token = str(sess.get("access_token") or "")
+        if not token:
+            return jsonify({"ok": False, "error": "not_logged_in"}), 401
+        bypass = bool(body.get("bypassCache") or body.get("fresh"))
+        if bypass:
+            with _list_lock:
+                for mid in ids:
+                    _list_cache.pop((user_id, mid), None)
+        status_map = fetch_list_status_batch(user_id, token, ids)
+        results = {str(k): v for k, v in status_map.items()}
+        return jsonify(
+            {
+                "ok": True,
+                "results": results,
+                "rateLimited": anilist_resolve.is_rate_limited(),
+                "rateLimitedFor": round(anilist_resolve.rate_limited_remaining(), 1),
+            }
+        )
+
+    @app.post("/api/anilist/cache/flush")
+    def anilist_cache_flush():
+        """Drop this user's MediaList + reported-episode caches (visual refresh only)."""
+        _touch_session()
+        sess = _get_session()
+        if not sess:
+            return jsonify({"ok": False, "error": "not_logged_in"}), 401
+        try:
+            user_id = int(sess["user_id"])
+        except (KeyError, TypeError, ValueError):
+            return jsonify({"ok": False, "error": "bad_session"}), 401
+        n_list = 0
+        with _list_lock:
+            for key in list(_list_cache.keys()):
+                if key[0] == user_id:
+                    _list_cache.pop(key, None)
+                    n_list += 1
+        n_rep = 0
+        with _reported_lock:
+            for key in list(_reported.keys()):
+                if key[0] == user_id:
+                    _reported.pop(key, None)
+                    n_rep += 1
+        logger.info(
+            "AniList cache flush user=%s list_entries=%s reported=%s",
+            sess.get("username"),
+            n_list,
+            n_rep,
+        )
+        return jsonify(
+            {
+                "ok": True,
+                "clearedListEntries": n_list,
+                "clearedReported": n_rep,
+            }
+        )
+
     @app.post("/api/anilist/score")
     def anilist_score():
         """Set MediaList score (1–10 from UI → stored 10–100 on AniList)."""
