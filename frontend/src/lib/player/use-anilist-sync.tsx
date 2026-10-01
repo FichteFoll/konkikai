@@ -84,41 +84,94 @@ function pumpAnilistToasts() {
     typeof payload.mediaId === "number";
 
   if (needsScore) {
+    const scoreToastMs = 120_000; // 2 minutes — user may need time to pick a score
+    console.debug("[anilist] score toast shown", {
+      title: payload.title,
+      mediaId: payload.mediaId,
+      episode: payload.episode,
+      durationMs: scoreToastMs,
+    });
     toast(text, {
-      duration: 12_000,
+      duration: scoreToastMs,
       icon,
       description: "Tap Score to rate 1–10",
       action: {
         label: "Score",
         onClick: () => {
+          console.debug("[anilist] score toast action clicked", {
+            title: payload.title,
+            mediaId: payload.mediaId,
+          });
           const raw = window.prompt(
             `Score for ${payload.title || "this show"} (1–10, empty to skip)`,
             "",
           );
-          if (raw == null) return;
+          if (raw == null) {
+            console.debug("[anilist] score prompt cancelled", {
+              title: payload.title,
+              mediaId: payload.mediaId,
+            });
+            return;
+          }
+          if (!String(raw).trim()) {
+            console.debug("[anilist] score prompt skipped (empty)", {
+              title: payload.title,
+              mediaId: payload.mediaId,
+            });
+            return;
+          }
           const n = Number(String(raw).trim().replace(",", "."));
           if (!Number.isFinite(n) || n < 1 || n > 10) {
             toast.error("Score must be 1–10");
+            console.debug("[anilist] score prompt invalid", { raw, title: payload.title });
             return;
           }
+          console.debug("[anilist] score submit", {
+            title: payload.title,
+            mediaId: payload.mediaId,
+            score: n,
+          });
           void playerctlApi.anilistScore(payload.mediaId!, n).then(
             (res) => {
               if (res.ok) {
                 const ui = res.scoreUi ?? n;
-                const confirmedUi = res.scoreConfirmedUi ?? res.scoreConfirmed;
-                toast.success(
-                  confirmedUi != null
-                    ? `Scored ${ui}/10 (AniList ${confirmedUi}/10)`
-                    : `Scored ${ui}/10`,
-                );
-              } else toast.error(res.error || "Could not save score");
+                console.debug("[anilist] score saved", {
+                  title: payload.title,
+                  mediaId: payload.mediaId,
+                  scoreUi: ui,
+                  scoreConfirmed: res.scoreConfirmed,
+                });
+                toast.success(`Scored ${ui}/10`);
+              } else {
+                console.debug("[anilist] score save failed", {
+                  title: payload.title,
+                  error: res.error,
+                });
+                toast.error(res.error || "Could not save score");
+              }
             },
-            () => toast.error("Could not save score"),
+            (err) => {
+              console.debug("[anilist] score save error", err);
+              toast.error("Could not save score");
+            },
           );
         },
       },
-      onDismiss: done,
-      onAutoClose: done,
+      onDismiss: () => {
+        console.debug("[anilist] score toast dismissed", {
+          title: payload.title,
+          mediaId: payload.mediaId,
+        });
+        done();
+      },
+      onAutoClose: () => {
+        console.debug("[anilist] score toast auto-closed (timeout)", {
+          title: payload.title,
+          mediaId: payload.mediaId,
+          durationMs: scoreToastMs,
+        });
+        done();
+      },
     });
   } else {
     toast(text, {

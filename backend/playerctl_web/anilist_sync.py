@@ -777,6 +777,15 @@ def try_update_progress(
         "needsScore": bool(really_completed and not already_scored),
     }
     _push_toast(client_key, toast)
+    if toast.get("needsScore"):
+        logger.debug(
+            "AniList score toast queued media=%s ep=%s title=%r client=%s "
+            "(frontend duration 120s)",
+            media_id,
+            episode,
+            toast.get("title"),
+            client_key[:12],
+        )
     logger.info(
         "AniList progress media=%s ep=%s status=%s client=%s user=%s",
         media_id,
