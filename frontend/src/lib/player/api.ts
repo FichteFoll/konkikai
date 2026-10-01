@@ -511,6 +511,7 @@ export const playerctlApi = {
       scoreUi?: number;
       scoreFormat?: string;
       scoreConfirmed?: number;
+      scoreConfirmedUi?: number;
       status?: string | null;
       error?: string;
     }>("/api/anilist/score", { mediaId, score }),

@@ -105,11 +105,11 @@ function pumpAnilistToasts() {
             (res) => {
               if (res.ok) {
                 const ui = res.scoreUi ?? n;
-                const confirmed = res.scoreConfirmed;
+                const confirmedUi = res.scoreConfirmedUi ?? res.scoreConfirmed;
                 toast.success(
-                  confirmed != null
-                    ? `Scored ${ui}/10 (AniList stored ${confirmed})`
-                    : `Scored ${ui}/10 (API ${res.score}/100)`,
+                  confirmedUi != null
+                    ? `Scored ${ui}/10 (AniList ${confirmedUi}/10)`
+                    : `Scored ${ui}/10`,
                 );
               } else toast.error(res.error || "Could not save score");
             },

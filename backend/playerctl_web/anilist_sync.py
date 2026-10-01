@@ -137,25 +137,47 @@ def _clear_session(client_key: str) -> None:
 
 
 def _ui_score_to_api(score_in: float, score_format: str | None) -> float:
-    """Map a user-entered score to AniList's API scale (always 0–100).
+    """Map UI score (prompt is 1–10) to the value SaveMediaListEntry expects.
 
-    AniList stores 0–100 regardless of the account's display format. POINT_10
-    users enter 1–10; we must send 10–100. Sending the raw 1–10 value would
-    store ~10/100 and display as 1/10 — or other wrong extremes depending on
-    client rounding.
+    Empirically, POINT_10 / POINT_10_DECIMAL accounts do *not* accept the
+    historical 0–100 storage scale on mutation: sending 60 for a 6/10 was
+    stored as 10/10 (clamped to the format max). Send the native format value
+    instead. POINT_100* still uses 0–100.
     """
     fmt = (score_format or "POINT_100").upper().replace("-", "_")
+    s = float(score_in)
     if fmt in ("POINT_10", "POINT_10_DECIMAL"):
-        return max(0.0, min(100.0, float(score_in) * 10.0))
+        # Native 0–10 (decimals allowed for POINT_10_DECIMAL)
+        if s > 10.0:
+            # Caller accidentally passed 0–100; convert down
+            s = s / 10.0
+        return max(0.0, min(10.0, s))
     if fmt == "POINT_5":
-        return max(0.0, min(100.0, float(score_in) * 20.0))
+        if s > 5.0:
+            s = s / 2.0 if s <= 10.0 else s / 20.0
+        return max(0.0, min(5.0, s))
     if fmt == "POINT_3":
-        # 1/2/3 → ~33/67/100
-        return max(0.0, min(100.0, (float(score_in) / 3.0) * 100.0))
-    # POINT_100 / POINT_100_DECIMAL / unknown: 1–10 treated as /10, else already /100
-    if 0 < score_in <= 10:
-        return max(0.0, min(100.0, float(score_in) * 10.0))
-    return max(0.0, min(100.0, float(score_in)))
+        if s > 3.0:
+            s = round(s / 10.0 * 3.0) if s <= 10.0 else round(s / 100.0 * 3.0)
+        return max(0.0, min(3.0, s))
+    # POINT_100 / POINT_100_DECIMAL: API uses 0–100
+    if 0 < s <= 10:
+        return max(0.0, min(100.0, s * 10.0))
+    return max(0.0, min(100.0, s))
+
+
+def _api_score_to_ui(score: float, score_format: str | None) -> float:
+    """Normalize AniList's returned score for a 1–10 UI display."""
+    fmt = (score_format or "POINT_100").upper().replace("-", "_")
+    s = float(score)
+    if fmt in ("POINT_10", "POINT_10_DECIMAL"):
+        return max(0.0, min(10.0, s if s <= 10.0 else s / 10.0))
+    if fmt == "POINT_5":
+        return max(0.0, min(10.0, s * 2.0 if s <= 5.0 else s / 10.0))
+    if fmt == "POINT_3":
+        return max(0.0, min(10.0, (s / 3.0) * 10.0 if s <= 3.0 else s / 10.0))
+    # 0–100 storage
+    return max(0.0, min(10.0, s / 10.0 if s > 10.0 else s))
 
 
 def _gql_lookup_label(query: str, variables: dict[str, Any] | None) -> str:
@@ -1777,7 +1799,7 @@ def register_anilist_sync(app: Flask) -> None:
 
     @app.post("/api/anilist/score")
     def anilist_score():
-        """Set MediaList score (1–10 from UI → stored 10–100 on AniList)."""
+        """Set MediaList score (UI 1–10; mutation uses account scoreFormat scale)."""
         _touch_session()
         sess = _get_session()
         if not sess:
@@ -1817,13 +1839,16 @@ def register_anilist_sync(app: Flask) -> None:
                 confirmed = float(saved["score"])
             except (TypeError, ValueError):
                 confirmed = None
-        if confirmed is not None and abs(confirmed - score) > 0.5:
+        if confirmed is not None and abs(confirmed - score) > 0.05:
             logger.warning(
-                "AniList score mismatch media=%s sent=%s got=%s format=%s",
+                "AniList score mismatch media=%s ui=%s sent=%s got=%s format=%s "
+                "(got_as_ui≈%s)",
                 media_id,
+                score_in,
                 score,
                 confirmed,
                 score_format,
+                _api_score_to_ui(confirmed, str(score_format)),
             )
         try:
             user_id = int(sess["user_id"])
@@ -1843,6 +1868,11 @@ def register_anilist_sync(app: Flask) -> None:
                 "scoreUi": score_in,
                 "scoreFormat": score_format,
                 "scoreConfirmed": confirmed,
+                "scoreConfirmedUi": (
+                    _api_score_to_ui(confirmed, str(score_format))
+                    if confirmed is not None
+                    else None
+                ),
                 "status": saved.get("status") if isinstance(saved, dict) else None,
             }
         )
