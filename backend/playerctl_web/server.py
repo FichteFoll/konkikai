@@ -25,7 +25,7 @@ IGNORE_LIST = ["kdeconnect"]
 app = Flask(__name__)
 logutil.configure_logging()
 logger = logging.getLogger("playerctl_web.server")
-cache = Cache(app, config={'CACHE_TYPE': 'simple'})
+cache = Cache(app, config={'CACHE_TYPE': 'SimpleCache'})
 media_browser.register_media_browser(app)
 resolve_title.register_title_resolver(app)
 parse_media.register_parse_media(app)
