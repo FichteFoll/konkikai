@@ -31,6 +31,41 @@ function episodeNumberFromLabel(label?: string | null): number | null {
   return Number.isFinite(n) && n >= 1 ? n : null;
 }
 
+/**
+ * Episode numbers of the same aniparse series that participate in an inversion
+ * in playlist order (foreign shows in between ignored). Example:
+ * 2,3,6,5,9,8,12 → warn on 6,5,9,8 (12 is fine).
+ * No-op without both a series title and a numeric episode.
+ */
+function episodeOrderWarningIds(items: MediaItem[]): Set<string> {
+  const groups = new Map<string, { id: string; ep: number }[]>();
+  for (const it of items) {
+    const ep = episodeNumberFromLabel(it.episodeLabel);
+    const title = (it.title || "").trim();
+    if (ep == null || !title || !it.episodeLabel) continue;
+    const key = title.toLowerCase();
+    let arr = groups.get(key);
+    if (!arr) {
+      arr = [];
+      groups.set(key, arr);
+    }
+    arr.push({ id: it.id, ep });
+  }
+  const bad = new Set<string>();
+  for (const entries of groups.values()) {
+    if (entries.length < 2) continue;
+    for (let i = 0; i < entries.length; i++) {
+      for (let j = i + 1; j < entries.length; j++) {
+        if (entries[i].ep > entries[j].ep) {
+          bad.add(entries[i].id);
+          bad.add(entries[j].id);
+        }
+      }
+    }
+  }
+  return bad;
+}
+
 type AnilistListTone = "red" | "orange" | "green" | "yellow" | null;
 
 /** Episode number color relative to AniList progress + playlist position. */
@@ -205,6 +240,7 @@ const PlaylistRow = memo(function PlaylistRow({
   anilistCoverUrl = null,
   anilistTitleToneClass = null as AnilistListTone,
   anilistEpisodeToneClass = null as AnilistListTone,
+  episodeOrderWarning = false,
   onAddPath,
 }: {
   item: MediaItem;
@@ -237,6 +273,8 @@ const PlaylistRow = memo(function PlaylistRow({
   anilistCoverUrl?: string | null;
   anilistTitleToneClass?: AnilistListTone;
   anilistEpisodeToneClass?: AnilistListTone;
+  /** Same-show episode appears out of order relative to others in the playlist. */
+  episodeOrderWarning?: boolean;
   onAddPath?: (path: string) => boolean;
 }) {
   const [offsetX, setOffsetX] = useState(0);
@@ -590,8 +628,18 @@ const PlaylistRow = memo(function PlaylistRow({
                       ? ANILIST_TONE_CLASS[anilistEpisodeToneClass]
                       : "text-muted-foreground",
                   )}
+                  title={
+                    episodeOrderWarning
+                      ? "Episode order for this show looks wrong in the playlist"
+                      : undefined
+                  }
                 >
                   {item.episodeLabel}
+                  {episodeOrderWarning ? (
+                    <span className="ml-0.5 font-sans" aria-label="out of order">
+                      ⚠️
+                    </span>
+                  ) : null}
                 </span>
               ) : null}
               {playing && active ? (
@@ -1577,6 +1625,8 @@ export const Playlist = memo(function Playlist({
     );
   }
 
+  const orderWarningIds = episodeOrderWarningIds(items);
+
   // Episode positions per AniList mediaId (order-aware gap detection).
   const epPositionsByMedia = new Map<
     number,
@@ -1654,6 +1704,7 @@ export const Playlist = memo(function Playlist({
             }
             anilistTitleToneClass={anilistLoggedIn ? titleTone : null}
             anilistEpisodeToneClass={anilistLoggedIn ? epTone : null}
+            episodeOrderWarning={orderWarningIds.has(item.id)}
             onAddPath={onAddPath}
             onGripPointerDown={onGripPointerDown}
             onToggleSelect={toggleSelect}
