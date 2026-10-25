@@ -99,6 +99,7 @@ class SyncplayConnection:
             ) and _env_flag_default_on("SYNCPLAY_PRETEND_PLAYING")
         self._advertised_file: str | None = None
         self._ready_advertised = False
+        self._ready_sent_once = False
         # basename -> full file.name last seen from a peer (URLs keep full path).
         self._peer_names_by_base: dict[str, str] = {}
         # Virtual playhead (what we report). Always ≥ room global + small lead.
@@ -471,11 +472,8 @@ class SyncplayConnection:
                 if meta_dirty:
                     self._meta_dirty = False
                 adv = self._advertised_file
-            if item:
-                if meta_dirty or item != adv:
-                    self._advertise_file_and_ready(item, force=True)
-                elif not self._ready_advertised:
-                    self._advertise_ready(True)
+            if item and (meta_dirty or item != adv):
+                self._advertise_file_and_ready(item, force=False)
 
     def _set_current_from_playlist(self, idx: int) -> None:
         """Update current_item from playlist index; reset file meta on change."""
@@ -815,9 +813,8 @@ class SyncplayConnection:
         # demuxer meta (async post-load) unless force + we still have nothing.
         if getattr(self, "_owns_player", False):
             if not (self._ps_duration and self._ps_duration > 1):
-                if not force:
-                    logger.debug("advertise deferred — no duration yet for %r", name)
-                    return
+                logger.debug("advertise deferred — no real duration yet for %r", name)
+                return
         duration = int(round(self._effective_duration()))
         duration = max(duration, 1)
         size = int(self._effective_size())
@@ -855,14 +852,10 @@ class SyncplayConnection:
             and is_ready
             and not getattr(self, "_allow_autoplay_ready", False)
         ):
-            logger.debug("suppressing ready=true until session has played")
             is_ready = False
-        # During a modeset hold, never claim ready — even if file re-advertise asks for it.
         if is_ready and self._ready_hold_active():
-            logger.info(
-                "pretend-playing: suppressing ready=true (hold active for %.2fs more)",
-                max(0.0, self._ready_hold_until - time.monotonic()),
-            )
+            return
+        if getattr(self, "_ready_sent_once", False) and bool(is_ready) == bool(self._ready_advertised):
             return
         try:
             self._send(
@@ -875,8 +868,11 @@ class SyncplayConnection:
                     }
                 }
             )
+            changed = bool(is_ready) != bool(self._ready_advertised) or not getattr(self, "_ready_sent_once", False)
             self._ready_advertised = bool(is_ready)
-            logger.info("ready=%s", is_ready)
+            self._ready_sent_once = True
+            if changed:
+                logger.info("ready=%s", is_ready)
         except (OSError, ConnectionError) as e:
             logger.warning("failed to Set ready: %s", e)
 
@@ -1138,8 +1134,14 @@ class SyncplayConnection:
             sampled = self._sample_mpv()
             if sampled is not None:
                 pos, paused = sampled
-        elif not paused and not srv_paused and aged is not None:
-            # Both playing — Syncplay-style relative correction
+        elif (
+            other_name
+            and not paused
+            and not srv_paused
+            and aged is not None
+        ):
+            # Both playing AND setBy is another user — relative correction.
+            # When setBy is us, local mpv is authority (local seeks must stick).
             diff = pos - aged  # >0 we are ahead of the room
             logger.debug(
                 "owned drift local=%.3f room=%.3f Δ=%+.3f paused=%s srv_paused=%s setBy=%r",
