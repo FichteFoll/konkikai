@@ -67,6 +67,15 @@ def main() -> None:
         app.run(host=host, port=port)
         return
 
+    # Own mpv early so IPC is ready before any client polls.
+    from playerctl_web.mpv_manager import ensure_mpv_running, get_mpv_manager
+    try:
+        ensure_mpv_running()
+    except FileNotFoundError:
+        logging.getLogger("playerctl_web").error(
+            "mpv not found on PATH — install mpv; continuing without player"
+        )
+
     dual = DualServer(app=app)
     server_mod.dual_server = dual
     port = dual.start_loopback()
@@ -85,9 +94,13 @@ def main() -> None:
 
     def _shutdown(signum, _frame):
         logging.getLogger("playerctl_web").info(
-            "Signal %s — shutting down listeners", signum
+            "Signal %s — shutting down listeners and mpv", signum
         )
         dual.shutdown()
+        try:
+            get_mpv_manager().stop()
+        except Exception:
+            pass
         sys.exit(0)
 
     signal.signal(signal.SIGINT, _shutdown)

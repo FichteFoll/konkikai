@@ -262,6 +262,20 @@ def lan_control():
     return jsonify(result)
 
 
+@app.route("/api/mpv", methods=["GET"])
+def mpv_status():
+    """Managed mpv process + IPC playback snapshot."""
+    from playerctl_web.mpv_manager import get_mpv_manager
+
+    mgr = get_mpv_manager()
+    snap = mgr.status_snapshot()
+    try:
+        play = mpv_ipc.get_playback_state()
+    except Exception as e:
+        play = {"available": False, "error": str(e)}
+    return jsonify({"ok": True, "manager": snap, "playback": play})
+
+
 @app.route('/api/players')
 def get_players():
     players = run_playerctl_cached('--list-all')

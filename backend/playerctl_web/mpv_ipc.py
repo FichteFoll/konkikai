@@ -69,7 +69,13 @@ def _sockets_from_proc() -> list[str]:
 
 
 def discover_mpv_socket(*, force: bool = False) -> str | None:
-    """Return a live mpv IPC socket path, or None."""
+    """Return a live mpv IPC socket path, or None.
+
+    Preference order:
+      1. Managed instance (MpvManager / MPV_IPC_SOCKET)
+      2. Env MPV_IPC_SOCKET if still set externally
+      3. Discover from /proc (legacy: official Syncplay-started mpv)
+    """
     global _socket_cache
     now = time.monotonic()
     cached, expires = _socket_cache
@@ -79,13 +85,23 @@ def discover_mpv_socket(*, force: bool = False) -> str | None:
         if cached is None and now < expires:
             return None
 
+    # Prefer our managed instance
+    try:
+        from playerctl_web.mpv_manager import get_mpv_manager
+
+        mgr = get_mpv_manager()
+        if mgr.running and _is_socket(mgr.ipc_socket):
+            _socket_cache = (mgr.ipc_socket, now + _SOCKET_CACHE_TTL)
+            return mgr.ipc_socket
+    except Exception:
+        pass
+
     env = (os.environ.get("MPV_IPC_SOCKET") or "").strip()
     if env and _is_socket(env):
         _socket_cache = (env, now + _SOCKET_CACHE_TTL)
         return env
 
     candidates = _sockets_from_proc()
-    # Prefer sockets that look like syncplay/mpv temps
     for path in candidates:
         _socket_cache = (path, now + _SOCKET_CACHE_TTL)
         return path
@@ -442,3 +458,80 @@ def register_mpv_ipc(app: Flask) -> None:
         except Exception as e:
             logger.debug("mpv set chapter failed: %s", e)
             return jsonify({"error": str(e)}), 503
+
+
+# ---------------------------------------------------------------------------
+# Playback control used by the managed-mpv path (replaces playerctl for us).
+# ---------------------------------------------------------------------------
+
+def get_playback_state() -> dict[str, Any]:
+    """Return pause, time-pos, duration, volume, mute, path/media-title."""
+    out: dict[str, Any] = {"available": False}
+    path = discover_mpv_socket()
+    if not path:
+        return out
+    out["available"] = True
+    out["socket"] = path
+
+    def prop(name: str, default: Any = None) -> Any:
+        try:
+            r = mpv_json_command(path, ["get_property", name], timeout=0.8)
+            if r.get("error") in (None, "success"):
+                return r.get("data", default)
+        except Exception:
+            pass
+        return default
+
+    out["paused"] = bool(prop("pause", True))
+    out["position"] = float(prop("time-pos") or 0.0)
+    dur = prop("duration")
+    out["duration"] = float(dur) if dur is not None else None
+    out["volume"] = float(prop("volume") or 100.0) / 100.0  # mpv 0-100 → 0-1
+    out["muted"] = bool(prop("mute", False))
+    out["path"] = prop("path")
+    out["media_title"] = prop("media-title") or prop("filename")
+    out["eof"] = bool(prop("eof-reached", False))
+    return out
+
+
+def set_pause(paused: bool) -> dict[str, Any]:
+    reply = _command(["set_property", "pause", bool(paused)])
+    err = reply.get("error")
+    if err not in (None, "success"):
+        raise RuntimeError(err or "mpv error")
+    return {"ok": True, "paused": bool(paused)}
+
+
+def seek_absolute(seconds: float) -> dict[str, Any]:
+    reply = _command(["set_property", "time-pos", float(max(0.0, seconds))])
+    err = reply.get("error")
+    if err not in (None, "success"):
+        raise RuntimeError(err or "mpv error")
+    return {"ok": True, "position": float(max(0.0, seconds))}
+
+
+def seek_relative(delta: float) -> dict[str, Any]:
+    reply = _command(["seek", float(delta), "relative"])
+    err = reply.get("error")
+    if err not in (None, "success"):
+        raise RuntimeError(err or "mpv error")
+    return {"ok": True, "delta": float(delta)}
+
+
+def set_volume_fraction(level: float) -> dict[str, Any]:
+    """level in 0.0–1.0 (playerctl-compatible)."""
+    pct = max(0.0, min(1.0, float(level))) * 100.0
+    reply = _command(["set_property", "volume", pct])
+    err = reply.get("error")
+    if err not in (None, "success"):
+        raise RuntimeError(err or "mpv error")
+    return {"ok": True, "volume": pct / 100.0}
+
+
+def load_file(path: str, *, replace: bool = True) -> dict[str, Any]:
+    mode = "replace" if replace else "append"
+    reply = _command(["loadfile", path, mode])
+    err = reply.get("error")
+    if err not in (None, "success"):
+        raise RuntimeError(err or "mpv error")
+    return {"ok": True, "path": path, "mode": mode}
