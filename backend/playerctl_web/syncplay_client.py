@@ -54,6 +54,8 @@ class SyncplayConnection:
         self._owns_player = self._detect_owns_player()
         self.name = name if self._owns_player else (name + "_pCTLweb")
         self._pending_mpv_load = False
+        self._owned_nudge_dir = 0  # -1 speedup, +1 slowdown, 0 none
+        self._owned_nudge_hits = 0
         self.connection = None
         self.playlist = []
         self.current_item = None
@@ -261,12 +263,19 @@ class SyncplayConnection:
                 OSError,
                 json.JSONDecodeError,
             ) as e:
-                logger.warning("Syncplay connection error: %s — reconnecting", e)
+                logger.warning(
+                    "Syncplay connection error: %s — reconnecting (attempt=%s room=%r)",
+                    e,
+                    attempt,
+                    self.room,
+                )
+                logger.debug("connection error detail", exc_info=True)
                 self._teardown_connection()
                 if not self.running:
                     break
                 delay = self._reconnect_delay(attempt)
                 attempt += 1
+                logger.info("reconnect in %.1fs (attempt %s)", delay, attempt)
                 time.sleep(delay)
             except Exception as e:
                 logger.exception("Unexpected Syncplay receive error: %s", e)
@@ -332,6 +341,14 @@ class SyncplayConnection:
             elif "State" in msg:
                 state_data = msg["State"]
                 if "ping" in state_data:
+                    ps = state_data.get("playstate") or {}
+                    logger.debug(
+                        "State/ping in pos=%s paused=%s doSeek=%s setBy=%r",
+                        ps.get("position"),
+                        ps.get("paused"),
+                        ps.get("doSeek"),
+                        ps.get("setBy"),
+                    )
                     # Reply outside the state lock path as much as possible; send is thread-safe.
                     self._handle_ping(state_data)
             elif "Error" in msg:
@@ -694,6 +711,13 @@ class SyncplayConnection:
         # Prefer peer/mpv metadata before advertising so the room does not see 12h/1GB.
         if self._ps_duration is None or self._ps_duration <= 0 or self._ps_size is None or self._ps_size <= 0:
             self._try_mpv_file_meta()
+        # When we own mpv, do not spam the room with fallback duration=60 — wait for
+        # demuxer meta (async post-load) unless force + we still have nothing.
+        if getattr(self, "_owns_player", False):
+            if not (self._ps_duration and self._ps_duration > 1):
+                if not force:
+                    logger.debug("advertise deferred — no duration yet for %r", name)
+                    return
         duration = int(round(self._effective_duration()))
         duration = max(duration, 1)
         size = int(self._effective_size())
@@ -908,11 +932,12 @@ class SyncplayConnection:
 
     # Syncplay-style player-relative thresholds (seconds). Local mpv is authority;
     # we only nudge when both sides are playing and drift is meaningful.
-    _OWNED_JUMP_S = 5.0          # hard seek if |Δ| exceeds this
-    _OWNED_SLOWDOWN_S = 1.0      # we're ahead → slow down
-    _OWNED_SPEEDUP_S = 1.0       # we're behind → speed up
+    _OWNED_JUMP_S = 6.0          # hard seek if |Δ| exceeds this
+    _OWNED_SLOWDOWN_S = 2.5      # we're ahead → slow down (Syncplay-ish)
+    _OWNED_SPEEDUP_S = 2.5       # we're behind → speed up
     _OWNED_RATE_SLOW = 0.96
     _OWNED_RATE_FAST = 1.04
+    _OWNED_NUDGE_HITS = 2        # consecutive pings before rate change
 
     def _mpv_set_rate(self, rate: float) -> None:
         try:
@@ -984,6 +1009,15 @@ class SyncplayConnection:
         elif not paused and not srv_paused and aged is not None:
             # Both playing — Syncplay-style relative correction
             diff = pos - aged  # >0 we are ahead of the room
+            logger.debug(
+                "owned drift local=%.3f room=%.3f Δ=%+.3f paused=%s srv_paused=%s setBy=%r",
+                pos,
+                aged,
+                diff,
+                paused,
+                srv_paused,
+                set_by,
+            )
             if abs(diff) >= self._OWNED_JUMP_S:
                 logger.info(
                     "jump due to time difference with %s (Δ=%+.2fs → %.2fs)",
@@ -998,32 +1032,53 @@ class SyncplayConnection:
                 except Exception as e:
                     logger.warning("drift jump failed: %s", e)
                 self._mpv_set_rate(1.0)
+                self._owned_nudge_dir = 0
+                self._owned_nudge_hits = 0
                 sampled = self._sample_mpv()
                 if sampled is not None:
                     pos, paused = sampled
             elif diff >= self._OWNED_SLOWDOWN_S:
-                if abs(getattr(self, "_ps_rate", 1.0) - self._OWNED_RATE_SLOW) > 0.001:
-                    logger.info(
-                        "slowing down due to time difference with %s (Δ=%+.2fs)",
-                        who,
-                        diff,
-                    )
-                    self._log_line(f"slowing down due to time difference with {who}")
-                self._mpv_set_rate(self._OWNED_RATE_SLOW)
+                if self._owned_nudge_dir != 1:
+                    self._owned_nudge_dir = 1
+                    self._owned_nudge_hits = 1
+                else:
+                    self._owned_nudge_hits += 1
+                if self._owned_nudge_hits >= self._OWNED_NUDGE_HITS:
+                    if abs(getattr(self, "_ps_rate", 1.0) - self._OWNED_RATE_SLOW) > 0.001:
+                        logger.info(
+                            "slowing down due to time difference with %s (Δ=%+.2fs, rate=%.2f)",
+                            who,
+                            diff,
+                            self._OWNED_RATE_SLOW,
+                        )
+                        self._log_line(f"slowing down due to time difference with {who}")
+                    self._mpv_set_rate(self._OWNED_RATE_SLOW)
             elif diff <= -self._OWNED_SPEEDUP_S:
-                if abs(getattr(self, "_ps_rate", 1.0) - self._OWNED_RATE_FAST) > 0.001:
-                    logger.info(
-                        "speeding up due to time difference with %s (Δ=%+.2fs)",
-                        who,
-                        diff,
-                    )
-                    self._log_line(f"speeding up due to time difference with {who}")
-                self._mpv_set_rate(self._OWNED_RATE_FAST)
+                if self._owned_nudge_dir != -1:
+                    self._owned_nudge_dir = -1
+                    self._owned_nudge_hits = 1
+                else:
+                    self._owned_nudge_hits += 1
+                if self._owned_nudge_hits >= self._OWNED_NUDGE_HITS:
+                    if abs(getattr(self, "_ps_rate", 1.0) - self._OWNED_RATE_FAST) > 0.001:
+                        logger.info(
+                            "speeding up due to time difference with %s (Δ=%+.2fs, rate=%.2f)",
+                            who,
+                            diff,
+                            self._OWNED_RATE_FAST,
+                        )
+                        self._log_line(f"speeding up due to time difference with {who}")
+                    self._mpv_set_rate(self._OWNED_RATE_FAST)
             else:
+                self._owned_nudge_dir = 0
+                self._owned_nudge_hits = 0
                 if abs(getattr(self, "_ps_rate", 1.0) - 1.0) > 0.001:
+                    logger.debug("restoring rate=1.0 (Δ=%+.2fs within band)", diff)
                     self._mpv_set_rate(1.0)
         else:
             # Paused either side — restore normal speed
+            self._owned_nudge_dir = 0
+            self._owned_nudge_hits = 0
             if abs(getattr(self, "_ps_rate", 1.0) - 1.0) > 0.001:
                 self._mpv_set_rate(1.0)
 
@@ -1105,11 +1160,20 @@ class SyncplayConnection:
 
         conn = self.connection
         if conn is None:
+            logger.debug("State reply skipped — no connection")
             return
         try:
+            out_ps = ping_response["State"]["playstate"]
+            logger.debug(
+                "State reply pos=%.3f paused=%s doSeek=%s",
+                float(out_ps.get("position") or 0),
+                out_ps.get("paused"),
+                out_ps.get("doSeek"),
+            )
             conn.send(ping_response)
         except (OSError, ConnectionError) as e:
             logger.warning("Failed to send State reply: %s", e)
+            logger.debug("State send failure", exc_info=True)
             self._teardown_connection()
 
 
@@ -1177,7 +1241,12 @@ class SyncplayConnection:
             return True
 
     def _mpv_load_current(self) -> None:
-        """Resolve current playlist item, load into mpv, then advertise real duration/size."""
+        """Load current playlist item into mpv without blocking the Syncplay loops.
+
+        Waiting for demuxer meta on the process thread delayed State replies and
+        got us kicked by the server. loadfile is quick; meta + re-advertise runs
+        on a daemon thread.
+        """
         if not getattr(self, "_owns_player", False):
             return
         item = self.current_item
@@ -1199,16 +1268,41 @@ class SyncplayConnection:
             self._ready_advertised = False
             mpv_ipc.load_file(path, replace=True)
             logger.info("mpv loadfile %s", path)
-            # Wait briefly for demuxer to expose duration/size.
-            deadline = time.monotonic() + 3.0
-            while time.monotonic() < deadline:
-                self._try_mpv_file_meta()
-                if self._ps_duration and self._ps_duration > 1 and self._ps_size and self._ps_size > 1:
-                    break
-                time.sleep(0.1)
-            self._advertise_file_and_ready(item, force=True)
+            logger.debug("mpv loadfile issued path=%s item=%r", path, item)
         except Exception as e:
             logger.warning("mpv loadfile failed: %s", e)
+            return
+
+        def _finish_meta() -> None:
+            try:
+                deadline = time.monotonic() + 5.0
+                while time.monotonic() < deadline:
+                    self._try_mpv_file_meta()
+                    if (
+                        self._ps_duration
+                        and self._ps_duration > 1
+                        and self._ps_size
+                        and self._ps_size > 1
+                    ):
+                        break
+                    time.sleep(0.1)
+                # Only advertise if still on the same item
+                with self.lock:
+                    still = self.current_item
+                if still and self._basename(still) == self._basename(item):
+                    self._advertise_file_and_ready(item, force=True)
+                    logger.debug(
+                        "post-load advertise duration=%s size=%s src=%s",
+                        self._ps_duration,
+                        self._ps_size,
+                        self._ps_duration_source,
+                    )
+            except Exception as e:
+                logger.warning("post-load meta/advertise failed: %s", e)
+
+        threading.Thread(
+            target=_finish_meta, name="mpv-load-meta", daemon=True
+        ).start()
 
     def _resolve_media_path(self, name_or_path: str) -> str | None:
         """Return a filesystem path or URL suitable for mpv loadfile."""
