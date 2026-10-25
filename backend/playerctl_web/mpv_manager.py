@@ -82,6 +82,33 @@ class MpvManager:
     def ipc_socket(self) -> str:
         return str(self.socket_path)
 
+    def _socket_ready(self) -> bool:
+        path = self.socket_path
+        try:
+            import stat
+            st = path.stat()
+            return stat.S_ISSOCK(st.st_mode)
+        except OSError:
+            return False
+
+    def wait_until_ready(self, timeout_s: float = 5.0) -> bool:
+        """Block until IPC socket accepts connections (or timeout)."""
+        deadline = time.monotonic() + timeout_s
+        while time.monotonic() < deadline:
+            if self.running and self._socket_ready():
+                os.environ["MPV_IPC_SOCKET"] = str(self.socket_path)
+                # Probe connect
+                try:
+                    import socket as _socket
+                    with _socket.socket(_socket.AF_UNIX, _socket.SOCK_STREAM) as s:
+                        s.settimeout(0.3)
+                        s.connect(str(self.socket_path))
+                    return True
+                except OSError:
+                    pass
+            time.sleep(0.05)
+        return False
+
     def start(self, *, load_file: str | None = None) -> None:
         """Spawn mpv if not already running."""
         with self._lock:
@@ -136,11 +163,10 @@ class MpvManager:
             daemon=True,
         )
         self._watch_thread.start()
-        # Wait briefly for socket
-        deadline = time.monotonic() + 5.0
+        # Wait until the path is a live Unix socket (exists alone is not enough).
+        deadline = time.monotonic() + 8.0
         while time.monotonic() < deadline:
-            if self.socket_path.exists():
-                # Export for mpv_ipc discover / env
+            if self._socket_ready():
                 os.environ["MPV_IPC_SOCKET"] = str(self.socket_path)
                 logger.info(
                     "mpv ready pid=%s ipc=%s",
@@ -152,7 +178,7 @@ class MpvManager:
                 logger.error("mpv exited early code=%s", self._proc.returncode)
                 break
             time.sleep(0.05)
-        logger.warning("mpv IPC socket not ready within timeout")
+        logger.warning("mpv IPC socket not ready within timeout (%s)", self.socket_path)
 
     def _watch_loop(self) -> None:
         proc = self._proc

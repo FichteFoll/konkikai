@@ -129,18 +129,34 @@ def mpv_json_command(sock_path: str, command: list[Any], timeout: float = 1.5) -
     return json.loads(line.decode("utf-8"))
 
 
-def _command(command: list[Any]) -> dict[str, Any]:
-    path = discover_mpv_socket()
-    if not path:
-        raise FileNotFoundError("no mpv IPC socket")
-    try:
-        return mpv_json_command(path, command)
-    except OSError:
-        # Socket died — rediscover once
-        path = discover_mpv_socket(force=True)
+def _command(command: list[Any], *, retries: int = 5) -> dict[str, Any]:
+    last: Exception | None = None
+    for attempt in range(max(1, retries)):
+        path = discover_mpv_socket(force=(attempt > 0))
         if not path:
-            raise FileNotFoundError("no mpv IPC socket")
-        return mpv_json_command(path, command)
+            # Managed instance may still be binding the socket
+            try:
+                from playerctl_web.mpv_manager import get_mpv_manager
+                mgr = get_mpv_manager()
+                if not mgr.running:
+                    mgr.start()
+                if mgr.wait_until_ready(timeout_s=1.5):
+                    path = mgr.ipc_socket
+            except Exception as e:
+                last = e
+            if not path:
+                last = FileNotFoundError("no mpv IPC socket")
+                time.sleep(0.1 * (attempt + 1))
+                continue
+        try:
+            return mpv_json_command(path, command)
+        except OSError as e:
+            last = e
+            time.sleep(0.1 * (attempt + 1))
+            continue
+    if isinstance(last, Exception):
+        raise last
+    raise FileNotFoundError("no mpv IPC socket")
 
 
 def _normalize_track(raw: dict[str, Any]) -> dict[str, Any] | None:
