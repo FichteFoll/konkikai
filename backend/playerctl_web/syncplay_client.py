@@ -1059,12 +1059,10 @@ class SyncplayConnection:
 
     def _handle_ping_owned_player(self, playstate: dict) -> dict:
         """
-        Local mpv is authority. Room updates pass through LocalChangeGate:
+        Local mpv is authority. Room updates pass through LocalChangeGate.
 
-        - Local seek/pause opens a lease; passive room echoes are ignored.
-        - Forced remote updates (doSeek / server ignoringOnTheFly) apply and clear lease.
-        - ignoringOnTheFly handshake: we bump client counter on local state change;
-          while non-zero after send, we still report local truth.
+        Leases stay open until TTL or forced remote update — not until the next
+        local sample matches (that closed seeks in the same tick).
         """
         self._leases.expire()
 
@@ -1097,10 +1095,6 @@ class SyncplayConnection:
         )
         who = other_name or "room"
 
-        # ignoringOnTheFly from server
-        ignore = playstate.get("ignoringOnTheFly") if isinstance(playstate, dict) else None
-        # Note: ignoringOnTheFly lives on State, not playstate — handled in _handle_ping
-
         sampled = self._sample_mpv()
         if sampled is not None:
             pos, paused = sampled
@@ -1109,33 +1103,42 @@ class SyncplayConnection:
         else:
             pos, paused = 0.0, True
 
-        # Detect local intent vs last report → open leases
+        local_seek = False
+        local_pause = False
         if self._last_reported_paused is not None and paused != self._last_reported_paused:
             self._leases.open(PAUSE, paused, reason="local-pause")
+            local_pause = True
             self._pending_state_change = True
         if self._last_reported_pos is not None and abs(pos - self._last_reported_pos) > 1.25:
-            # Large position step while not following a room seek = local seek
             if not (other_name and do_seek):
-                self._leases.open(POSITION, pos, reason="local-seek")
+                self._leases.open(POSITION, pos, reason="local-seek", ttl_s=3.0)
+                local_seek = True
                 self._pending_state_change = True
 
-        # Join sync once
-        if not self._join_synced and aged is not None:
-            if not self._leases.is_open(POSITION) and not self._leases.is_open(PAUSE):
+        # Close position lease only when *room* has caught up (inbound), not local echo
+        if aged is not None and self._leases.is_open(POSITION):
+            self._leases.note_convergence(POSITION, aged, tol=1.5)
+        if aged is not None and self._leases.is_open(PAUSE):
+            # room pause state matching what we wanted
+            self._leases.note_convergence(PAUSE, srv_paused)
+
+        # Join: stay paused at room position; never advertise 0/playing into the room
+        if not self._join_synced:
+            if aged is not None:
                 if self._maybe_seek_to_room(reason="state"):
                     sampled = self._sample_mpv()
                     if sampled is not None:
                         pos, paused = sampled
                     self._last_reported_pos = pos
                     self._last_reported_paused = paused
-                    return self._owned_state_out(pos, paused)
-            elif aged is not None and aged > 1.0 and sampled is None:
-                return self._owned_state_out(aged, srv_paused)
+                    return self._owned_state_out(pos, paused, force_do_seek=False)
+                # Not loaded yet — echo room so we don't yank peers to 0
+                if aged > 0.5 or srv_paused:
+                    return self._owned_state_out(aged, srv_paused, force_do_seek=False)
+            # No room pos yet — report paused at 0 without unpausing anyone
+            return self._owned_state_out(pos if sampled else 0.0, True, force_do_seek=False)
 
         # Apply inbound room → mpv only through the gate
-        forced_pos = bool(do_seek and other_name) or bool(
-            getattr(self, "_iotf_forced", False)
-        )
         if (
             other_name
             and do_seek
@@ -1232,10 +1235,6 @@ class SyncplayConnection:
                 if abs(getattr(self, "_ps_rate", 1.0) - 1.0) > 0.001:
                     self._mpv_set_rate(1.0)
 
-        # Convergence closes leases
-        self._leases.note_convergence(POSITION, pos, tol=0.75)
-        self._leases.note_convergence(PAUSE, paused)
-
         if not paused and not getattr(self, "_allow_autoplay_ready", False):
             room_playing = self._room_pos is not None and not bool(self._room_paused)
             if not paused or room_playing:
@@ -1246,16 +1245,27 @@ class SyncplayConnection:
                 except Exception:
                     pass
 
-        return self._owned_state_out(pos, paused)
+        return self._owned_state_out(
+            pos,
+            paused,
+            force_do_seek=local_seek,
+        )
 
-    def _owned_state_out(self, pos: float, paused: bool) -> dict:
+    def _owned_state_out(
+        self,
+        pos: float,
+        paused: bool,
+        *,
+        force_do_seek: bool = False,
+    ) -> dict:
         self._ps_pos = pos
         self._ps_paused = paused
         self._ps_mono = time.monotonic()
         self._ps_initialized = True
-        do_seek = False
-        if self._pending_state_change:
-            do_seek = self._leases.is_open(POSITION)
+        do_seek = bool(force_do_seek)
+        if self._pending_state_change or do_seek:
+            if do_seek or self._leases.is_open(POSITION):
+                do_seek = True
             self.client_ignoring_on_the_fly += 1
             self._pending_state_change = False
             logger.debug(
@@ -1266,8 +1276,7 @@ class SyncplayConnection:
             )
         self._last_reported_pos = pos
         self._last_reported_paused = paused
-        out = {"position": pos, "paused": paused, "doSeek": do_seek}
-        return out
+        return {"position": pos, "paused": paused, "doSeek": do_seek}
 
     def _handle_ping(self, state_data):
         """
@@ -1471,6 +1480,8 @@ class SyncplayConnection:
             if not path and not st.get("duration"):
                 return False
             paused = bool(self._room_paused)
+            # Pause first so we never play from 0 before the seek lands
+            mpv_ipc.set_pause(True)
             mpv_ipc.seek_absolute(float(pos))
             mpv_ipc.set_pause(paused)
             self._join_synced = True
@@ -1516,10 +1527,15 @@ class SyncplayConnection:
             self._ps_size = None
             self._advertised_file = None
             self._ready_advertised = False
+            # Stay paused across load so we never play from 0 into the room.
+            try:
+                mpv_ipc.set_pause(True)
+            except Exception:
+                pass
             mpv_ipc.load_file(path, replace=True)
             logger.info("mpv loadfile %s", path)
             logger.debug("mpv loadfile issued path=%s item=%r", path, item)
-            # Join mid-playback: if we already know the room head, seek there now.
+            self._join_synced = False
             self._maybe_seek_to_room(reason="post-load")
         except Exception as e:
             logger.warning("mpv loadfile failed: %s", e)
