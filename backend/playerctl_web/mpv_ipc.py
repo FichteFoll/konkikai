@@ -554,10 +554,25 @@ def set_rate(rate: float) -> dict[str, Any]:
     return {"ok": True, "rate": r}
 
 
-def load_file(path: str, *, replace: bool = True) -> dict[str, Any]:
+def load_file(
+    path: str,
+    *,
+    replace: bool = True,
+    start: float | None = None,
+    pause: bool | None = None,
+) -> dict[str, Any]:
+    """Load a file. Optional start= seconds (mpv loadfile options) for join mid-playback."""
     mode = "replace" if replace else "append"
-    reply = _command(["loadfile", path, mode])
+    opts: list[str] = []
+    if start is not None and float(start) > 0.05:
+        opts.append(f"start={float(start)}")
+    if pause is not None:
+        opts.append(f"pause={'yes' if pause else 'no'}")
+    if opts:
+        reply = _command(["loadfile", path, mode, ",".join(opts)])
+    else:
+        reply = _command(["loadfile", path, mode])
     err = reply.get("error")
     if err not in (None, "success"):
         raise RuntimeError(err or "mpv error")
-    return {"ok": True, "path": path, "mode": mode}
+    return {"ok": True, "path": path, "mode": mode, "start": start, "pause": pause}

@@ -184,13 +184,10 @@ class SyncplayConnection:
                 logger.debug("eof advance suppressed (recent index change)")
                 return
             next_idx = from_idx + 1
-            while next_idx < len(files) and self._is_separator_line(files[next_idx]):
-                next_idx += 1
             if next_idx >= len(files):
                 logger.info("eof: end of playlist at index %s", from_idx)
                 self._log_line("End of playlist")
                 return
-            # Optional: only advance if next looks resolvable
             nxt = files[next_idx]
             self.playlist_index = next_idx
             self.current_item = nxt
@@ -198,13 +195,18 @@ class SyncplayConnection:
             self._mpv_aligned = False
             self._eof_handled = False
             self._last_local_playlist_index_change = time.monotonic()
-            self._pending_mpv_load = True
+            # Separators / unresolvable: still select the row, do not load as video
+            is_sep = self._is_separator_line(nxt)
+            self._pending_mpv_load = not is_sep
         logger.info("eof: advancing playlist %s → %s (%r)", from_idx, next_idx, nxt)
         self._log_line(f"Next after EOF → {self._syncplay_filename(nxt) or nxt}")
         try:
             self._send({"Set": {"playlistIndex": {"index": next_idx}}})
         except Exception as e:
             logger.warning("eof playlistIndex send failed: %s", e)
+        if is_sep:
+            logger.info("eof: next item is separator — not loading into mpv")
+            return
         try:
             self._mpv_load_current()
         except Exception as e:
@@ -588,8 +590,14 @@ class SyncplayConnection:
                 old_base or None,
             )
             self._log_line(f"playlist → {new_base}")
-            # Load into owned mpv outside the tight path is fine; call after lock release ideally.
-            self._pending_mpv_load = True
+            # Separators / non-files: select only — do not load into mpv
+            if self._is_separator_line(new_item):
+                self._pending_mpv_load = False
+            else:
+                self._pending_mpv_load = True
+            # Position from previous file must not apply to the new one
+            self._room_pos = None
+            self._room_state_seen = False
 
     def _basename(self, path_or_name: str) -> str:
         """Last path segment for comparisons (URLs, user:pass@host/…, local paths)."""
@@ -1636,7 +1644,7 @@ class SyncplayConnection:
             return True
 
     def _maybe_seek_to_room(self, *, reason: str = "", force: bool = False) -> bool:
-        """Seek managed mpv to last known room position (join / resync). Returns True if sought."""
+        """Seek managed mpv to last known room position. True only if mpv is near target."""
         if not getattr(self, "_owns_player", False):
             return False
         if self._join_synced and not force and reason != "realign":
@@ -1646,33 +1654,47 @@ class SyncplayConnection:
             return False
         try:
             from playerctl_web import mpv_ipc
-            # Only seek if file is actually loaded
             st = mpv_ipc.get_playback_state()
             if not st.get("available"):
                 return False
             path = st.get("path") or st.get("media_title")
             if not path and not st.get("duration"):
                 return False
+            target = float(pos)
             paused = bool(self._room_paused)
-            # Pause first so we never play from 0 before the seek lands
             mpv_ipc.set_pause(True)
-            mpv_ipc.seek_absolute(float(pos))
+            if target > 0.05:
+                mpv_ipc.seek_absolute(target)
             mpv_ipc.set_pause(paused)
-            self._join_synced = True
-            self._ps_pos = float(pos)
-            self._ps_paused = paused
-            self._ps_mono = time.monotonic()
-            self._ps_initialized = True
-            self._last_reported_pos = float(pos)
-            self._last_reported_paused = paused
-            msg = (
-                f"Seeking to room position {pos:.1f}s "
-                f"({'paused' if paused else 'playing'})"
-                + (f" [{reason}]" if reason else "")
+            # Verify — cold HD seeks can take a long time; do not claim success early
+            st2 = mpv_ipc.get_playback_state()
+            cur = float(st2.get("position") or 0.0)
+            ok = target <= 0.5 or abs(cur - target) <= 3.0
+            if ok:
+                self._join_synced = True
+                if abs(cur - target) <= 2.0:
+                    self._mpv_aligned = True
+                self._ps_pos = cur if ok else target
+                self._ps_paused = bool(st2.get("paused", paused))
+                self._ps_mono = time.monotonic()
+                self._ps_initialized = True
+                self._last_reported_pos = target
+                self._last_reported_paused = paused
+                msg = (
+                    f"Seeking to room position {target:.1f}s "
+                    f"(mpv={cur:.1f}s {'paused' if paused else 'playing'})"
+                    + (f" [{reason}]" if reason else "")
+                )
+                logger.info("%s", msg)
+                self._log_line(msg)
+                return True
+            logger.info(
+                "seek-to-room pending target=%.1f mpv=%.1f [%s]",
+                target,
+                cur,
+                reason or "-",
             )
-            logger.info("%s", msg)
-            self._log_line(msg)
-            return True
+            return False
         except Exception as e:
             logger.debug("seek-to-room failed: %s", e)
             return False
@@ -1689,6 +1711,9 @@ class SyncplayConnection:
         item = self.current_item
         if not item:
             return
+        if self._is_separator_line(item):
+            logger.info("mpv load skipped — separator item")
+            return
         path = self._resolve_media_path(item)
         if not path:
             logger.warning("mpv load: could not resolve path for %r", item)
@@ -1703,16 +1728,36 @@ class SyncplayConnection:
             self._ps_size = None
             self._advertised_file = None
             self._ready_advertised = False
-            # Stay paused across load so we never play from 0 into the room.
+            start = float(self._room_pos) if self._room_pos is not None else None
+            want_paused = bool(self._room_paused) if self._room_pos is not None else True
+            self._join_synced = False
+            self._mpv_aligned = False
+            # loadfile with start= so demuxer opens at room head (not 0 then seek)
+            mpv_ipc.load_file(
+                path,
+                replace=True,
+                start=start if start and start > 0.05 else None,
+                pause=True,
+            )
+            logger.info(
+                "mpv loadfile %s start=%s pause=True",
+                path,
+                f"{start:.1f}" if start is not None else "-",
+            )
+            logger.debug("mpv loadfile issued path=%s item=%r", path, item)
             try:
                 mpv_ipc.set_pause(True)
             except Exception:
                 pass
-            mpv_ipc.load_file(path, replace=True)
-            logger.info("mpv loadfile %s", path)
-            logger.debug("mpv loadfile issued path=%s item=%r", path, item)
-            self._join_synced = False
-            self._maybe_seek_to_room(reason="post-load")
+            # Confirm seek landed before we allow local doSeek
+            if not self._maybe_seek_to_room(reason="post-load", force=True):
+                # Still opening — keep echoing room until aligned
+                pass
+            if not want_paused and self._join_synced:
+                try:
+                    mpv_ipc.set_pause(False)
+                except Exception:
+                    pass
         except Exception as e:
             logger.warning("mpv loadfile failed: %s", e)
             return
