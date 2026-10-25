@@ -269,6 +269,31 @@ export const playerctlApi = {
       enabled,
     }),
 
+  mediaDirectories: () =>
+    getJson<{ ok: boolean; directories: string[]; path?: string }>("/api/media_directories"),
+
+  setMediaDirectories: (directories: string[]) =>
+    postJson<{ ok: boolean; directories?: string[]; error?: string }>("/api/media_directories", {
+      directories,
+    }),
+
+  room: (logLimit = 100) =>
+    getJson<{
+      ok: boolean;
+      room?: string;
+      self_name?: string;
+      users: Array<{
+        name: string;
+        file?: string | null;
+        position?: number | null;
+        paused?: boolean | null;
+        ready?: boolean | null;
+        is_self?: boolean;
+      }>;
+      log: string[];
+      connected?: boolean;
+    }>(`/api/room?log_limit=${logLimit}`),
+
   players: () => getJson<string[]>("/api/players"),
 
   status: (player: string) =>

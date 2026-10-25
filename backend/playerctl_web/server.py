@@ -310,6 +310,60 @@ def mpv_status():
     return jsonify({"ok": True, "manager": snap, "playback": play})
 
 
+
+
+@app.route("/api/media_directories", methods=["GET"])
+def get_media_directories():
+    from playerctl_web import syncplay_ini
+    dirs = syncplay_ini.read_media_directories()
+    return jsonify({"ok": True, "directories": dirs, "path": str(syncplay_ini.config_path())})
+
+
+@app.route("/api/media_directories", methods=["POST"])
+def set_media_directories():
+    """
+    Replace mediaSearchDirectories in syncplay.ini (surgical write).
+
+    Body: { "directories": ["/path/a", "/path/b"] }
+    """
+    from playerctl_web import syncplay_ini
+    data = request.json if request.is_json else None
+    if not isinstance(data, dict) or "directories" not in data:
+        return jsonify({"ok": False, "error": "directories array required"}), 400
+    raw = data.get("directories")
+    if not isinstance(raw, list):
+        return jsonify({"ok": False, "error": "directories must be a list of strings"}), 400
+    paths = [str(x).strip() for x in raw if str(x).strip()]
+    try:
+        result = syncplay_ini.write_media_directories(paths)
+    except OSError as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+    return jsonify(result)
+
+
+@app.route("/api/room", methods=["GET"])
+def room_status():
+    """Users in the Syncplay room and recent log (for local UI panels)."""
+    if not syncplay_connection:
+        return jsonify({"ok": False, "error": "syncplay_not_connected", "users": [], "log": []}), 503
+    limit = 100
+    try:
+        limit = int(request.args.get("log_limit") or 100)
+    except (TypeError, ValueError):
+        limit = 100
+    return jsonify(
+        {
+            "ok": True,
+            "room": getattr(syncplay_connection, "room", None),
+            "self_name": getattr(syncplay_connection, "name", None),
+            "users": syncplay_connection.get_room_users(),
+            "log": syncplay_connection.get_log(limit),
+            "connected": bool(getattr(syncplay_connection, "connected", lambda: False)()
+                              if callable(getattr(syncplay_connection, "connected", None))
+                              else getattr(syncplay_connection, "_connected", False)),
+        }
+    )
+
 @app.route('/api/players')
 def get_players():
     players = run_playerctl_cached('--list-all')

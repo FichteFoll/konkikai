@@ -1,0 +1,170 @@
+"""
+Read/write ~/.config/syncplay.ini with maximal preservation of comments,
+ordering, and unknown keys.
+
+configparser drops comments and reorders sections — we only rewrite the
+mediaSearchDirectories assignment line (or insert it) and leave everything
+else byte-identical where possible.
+"""
+
+from __future__ import annotations
+
+import ast
+import os
+import re
+import tempfile
+from pathlib import Path
+from typing import Any
+
+DEFAULT_SYNCPLAY_INI = Path("~/.config/syncplay.ini").expanduser()
+
+_MEDIA_KEY_RE = re.compile(
+    r"^(\s*)mediaSearchDirectories(\s*)=(\s*)(.*)$",
+    re.IGNORECASE,
+)
+
+
+def config_path() -> Path:
+    env = (os.environ.get("SYNCPLAY_CONFIG_PATH") or "").strip()
+    if env:
+        return Path(env).expanduser()
+    return DEFAULT_SYNCPLAY_INI
+
+
+def parse_media_search_directories(raw: str) -> list[str]:
+    """Accept list-literal, semicolon/comma lists, or newline-separated paths."""
+    raw = (raw or "").strip()
+    if not raw:
+        return []
+    if raw.startswith("["):
+        try:
+            value = ast.literal_eval(raw)
+            if isinstance(value, (list, tuple)):
+                return [str(p).strip() for p in value if str(p).strip()]
+        except (SyntaxError, ValueError):
+            pass
+    if (raw.startswith('"') and raw.endswith('"')) or (
+        raw.startswith("'") and raw.endswith("'")
+    ):
+        raw = raw[1:-1].strip()
+        if raw:
+            return [raw]
+    parts: list[str] = []
+    for line in re.split(r"[\n;]", raw):
+        line = line.strip().strip(",").strip()
+        if not line:
+            continue
+        if "," in line and not line.startswith("/"):
+            for bit in line.split(","):
+                bit = bit.strip().strip("'\"")
+                if bit:
+                    parts.append(bit)
+        else:
+            parts.append(line.strip("'\""))
+    return parts
+
+
+def format_media_search_directories(paths: list[str]) -> str:
+    """Official Syncplay style: Python list literal of absolute-ish strings."""
+    cleaned = [str(p).strip() for p in paths if str(p).strip()]
+    return "[" + ", ".join(repr(p) for p in cleaned) + "]"
+
+
+def read_media_directories(path: Path | None = None) -> list[str]:
+    path = path or config_path()
+    if not path.is_file():
+        return []
+    text = path.read_text(encoding="utf-8", errors="replace")
+    for line in text.splitlines():
+        m = _MEDIA_KEY_RE.match(line)
+        if m:
+            return parse_media_search_directories(m.group(4))
+    return []
+
+
+def write_media_directories(paths: list[str], path: Path | None = None) -> dict[str, Any]:
+    """
+    Surgical write of mediaSearchDirectories only.
+
+    Preserves all other lines (comments, ordering, unknown keys).
+    Returns {ok, path, directories}.
+    """
+    path = path or config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    new_value = format_media_search_directories(paths)
+
+    if path.is_file():
+        original = path.read_text(encoding="utf-8", errors="replace")
+        lines = original.splitlines(keepends=True)
+    else:
+        original = ""
+        lines = []
+
+    found = False
+    out: list[str] = []
+    for line in lines:
+        # strip keepends for match
+        bare = line.rstrip("\r\n")
+        ending = line[len(bare) :]
+        m = _MEDIA_KEY_RE.match(bare)
+        if m:
+            indent, _, sp_eq, _ = m.group(1), m.group(2), m.group(3), m.group(4)
+            # keep original spacing style around =
+            out.append(f"{indent}mediaSearchDirectories{m.group(2)}={sp_eq}{new_value}{ending}")
+            found = True
+        else:
+            out.append(line)
+
+    if not found:
+        # Insert under [client_settings] if present, else append a section.
+        inserted = False
+        result: list[str] = []
+        i = 0
+        while i < len(out):
+            result.append(out[i])
+            if re.match(r"^\s*\[client_settings\]\s*$", out[i].rstrip("\r\n"), re.I):
+                # insert after section header
+                result.append(f"mediaSearchDirectories = {new_value}\n")
+                inserted = True
+            i += 1
+        if not inserted:
+            if result and not result[-1].endswith("\n"):
+                result[-1] = result[-1] + "\n"
+            result.append("\n[client_settings]\n")
+            result.append(f"mediaSearchDirectories = {new_value}\n")
+        out = result
+
+    new_text = "".join(out)
+    # Atomic replace
+    fd, tmp = tempfile.mkstemp(
+        dir=str(path.parent),
+        prefix=".syncplay.ini.",
+        suffix=".tmp",
+    )
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(new_text)
+        os.replace(tmp, path)
+    except Exception:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+    return {
+        "ok": True,
+        "path": str(path),
+        "directories": read_media_directories(path),
+    }
+
+
+def round_trip_unchanged(path: Path, paths: list[str] | None = None) -> bool:
+    """Test helper: writing the same dirs we read must not alter other content."""
+    if not path.is_file():
+        return True
+    before = path.read_text(encoding="utf-8", errors="replace")
+    current = read_media_directories(path)
+    write_media_directories(paths if paths is not None else current, path)
+    after = path.read_text(encoding="utf-8", errors="replace")
+    return before == after

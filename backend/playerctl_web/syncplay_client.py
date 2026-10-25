@@ -57,6 +57,11 @@ class SyncplayConnection:
         self.current_item = None
         self.playlist_index = None
         self.ready_states = {}
+        # Last List/Set snapshot of room members: name -> {file, position, paused, ready, ...}
+        self.room_users: dict[str, dict] = {}
+        # Ring buffer of human-readable log lines for the local UI
+        self._log_lines: list[str] = []
+        self._log_max = 200
         self.last_update = 0
         self.message_queue = queue.Queue()
         self.running = False
@@ -178,7 +183,7 @@ class SyncplayConnection:
         self._fwd_delay = 0.05
         self._cancel_ready_hold_timer()
         self._ready_hold_until = 0.0
-        logger.info("Syncplay connected to %s (room=%s as %s)", self.server, self.room, self.name)
+        self._log_line(f"Connected to {self.server} room={self.room} as {self.name}")
         if self.pretend_playing:
             # Re-advertise after reconnect once we know the current item
             with self.lock:
@@ -262,12 +267,21 @@ class SyncplayConnection:
                     # autoplay episode transitions peers lag and that caused us to
                     # flip-flop advertised files (old↔new) and thrash the room.
                     users = set_data["user"]
-                    if self.pretend_playing and isinstance(users, dict):
-                        self._ingest_peer_durations(users)
+                    if isinstance(users, dict):
+                        for uname, entry in users.items():
+                            if isinstance(entry, dict):
+                                prev = self.room_users.get(uname) or {}
+                                merged = dict(prev)
+                                merged.update(entry)
+                                self.room_users[uname] = merged
+                        if self.pretend_playing:
+                            self._ingest_peer_durations(users)
             elif "List" in msg:
                 room_users = (msg.get("List") or {}).get(self.room) or {}
-                if self.pretend_playing and isinstance(room_users, dict):
-                    self._ingest_peer_durations(room_users)
+                if isinstance(room_users, dict):
+                    self.room_users = dict(room_users)
+                    if self.pretend_playing:
+                        self._ingest_peer_durations(room_users)
             elif "State" in msg:
                 state_data = msg["State"]
                 if "ping" in state_data:
@@ -936,6 +950,50 @@ class SyncplayConnection:
             logger.warning("Failed to send State reply: %s", e)
             self._teardown_connection()
 
+
+
+    def _log_line(self, msg: str) -> None:
+        import time as _time
+        ts = _time.strftime("%H:%M:%S")
+        line = f"[{ts}] {msg}"
+        with self.lock:
+            self._log_lines.append(line)
+            if len(self._log_lines) > self._log_max:
+                self._log_lines = self._log_lines[-self._log_max :]
+        logger.info("%s", msg)
+
+    def get_log(self, limit: int = 100) -> list[str]:
+        with self.lock:
+            n = max(1, min(int(limit), self._log_max))
+            return list(self._log_lines[-n:])
+
+    def get_room_users(self) -> list[dict]:
+        """Snapshot of users in the room for the local UI."""
+        with self.lock:
+            users = dict(self.room_users)
+            ready = dict(self.ready_states) if isinstance(self.ready_states, dict) else {}
+        out = []
+        for name, entry in users.items():
+            if not isinstance(entry, dict):
+                entry = {}
+            file_ = entry.get("file") if isinstance(entry.get("file"), dict) else {}
+            pos = entry.get("position")
+            try:
+                pos_f = float(pos) if pos is not None else None
+            except (TypeError, ValueError):
+                pos_f = None
+            out.append(
+                {
+                    "name": name,
+                    "file": (file_ or {}).get("name") or entry.get("file"),
+                    "position": pos_f,
+                    "paused": entry.get("paused"),
+                    "ready": ready.get(name, entry.get("isReady")),
+                    "is_self": name == self.name,
+                }
+            )
+        out.sort(key=lambda u: (not u.get("is_self"), (u.get("name") or "").lower()))
+        return out
 
     @staticmethod
     def _detect_owns_player() -> bool:

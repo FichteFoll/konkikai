@@ -55,9 +55,26 @@ export function SettingsSheet({
   onAnilistAuthChange?: (state: { loggedIn: boolean; username?: string }) => void;
 }) {
   const wakeOk = isWakeLockSupported();
+
+  useEffect(() => {
+    if (!open) return;
+    void playerctlApi.mediaDirectories().then(
+      (r) => {
+        if (r?.ok && Array.isArray(r.directories)) {
+          setMediaDirs(r.directories);
+          setMediaDirsDraft(r.directories.join("\n"));
+        }
+      },
+      () => {},
+    );
+  }, [open]);
+
   const [anilistBusy, setAnilistBusy] = useState(false);
   const [anilistPinMode, setAnilistPinMode] = useState(false);
   const [anilistTokenPaste, setAnilistTokenPaste] = useState("");
+  const [mediaDirs, setMediaDirs] = useState<string[]>([]);
+  const [mediaDirsDraft, setMediaDirsDraft] = useState("");
+  const [mediaDirsBusy, setMediaDirsBusy] = useState(false);
   /**
    * Same public OAuth client Trackma uses. response_type=token → AniList pin page
    * with #access_token=… in the URL (no client secret, no per-user config).
@@ -259,6 +276,50 @@ export function SettingsSheet({
               onChange={(e) => onAutoplay(e.target.checked)}
             />
           </label>
+
+          <div className="space-y-2 rounded-xl bg-secondary/60 px-3 py-3">
+            <span className="block text-sm font-medium">Media directories</span>
+            <span className="block text-xs text-muted-foreground">
+              Paths written to syncplay.ini mediaSearchDirectories (one per line). File
+              discovery uses basenames only.
+            </span>
+            <textarea
+              className="mt-1 min-h-[5.5rem] w-full resize-y rounded-lg border border-border bg-background px-2.5 py-2 font-mono text-xs"
+              value={mediaDirsDraft}
+              onChange={(e) => setMediaDirsDraft(e.target.value)}
+              spellCheck={false}
+              placeholder="/path/to/videos"
+            />
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              disabled={mediaDirsBusy}
+              onClick={() => {
+                const dirs = mediaDirsDraft
+                  .split("\n")
+                  .map((s) => s.trim())
+                  .filter(Boolean);
+                setMediaDirsBusy(true);
+                void playerctlApi
+                  .setMediaDirectories(dirs)
+                  .then((r) => {
+                    if (r?.ok && Array.isArray(r.directories)) {
+                      setMediaDirs(r.directories);
+                      setMediaDirsDraft(r.directories.join("\n"));
+                      toast.success("Media directories saved");
+                    } else {
+                      toast.error(r?.error || "Failed to save");
+                    }
+                  })
+                  .catch(() => toast.error("Failed to save"))
+                  .finally(() => setMediaDirsBusy(false));
+              }}
+            >
+              Save directories
+            </Button>
+          </div>
+
         </section>
 
         <section className="mt-6 space-y-3">

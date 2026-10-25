@@ -29,6 +29,19 @@ import { playerctlApi } from "@/lib/player/api";
 export function AppShell() {
   const [mounted, setMounted] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
+  const [roomUsers, setRoomUsers] = useState<
+    Array<{
+      name: string;
+      file?: string | null;
+      position?: number | null;
+      paused?: boolean | null;
+      ready?: boolean | null;
+      is_self?: boolean;
+    }>
+  >([]);
+  const [roomLog, setRoomLog] = useState<string[]>([]);
+  const [roomName, setRoomName] = useState<string>("");
+
   const ANILIST_USER_KEY = "pctl-anilist-username";
   const [anilistUsername, setAnilistUsername] = useState(() => {
     try {
@@ -212,6 +225,30 @@ export function AppShell() {
 
   const currentId = playlist[currentIndex]?.id ?? null;
 
+  // Local UI: poll room users + log
+  useEffect(() => {
+    if (!isLocal) return;
+    let cancelled = false;
+    const tick = () => {
+      void playerctlApi.room(80).then(
+        (r) => {
+          if (cancelled || !r?.ok) return;
+          setRoomUsers(Array.isArray(r.users) ? r.users : []);
+          setRoomLog(Array.isArray(r.log) ? r.log : []);
+          if (r.room) setRoomName(r.room);
+        },
+        () => {},
+      );
+    };
+    tick();
+    const id = window.setInterval(tick, 3000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(id);
+    };
+  }, [isLocal]);
+
+
   return (
     <div className="mx-auto grid min-h-dvh w-full min-w-0 max-w-6xl grid-cols-1 pb-[5.75rem] md:h-dvh md:max-h-dvh md:grid-cols-12 md:overflow-hidden md:pb-0">
       <audio ref={audioRef} className="hidden" playsInline loop preload="auto" />
@@ -253,19 +290,65 @@ export function AppShell() {
         {isLocal ? (
           <div className="flex flex-col gap-4">
             <p className="text-xs text-muted-foreground">
-              Local mode — control playback in mpv. This panel shows the room and log.
+              Local mode — control playback in mpv
+              {roomName ? (
+                <>
+                  {" "}
+                  · room <span className="font-mono text-foreground">{roomName}</span>
+                </>
+              ) : null}
             </p>
             <div className="rounded-xl border border-border bg-secondary/40 p-4">
-              <h3 className="mb-2 text-sm font-medium">Users in room</h3>
-              <p className="text-xs text-muted-foreground">
-                Room peer list will appear here (wired to Syncplay state in a follow-up).
-              </p>
+              <h3 className="mb-2 text-sm font-medium">
+                Users in room
+                <span className="ml-2 font-mono text-xs font-normal opacity-70">
+                  {roomUsers.length}
+                </span>
+              </h3>
+              {roomUsers.length === 0 ? (
+                <p className="text-xs text-muted-foreground">No peers yet (or still connecting).</p>
+              ) : (
+                <ul className="space-y-2">
+                  {roomUsers.map((u) => (
+                    <li
+                      key={u.name}
+                      className="flex flex-col gap-0.5 rounded-lg bg-background/60 px-2.5 py-1.5 text-sm"
+                    >
+                      <div className="flex items-center gap-2">
+                        <span className="font-medium">
+                          {u.name}
+                          {u.is_self ? (
+                            <span className="ml-1 text-xs font-normal text-muted-foreground">
+                              (you)
+                            </span>
+                          ) : null}
+                        </span>
+                        {u.ready != null ? (
+                          <span className="text-[10px] uppercase tracking-wide text-muted-foreground">
+                            {u.ready ? "ready" : "not ready"}
+                          </span>
+                        ) : null}
+                      </div>
+                      <span className="truncate font-mono text-xs text-muted-foreground">
+                        {u.file
+                          ? String(u.file).split(/[/\\]/).pop()
+                          : "—"}
+                        {u.paused === true
+                          ? " · paused"
+                          : u.paused === false
+                            ? " · playing"
+                            : ""}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
             <div className="rounded-xl border border-border bg-secondary/40 p-4">
               <h3 className="mb-2 text-sm font-medium">Log</h3>
-              <p className="text-xs text-muted-foreground">
-                Syncplay / mpv log stream placeholder.
-              </p>
+              <pre className="max-h-48 overflow-y-auto whitespace-pre-wrap font-mono text-[11px] leading-relaxed text-muted-foreground">
+                {roomLog.length ? roomLog.join("\n") : "—"}
+              </pre>
             </div>
           </div>
         ) : (

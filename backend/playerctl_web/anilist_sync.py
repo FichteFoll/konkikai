@@ -123,6 +123,14 @@ def _touch_session(client_key: str | None = None) -> None:
 
 
 def _set_session(client_key: str, sess: dict[str, Any]) -> None:
+    # Tag loopback logins so idle timeout never discards the desktop token.
+    try:
+        from playerctl_web.dual_server import is_local_request
+        if is_local_request():
+            sess = dict(sess)
+            sess["local"] = True
+    except Exception:
+        pass
     with _auth_lock:
         clients = _load_sessions()
         clients[client_key] = sess
@@ -1009,7 +1017,11 @@ def _playback_snapshot() -> tuple[str | None, bool, float]:
 
 
 def _all_session_keys(*, for_background: bool = False) -> list[str]:
-    """Session keys with tokens. Background updates skip clients idle >12h (token kept)."""
+    """Session keys with tokens. Background updates skip clients idle >12h (token kept).
+
+    Local (loopback) sessions are never treated as idle — token is permanent for the
+    desktop user. Networked clients still age out of background updates after 12h.
+    """
     with _auth_lock:
         clients = _load_sessions()
         if not for_background:
@@ -1019,6 +1031,10 @@ def _all_session_keys(*, for_background: bool = False) -> list[str]:
         out: list[str] = []
         for k, s in clients.items():
             if not isinstance(s, dict) or not s.get("access_token"):
+                continue
+            # Desktop / loopback login — never idle-timeout
+            if s.get("local"):
+                out.append(k)
                 continue
             last = s.get("last_seen") or s.get("saved_at") or 0
             try:

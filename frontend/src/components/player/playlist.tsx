@@ -15,7 +15,7 @@ import {
 import { toast } from "sonner";
 import { MediaLinksMenu } from "@/components/player/media-links-menu";
 import { cn } from "@/lib/utils";
-import { formatTime } from "@/lib/player/format";
+import { formatTime, isNetworkMediaPath, isResolvableVideoUrl } from "@/lib/player/format";
 import type { MediaItem } from "@/lib/player/types";
 import { playerctlApi } from "@/lib/player/api";
 import { seriesTitleForAnilist } from "@/lib/player/use-anilist-sync";
@@ -610,6 +610,10 @@ const PlaylistRow = memo(function PlaylistRow({
               <span
                 className={cn(
                   "min-w-0 truncate text-sm font-medium",
+                  // Syncplay-style: non-allowlisted network hosts in purple
+                  isNetworkMediaPath(item.source) &&
+                    !isResolvableVideoUrl(item.source) &&
+                    "text-purple-400",
                   anilistTitleToneClass
                     ? ANILIST_TONE_CLASS[anilistTitleToneClass]
                     : active
