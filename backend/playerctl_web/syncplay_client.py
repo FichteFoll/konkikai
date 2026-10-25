@@ -75,7 +75,7 @@ class SyncplayConnection:
         self.message_queue = queue.Queue()
         self.running = False
         self._connected = False
-        self.lock = threading.Lock()
+        self.lock = threading.RLock()
         self._conn_lock = threading.Lock()  # protects self.connection swap
         self._recv_thread = None
         self._proc_thread = None
@@ -283,6 +283,23 @@ class SyncplayConnection:
                 if msg is None:
                     # Timeout with no full line — normal; keep looping so sends stay free.
                     continue
+                # Vanilla Syncplay answers State/ping on the protocol thread immediately.
+                # Never defer ping replies behind playlist/mpv work on the process queue.
+                if isinstance(msg, dict) and "State" in msg:
+                    try:
+                        state_data = msg["State"]
+                        if "ping" in state_data:
+                            ps = state_data.get("playstate") or {}
+                            logger.debug(
+                                "State/ping in pos=%s paused=%s doSeek=%s setBy=%r",
+                                ps.get("position"),
+                                ps.get("paused"),
+                                ps.get("doSeek"),
+                                ps.get("setBy"),
+                            )
+                            self._handle_ping(state_data)
+                    except Exception:
+                        logger.exception("State/ping reply failed")
                 self.message_queue.put(msg)
             except (
                 ConnectionResetError,
@@ -326,15 +343,32 @@ class SyncplayConnection:
                 logger.exception("Failed to process Syncplay message: %s", e)
 
     def _process_message(self, msg):
-        if isinstance(msg, dict):
-            logger.debug("process_message keys=%s", list(msg.keys()))
-        with self.lock:
-            if "Hello" in msg:
-                # Server Hello confirms room join; nothing else required for our use case.
-                self.last_update = time.time()
-                return
-            if "Set" in msg:
-                set_data = msg["Set"]
+        """
+        Handle one server message. Matches vanilla JSONCommandProtocol.handleMessages:
+        every top-level key is handled independently (not elif).
+
+        State/ping is answered in the receive loop; here we only apply side effects.
+        """
+        if not isinstance(msg, dict):
+            return
+        logger.debug("process_message keys=%s", list(msg.keys()))
+
+        # --- Hello ---
+        if "Hello" in msg:
+            hello = msg.get("Hello") or {}
+            logger.info(
+                "Server Hello username=%r room=%r motd=%r",
+                hello.get("username"),
+                (hello.get("room") or {}).get("name") if isinstance(hello.get("room"), dict) else hello.get("room"),
+                (hello.get("motd") or "")[:80],
+            )
+            self._log_line("Successfully connected to server")
+
+        # --- Set ---
+        if "Set" in msg:
+            set_data = msg["Set"] or {}
+            logger.debug("Set keys=%s", list(set_data.keys()) if isinstance(set_data, dict) else set_data)
+            with self.lock:
                 if "playlistChange" in set_data:
                     files = list(set_data["playlistChange"].get("files") or [])
                     self.playlist = files
@@ -343,8 +377,6 @@ class SyncplayConnection:
                         self._log_line(f"{who} updated the playlist")
                     else:
                         self._log_line(f"playlist updated ({len(files)} items)")
-                    # Prefer identity of the playing path over a stale numeric index
-                    # (deleting an earlier row must not advance "current" to the next file).
                     self._rebind_playlist_index_locked()
                 if "playlistIndex" in set_data:
                     idx = set_data["playlistIndex"].get("index")
@@ -357,10 +389,6 @@ class SyncplayConnection:
                 if "ready" in set_data:
                     self.ready_states = set_data["ready"]
                 if "user" in set_data:
-                    # Peer file updates are for duration/size only.
-                    # NEVER overwrite current_item from a peer's loaded file — during
-                    # autoplay episode transitions peers lag and that caused us to
-                    # flip-flop advertised files (old↔new) and thrash the room.
                     users = set_data["user"]
                     if isinstance(users, dict):
                         for uname, entry in users.items():
@@ -371,9 +399,12 @@ class SyncplayConnection:
                                 self.room_users[uname] = merged
                         if self.pretend_playing or getattr(self, "_owns_player", False):
                             self._ingest_peer_durations(users)
-            elif "List" in msg:
-                room_users = (msg.get("List") or {}).get(self.room) or {}
-                if isinstance(room_users, dict):
+
+        # --- List ---
+        if "List" in msg:
+            room_users = (msg.get("List") or {}).get(self.room) or {}
+            if isinstance(room_users, dict):
+                with self.lock:
                     prev = set(self.room_users.keys()) if isinstance(self.room_users, dict) else set()
                     self.room_users = dict(room_users)
                     now = set(room_users.keys())
@@ -385,38 +416,54 @@ class SyncplayConnection:
                             self._log_line(f"{n} left")
                     if self.pretend_playing or getattr(self, "_owns_player", False):
                         self._ingest_peer_durations(room_users)
-            elif "Chat" in msg:
-                chat = msg.get("Chat") or {}
-                if isinstance(chat, dict):
-                    who = chat.get("username") or chat.get("user") or "?"
-                    body = chat.get("message") or chat.get("text") or str(chat)
-                    self._log_line(f"<{who}> {body}")
-                elif isinstance(chat, str):
-                    self._log_line(chat)
-            elif "State" in msg:
-                state_data = msg["State"]
-                if "ping" in state_data:
-                    ps = state_data.get("playstate") or {}
-                    logger.debug(
-                        "State/ping in pos=%s paused=%s doSeek=%s setBy=%r",
-                        ps.get("position"),
-                        ps.get("paused"),
-                        ps.get("doSeek"),
-                        ps.get("setBy"),
-                    )
-                    # Reply outside the state lock path as much as possible; send is thread-safe.
-                    self._handle_ping(state_data)
-            elif "Error" in msg:
-                logger.warning("Syncplay server error: %s", msg["Error"])
-                self._log_line(f"Server error: {msg['Error']}")
-            else:
-                logger.debug(
-                    "Syncplay message keys=%s",
-                    list(msg.keys()) if isinstance(msg, dict) else type(msg),
-                )
-            self.last_update = time.time()
+                logger.debug("List users=%s", list(room_users.keys()))
+                # If we still have no playlist item, adopt a peer's current file so mpv can load.
+                if getattr(self, "_owns_player", False) and not self.current_item:
+                    for uname, entry in room_users.items():
+                        if uname == self.name or not isinstance(entry, dict):
+                            continue
+                        f = entry.get("file")
+                        if isinstance(f, dict) and f.get("name"):
+                            name = f["name"]
+                            logger.info("List: adopting peer file from %s: %r", uname, name)
+                            self._log_line(f"Loading room file from {uname}")
+                            with self.lock:
+                                self.current_item = name
+                                if name not in self.playlist:
+                                    self.playlist = list(self.playlist) + [name]
+                                    self.playlist_index = len(self.playlist) - 1
+                            self._pending_mpv_load = True
+                            break
 
-        # After releasing the lock: claim the playlist file + ready (real or pretend).
+        # --- State: ping already answered in receive loop ---
+        if "State" in msg:
+            pass
+
+        # --- Chat ---
+        if "Chat" in msg:
+            chat = msg.get("Chat") or {}
+            if isinstance(chat, dict):
+                who = chat.get("username") or chat.get("user") or "?"
+                body = chat.get("message") or chat.get("text") or str(chat)
+                self._log_line(f"<{who}> {body}")
+            elif isinstance(chat, str):
+                self._log_line(chat)
+
+        # --- Error ---
+        if "Error" in msg:
+            logger.warning("Syncplay server error: %s", msg["Error"])
+            self._log_line(f"Server error: {msg['Error']}")
+
+        self.last_update = time.time()
+
+        # After handling: load mpv when playlist identity changed
+        if getattr(self, "_pending_mpv_load", False):
+            self._pending_mpv_load = False
+            try:
+                self._mpv_load_current()
+            except Exception as e:
+                logger.warning("pending mpv load failed: %s", e)
+
         if self.pretend_playing or getattr(self, "_owns_player", False):
             with self.lock:
                 item = self.current_item
@@ -425,20 +472,10 @@ class SyncplayConnection:
                     self._meta_dirty = False
                 adv = self._advertised_file
             if item:
-                # Compare by basename so path vs basename never oscillates.
-                same = self._basename(item) == self._basename(adv or "")
-                if not same or meta_dirty:
+                if meta_dirty or item != adv:
                     self._advertise_file_and_ready(item, force=True)
                 elif not self._ready_advertised:
                     self._advertise_ready(True)
-
-        # Owned mpv: load file when playlist identity changed.
-        if getattr(self, "_pending_mpv_load", False):
-            self._pending_mpv_load = False
-            try:
-                self._mpv_load_current()
-            except Exception as e:
-                logger.warning("pending mpv load failed: %s", e)
 
     def _set_current_from_playlist(self, idx: int) -> None:
         """Update current_item from playlist index; reset file meta on change."""
