@@ -615,16 +615,17 @@ const PlaylistRow = memo(function PlaylistRow({
               <span
                 className={cn(
                   "min-w-0 truncate text-sm font-medium",
-                  // Syncplay-style: non-allowlisted network hosts in purple
-                  isNetworkMediaPath(item.source) &&
-                    !isResolvableVideoUrl(item.source) &&
-                    "text-purple-400",
-                  missingLocal && "text-red-500",
-                  anilistTitleToneClass
-                    ? ANILIST_TONE_CLASS[anilistTitleToneClass]
-                    : active
-                      ? "text-foreground"
-                      : "text-foreground/90",
+                  // Priority: missing local (red) > network purple > anilist > default
+                  missingLocal
+                    ? "text-red-500 dark:text-red-400"
+                    : isNetworkMediaPath(item.source) &&
+                        !isResolvableVideoUrl(item.source)
+                      ? "text-purple-400"
+                      : anilistTitleToneClass
+                        ? ANILIST_TONE_CLASS[anilistTitleToneClass]
+                        : active
+                          ? "text-foreground"
+                          : "text-foreground/90",
                 )}
                 title={item.title}
               >
@@ -983,7 +984,11 @@ export const Playlist = memo(function Playlist({
         if (cancelled || !r?.available) return;
         const miss = new Set<string>();
         for (const [name, ok] of Object.entries(r.available)) {
-          if (!ok) miss.add(name);
+          if (!ok) {
+            miss.add(name);
+            const base = name.replace(/\\/g, "/").split("/").pop();
+            if (base) miss.add(base);
+          }
         }
         setMissingLocalSources(miss);
       },
@@ -1803,7 +1808,12 @@ export const Playlist = memo(function Playlist({
             anilistTitleToneClass={anilistLoggedIn ? titleTone : null}
             anilistEpisodeToneClass={anilistLoggedIn ? epTone : null}
             episodeOrderWarning={orderWarningIds.has(item.id)}
-            missingLocal={missingLocalSources.has(item.source)}
+            missingLocal={
+              missingLocalSources.has(item.source) ||
+              missingLocalSources.has(
+                item.source.replace(/\\/g, "/").split("/").pop() || "",
+              )
+            }
             onAddPath={onAddPath}
             onGripPointerDown={onGripPointerDown}
             onToggleSelect={toggleSelect}
