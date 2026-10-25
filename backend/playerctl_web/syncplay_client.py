@@ -56,6 +56,10 @@ class SyncplayConnection:
         self._pending_mpv_load = False
         self._owned_nudge_dir = 0  # -1 speedup, +1 slowdown, 0 none
         self._owned_nudge_hits = 0
+        # Last room playhead from server State (for join mid-playback).
+        self._room_pos: float | None = None
+        self._room_paused: bool = True
+        self._join_synced = False  # True after we've seeked mpv to room pos
         self.connection = None
         self.playlist = []
         self.current_item = None
@@ -226,16 +230,19 @@ class SyncplayConnection:
         self._cancel_ready_hold_timer()
         self._ready_hold_until = 0.0
         self._log_line(f"Connected to {self.server} room={self.room} as {self.name}")
+        self._join_synced = False
+        self._room_pos = None
         if self.pretend_playing or getattr(self, "_owns_player", False):
             with self.lock:
                 item = self.current_item
-            if item:
+            if item and getattr(self, "_owns_player", False):
+                # Load first (will seek to room pos once State arrives); advertise after meta.
+                try:
+                    self._mpv_load_current()
+                except Exception as e:
+                    logger.warning("mpv load after connect: %s", e)
+            elif item:
                 self._advertise_file_and_ready(item)
-                if getattr(self, "_owns_player", False):
-                    try:
-                        self._mpv_load_current()
-                    except Exception as e:
-                        logger.warning("mpv load after connect: %s", e)
 
     def _reconnect_delay(self, attempt):
         # Exponential backoff, capped.
@@ -306,7 +313,13 @@ class SyncplayConnection:
             if "Set" in msg:
                 set_data = msg["Set"]
                 if "playlistChange" in set_data:
-                    self.playlist = list(set_data["playlistChange"].get("files") or [])
+                    files = list(set_data["playlistChange"].get("files") or [])
+                    self.playlist = files
+                    who = set_data["playlistChange"].get("user")
+                    if who:
+                        self._log_line(f"{who} updated the playlist")
+                    else:
+                        self._log_line(f"playlist updated ({len(files)} items)")
                     # Prefer identity of the playing path over a stale numeric index
                     # (deleting an earlier row must not advance "current" to the next file).
                     self._rebind_playlist_index_locked()
@@ -314,6 +327,9 @@ class SyncplayConnection:
                     idx = set_data["playlistIndex"].get("index")
                     if isinstance(idx, int):
                         self.playlist_index = idx
+                        who = set_data["playlistIndex"].get("user")
+                        if who:
+                            self._log_line(f"{who} changed the playlist selection")
                         self._set_current_from_playlist(idx)
                 if "ready" in set_data:
                     self.ready_states = set_data["ready"]
@@ -330,14 +346,30 @@ class SyncplayConnection:
                                 merged = dict(prev)
                                 merged.update(entry)
                                 self.room_users[uname] = merged
-                        if self.pretend_playing:
+                        if self.pretend_playing or getattr(self, "_owns_player", False):
                             self._ingest_peer_durations(users)
             elif "List" in msg:
                 room_users = (msg.get("List") or {}).get(self.room) or {}
                 if isinstance(room_users, dict):
+                    prev = set(self.room_users.keys()) if isinstance(self.room_users, dict) else set()
                     self.room_users = dict(room_users)
-                    if self.pretend_playing:
+                    now = set(room_users.keys())
+                    for n in sorted(now - prev):
+                        if n != self.name:
+                            self._log_line(f"{n} is in the room")
+                    for n in sorted(prev - now):
+                        if n != self.name:
+                            self._log_line(f"{n} left")
+                    if self.pretend_playing or getattr(self, "_owns_player", False):
                         self._ingest_peer_durations(room_users)
+            elif "Chat" in msg:
+                chat = msg.get("Chat") or {}
+                if isinstance(chat, dict):
+                    who = chat.get("username") or chat.get("user") or "?"
+                    body = chat.get("message") or chat.get("text") or str(chat)
+                    self._log_line(f"<{who}> {body}")
+                elif isinstance(chat, str):
+                    self._log_line(chat)
             elif "State" in msg:
                 state_data = msg["State"]
                 if "ping" in state_data:
@@ -394,12 +426,14 @@ class SyncplayConnection:
             self._ps_size = None
             self._meta_dirty = True
             self._ps_initialized = False
+            self._join_synced = False
             logger.info(
                 "playlist index %s → %r (was %r)",
                 idx,
                 new_base,
                 old_base or None,
             )
+            self._log_line(f"playlist → {new_base}")
             # Load into owned mpv outside the tight path is fine; call after lock release ideally.
             self._pending_mpv_load = True
 
@@ -972,6 +1006,8 @@ class SyncplayConnection:
         if srv_pos is not None:
             aged = srv_pos + (0.0 if srv_paused else age)
             self._snap_global(aged, srv_paused)
+            self._room_pos = aged
+            self._room_paused = srv_paused
         else:
             aged = None
 
@@ -979,6 +1015,26 @@ class SyncplayConnection:
         set_by = playstate.get("setBy")
         other_name = set_by if isinstance(set_by, str) and set_by not in ("", self.name) else None
         who = other_name or "room"
+
+        # First State(s) after join/load: snap mpv to room so we don't yank everyone to 0.
+        if not self._join_synced and aged is not None:
+            if self._maybe_seek_to_room(reason="state"):
+                sampled = self._sample_mpv()
+                if sampled is not None:
+                    pos, paused = sampled
+                    self._ps_pos = pos
+                    self._ps_paused = paused
+                    self._ps_mono = time.monotonic()
+                    self._ps_initialized = True
+                    return {"position": pos, "paused": paused, "doSeek": False}
+            elif aged is not None and aged > 1.0:
+                # File not ready yet — echo room position so we don't advertise 0.
+                logger.debug(
+                    "join not synced yet; echoing room pos=%.3f paused=%s",
+                    aged,
+                    srv_paused,
+                )
+                return {"position": aged, "paused": srv_paused, "doSeek": False}
 
         sampled = self._sample_mpv()
         if sampled is not None:
@@ -1240,6 +1296,44 @@ class SyncplayConnection:
         except Exception:
             return True
 
+    def _maybe_seek_to_room(self, *, reason: str = "") -> bool:
+        """Seek managed mpv to last known room position (join / resync). Returns True if sought."""
+        if not getattr(self, "_owns_player", False):
+            return False
+        if self._join_synced:
+            return False
+        pos = self._room_pos
+        if pos is None:
+            return False
+        try:
+            from playerctl_web import mpv_ipc
+            # Only seek if file is actually loaded
+            st = mpv_ipc.get_playback_state()
+            if not st.get("available"):
+                return False
+            path = st.get("path") or st.get("media_title")
+            if not path and not st.get("duration"):
+                return False
+            paused = bool(self._room_paused)
+            mpv_ipc.seek_absolute(float(pos))
+            mpv_ipc.set_pause(paused)
+            self._join_synced = True
+            self._ps_pos = float(pos)
+            self._ps_paused = paused
+            self._ps_mono = time.monotonic()
+            self._ps_initialized = True
+            msg = (
+                f"Seeking to room position {pos:.1f}s "
+                f"({'paused' if paused else 'playing'})"
+                + (f" [{reason}]" if reason else "")
+            )
+            logger.info("%s", msg)
+            self._log_line(msg)
+            return True
+        except Exception as e:
+            logger.debug("seek-to-room failed: %s", e)
+            return False
+
     def _mpv_load_current(self) -> None:
         """Load current playlist item into mpv without blocking the Syncplay loops.
 
@@ -1269,6 +1363,8 @@ class SyncplayConnection:
             mpv_ipc.load_file(path, replace=True)
             logger.info("mpv loadfile %s", path)
             logger.debug("mpv loadfile issued path=%s item=%r", path, item)
+            # Join mid-playback: if we already know the room head, seek there now.
+            self._maybe_seek_to_room(reason="post-load")
         except Exception as e:
             logger.warning("mpv loadfile failed: %s", e)
             return
