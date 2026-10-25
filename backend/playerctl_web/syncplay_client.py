@@ -60,6 +60,7 @@ class SyncplayConnection:
         self._room_pos: float | None = None
         self._room_paused: bool = True
         self._join_synced = False  # True after we've seeked mpv to room pos
+        self._allow_autoplay_ready = False
         self.connection = None
         self.playlist = []
         self.current_item = None
@@ -210,8 +211,14 @@ class SyncplayConnection:
         with self._conn_lock:
             self.connection = conn
             self._connected = True
+        try:
+            conn.send({"List": None})
+            logger.debug("sent List request after Hello")
+        except OSError as e:
+            logger.warning("List request after Hello failed: %s", e)
         self._advertised_file = None
         self._ready_advertised = False
+        self._allow_autoplay_ready = False
         self._peer_names_by_base = {}
         self._ps_initialized = False
         self._ps_pos = 0.0
@@ -385,6 +392,12 @@ class SyncplayConnection:
                     self._handle_ping(state_data)
             elif "Error" in msg:
                 logger.warning("Syncplay server error: %s", msg["Error"])
+                self._log_line(f"Server error: {msg['Error']}")
+            else:
+                logger.debug(
+                    "Syncplay message keys=%s",
+                    list(msg.keys()) if isinstance(msg, dict) else type(msg),
+                )
             self.last_update = time.time()
 
         # After releasing the lock: claim the playlist file + ready (real or pretend).
@@ -784,6 +797,13 @@ class SyncplayConnection:
     def _advertise_ready(self, is_ready: bool = True) -> None:
         if not self.pretend_playing and not getattr(self, "_owns_player", False):
             return
+        if (
+            getattr(self, "_owns_player", False)
+            and is_ready
+            and not getattr(self, "_allow_autoplay_ready", False)
+        ):
+            logger.debug("suppressing ready=true until session has played")
+            is_ready = False
         # During a modeset hold, never claim ready — even if file re-advertise asks for it.
         if is_ready and self._ready_hold_active():
             logger.info(
@@ -1142,6 +1162,14 @@ class SyncplayConnection:
         self._ps_paused = paused
         self._ps_mono = time.monotonic()
         self._ps_initialized = True
+        if not paused and not getattr(self, "_allow_autoplay_ready", False):
+            self._allow_autoplay_ready = True
+            logger.info("session playback started — autoplay ready allowed for new files")
+            self._log_line("Playback started (autoplay armed for later files)")
+            try:
+                self._advertise_ready(True)
+            except Exception:
+                pass
         return {"position": pos, "paused": paused, "doSeek": False}
 
 

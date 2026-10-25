@@ -32,6 +32,44 @@ IGNORE_LIST = ["kdeconnect"]
 app = Flask(__name__)
 logutil.configure_logging()
 logger = logging.getLogger("playerctl_web.server")
+
+def _owns_mpv() -> bool:
+    v = (os.environ.get("SIMULPLAY_OWN_MPV") or "").strip().lower()
+    return v in ("1", "true", "yes", "on")
+
+
+def _mpv_snapshot() -> dict:
+    """Status payload for owned mpv (same shape as build_player_snapshot)."""
+    from playerctl_web import mpv_ipc
+    from playerctl_web.mpv_manager import get_mpv_manager, ensure_mpv_running
+    try:
+        ensure_mpv_running()
+    except Exception:
+        pass
+    st = mpv_ipc.get_playback_state()
+    if not st.get("available"):
+        raise ValueError("mpv unavailable")
+    paused = bool(st.get("paused", True))
+    status = "Paused" if paused else "Playing"
+    if st.get("eof"):
+        status = "Stopped"
+    title = st.get("media_title") or st.get("path") or "mpv"
+    if isinstance(title, str) and "/" in title:
+        title = title.rsplit("/", 1)[-1]
+    length = st.get("duration")
+    length_i = int(float(length)) if length is not None else 0
+    pos = float(st.get("position") or 0.0)
+    vol = st.get("volume")
+    return {
+        "result": status,
+        "title": title,
+        "artist": "",
+        "length": length_i,
+        "position": pos,
+        "volume": float(vol) if vol is not None else None,
+        "thumbnail": None,
+        "player": "mpv",
+    }
 cache = Cache(app, config={'CACHE_TYPE': 'SimpleCache'})
 
 # Optional static frontend (PKGBUILD installs dist/ here).
@@ -428,6 +466,12 @@ def room_status():
 
 @app.route('/api/players')
 def get_players():
+    if _owns_mpv():
+        from playerctl_web.mpv_manager import get_mpv_manager
+        mgr = get_mpv_manager()
+        if mgr.running:
+            return ["mpv"]
+        return []
     players = run_playerctl_cached('--list-all')
     return players.split('\n') if players else []
 
@@ -475,6 +519,8 @@ def get_status():
     """Playback status plus metadata and volume in one round-trip."""
     player = request.args.get('player')
     try:
+        if _owns_mpv() and (not player or player == "mpv" or str(player).startswith("mpv")):
+            return jsonify(_mpv_snapshot())
         return jsonify(build_player_snapshot(player))
     except (ValueError, TypeError, subprocess.CalledProcessError):
         # Preserve 400 so clients can treat unreachable/dormant players as dead
@@ -484,10 +530,24 @@ def get_status():
 def api(command):
     player = request.args.get('player')
     valid_commands = ['play', 'pause', 'play-pause', 'next', 'previous']
-    if command in valid_commands:
-        result = run_playerctl(command, player=player)
-        return jsonify({"result": result})
-    return jsonify({"error": "Invalid command"}), 400
+    if command not in valid_commands:
+        return jsonify({"error": "Invalid command"}), 400
+    if _owns_mpv():
+        from playerctl_web import mpv_ipc
+        if command == "play":
+            mpv_ipc.set_pause(False)
+            return jsonify({"result": "Playing"})
+        if command == "pause":
+            mpv_ipc.set_pause(True)
+            return jsonify({"result": "Paused"})
+        if command == "play-pause":
+            st = mpv_ipc.get_playback_state()
+            mpv_ipc.set_pause(not bool(st.get("paused", True)))
+            return jsonify({"result": "ok"})
+        # next/previous: no-op for single-file owned mpv (playlist is Syncplay)
+        return jsonify({"result": "ok"})
+    result = run_playerctl(command, player=player)
+    return jsonify({"result": result})
 
 @app.route('/api/volume/<float:level>')
 def set_volume(level):
@@ -523,6 +583,10 @@ def seek(seconds):
 @app.route('/api/seek_absolute/<int:position>')
 def seek_absolute(position):
     player = request.args.get('player')
+    if _owns_mpv():
+        from playerctl_web import mpv_ipc
+        mpv_ipc.seek_absolute(float(max(0, int(position))))
+        return jsonify({"result": "ok"})
     # playerctl position <N> returns no stdout on success; None means the command failed
     result = run_playerctl("position", [str(max(0, int(position)))], player=player)
     if result is None:
