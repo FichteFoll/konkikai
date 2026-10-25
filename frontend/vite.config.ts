@@ -188,6 +188,11 @@ function lanUrlPlugin(): Plugin {
 const https = loadHttps();
 
 export default defineConfig({
+  // Flask serves this directory as the SPA (Simulplay package → /usr/share/simulplay/www).
+  build: {
+    outDir: "dist",
+    emptyOutDir: true,
+  },
   resolve: {
     tsconfigPaths: true,
   },
@@ -211,7 +216,10 @@ export default defineConfig({
     flaskProxyPlugin(),
     lanUrlPlugin(),
     tailwindcss(),
-    tanstackStart(),
+    tanstackStart({
+      // Client-only SPA so Flask can serve .output/public without a Node SSR server.
+      spa: { enabled: true },
+    }),
     nitro(),
     viteReact(),
   ],
