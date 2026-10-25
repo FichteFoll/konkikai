@@ -61,6 +61,8 @@ class SyncplayConnection:
         self._room_pos: float | None = None
         self._room_paused: bool = True
         self._join_synced = False  # True after we've seeked mpv to room pos
+        self._room_state_seen = False  # True after first State/playstate
+        self._mpv_aligned = False  # True after mpv matches room head
         self._allow_autoplay_ready = False
         self._leases = LocalChangeGate()
         self.client_ignoring_on_the_fly = 0
@@ -281,6 +283,8 @@ class SyncplayConnection:
         self._ready_hold_until = 0.0
         self._log_line(f"Connected to {self.server} room={self.room} as {self.name}")
         self._join_synced = False
+        self._room_state_seen = False
+        self._mpv_aligned = False
         self._room_pos = None
         if self.pretend_playing or getattr(self, "_owns_player", False):
             with self.lock:
@@ -446,21 +450,26 @@ class SyncplayConnection:
                     if self.pretend_playing or getattr(self, "_owns_player", False):
                         self._ingest_peer_durations(room_users)
                 logger.debug("List users=%s", list(room_users.keys()))
-                # If we still have no playlist item, adopt a peer's current file so mpv can load.
-                if getattr(self, "_owns_player", False) and not self.current_item:
+                # Only adopt a peer file when we have no playlist at all. Prefer
+                # playlistChange + playlistIndex from the server (vanilla order).
+                if (
+                    getattr(self, "_owns_player", False)
+                    and not self.playlist
+                    and not self.current_item
+                ):
                     for uname, entry in room_users.items():
                         if uname == self.name or not isinstance(entry, dict):
                             continue
                         f = entry.get("file")
                         if isinstance(f, dict) and f.get("name"):
                             name = f["name"]
-                            logger.info("List: adopting peer file from %s: %r", uname, name)
+                            logger.info("List: empty playlist — adopting peer file from %s: %r", uname, name)
                             self._log_line(f"Loading room file from {uname}")
                             with self.lock:
+                                self.playlist = [name]
+                                self.playlist_index = 0
                                 self.current_item = name
-                                if name not in self.playlist:
-                                    self.playlist = list(self.playlist) + [name]
-                                    self.playlist_index = len(self.playlist) - 1
+                                self._join_synced = False
                             self._pending_mpv_load = True
                             break
 
@@ -519,6 +528,7 @@ class SyncplayConnection:
             self._meta_dirty = True
             self._ps_initialized = False
             self._join_synced = False
+            self._mpv_aligned = False
             logger.info(
                 "playlist index %s → %r (was %r)",
                 idx,
@@ -1078,6 +1088,34 @@ class SyncplayConnection:
         except Exception as e:
             logger.debug("mpv set rate failed: %s", e)
 
+    def _can_send_modifications(
+        self, pos: float | None, paused: bool
+    ) -> bool:
+        """True only after first room State and mpv has accepted the room head."""
+        if not self._room_state_seen:
+            return False
+        if not self._join_synced:
+            return False
+        if self._mpv_aligned:
+            return True
+        room = self._room_pos
+        if room is None:
+            # Empty/idle room — allow once joined
+            self._mpv_aligned = True
+            return True
+        if pos is None:
+            return False
+        # Cold-drive seek: wait until mpv is near room (or both paused near target)
+        if abs(float(pos) - float(room)) <= 2.0:
+            self._mpv_aligned = True
+            logger.info(
+                "mpv aligned with room head pos=%.2f room=%.2f — local edits enabled",
+                pos,
+                room,
+            )
+            return True
+        return False
+
     def _handle_ping_owned_player(self, playstate: dict) -> dict:
         """
         Local mpv is authority. Room updates pass through LocalChangeGate.
@@ -1107,6 +1145,9 @@ class SyncplayConnection:
         else:
             aged = None
 
+        if srv_pos is not None or playstate.get("paused") is not None:
+            self._room_state_seen = True
+
         do_seek = playstate.get("doSeek") is True
         set_by = playstate.get("setBy")
         other_name = (
@@ -1126,10 +1167,10 @@ class SyncplayConnection:
 
         local_seek = False
         local_pause = False
-        # Suppress local-intent detection until join has sought to the room head.
-        # Otherwise loadfile@0 vs last echoed room pos looks like a seek to 0 and
-        # we broadcast doSeek → wipe the room.
-        if self._join_synced:
+        # Suppress local-intent until room State seen, join seek applied, and
+        # mpv has accepted the room head (cold HD seek can take a long time).
+        can_send = self._can_send_modifications(pos if sampled is not None else None, paused)
+        if can_send:
             if self._last_reported_paused is not None and paused != self._last_reported_paused:
                 self._leases.open(PAUSE, paused, reason="local-pause")
                 local_pause = True
@@ -1169,6 +1210,26 @@ class SyncplayConnection:
                 )
             # No room pos yet — report paused at 0 without unpausing anyone
             return self._owned_state_out(0.0, True, force_do_seek=False)
+
+        # Still waiting for mpv to land on room head — keep echoing room, no local doSeek
+        if self._join_synced and not self._mpv_aligned and aged is not None:
+            sampled = self._sample_mpv()
+            if sampled is not None:
+                pos, paused = sampled
+                if abs(pos - float(aged)) <= 2.0:
+                    self._mpv_aligned = True
+                    logger.info("mpv aligned with room head pos=%.2f", pos)
+                else:
+                    # Re-assert seek occasionally while waiting
+                    if int(time.monotonic()) % 3 == 0:
+                        self._maybe_seek_to_room(reason="realign", force=True)
+                    return self._owned_state_out(
+                        float(aged), bool(srv_paused), force_do_seek=False
+                    )
+            else:
+                return self._owned_state_out(
+                    float(aged), bool(srv_paused), force_do_seek=False
+                )
 
         # Remote pause/unpause: peer setBy or server-forced IoTF.
         # After apply, resample and update last_reported so we don't echo as local.
@@ -1320,6 +1381,10 @@ class SyncplayConnection:
         self._ps_mono = time.monotonic()
         self._ps_initialized = True
         do_seek = bool(force_do_seek)
+        # Never publish seeks until mpv has accepted the room head
+        if not getattr(self, "_mpv_aligned", False):
+            do_seek = False
+            self._pending_state_change = False
         if self._pending_state_change or do_seek:
             if do_seek or self._leases.is_open(POSITION):
                 do_seek = True
@@ -1518,11 +1583,11 @@ class SyncplayConnection:
         except Exception:
             return True
 
-    def _maybe_seek_to_room(self, *, reason: str = "") -> bool:
+    def _maybe_seek_to_room(self, *, reason: str = "", force: bool = False) -> bool:
         """Seek managed mpv to last known room position (join / resync). Returns True if sought."""
         if not getattr(self, "_owns_player", False):
             return False
-        if self._join_synced:
+        if self._join_synced and not force and reason != "realign":
             return False
         pos = self._room_pos
         if pos is None:

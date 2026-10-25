@@ -185,7 +185,7 @@ _BASENAME_INDEX: set[str] | None = None
 _BASENAME_INDEX_AT: float = 0.0
 
 
-def _basename_index(max_age_s: float = 60.0) -> set[str]:
+def _basename_index(max_age_s: float = 600.0) -> set[str]:
     """Lowercased basenames of video files under media roots (cached)."""
     import time as _time
     global _BASENAME_INDEX, _BASENAME_INDEX_AT
@@ -372,6 +372,25 @@ def register_media_browser(app: Flask) -> None:
                 "scanned": scanned_videos,
             }
         )
+
+    @app.post("/api/media/rescan")
+    def media_rescan():
+        """Force rebuild of the basename index (local UI after adding a missing file)."""
+        global _BASENAME_INDEX, _BASENAME_INDEX_AT, _BASENAME_SCANNING
+        if _BASENAME_SCANNING:
+            return jsonify({"ok": True, "running": True})
+        import threading
+        def _run():
+            global _BASENAME_INDEX, _BASENAME_INDEX_AT, _BASENAME_SCANNING
+            _BASENAME_SCANNING = True
+            try:
+                _BASENAME_INDEX = None
+                _BASENAME_INDEX_AT = 0.0
+                _basename_index(max_age_s=0.0)
+            finally:
+                _BASENAME_SCANNING = False
+        threading.Thread(target=_run, name="media-rescan", daemon=True).start()
+        return jsonify({"ok": True, "started": True})
 
     @app.post("/api/media/available")
     def media_available():
