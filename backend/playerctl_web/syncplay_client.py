@@ -1126,61 +1126,69 @@ class SyncplayConnection:
 
         local_seek = False
         local_pause = False
-        if self._last_reported_paused is not None and paused != self._last_reported_paused:
-            self._leases.open(PAUSE, paused, reason="local-pause")
-            local_pause = True
-            self._pending_state_change = True
-        if self._last_reported_pos is not None:
-            # Expected advance since last report (~1Hz State). Flag seeks, not normal play.
-            rate = float(getattr(self, "_ps_rate", 1.0) or 1.0)
-            if self._last_reported_paused:
-                expected = self._last_reported_pos
-            else:
-                expected = self._last_reported_pos + max(0.0, rate) * 1.2
-            if abs(pos - expected) > 1.5 and not (other_name and do_seek):
-                self._leases.open(POSITION, pos, reason="local-seek", ttl_s=3.0)
-                local_seek = True
+        # Suppress local-intent detection until join has sought to the room head.
+        # Otherwise loadfile@0 vs last echoed room pos looks like a seek to 0 and
+        # we broadcast doSeek → wipe the room.
+        if self._join_synced:
+            if self._last_reported_paused is not None and paused != self._last_reported_paused:
+                self._leases.open(PAUSE, paused, reason="local-pause")
+                local_pause = True
                 self._pending_state_change = True
+            if self._last_reported_pos is not None:
+                rate = float(getattr(self, "_ps_rate", 1.0) or 1.0)
+                if self._last_reported_paused:
+                    expected = self._last_reported_pos
+                else:
+                    expected = self._last_reported_pos + max(0.0, rate) * 1.2
+                if abs(pos - expected) > 1.5 and not (other_name and do_seek):
+                    self._leases.open(POSITION, pos, reason="local-seek", ttl_s=3.0)
+                    local_seek = True
+                    self._pending_state_change = True
 
         # Close position lease only when *room* has caught up (inbound), not local echo
         if aged is not None and self._leases.is_open(POSITION):
             self._leases.note_convergence(POSITION, aged, tol=1.5)
         if aged is not None and self._leases.is_open(PAUSE):
-            # room pause state matching what we wanted
             self._leases.note_convergence(PAUSE, srv_paused)
 
         # Join: stay paused at room position; never advertise 0/playing into the room
         if not self._join_synced:
             if aged is not None:
                 if self._maybe_seek_to_room(reason="state"):
-                    sampled = self._sample_mpv()
-                    if sampled is not None:
-                        pos, paused = sampled
-                    self._last_reported_pos = pos
-                    self._last_reported_paused = paused
-                    return self._owned_state_out(pos, paused, force_do_seek=False)
+                    # Trust room head for a few replies even if demuxer still at 0
+                    self._last_reported_pos = float(aged)
+                    self._last_reported_paused = bool(srv_paused)
+                    self._ps_pos = float(aged)
+                    self._ps_paused = bool(srv_paused)
+                    return self._owned_state_out(
+                        float(aged), bool(srv_paused), force_do_seek=False
+                    )
                 # Not loaded yet — echo room so we don't yank peers to 0
-                if aged > 0.5 or srv_paused:
-                    return self._owned_state_out(aged, srv_paused, force_do_seek=False)
+                return self._owned_state_out(
+                    float(aged), bool(srv_paused), force_do_seek=False
+                )
             # No room pos yet — report paused at 0 without unpausing anyone
-            return self._owned_state_out(pos if sampled else 0.0, True, force_do_seek=False)
+            return self._owned_state_out(0.0, True, force_do_seek=False)
 
-        # Remote pause/unpause (peer setBy): apply when no local pause lease.
-        # Local pause/unpause opens a PAUSE lease so we are not immediately overwritten.
+        # Remote pause/unpause: peer setBy or server-forced IoTF.
+        # After apply, resample and update last_reported so we don't echo as local.
+        pause_forced = bool(getattr(self, "_iotf_forced", False))
         if (
-            other_name
+            (other_name or pause_forced)
             and srv_paused != paused
-            and self._leases.should_apply_inbound(PAUSE, forced=False)
+            and self._leases.should_apply_inbound(PAUSE, forced=pause_forced)
         ):
             try:
                 from playerctl_web import mpv_ipc
                 mpv_ipc.set_pause(bool(srv_paused))
-                paused = bool(srv_paused)
-                logger.info(
-                    "room pause=%s from %s",
-                    paused,
-                    who,
-                )
+                sampled2 = self._sample_mpv()
+                if sampled2 is not None:
+                    pos, paused = sampled2
+                else:
+                    paused = bool(srv_paused)
+                self._last_reported_paused = paused
+                self._ps_paused = paused
+                logger.info("room pause=%s from %s", paused, who)
                 self._log_line(
                     f"{who} {'paused' if paused else 'unpaused'}"
                 )
@@ -1538,6 +1546,8 @@ class SyncplayConnection:
             self._ps_paused = paused
             self._ps_mono = time.monotonic()
             self._ps_initialized = True
+            self._last_reported_pos = float(pos)
+            self._last_reported_paused = paused
             msg = (
                 f"Seeking to room position {pos:.1f}s "
                 f"({'paused' if paused else 'playing'})"
