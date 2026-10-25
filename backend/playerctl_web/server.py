@@ -1,10 +1,12 @@
+import os
+from pathlib import Path
 import subprocess
 import hashlib
 import base64
 import logging
 import playerctl_web.thumbnail as thumbnail
 from urllib.parse import unquote
-from flask import Flask, jsonify, request, redirect, make_response, url_for, abort
+from flask import Flask, jsonify, request, redirect, make_response, url_for, abort, send_from_directory
 from playerctl_web import (
     syncplay_connection,
     media_browser,
@@ -27,6 +29,14 @@ app = Flask(__name__)
 logutil.configure_logging()
 logger = logging.getLogger("playerctl_web.server")
 cache = Cache(app, config={'CACHE_TYPE': 'SimpleCache'})
+
+# Optional static frontend (PKGBUILD installs dist/ here).
+_WWW_CANDIDATES = [
+    Path(os.environ["PLAYERCTL_WEB_WWW"]) if os.environ.get("PLAYERCTL_WEB_WWW") else None,
+    Path("/usr/share/playerctl-web/www"),
+    Path(__file__).resolve().parent.parent / "www",
+]
+_WWW_ROOT = next((p for p in _WWW_CANDIDATES if p and p.is_dir()), None)
 media_browser.register_media_browser(app)
 resolve_title.register_title_resolver(app)
 parse_media.register_parse_media(app)
@@ -194,7 +204,11 @@ def update_syncplay_playlist():
 
 @app.route("/")
 def index():
-    """API-only process — UI is the React frontend (Vite) or static dist/."""
+    """Serve SPA index when www/ is installed; otherwise API-only JSON."""
+    if _WWW_ROOT is not None:
+        index_html = _WWW_ROOT / "index.html"
+        if index_html.is_file():
+            return send_from_directory(_WWW_ROOT, "index.html")
     return jsonify(
         {
             "ok": True,
@@ -203,6 +217,25 @@ def index():
             "local": is_local_request(),
         }
     )
+
+
+@app.route("/<path:asset>")
+def static_frontend(asset: str):
+    """Serve built frontend assets; never shadow /api."""
+    if asset.startswith("api/") or _WWW_ROOT is None:
+        abort(404)
+    target = (_WWW_ROOT / asset).resolve()
+    try:
+        target.relative_to(_WWW_ROOT.resolve())
+    except ValueError:
+        abort(404)
+    if target.is_file():
+        return send_from_directory(_WWW_ROOT, asset)
+    # SPA fallback
+    index_html = _WWW_ROOT / "index.html"
+    if index_html.is_file():
+        return send_from_directory(_WWW_ROOT, "index.html")
+    abort(404)
 
 
 @app.route("/api/capabilities")
