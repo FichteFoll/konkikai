@@ -33,6 +33,7 @@ cache = Cache(app, config={'CACHE_TYPE': 'SimpleCache'})
 # Optional static frontend (PKGBUILD installs dist/ here).
 _WWW_CANDIDATES = [
     Path(os.environ["PLAYERCTL_WEB_WWW"]) if os.environ.get("PLAYERCTL_WEB_WWW") else None,
+    Path("/usr/share/simulplay/www"),
     Path("/usr/share/playerctl-web/www"),
     Path(__file__).resolve().parent.parent / "www",
 ]
