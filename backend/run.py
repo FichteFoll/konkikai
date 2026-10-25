@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""Start the PlayerCTL-Web Flask backend."""
+"""Start the PlayerCTL-Web Flask backend (dual listeners)."""
 
 from __future__ import annotations
 
 import argparse
 import logging
+import signal
 import sys
+import time
 
 
 def main() -> None:
@@ -17,8 +19,27 @@ def main() -> None:
         default=0,
         help="Verbose logs (-v = DEBUG for playerctl_web.*)",
     )
-    parser.add_argument("--host", default="0.0.0.0")
-    parser.add_argument("--port", type=int, default=5000)
+    parser.add_argument(
+        "--host",
+        default=None,
+        help="Legacy single-listener host (use with --port)",
+    )
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=None,
+        help="Legacy single-listener port (omit for dual mode)",
+    )
+    parser.add_argument(
+        "--lan",
+        action="store_true",
+        help="Start LAN HTTPS listener on :8080 immediately",
+    )
+    parser.add_argument(
+        "--legacy",
+        action="store_true",
+        help="Use classic app.run() single listener (dev only)",
+    )
     args, _unknown = parser.parse_known_args()
 
     from playerctl_web import logutil
@@ -27,7 +48,9 @@ def main() -> None:
     logutil.configure_logging(level)
 
     # Import after logging is configured so import-time messages use the level.
+    from playerctl_web import server as server_mod
     from playerctl_web.server import app
+    from playerctl_web.dual_server import DualServer
 
     if args.verbose:
         logging.getLogger("playerctl_web").info(
@@ -35,7 +58,47 @@ def main() -> None:
             logging.getLevelName(level),
         )
 
-    app.run(host=args.host, port=args.port)
+    if args.legacy or (args.host is not None or args.port is not None):
+        host = args.host or "0.0.0.0"
+        port = args.port if args.port is not None else 5000
+        logging.getLogger("playerctl_web").info(
+            "Legacy single listener on %s:%s", host, port
+        )
+        app.run(host=host, port=port)
+        return
+
+    dual = DualServer(app=app)
+    server_mod.dual_server = dual
+    port = dual.start_loopback()
+    logging.getLogger("playerctl_web").info(
+        "Loopback ready at http://127.0.0.1:%s  (capabilities: /api/capabilities)",
+        port,
+    )
+    if args.lan:
+        result = dual.start_lan()
+        if not result.get("ok"):
+            logging.getLogger("playerctl_web").error(
+                "Failed to start LAN listener: %s", result.get("error")
+            )
+            dual.shutdown()
+            sys.exit(1)
+
+    def _shutdown(signum, _frame):
+        logging.getLogger("playerctl_web").info(
+            "Signal %s — shutting down listeners", signum
+        )
+        dual.shutdown()
+        sys.exit(0)
+
+    signal.signal(signal.SIGINT, _shutdown)
+    signal.signal(signal.SIGTERM, _shutdown)
+
+    # Keep main thread alive while daemon server threads run.
+    try:
+        while True:
+            time.sleep(3600)
+    except KeyboardInterrupt:
+        dual.shutdown()
 
 
 if __name__ == "__main__":

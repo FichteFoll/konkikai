@@ -4,7 +4,7 @@ import base64
 import logging
 import playerctl_web.thumbnail as thumbnail
 from urllib.parse import unquote
-from flask import Flask, jsonify, request, redirect, make_response, url_for
+from flask import Flask, jsonify, request, redirect, make_response, url_for, abort
 from playerctl_web import (
     syncplay_connection,
     media_browser,
@@ -19,6 +19,7 @@ from playerctl_web import (
 )
 from flask_caching import Cache
 from playerctl_web import logutil
+from playerctl_web.dual_server import DualServer, is_local_request
 
 IGNORE_LIST = ["kdeconnect"]
 
@@ -35,6 +36,25 @@ mpv_ipc.register_mpv_ipc(app)
 ftp_search.register_ftp_search(app)
 audio_devices.register_audio_devices(app)
 anilist_sync.register_anilist_sync(app)
+
+# Shared dual-listener controller (started from run.py / launcher).
+dual_server: DualServer | None = None
+
+
+def get_dual_server() -> DualServer | None:
+    return dual_server
+
+
+@app.before_request
+def _host_allowlist_loopback():
+    """DNS-rebinding protection for the loopback listener only."""
+    if not is_local_request():
+        return
+    host = (request.host or "").split(":")[0].strip().lower()
+    if host not in ("127.0.0.1", "localhost", "::1"):
+        logger.warning("Rejected loopback request with Host=%r", request.host)
+        abort(400)
+
 
 @app.before_request
 def _track_client_session():
@@ -174,14 +194,73 @@ def update_syncplay_playlist():
 
 @app.route("/")
 def index():
-    """API-only process — UI is the React frontend (Vite)."""
+    """API-only process — UI is the React frontend (Vite) or static dist/."""
     return jsonify(
         {
             "ok": True,
             "service": "playerctl-web",
             "message": "API only; open the frontend (not this port in a browser).",
+            "local": is_local_request(),
         }
     )
+
+
+@app.route("/api/capabilities")
+def capabilities():
+    """
+    Runtime capabilities for the single frontend build.
+
+    `local` is True only when this request hit the loopback listener.
+    LAN clients can never obtain local=true (Host allowlist + separate bind).
+    """
+    local = is_local_request()
+    ds = get_dual_server()
+    payload = {
+        "ok": True,
+        "local": local,
+        "player": "mpv",
+        "lan": {
+            "running": bool(ds and ds.lan_running),
+            "port": ds.lan_port if ds else 8080,
+        },
+    }
+    if local and ds and ds.loopback_port is not None:
+        payload["loopback_port"] = ds.loopback_port
+    return jsonify(payload)
+
+
+@app.route("/api/lan", methods=["GET"])
+def lan_status():
+    ds = get_dual_server()
+    if not ds:
+        return jsonify({"ok": False, "error": "dual_server_not_started"}), 503
+    st = ds.status()
+    return jsonify({"ok": True, **st["lan"], "loopback": st["loopback"]})
+
+
+@app.route("/api/lan", methods=["POST"])
+def lan_control():
+    """
+    Start or stop the LAN HTTPS listener.
+
+    Body: { "enabled": true|false }
+    Only meaningful from a client that can reach the server; no extra auth
+    (LAN is trusted; internet exposure is not planned).
+    """
+    ds = get_dual_server()
+    if not ds:
+        return jsonify({"ok": False, "error": "dual_server_not_started"}), 503
+    data = request.json if request.is_json else None
+    if not isinstance(data, dict) or "enabled" not in data:
+        return jsonify({"ok": False, "error": "enabled boolean required"}), 400
+    enabled = bool(data.get("enabled"))
+    if enabled:
+        result = ds.start_lan()
+        status = 200 if result.get("ok") else 409
+        return jsonify(result), status
+    result = ds.stop_lan()
+    return jsonify(result)
+
 
 @app.route('/api/players')
 def get_players():
