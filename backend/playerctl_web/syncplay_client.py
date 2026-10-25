@@ -5,6 +5,7 @@ import queue
 import socket
 import threading
 import time
+from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
@@ -292,6 +293,14 @@ class SyncplayConnection:
                 elif not self._ready_advertised:
                     self._advertise_ready(True)
 
+        # Owned mpv: load file when playlist identity changed.
+        if getattr(self, "_pending_mpv_load", False):
+            self._pending_mpv_load = False
+            try:
+                self._mpv_load_current()
+            except Exception as e:
+                logger.warning("pending mpv load failed: %s", e)
+
     def _set_current_from_playlist(self, idx: int) -> None:
         """Update current_item from playlist index; reset file meta on change."""
         if not (0 <= idx < len(self.playlist)):
@@ -313,6 +322,8 @@ class SyncplayConnection:
                 new_base,
                 old_base or None,
             )
+            # Load into owned mpv outside the tight path is fine; call after lock release ideally.
+            self._pending_mpv_load = True
 
     def _basename(self, path_or_name: str) -> str:
         """Last path segment for comparisons (URLs, user:pass@host/…, local paths)."""
@@ -855,10 +866,30 @@ class SyncplayConnection:
         if self.pretend_playing:
             self._update_fwd_delay(server_rtt)
 
-        if self.pretend_playing:
+        if self.pretend_playing or getattr(self, "_owns_player", False):
             # messageAge ≈ one-way delay; official clients add this to unpaused pos.
+            prev_paused = self._ps_paused if self._ps_initialized else None
             self._adopt_server_playstate(playstate, message_age=self._fwd_delay)
             pos, paused = self._current_playhead()
+
+            # When we own mpv: drive the player from room state, then prefer real IPC.
+            if getattr(self, "_owns_player", False):
+                do_seek = playstate.get("doSeek") is True
+                set_by = playstate.get("setBy")
+                other = isinstance(set_by, str) and set_by not in ("", self.name)
+                need_seek = bool(do_seek or other)
+                # Pause changes from room
+                if prev_paused is None or prev_paused != paused or need_seek:
+                    self._apply_room_to_mpv(pos, paused, seek=need_seek)
+                sampled = self._sample_mpv()
+                if sampled is not None:
+                    pos, paused = sampled
+                    # Keep virtual playhead in sync with real player
+                    self._ps_pos = pos
+                    self._ps_paused = paused
+                    self._ps_mono = time.monotonic()
+                    self._ps_initialized = True
+
             # Floor against live global again so a race can't report behind.
             gpos, gpaused = self._current_global()
             if not paused and not gpaused:
@@ -904,6 +935,102 @@ class SyncplayConnection:
         except (OSError, ConnectionError) as e:
             logger.warning("Failed to send State reply: %s", e)
             self._teardown_connection()
+
+
+    @staticmethod
+    def _detect_owns_player() -> bool:
+        """True when MpvManager has (or will have) a process we own."""
+        try:
+            from playerctl_web.mpv_manager import get_mpv_manager
+            # Prefer explicit env so init order does not matter
+            if (os.environ.get("SIMULPLAY_OWN_MPV") or "").strip().lower() in (
+                "0", "false", "no", "off",
+            ):
+                return False
+            if (os.environ.get("SIMULPLAY_OWN_MPV") or "").strip().lower() in (
+                "1", "true", "yes", "on",
+            ):
+                return True
+            mgr = get_mpv_manager()
+            return bool(mgr.running) or True  # default standalone: own mpv
+        except Exception:
+            return True
+
+    def _mpv_load_current(self) -> None:
+        """Resolve current playlist item and load it into managed mpv."""
+        if not getattr(self, "_owns_player", False):
+            return
+        item = self.current_item
+        if not item:
+            return
+        path = self._resolve_media_path(item)
+        if not path:
+            logger.warning("mpv load: could not resolve path for %r", item)
+            return
+        try:
+            from playerctl_web.mpv_manager import ensure_mpv_running
+            from playerctl_web import mpv_ipc
+            ensure_mpv_running()
+            mpv_ipc.load_file(path, replace=True)
+            logger.info("mpv loadfile %s", path)
+        except Exception as e:
+            logger.warning("mpv loadfile failed: %s", e)
+
+    def _resolve_media_path(self, name_or_path: str) -> str | None:
+        """Return a filesystem path or URL suitable for mpv loadfile."""
+        s = (name_or_path or "").strip()
+        if not s:
+            return None
+        if self._is_network_path(s):
+            return s
+        # Absolute path that exists
+        if s.startswith("/") and os.path.isfile(s):
+            return s
+        # Basename search in media directories
+        try:
+            from playerctl_web import media_browser
+            roots = media_browser._load_roots()  # type: ignore[attr-defined]
+            base = self._basename(s)
+            for root in roots:
+                # shallow + recursive limited walk
+                hit = media_browser._find_basename(root, base) if hasattr(media_browser, "_find_basename") else None
+                if hit:
+                    return str(hit)
+            # fallback walk
+            for root in roots:
+                for dirpath, _dirnames, filenames in os.walk(root):
+                    for fn in filenames:
+                        if fn == base or fn.lower() == base.lower():
+                            return str(Path(dirpath) / fn)
+        except Exception as e:
+            logger.debug("media resolve failed: %s", e)
+        return s if os.path.isfile(s) else None
+
+    def _sample_mpv(self) -> tuple[float, bool] | None:
+        """Return (position, paused) from managed mpv, or None if unavailable."""
+        if not getattr(self, "_owns_player", False):
+            return None
+        try:
+            from playerctl_web import mpv_ipc
+            st = mpv_ipc.get_playback_state()
+            if not st.get("available"):
+                return None
+            pos = float(st.get("position") or 0.0)
+            paused = bool(st.get("paused", True))
+            return pos, paused
+        except Exception:
+            return None
+
+    def _apply_room_to_mpv(self, position: float, paused: bool, *, seek: bool) -> None:
+        if not getattr(self, "_owns_player", False):
+            return
+        try:
+            from playerctl_web import mpv_ipc
+            mpv_ipc.set_pause(paused)
+            if seek:
+                mpv_ipc.seek_absolute(position)
+        except Exception as e:
+            logger.debug("apply room→mpv failed: %s", e)
 
     def get_playlist(self):
         with self.lock:

@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import logging
 import signal
 import sys
@@ -69,6 +70,7 @@ def main() -> None:
 
     # Own mpv early so IPC is ready before any client polls.
     from playerctl_web.mpv_manager import ensure_mpv_running, get_mpv_manager
+    os.environ.setdefault("SIMULPLAY_OWN_MPV", "1")
     try:
         ensure_mpv_running()
     except FileNotFoundError:
