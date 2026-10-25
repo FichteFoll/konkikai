@@ -81,6 +81,7 @@ export function AppShell() {
   const showRemaining = usePlayerStore((s) => s.showRemaining);
   const players = usePlayerStore((s) => s.players);
   const backendOnline = usePlayerStore((s) => s.backendOnline);
+  const isLocal = usePlayerStore((s) => s.isLocal);
 
   const selectPlayer = usePlayerStore((s) => s.selectPlayer);
   const playPause = usePlayerStore((s) => s.playPause);
@@ -249,22 +250,42 @@ export function AppShell() {
           </p>
         ) : null}
 
-        <NowPlaying
-          track={track}
-          thumbnail={
-            liveRuntime.thumbnail ||
-            playerctlApi.pendingThumb(selectedPlayer)
-          }
-          status={liveRuntime.status}
-          volume={liveRuntime.volume}
-          muted={liveRuntime.muted}
-          showRemaining={showRemaining}
-          selectedPlayer={selectedPlayer}
-          onSeek={seekAbsolute}
-          onVolume={setVolume}
-          onToggleMute={toggleMute}
-          onToggleRemaining={toggleRemaining}
-        />
+        {isLocal ? (
+          <div className="flex flex-col gap-4">
+            <p className="text-xs text-muted-foreground">
+              Local mode — control playback in mpv. This panel shows the room and log.
+            </p>
+            <div className="rounded-xl border border-border bg-secondary/40 p-4">
+              <h3 className="mb-2 text-sm font-medium">Users in room</h3>
+              <p className="text-xs text-muted-foreground">
+                Room peer list will appear here (wired to Syncplay state in a follow-up).
+              </p>
+            </div>
+            <div className="rounded-xl border border-border bg-secondary/40 p-4">
+              <h3 className="mb-2 text-sm font-medium">Log</h3>
+              <p className="text-xs text-muted-foreground">
+                Syncplay / mpv log stream placeholder.
+              </p>
+            </div>
+          </div>
+        ) : (
+          <NowPlaying
+            track={track}
+            thumbnail={
+              liveRuntime.thumbnail ||
+              playerctlApi.pendingThumb(selectedPlayer)
+            }
+            status={liveRuntime.status}
+            volume={liveRuntime.volume}
+            muted={liveRuntime.muted}
+            showRemaining={showRemaining}
+            selectedPlayer={selectedPlayer}
+            onSeek={seekAbsolute}
+            onVolume={setVolume}
+            onToggleMute={toggleMute}
+            onToggleRemaining={toggleRemaining}
+          />
+        )}
       </section>
 
       <section
@@ -471,6 +492,7 @@ export function AppShell() {
         style={{ transform: "translateZ(0)" }}
       >
         <div className="flex w-full justify-center px-4 py-2.5">
+          {!isLocal ? (
           <Transport
             status={liveRuntime.status}
             skipSeconds={skipSeconds}
@@ -494,6 +516,7 @@ export function AppShell() {
             onSkipBack={() => seekRelative(-skipSeconds)}
             onSkipForward={() => seekRelative(skipSeconds)}
           />
+        ) : null}
         </div>
       </div>
     </div>

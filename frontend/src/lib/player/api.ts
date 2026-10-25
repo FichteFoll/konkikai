@@ -252,6 +252,23 @@ export const playerctlApi = {
     return resolveBase();
   },
 
+  capabilities: () =>
+    getJson<{
+      ok: boolean;
+      local: boolean;
+      player?: string;
+      lan?: { running: boolean; port: number };
+      loopback_port?: number;
+    }>("/api/capabilities"),
+
+  lanStatus: () =>
+    getJson<{ ok: boolean; running?: boolean; port?: number }>("/api/lan"),
+
+  setLan: (enabled: boolean) =>
+    postJson<{ ok: boolean; running?: boolean; error?: string }>("/api/lan", {
+      enabled,
+    }),
+
   players: () => getJson<string[]>("/api/players"),
 
   status: (player: string) =>

@@ -55,6 +55,11 @@ export interface PlayerStoreState {
   /** Backend reachable; false after consecutive poll failures. */
   backendOnline: boolean;
   /**
+   * True only when the page was loaded via the loopback listener.
+   * Set once from /api/capabilities; LAN clients never get true.
+   */
+  isLocal: boolean;
+  /**
    * Shared server setting: Syncplay autoplay (virtual ready client on the server).
    * Not persisted in the browser — refreshed from playlist/status polls.
    */
@@ -747,6 +752,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
   mediaSessionEnabled: persisted.mediaSessionEnabled ?? true,
   showRemaining: persisted.showRemaining ?? false,
   backendOnline: true,
+  isLocal: false,
   autoplay: false,
   chapters: [],
   chapterIndex: null,
@@ -1865,6 +1871,14 @@ export function startPlayerBackendSync() {
   refreshClientDeviceHint();
 
   const store = usePlayerStore.getState();
+  void playerctlApi.capabilities().then(
+    (c) => {
+      if (typeof c?.local === "boolean") {
+        usePlayerStore.setState({ isLocal: c.local });
+      }
+    },
+    () => {},
+  );
   void store.refreshPlayers();
   void store.refreshSelected();
   void store.refreshPlaylist();
