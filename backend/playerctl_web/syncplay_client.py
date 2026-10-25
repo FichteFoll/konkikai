@@ -1,5 +1,6 @@
 import json
 import logging
+from playerctl_web.local_leases import LocalChangeGate, POSITION, PAUSE, SPEED
 import os
 import queue
 import socket
@@ -61,6 +62,12 @@ class SyncplayConnection:
         self._room_paused: bool = True
         self._join_synced = False  # True after we've seeked mpv to room pos
         self._allow_autoplay_ready = False
+        self._leases = LocalChangeGate()
+        self.client_ignoring_on_the_fly = 0
+        self.server_ignoring_on_the_fly = 0
+        self._last_reported_pos: float | None = None
+        self._last_reported_paused: bool | None = None
+        self._pending_state_change = False  # next State reply includes doSeek
         self.connection = None
         self.playlist = []
         self.current_item = None
@@ -1052,14 +1059,15 @@ class SyncplayConnection:
 
     def _handle_ping_owned_player(self, playstate: dict) -> dict:
         """
-        Local mpv is the authority for pause/seek/position.
+        Local mpv is authority. Room updates pass through LocalChangeGate:
 
-        Room state is only used to:
-          - follow an explicit doSeek from another user
-          - correct large drift while both are playing (jump / slow / speed)
-
-        We never force room pause onto mpv — that made local unpause snap back.
+        - Local seek/pause opens a lease; passive room echoes are ignored.
+        - Forced remote updates (doSeek / server ignoringOnTheFly) apply and clear lease.
+        - ignoringOnTheFly handshake: we bump client counter on local state change;
+          while non-zero after send, we still report local truth.
         """
+        self._leases.expire()
+
         srv_pos_raw = playstate.get("position")
         try:
             srv_pos = float(srv_pos_raw) if srv_pos_raw is not None else None
@@ -1082,31 +1090,16 @@ class SyncplayConnection:
 
         do_seek = playstate.get("doSeek") is True
         set_by = playstate.get("setBy")
-        other_name = set_by if isinstance(set_by, str) and set_by not in ("", self.name) else None
+        other_name = (
+            set_by
+            if isinstance(set_by, str) and set_by not in ("", self.name)
+            else None
+        )
         who = other_name or "room"
 
-        # First State(s) after join/load: snap mpv to room so we don't yank everyone to 0.
-        if not self._join_synced and aged is not None:
-            if self._maybe_seek_to_room(reason="state"):
-                sampled = self._sample_mpv()
-                if sampled is not None:
-                    pos, paused = sampled
-                    self._ps_pos = pos
-                    self._ps_paused = paused
-                    self._ps_mono = time.monotonic()
-                    self._ps_initialized = True
-                    return {"position": pos, "paused": paused, "doSeek": False}
-            elif aged is not None and aged > 1.0:
-                # File not ready yet — echo room position so we don't advertise 0.
-                logger.debug(
-                    "join not synced yet; echoing room pos=%.3f paused=%s",
-                    aged,
-                    srv_paused,
-                )
-                if not srv_paused and not getattr(self, "_allow_autoplay_ready", False):
-                    self._allow_autoplay_ready = True
-                    logger.info("autoplay ready armed (joined mid-playback)")
-                return {"position": aged, "paused": srv_paused, "doSeek": False}
+        # ignoringOnTheFly from server
+        ignore = playstate.get("ignoringOnTheFly") if isinstance(playstate, dict) else None
+        # Note: ignoringOnTheFly lives on State, not playstate — handled in _handle_ping
 
         sampled = self._sample_mpv()
         if sampled is not None:
@@ -1116,8 +1109,39 @@ class SyncplayConnection:
         else:
             pos, paused = 0.0, True
 
-        # --- corrections (never touch pause except as side-effect of seek path) ---
-        if other_name and do_seek and aged is not None:
+        # Detect local intent vs last report → open leases
+        if self._last_reported_paused is not None and paused != self._last_reported_paused:
+            self._leases.open(PAUSE, paused, reason="local-pause")
+            self._pending_state_change = True
+        if self._last_reported_pos is not None and abs(pos - self._last_reported_pos) > 1.25:
+            # Large position step while not following a room seek = local seek
+            if not (other_name and do_seek):
+                self._leases.open(POSITION, pos, reason="local-seek")
+                self._pending_state_change = True
+
+        # Join sync once
+        if not self._join_synced and aged is not None:
+            if not self._leases.is_open(POSITION) and not self._leases.is_open(PAUSE):
+                if self._maybe_seek_to_room(reason="state"):
+                    sampled = self._sample_mpv()
+                    if sampled is not None:
+                        pos, paused = sampled
+                    self._last_reported_pos = pos
+                    self._last_reported_paused = paused
+                    return self._owned_state_out(pos, paused)
+            elif aged is not None and aged > 1.0 and sampled is None:
+                return self._owned_state_out(aged, srv_paused)
+
+        # Apply inbound room → mpv only through the gate
+        forced_pos = bool(do_seek and other_name) or bool(
+            getattr(self, "_iotf_forced", False)
+        )
+        if (
+            other_name
+            and do_seek
+            and aged is not None
+            and self._leases.should_apply_inbound(POSITION, forced=True)
+        ):
             logger.info(
                 "jump due to time difference with %s (remote seek → %.2fs)",
                 who,
@@ -1127,10 +1151,10 @@ class SyncplayConnection:
             try:
                 from playerctl_web import mpv_ipc
                 mpv_ipc.seek_absolute(aged)
-                # Do not force pause from room — leave local pause as-is
             except Exception as e:
                 logger.warning("remote seek apply failed: %s", e)
             self._mpv_set_rate(1.0)
+            self._leases.close(POSITION, why="applied-remote-seek")
             sampled = self._sample_mpv()
             if sampled is not None:
                 pos, paused = sampled
@@ -1139,17 +1163,14 @@ class SyncplayConnection:
             and not paused
             and not srv_paused
             and aged is not None
+            and self._leases.should_apply_inbound(POSITION, forced=False)
         ):
-            # Both playing AND setBy is another user — relative correction.
-            # When setBy is us, local mpv is authority (local seeks must stick).
-            diff = pos - aged  # >0 we are ahead of the room
+            diff = pos - aged
             logger.debug(
-                "owned drift local=%.3f room=%.3f Δ=%+.3f paused=%s srv_paused=%s setBy=%r",
+                "owned drift local=%.3f room=%.3f Δ=%+.3f setBy=%r",
                 pos,
                 aged,
                 diff,
-                paused,
-                srv_paused,
                 set_by,
             )
             if abs(diff) >= self._OWNED_JUMP_S:
@@ -1166,8 +1187,6 @@ class SyncplayConnection:
                 except Exception as e:
                     logger.warning("drift jump failed: %s", e)
                 self._mpv_set_rate(1.0)
-                self._owned_nudge_dir = 0
-                self._owned_nudge_hits = 0
                 sampled = self._sample_mpv()
                 if sampled is not None:
                     pos, paused = sampled
@@ -1180,10 +1199,9 @@ class SyncplayConnection:
                 if self._owned_nudge_hits >= self._OWNED_NUDGE_HITS:
                     if abs(getattr(self, "_ps_rate", 1.0) - self._OWNED_RATE_SLOW) > 0.001:
                         logger.info(
-                            "slowing down due to time difference with %s (Δ=%+.2fs, rate=%.2f)",
+                            "slowing down due to time difference with %s (Δ=%+.2fs)",
                             who,
                             diff,
-                            self._OWNED_RATE_SLOW,
                         )
                         self._log_line(f"slowing down due to time difference with {who}")
                     self._mpv_set_rate(self._OWNED_RATE_SLOW)
@@ -1196,10 +1214,9 @@ class SyncplayConnection:
                 if self._owned_nudge_hits >= self._OWNED_NUDGE_HITS:
                     if abs(getattr(self, "_ps_rate", 1.0) - self._OWNED_RATE_FAST) > 0.001:
                         logger.info(
-                            "speeding up due to time difference with %s (Δ=%+.2fs, rate=%.2f)",
+                            "speeding up due to time difference with %s (Δ=%+.2fs)",
                             who,
                             diff,
-                            self._OWNED_RATE_FAST,
                         )
                         self._log_line(f"speeding up due to time difference with {who}")
                     self._mpv_set_rate(self._OWNED_RATE_FAST)
@@ -1207,38 +1224,50 @@ class SyncplayConnection:
                 self._owned_nudge_dir = 0
                 self._owned_nudge_hits = 0
                 if abs(getattr(self, "_ps_rate", 1.0) - 1.0) > 0.001:
-                    logger.debug("restoring rate=1.0 (Δ=%+.2fs within band)", diff)
                     self._mpv_set_rate(1.0)
         else:
-            # Paused either side — restore normal speed
-            self._owned_nudge_dir = 0
-            self._owned_nudge_hits = 0
-            if abs(getattr(self, "_ps_rate", 1.0) - 1.0) > 0.001:
-                self._mpv_set_rate(1.0)
+            if not self._leases.is_open(POSITION):
+                self._owned_nudge_dir = 0
+                self._owned_nudge_hits = 0
+                if abs(getattr(self, "_ps_rate", 1.0) - 1.0) > 0.001:
+                    self._mpv_set_rate(1.0)
 
+        # Convergence closes leases
+        self._leases.note_convergence(POSITION, pos, tol=0.75)
+        self._leases.note_convergence(PAUSE, paused)
+
+        if not paused and not getattr(self, "_allow_autoplay_ready", False):
+            room_playing = self._room_pos is not None and not bool(self._room_paused)
+            if not paused or room_playing:
+                self._allow_autoplay_ready = True
+                logger.info("autoplay ready armed")
+                try:
+                    self._advertise_ready(True)
+                except Exception:
+                    pass
+
+        return self._owned_state_out(pos, paused)
+
+    def _owned_state_out(self, pos: float, paused: bool) -> dict:
         self._ps_pos = pos
         self._ps_paused = paused
         self._ps_mono = time.monotonic()
         self._ps_initialized = True
-        # Arm ready when *we* play, or when the room is already playing (others hit play).
-        # Do not arm on join to a paused room — that would unpause everyone.
-        room_playing = (
-            self._room_pos is not None and not bool(self._room_paused)
-        )
-        if (
-            not getattr(self, "_allow_autoplay_ready", False)
-            and (not paused or room_playing)
-        ):
-            self._allow_autoplay_ready = True
-            why = "local play" if not paused else "room already playing"
-            logger.info("autoplay ready armed (%s)", why)
-            self._log_line(f"Autoplay ready armed ({why})")
-            try:
-                self._advertise_ready(True)
-            except Exception:
-                pass
-        return {"position": pos, "paused": paused, "doSeek": False}
-
+        do_seek = False
+        if self._pending_state_change:
+            do_seek = self._leases.is_open(POSITION)
+            self.client_ignoring_on_the_fly += 1
+            self._pending_state_change = False
+            logger.debug(
+                "state change out doSeek=%s clientIotF=%s leases=%s",
+                do_seek,
+                self.client_ignoring_on_the_fly,
+                self._leases.snapshot(),
+            )
+        self._last_reported_pos = pos
+        self._last_reported_paused = paused
+        out = {"position": pos, "paused": paused, "doSeek": do_seek}
+        return out
 
     def _handle_ping(self, state_data):
         """
@@ -1248,6 +1277,17 @@ class SyncplayConnection:
         With pretend_playing on: polite virtual playhead — always ≥ room global,
         silent adjustment jumps, never doSeek true (we never lead seeks).
         """
+        # Parse ignoringOnTheFly before applying room→player
+        self._iotf_forced = False
+        if "ignoringOnTheFly" in (state_data or {}):
+            ignore = state_data.get("ignoringOnTheFly") or {}
+            if "server" in ignore:
+                self.server_ignoring_on_the_fly = ignore["server"]
+                self.client_ignoring_on_the_fly = 0
+                self._iotf_forced = True
+            elif "client" in ignore:
+                if ignore.get("client") == self.client_ignoring_on_the_fly:
+                    self.client_ignoring_on_the_fly = 0
         current_time = time.time()
         server_ping = state_data.get("ping") or {}
         server_latency = server_ping.get("latencyCalculation")
@@ -1305,9 +1345,30 @@ class SyncplayConnection:
                 },
             }
         }
+        # ignoringOnTheFly handshake (vanilla protocols.py handleState/sendState)
+        self._iotf_forced = False
         if "ignoringOnTheFly" in state_data:
-            # Must bounce this back or the server treats us as out of band.
-            ping_response["State"]["ignoringOnTheFly"] = state_data["ignoringOnTheFly"]
+            ignore = state_data["ignoringOnTheFly"] or {}
+            if "server" in ignore:
+                self.server_ignoring_on_the_fly = ignore["server"]
+                self.client_ignoring_on_the_fly = 0
+                self._iotf_forced = True
+            elif "client" in ignore:
+                if ignore.get("client") == self.client_ignoring_on_the_fly:
+                    self.client_ignoring_on_the_fly = 0
+            # Bounce back as vanilla does when still pending
+            iotf = {}
+            if self.server_ignoring_on_the_fly:
+                iotf["server"] = self.server_ignoring_on_the_fly
+                self.server_ignoring_on_the_fly = 0
+            if self.client_ignoring_on_the_fly:
+                iotf["client"] = self.client_ignoring_on_the_fly
+            if iotf:
+                ping_response["State"]["ignoringOnTheFly"] = iotf
+        elif self.client_ignoring_on_the_fly:
+            ping_response["State"]["ignoringOnTheFly"] = {
+                "client": self.client_ignoring_on_the_fly
+            }
 
         conn = self.connection
         if conn is None:
