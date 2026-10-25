@@ -719,7 +719,7 @@ class SyncplayConnection:
                 getattr(self, "_owns_player", False),
             )
         except (OSError, ConnectionError) as e:
-            logger.warning("pretend-playing: failed to Set file: %s", e)
+            logger.warning("failed to Set file: %s", e)
             return
         self._advertise_ready(True)
 
@@ -745,9 +745,9 @@ class SyncplayConnection:
                 }
             )
             self._ready_advertised = bool(is_ready)
-            logger.info("pretend-playing: ready=%s", is_ready)
+            logger.info("ready=%s", is_ready)
         except (OSError, ConnectionError) as e:
-            logger.warning("pretend-playing: failed to Set ready: %s", e)
+            logger.warning("failed to Set ready: %s", e)
 
     def _ready_hold_active(self) -> bool:
         return self._ready_hold_until > 0.0 and time.monotonic() < self._ready_hold_until
@@ -906,11 +906,32 @@ class SyncplayConnection:
         }
 
 
-    # Max |local − room| (seconds) before we soft-seek to the room while both play.
-    _OWNED_DRIFT_S = 3.5
+    # Syncplay-style player-relative thresholds (seconds). Local mpv is authority;
+    # we only nudge when both sides are playing and drift is meaningful.
+    _OWNED_JUMP_S = 5.0          # hard seek if |Δ| exceeds this
+    _OWNED_SLOWDOWN_S = 1.0      # we're ahead → slow down
+    _OWNED_SPEEDUP_S = 1.0       # we're behind → speed up
+    _OWNED_RATE_SLOW = 0.96
+    _OWNED_RATE_FAST = 1.04
+
+    def _mpv_set_rate(self, rate: float) -> None:
+        try:
+            from playerctl_web import mpv_ipc
+            mpv_ipc.set_rate(rate)
+            self._ps_rate = float(rate)
+        except Exception as e:
+            logger.debug("mpv set rate failed: %s", e)
 
     def _handle_ping_owned_player(self, playstate: dict) -> dict:
-        """State reply + room→mpv control when we own the real player."""
+        """
+        Local mpv is the authority for pause/seek/position.
+
+        Room state is only used to:
+          - follow an explicit doSeek from another user
+          - correct large drift while both are playing (jump / slow / speed)
+
+        We never force room pause onto mpv — that made local unpause snap back.
+        """
         srv_pos_raw = playstate.get("position")
         try:
             srv_pos = float(srv_pos_raw) if srv_pos_raw is not None else None
@@ -931,7 +952,8 @@ class SyncplayConnection:
 
         do_seek = playstate.get("doSeek") is True
         set_by = playstate.get("setBy")
-        other = isinstance(set_by, str) and set_by not in ("", self.name)
+        other_name = set_by if isinstance(set_by, str) and set_by not in ("", self.name) else None
+        who = other_name or "room"
 
         sampled = self._sample_mpv()
         if sampled is not None:
@@ -941,35 +963,76 @@ class SyncplayConnection:
         else:
             pos, paused = 0.0, True
 
-        if other and do_seek and aged is not None:
-            # Explicit remote seek — follow once.
-            self._apply_room_to_mpv(aged, srv_paused, seek=True)
+        # --- corrections (never touch pause except as side-effect of seek path) ---
+        if other_name and do_seek and aged is not None:
+            logger.info(
+                "jump due to time difference with %s (remote seek → %.2fs)",
+                who,
+                aged,
+            )
+            self._log_line(f"jump due to time difference with {who}")
+            try:
+                from playerctl_web import mpv_ipc
+                mpv_ipc.seek_absolute(aged)
+                # Do not force pause from room — leave local pause as-is
+            except Exception as e:
+                logger.warning("remote seek apply failed: %s", e)
+            self._mpv_set_rate(1.0)
             sampled = self._sample_mpv()
             if sampled is not None:
                 pos, paused = sampled
-        elif other and srv_paused != paused:
-            # Remote pause/unpause only (no seek).
-            self._apply_room_to_mpv(pos, srv_paused, seek=False)
-            sampled = self._sample_mpv()
-            if sampled is not None:
-                pos, paused = sampled
-        elif (
-            not paused
-            and not srv_paused
-            and aged is not None
-            and abs(pos - aged) > self._OWNED_DRIFT_S
-        ):
-            # Both playing but far apart — gentle resync.
-            self._apply_room_to_mpv(aged, False, seek=True)
-            sampled = self._sample_mpv()
-            if sampled is not None:
-                pos, paused = sampled
+        elif not paused and not srv_paused and aged is not None:
+            # Both playing — Syncplay-style relative correction
+            diff = pos - aged  # >0 we are ahead of the room
+            if abs(diff) >= self._OWNED_JUMP_S:
+                logger.info(
+                    "jump due to time difference with %s (Δ=%+.2fs → %.2fs)",
+                    who,
+                    diff,
+                    aged,
+                )
+                self._log_line(f"jump due to time difference with {who}")
+                try:
+                    from playerctl_web import mpv_ipc
+                    mpv_ipc.seek_absolute(aged)
+                except Exception as e:
+                    logger.warning("drift jump failed: %s", e)
+                self._mpv_set_rate(1.0)
+                sampled = self._sample_mpv()
+                if sampled is not None:
+                    pos, paused = sampled
+            elif diff >= self._OWNED_SLOWDOWN_S:
+                if abs(getattr(self, "_ps_rate", 1.0) - self._OWNED_RATE_SLOW) > 0.001:
+                    logger.info(
+                        "slowing down due to time difference with %s (Δ=%+.2fs)",
+                        who,
+                        diff,
+                    )
+                    self._log_line(f"slowing down due to time difference with {who}")
+                self._mpv_set_rate(self._OWNED_RATE_SLOW)
+            elif diff <= -self._OWNED_SPEEDUP_S:
+                if abs(getattr(self, "_ps_rate", 1.0) - self._OWNED_RATE_FAST) > 0.001:
+                    logger.info(
+                        "speeding up due to time difference with %s (Δ=%+.2fs)",
+                        who,
+                        diff,
+                    )
+                    self._log_line(f"speeding up due to time difference with {who}")
+                self._mpv_set_rate(self._OWNED_RATE_FAST)
+            else:
+                if abs(getattr(self, "_ps_rate", 1.0) - 1.0) > 0.001:
+                    self._mpv_set_rate(1.0)
+        else:
+            # Paused either side — restore normal speed
+            if abs(getattr(self, "_ps_rate", 1.0) - 1.0) > 0.001:
+                self._mpv_set_rate(1.0)
 
         self._ps_pos = pos
         self._ps_paused = paused
         self._ps_mono = time.monotonic()
         self._ps_initialized = True
         return {"position": pos, "paused": paused, "doSeek": False}
+
 
     def _handle_ping(self, state_data):
         """

@@ -544,6 +544,16 @@ def set_volume_fraction(level: float) -> dict[str, Any]:
     return {"ok": True, "volume": pct / 100.0}
 
 
+def set_rate(rate: float) -> dict[str, Any]:
+    """Playback speed (1.0 = normal). Clamped to a sensible range."""
+    r = max(0.25, min(4.0, float(rate)))
+    reply = _command(["set_property", "speed", r])
+    err = reply.get("error")
+    if err not in (None, "success"):
+        raise RuntimeError(err or "mpv error")
+    return {"ok": True, "rate": r}
+
+
 def load_file(path: str, *, replace: bool = True) -> dict[str, Any]:
     mode = "replace" if replace else "append"
     reply = _command(["loadfile", path, mode])
