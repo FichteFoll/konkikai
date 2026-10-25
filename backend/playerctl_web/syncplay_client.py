@@ -190,7 +190,9 @@ class SyncplayConnection:
             }
             try:
                 conn.send({"Hello": hello})
-                # Brief wait for immediate rejection
+                # Brief wait for immediate rejection — but do NOT drop the first
+                # non-Error message (often State/ping or List). Discarding a State
+                # without a reply gets us kicked by the server.
                 try:
                     msg = conn.recv()
                 except Exception:
@@ -201,6 +203,26 @@ class SyncplayConnection:
                     logger.warning("Hello rejected for %r: %s", uname, err)
                     continue
                 self.name = uname
+                if isinstance(msg, dict):
+                    logger.debug(
+                        "post-Hello first message keys=%s",
+                        list(msg.keys()),
+                    )
+                    self.message_queue.put(msg)
+                # Drain any further lines already buffered (non-blocking timeouts)
+                for _ in range(20):
+                    try:
+                        more = conn.recv()
+                    except Exception:
+                        break
+                    if more is None:
+                        break
+                    if isinstance(more, dict):
+                        logger.debug(
+                            "post-Hello drained keys=%s",
+                            list(more.keys()),
+                        )
+                        self.message_queue.put(more)
                 break
             except OSError as e:
                 last_err = e
@@ -312,6 +334,8 @@ class SyncplayConnection:
                 logger.exception("Failed to process Syncplay message: %s", e)
 
     def _process_message(self, msg):
+        if isinstance(msg, dict):
+            logger.debug("process_message keys=%s", list(msg.keys()))
         with self.lock:
             if "Hello" in msg:
                 # Server Hello confirms room join; nothing else required for our use case.
@@ -1054,6 +1078,9 @@ class SyncplayConnection:
                     aged,
                     srv_paused,
                 )
+                if not srv_paused and not getattr(self, "_allow_autoplay_ready", False):
+                    self._allow_autoplay_ready = True
+                    logger.info("autoplay ready armed (joined mid-playback)")
                 return {"position": aged, "paused": srv_paused, "doSeek": False}
 
         sampled = self._sample_mpv()
@@ -1162,10 +1189,19 @@ class SyncplayConnection:
         self._ps_paused = paused
         self._ps_mono = time.monotonic()
         self._ps_initialized = True
-        if not paused and not getattr(self, "_allow_autoplay_ready", False):
+        # Arm ready when *we* play, or when the room is already playing (others hit play).
+        # Do not arm on join to a paused room — that would unpause everyone.
+        room_playing = (
+            self._room_pos is not None and not bool(self._room_paused)
+        )
+        if (
+            not getattr(self, "_allow_autoplay_ready", False)
+            and (not paused or room_playing)
+        ):
             self._allow_autoplay_ready = True
-            logger.info("session playback started — autoplay ready allowed for new files")
-            self._log_line("Playback started (autoplay armed for later files)")
+            why = "local play" if not paused else "room already playing"
+            logger.info("autoplay ready armed (%s)", why)
+            self._log_line(f"Autoplay ready armed ({why})")
             try:
                 self._advertise_ready(True)
             except Exception:

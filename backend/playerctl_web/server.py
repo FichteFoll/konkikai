@@ -138,6 +138,10 @@ def run_playerctl_cached(command, args=[], player=None):
     return run_playerctl(command, args, player)
 
 def run_playerctl(command, args=[], player=None):
+    # Owned mpv is not on MPRIS; never shell out to playerctl for it.
+    if _owns_mpv() and (not player or str(player).startswith("mpv")):
+        logger.debug("playerctl %s skipped for owned mpv", command)
+        return None
     ignore_args = [f"--ignore-player={player}" for player in IGNORE_LIST]
     player_arg = [f"--player={player}"] if player else []
     full_command = ["playerctl"] + ignore_args + player_arg + [command] + args
@@ -616,7 +620,10 @@ def get_metadata():
     """Legacy endpoint — prefer /api/status which includes the same fields."""
     player = request.args.get('player')
     try:
-        snap = build_player_snapshot(player)
+        if _owns_mpv() and (not player or str(player).startswith("mpv")):
+            snap = _mpv_snapshot()
+        else:
+            snap = build_player_snapshot(player)
         return jsonify({
             "title": snap["title"],
             "artist": snap["artist"],
