@@ -1130,8 +1130,14 @@ class SyncplayConnection:
             self._leases.open(PAUSE, paused, reason="local-pause")
             local_pause = True
             self._pending_state_change = True
-        if self._last_reported_pos is not None and abs(pos - self._last_reported_pos) > 1.25:
-            if not (other_name and do_seek):
+        if self._last_reported_pos is not None:
+            # Expected advance since last report (~1Hz State). Flag seeks, not normal play.
+            rate = float(getattr(self, "_ps_rate", 1.0) or 1.0)
+            if self._last_reported_paused:
+                expected = self._last_reported_pos
+            else:
+                expected = self._last_reported_pos + max(0.0, rate) * 1.2
+            if abs(pos - expected) > 1.5 and not (other_name and do_seek):
                 self._leases.open(POSITION, pos, reason="local-seek", ttl_s=3.0)
                 local_seek = True
                 self._pending_state_change = True
@@ -1158,6 +1164,28 @@ class SyncplayConnection:
                     return self._owned_state_out(aged, srv_paused, force_do_seek=False)
             # No room pos yet — report paused at 0 without unpausing anyone
             return self._owned_state_out(pos if sampled else 0.0, True, force_do_seek=False)
+
+        # Remote pause/unpause (peer setBy): apply when no local pause lease.
+        # Local pause/unpause opens a PAUSE lease so we are not immediately overwritten.
+        if (
+            other_name
+            and srv_paused != paused
+            and self._leases.should_apply_inbound(PAUSE, forced=False)
+        ):
+            try:
+                from playerctl_web import mpv_ipc
+                mpv_ipc.set_pause(bool(srv_paused))
+                paused = bool(srv_paused)
+                logger.info(
+                    "room pause=%s from %s",
+                    paused,
+                    who,
+                )
+                self._log_line(
+                    f"{who} {'paused' if paused else 'unpaused'}"
+                )
+            except Exception as e:
+                logger.warning("apply room pause failed: %s", e)
 
         # Apply inbound room → mpv only through the gate
         if (
