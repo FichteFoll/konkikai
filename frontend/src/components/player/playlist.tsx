@@ -9,8 +9,10 @@ import {
 } from "react";
 import { Check, GripVertical, ListPlus } from "lucide-react";
 import {
+  isPlaylistSeparator,
   isQueueAboveSeparatorAction,
   isQueueAboveSeparatorActionMany,
+  usePlayerStore,
 } from "@/lib/player/store";
 import { toast } from "sonner";
 import { MediaLinksMenu } from "@/components/player/media-links-menu";
@@ -241,6 +243,7 @@ const PlaylistRow = memo(function PlaylistRow({
   anilistTitleToneClass = null as AnilistListTone,
   anilistEpisodeToneClass = null as AnilistListTone,
   episodeOrderWarning = false,
+  missingLocal = false,
   onAddPath,
 }: {
   item: MediaItem;
@@ -275,6 +278,8 @@ const PlaylistRow = memo(function PlaylistRow({
   anilistEpisodeToneClass?: AnilistListTone;
   /** Same-show episode appears out of order relative to others in the playlist. */
   episodeOrderWarning?: boolean;
+  /** True when basename is not under mediaSearchDirectories (local only). */
+  missingLocal?: boolean;
   onAddPath?: (path: string) => boolean;
 }) {
   const [offsetX, setOffsetX] = useState(0);
@@ -614,6 +619,7 @@ const PlaylistRow = memo(function PlaylistRow({
                   isNetworkMediaPath(item.source) &&
                     !isResolvableVideoUrl(item.source) &&
                     "text-purple-400",
+                  missingLocal && "text-red-500",
                   anilistTitleToneClass
                     ? ANILIST_TONE_CLASS[anilistTitleToneClass]
                     : active
@@ -951,6 +957,89 @@ export const Playlist = memo(function Playlist({
   }, []);
 
   const listRef = useRef<HTMLUListElement>(null);
+  const [missingLocalSources, setMissingLocalSources] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const insertIntoPlaylist = usePlayerStore((s) => s.insertIntoPlaylist);
+
+  // Red text for local files not found under mediaSearchDirectories
+  useEffect(() => {
+    let cancelled = false;
+    const paths = items
+      .map((it) => it.source)
+      .filter(
+        (s) =>
+          s &&
+          !isPlaylistSeparator(s) &&
+          !isResolvableVideoUrl(s) &&
+          !isNetworkMediaPath(s),
+      );
+    if (paths.length === 0) {
+      setMissingLocalSources(new Set());
+      return;
+    }
+    void playerctlApi.mediaAvailable(paths).then(
+      (r) => {
+        if (cancelled || !r?.available) return;
+        const miss = new Set<string>();
+        for (const [name, ok] of Object.entries(r.available)) {
+          if (!ok) miss.add(name);
+        }
+        setMissingLocalSources(miss);
+      },
+      () => {},
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [items]);
+
+  const onFileDragOver = useCallback((e: React.DragEvent) => {
+    if (![...e.dataTransfer.types].includes("Files")) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+  }, []);
+
+  const onFileDrop = useCallback(
+    (e: React.DragEvent) => {
+      if (![...e.dataTransfer.types].includes("Files")) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const files = e.dataTransfer.files;
+      if (!files?.length) return;
+      const root = listRef.current;
+      let insertAt = items.length;
+      if (root) {
+        const y = e.clientY;
+        const rows = root.querySelectorAll<HTMLElement>("[data-playlist-index]");
+        insertAt = rows.length;
+        rows.forEach((el) => {
+          const r = el.getBoundingClientRect();
+          const mid = r.top + r.height / 2;
+          if (y < mid) {
+            const idx = Number(el.dataset.playlistIndex);
+            if (Number.isFinite(idx) && idx < insertAt) insertAt = idx;
+          }
+        });
+      }
+      let at = insertAt;
+      for (const f of Array.from(files)) {
+        const name = f.name;
+        if (!name) continue;
+        const item = insertIntoPlaylist(at, name);
+        if (item) at += 1;
+      }
+      if (at > insertAt) {
+        toast.success(
+          at - insertAt === 1
+            ? `Added ${files[0]?.name}`
+            : `Added ${at - insertAt} files`,
+        );
+      }
+    },
+    [items.length, insertIntoPlaylist],
+  );
+
 
   /** Keep playlist scroll position stable across reorder / selection chrome changes. */
   const preserveScroll = useCallback((fn: () => void) => {
@@ -1654,7 +1743,12 @@ export const Playlist = memo(function Playlist({
 
   return (
     <>
-      <ul ref={listRef} className="flex select-none flex-col gap-0.5 [overflow-anchor:none]">
+      <ul
+        ref={listRef}
+        className="flex select-none flex-col gap-0.5 [overflow-anchor:none]"
+        onDragOver={onFileDragOver}
+        onDrop={onFileDrop}
+      >
         {items.map((item, index) => {
           const info = anilistLoggedIn ? anilistInfo[item.source] : undefined;
           const currentIndex = items.findIndex((it) => it.id === currentId);
@@ -1709,6 +1803,7 @@ export const Playlist = memo(function Playlist({
             anilistTitleToneClass={anilistLoggedIn ? titleTone : null}
             anilistEpisodeToneClass={anilistLoggedIn ? epTone : null}
             episodeOrderWarning={orderWarningIds.has(item.id)}
+            missingLocal={missingLocalSources.has(item.source)}
             onAddPath={onAddPath}
             onGripPointerDown={onGripPointerDown}
             onToggleSelect={toggleSelect}

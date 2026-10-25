@@ -225,6 +225,21 @@ export function AppShell() {
 
   const currentId = playlist[currentIndex]?.id ?? null;
 
+  // Prevent Chromium from navigating when a video file is dropped on the page
+  useEffect(() => {
+    const block = (e: DragEvent) => {
+      if (e.dataTransfer?.types?.includes("Files")) {
+        e.preventDefault();
+      }
+    };
+    window.addEventListener("dragover", block);
+    window.addEventListener("drop", block);
+    return () => {
+      window.removeEventListener("dragover", block);
+      window.removeEventListener("drop", block);
+    };
+  }, []);
+
   // Local UI: poll room users + log
   useEffect(() => {
     if (!isLocal) return;
@@ -253,8 +268,8 @@ export function AppShell() {
     <div className="mx-auto grid min-h-dvh w-full min-w-0 max-w-6xl grid-cols-1 pb-[5.75rem] md:h-dvh md:max-h-dvh md:grid-cols-12 md:overflow-hidden md:pb-0">
       <audio ref={audioRef} className="hidden" playsInline loop preload="auto" />
 
-      <section className="flex min-w-0 flex-col gap-6 px-4 pb-6 pt-safe md:col-span-5 md:min-h-0 md:max-h-[calc(100dvh-5.75rem)] md:overflow-y-auto md:overscroll-contain md:px-6 md:pb-4">
-        <header className="flex items-center justify-between gap-3">
+      <section className="flex min-w-0 flex-col gap-6 px-4 pb-6 pt-safe md:col-span-5 md:min-h-0 md:max-h-[calc(100dvh-5.75rem)] md:overflow-hidden md:px-6 md:pb-4">
+        <header className="flex shrink-0 items-center justify-between gap-3">
           <div>
             <p className="text-xs font-medium tracking-widest text-muted-foreground uppercase">
               Remote
@@ -288,8 +303,8 @@ export function AppShell() {
         ) : null}
 
         {isLocal ? (
-          <div className="flex flex-col gap-4">
-            <p className="text-xs text-muted-foreground">
+          <div className="flex min-h-0 flex-1 flex-col gap-4">
+            <p className="shrink-0 text-xs text-muted-foreground">
               Local mode — control playback in mpv
               {roomName ? (
                 <>
@@ -298,7 +313,7 @@ export function AppShell() {
                 </>
               ) : null}
             </p>
-            <div className="rounded-xl border border-border bg-secondary/40 p-4">
+            <div className="shrink-0 rounded-xl border border-border bg-secondary/40 p-4">
               <h3 className="mb-2 text-sm font-medium">
                 Users in room
                 <span className="ml-2 font-mono text-xs font-normal opacity-70">
@@ -344,9 +359,9 @@ export function AppShell() {
                 </ul>
               )}
             </div>
-            <div className="rounded-xl border border-border bg-secondary/40 p-4">
-              <h3 className="mb-2 text-sm font-medium">Log</h3>
-              <pre className="max-h-48 overflow-y-auto whitespace-pre-wrap font-mono text-[11px] leading-relaxed text-muted-foreground">
+            <div className="flex min-h-0 flex-1 flex-col rounded-xl border border-border bg-secondary/40 p-4">
+              <h3 className="mb-2 shrink-0 text-sm font-medium">Log</h3>
+              <pre className="min-h-0 flex-1 overflow-y-auto whitespace-pre-wrap font-mono text-[11px] leading-relaxed text-muted-foreground">
                 {roomLog.length ? roomLog.join("\n") : "—"}
               </pre>
             </div>

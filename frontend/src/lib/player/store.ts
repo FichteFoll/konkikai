@@ -112,6 +112,8 @@ export interface PlayerStoreState {
    */
   reorderMany: (ids: string[], to: number) => void;
   addToPlaylist: (input: string) => MediaItem | null;
+  /** Insert path at index (clamped). Basename-only for local files is caller's job. */
+  insertIntoPlaylist: (index: number, input: string) => MediaItem | null;
   removeFromPlaylist: (id: string) => void;
   /** Replace original playlist line (id) with a new raw string. */
   updatePlaylistItem: (id: string, nextRaw: string) => void;
@@ -199,7 +201,7 @@ function pathToMediaItem(path: string, _index?: number): MediaItem {
  * Playlist line treated as a section separator: starts with at least ten '-'.
  * Typical Syncplay room lines look like "--------------------------------------------------------".
  */
-function isPlaylistSeparator(path: string): boolean {
+export function isPlaylistSeparator(path: string): boolean {
   return /^\s*-{10,}/.test(path);
 }
 
@@ -1425,6 +1427,40 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     void playerctlApi.applySyncplayPlaylistOps([
       { op: "add", paths: [trimmed] },
     ]);
+    void resolvePlaylistTitles();
+    void enrichPlaylistWithAniparse();
+    return item;
+  },
+
+
+  insertIntoPlaylist: (index, input) => {
+    const trimmed = input.trim();
+    if (!trimmed) return null;
+    const state = get();
+    const incomingIsUrl =
+      isResolvableVideoUrl(trimmed) || isNetworkMediaPath(trimmed);
+    const base = mediaBasename(trimmed) || trimmed;
+    const dup = state.playlistPaths.some((p) => {
+      if (p === trimmed) return true;
+      if (incomingIsUrl) return false;
+      if (isResolvableVideoUrl(p) || isNetworkMediaPath(p)) return false;
+      const pb = mediaBasename(p) || p;
+      return pb === base;
+    });
+    if (dup) return null;
+    const at = Math.max(0, Math.min(index, state.playlistPaths.length));
+    const paths = [
+      ...state.playlistPaths.slice(0, at),
+      trimmed,
+      ...state.playlistPaths.slice(at),
+    ];
+    const playlist = mergeResolvedTitles(
+      paths.map((p, i) => pathToMediaItem(p, i)),
+      state.playlist,
+    );
+    const item = playlist[at]!;
+    set({ playlistPaths: paths, playlist });
+    void playerctlApi.setSyncplayPlaylist(paths);
     void resolvePlaylistTitles();
     void enrichPlaylistWithAniparse();
     return item;

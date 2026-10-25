@@ -413,6 +413,10 @@ export const playerctlApi = {
     }),
 
   /** Substring search across all media roots (files only, basename match). */
+  mediaAvailable: (names: string[]) =>
+    postJson<{ available: Record<string, boolean> }>("/api/media/available", {
+      names,
+    }),
   mediaSearch: (q: string) =>
     getJson<{
       q: string;

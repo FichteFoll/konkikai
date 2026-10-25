@@ -181,6 +181,35 @@ def _safe_join(root: Path, relative: str) -> Path | None:
     return resolved
 
 
+_BASENAME_INDEX: set[str] | None = None
+_BASENAME_INDEX_AT: float = 0.0
+
+
+def _basename_index(max_age_s: float = 60.0) -> set[str]:
+    """Lowercased basenames of video files under media roots (cached)."""
+    import time as _time
+    global _BASENAME_INDEX, _BASENAME_INDEX_AT
+    now = _time.monotonic()
+    if _BASENAME_INDEX is not None and now - _BASENAME_INDEX_AT < max_age_s:
+        return _BASENAME_INDEX
+    names: set[str] = set()
+    video_ext = {
+        ".mkv", ".mp4", ".avi", ".webm", ".mov", ".m4v", ".ts", ".m2ts",
+        ".wmv", ".flv", ".mpg", ".mpeg", ".ogv",
+    }
+    for root in _load_roots():
+        try:
+            for dirpath, _dns, fnames in os.walk(root):
+                for fn in fnames:
+                    if Path(fn).suffix.lower() in video_ext:
+                        names.add(fn.lower())
+        except OSError:
+            continue
+    _BASENAME_INDEX = names
+    _BASENAME_INDEX_AT = now
+    return names
+
+
 def register_media_browser(app: Flask) -> None:
     @app.get("/api/media/roots")
     def media_roots():
@@ -343,3 +372,25 @@ def register_media_browser(app: Flask) -> None:
                 "scanned": scanned_videos,
             }
         )
+
+    @app.post("/api/media/available")
+    def media_available():
+        """Body: {"names": ["file.mkv", ...]}. Returns {"available": {name: bool}}."""
+        from flask import request, jsonify
+        body = request.get_json(silent=True) or {}
+        names = body.get("names") or []
+        if not isinstance(names, list):
+            return jsonify({"error": "names must be a list"}), 400
+        index = _basename_index()
+        out = {}
+        for n in names:
+            if not isinstance(n, str):
+                continue
+            base = n.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
+            # network / separator → treat as available (not "missing local")
+            if "://" in n or "@" in n or base.startswith("-" * 10):
+                out[n] = True
+                continue
+            out[n] = base.lower() in index
+        return jsonify({"available": out})
+

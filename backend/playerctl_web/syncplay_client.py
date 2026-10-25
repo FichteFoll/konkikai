@@ -68,6 +68,7 @@ class SyncplayConnection:
         self._last_reported_pos: float | None = None
         self._last_reported_paused: bool | None = None
         self._pending_state_change = False  # next State reply includes doSeek
+        self._list_refresh_stop = threading.Event()
         self.connection = None
         self.playlist = []
         self.current_item = None
@@ -143,6 +144,15 @@ class SyncplayConnection:
     def connected(self):
         return self._connected and self.connection is not None
 
+    def _list_refresh_loop(self) -> None:
+        """Ask the server for List every 15s so departed users leave the UI."""
+        while self.running and not self._list_refresh_stop.wait(15.0):
+            try:
+                if self._connected and self.connection:
+                    self._send({"List": None})
+            except Exception:
+                pass
+
     def start(self):
         if not (self.room or "").strip():
             logger.info("Syncplay start skipped — no room configured")
@@ -159,9 +169,18 @@ class SyncplayConnection:
         )
         self._recv_thread.start()
         self._proc_thread.start()
+        self._list_refresh_stop.clear()
+        self._list_refresh_thread = threading.Thread(
+            target=self._list_refresh_loop, name="syncplay-list", daemon=True
+        )
+        self._list_refresh_thread.start()
 
     def stop(self):
         self.running = False
+        try:
+            self._list_refresh_stop.set()
+        except Exception:
+            pass
         self._teardown_connection()
 
     def _teardown_connection(self):
@@ -169,6 +188,8 @@ class SyncplayConnection:
             conn = self.connection
             self.connection = None
             self._connected = False
+        with self.lock:
+            self.room_users = {}
         if conn is not None:
             try:
                 conn.close()
