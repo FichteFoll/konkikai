@@ -41,6 +41,7 @@ export function AppShell() {
   >([]);
   const [roomLog, setRoomLog] = useState<string[]>([]);
   const [roomName, setRoomName] = useState<string>("");
+  const [lanRunning, setLanRunning] = useState(false);
 
   const ANILIST_USER_KEY = "pctl-anilist-username";
   const [anilistUsername, setAnilistUsername] = useState(() => {
@@ -265,8 +266,16 @@ export function AppShell() {
 
 
   return (
-    <div className="mx-auto grid min-h-dvh w-full min-w-0 max-w-6xl grid-cols-1 pb-[5.75rem] md:h-dvh md:max-h-dvh md:grid-cols-12 md:overflow-hidden md:pb-0">
-      <audio ref={audioRef} className="hidden" playsInline loop preload="auto" />
+    <div
+      className={
+        isLocal
+          ? "mx-auto grid min-h-dvh w-full min-w-0 max-w-6xl grid-cols-1 md:h-dvh md:max-h-dvh md:grid-cols-12 md:overflow-hidden"
+          : "mx-auto grid min-h-dvh w-full min-w-0 max-w-6xl grid-cols-1 pb-[5.75rem] md:h-dvh md:max-h-dvh md:grid-cols-12 md:overflow-hidden md:pb-0"
+      }
+    >
+      {!isLocal ? (
+        <audio ref={audioRef} className="hidden" playsInline loop preload="auto" />
+      ) : null}
 
       <section className="flex min-w-0 flex-col gap-6 px-4 pb-6 pt-safe md:col-span-5 md:min-h-0 md:max-h-[calc(100dvh-5.75rem)] md:overflow-hidden md:px-6 md:pb-4">
         <header className="flex shrink-0 items-center justify-between gap-3">
@@ -304,15 +313,55 @@ export function AppShell() {
 
         {isLocal ? (
           <div className="flex min-h-0 flex-1 flex-col gap-4">
-            <p className="shrink-0 text-xs text-muted-foreground">
-              Local mode — control playback in mpv
-              {roomName ? (
-                <>
-                  {" "}
-                  · room <span className="font-mono text-foreground">{roomName}</span>
-                </>
-              ) : null}
-            </p>
+            <div className="flex shrink-0 flex-col gap-2">
+              <p className="text-xs text-muted-foreground">
+                Local mode — control playback in mpv
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="text-xs text-muted-foreground">Room</label>
+                <input
+                  type="text"
+                  className="min-w-[10rem] flex-1 rounded-md border border-border bg-background px-2 py-1 font-mono text-sm"
+                  value={roomName}
+                  placeholder="(offline — type a room to join)"
+                  onChange={(e) => setRoomName(e.target.value)}
+                  onBlur={() => {
+                    const next = roomName.trim();
+                    void playerctlApi
+                      .setSyncplayRoom(next)
+                      .then((r) => {
+                        if (r?.ok) {
+                          setRoomName(r.room ?? next);
+                        }
+                      })
+                      .catch(() => {});
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      (e.target as HTMLInputElement).blur();
+                    }
+                  }}
+                />
+                <button
+                  type="button"
+                  className="rounded-md border border-border bg-secondary px-2 py-1 text-xs font-medium"
+                  onClick={() => {
+                    void playerctlApi.lanStatus().then((s) => {
+                      const on = !!s?.running;
+                      void playerctlApi.setLan(!on).then((r) => {
+                        if (r?.ok) {
+                          setLanRunning(!!r.running);
+                        } else {
+                          setLanRunning(false);
+                        }
+                      });
+                    });
+                  }}
+                >
+                  {lanRunning ? "LAN :8080 on" : "LAN :8080 off"}
+                </button>
+              </div>
+            </div>
             <div className="shrink-0 rounded-xl border border-border bg-secondary/40 p-4">
               <h3 className="mb-2 text-sm font-medium">
                 Users in room
@@ -584,39 +633,39 @@ export function AppShell() {
         }}
       />
 
-      {/* Always-reachable transport — centered on the viewport on every breakpoint */}
-      <div
-        className="fixed inset-x-0 bottom-0 z-50 border-t border-border bg-background pb-safe"
-        style={{ transform: "translateZ(0)" }}
-      >
-        <div className="flex w-full justify-center px-4 py-2.5">
-          {!isLocal ? (
-          <Transport
-            status={liveRuntime.status}
-            skipSeconds={skipSeconds}
-            disabled={!track}
-            previousLabel={
-              chapters.length > 0 && (chapterIndex == null || chapterIndex > 0)
-                ? "Previous chapter"
-                : "Previous playlist item"
-            }
-            nextLabel={
-              chapters.length > 0 &&
-              (chapterIndex == null || chapterIndex < chapters.length - 1)
-                ? "Next chapter"
-                : "Next playlist item"
-            }
-            onPlayPause={playPause}
-            onPrevious={previous}
-            onNext={next}
-            onPlaylistPrevious={playlistPrevious}
-            onPlaylistNext={playlistNext}
-            onSkipBack={() => seekRelative(-skipSeconds)}
-            onSkipForward={() => seekRelative(skipSeconds)}
-          />
-        ) : null}
+      {/* Transport only for remote browser clients — desktop/local uses mpv */}
+      {!isLocal ? (
+        <div
+          className="fixed inset-x-0 bottom-0 z-50 border-t border-border bg-background pb-safe"
+          style={{ transform: "translateZ(0)" }}
+        >
+          <div className="flex w-full justify-center px-4 py-2.5">
+            <Transport
+              status={liveRuntime.status}
+              skipSeconds={skipSeconds}
+              disabled={!track}
+              previousLabel={
+                chapters.length > 0 && (chapterIndex == null || chapterIndex > 0)
+                  ? "Previous chapter"
+                  : "Previous playlist item"
+              }
+              nextLabel={
+                chapters.length > 0 &&
+                (chapterIndex == null || chapterIndex < chapters.length - 1)
+                  ? "Next chapter"
+                  : "Next playlist item"
+              }
+              onPlayPause={playPause}
+              onPrevious={previous}
+              onNext={next}
+              onPlaylistPrevious={playlistPrevious}
+              onPlaylistNext={playlistNext}
+              onSkipBack={() => seekRelative(-skipSeconds)}
+              onSkipForward={() => seekRelative(skipSeconds)}
+            />
+          </div>
         </div>
-      </div>
+      ) : null}
     </div>
   );
 }

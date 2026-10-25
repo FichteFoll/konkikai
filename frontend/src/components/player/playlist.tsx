@@ -991,6 +991,9 @@ export const Playlist = memo(function Playlist({
           }
         }
         setMissingLocalSources(miss);
+        if (miss.size > 0) {
+          void playerctlApi.mediaRescan().catch(() => {});
+        }
       },
       () => {},
     );
