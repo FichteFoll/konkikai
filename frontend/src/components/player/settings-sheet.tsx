@@ -58,6 +58,15 @@ export function SettingsSheet({
 
   useEffect(() => {
     if (!open) return;
+    void playerctlApi.syncplayRoom().then(
+      (r) => {
+        if (r?.ok) {
+          setRoomDraft(r.room ?? "");
+          setRoomConnected(Boolean(r.connected));
+        }
+      },
+      () => {},
+    );
     void playerctlApi.mediaDirectories().then(
       (r) => {
         if (r?.ok && Array.isArray(r.directories)) {
@@ -75,6 +84,9 @@ export function SettingsSheet({
   const [mediaDirs, setMediaDirs] = useState<string[]>([]);
   const [mediaDirsDraft, setMediaDirsDraft] = useState("");
   const [mediaDirsBusy, setMediaDirsBusy] = useState(false);
+  const [roomDraft, setRoomDraft] = useState("");
+  const [roomBusy, setRoomBusy] = useState(false);
+  const [roomConnected, setRoomConnected] = useState(false);
   /**
    * Same public OAuth client Trackma uses. response_type=token → AniList pin page
    * with #access_token=… in the URL (no client secret, no per-user config).
@@ -261,6 +273,50 @@ export function SettingsSheet({
           <p className="text-xs font-medium tracking-widest text-muted-foreground uppercase">
             Syncplay
           </p>
+          <div className="space-y-2 rounded-xl bg-secondary/60 px-3 py-3">
+            <span className="block text-sm font-medium">Room</span>
+            <span className="block text-xs text-muted-foreground">
+              Empty = not connected. Changing room leaves the current one and joins the new name.
+              {roomConnected ? " · Connected" : " · Offline"}
+            </span>
+            <div className="flex gap-2">
+              <Input
+                value={roomDraft}
+                onChange={(e) => setRoomDraft(e.target.value)}
+                placeholder="room name"
+                className="font-mono text-sm"
+                spellCheck={false}
+              />
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                disabled={roomBusy}
+                onClick={() => {
+                  setRoomBusy(true);
+                  void playerctlApi
+                    .setSyncplayRoom(roomDraft.trim())
+                    .then((r) => {
+                      if (r?.ok) {
+                        setRoomDraft(r.room ?? roomDraft.trim());
+                        setRoomConnected(Boolean(r.connected));
+                        toast.success(
+                          r.connected
+                            ? `Joined room ${r.room}`
+                            : "Left room (offline)",
+                        );
+                      } else {
+                        toast.error(r?.error || "Failed to change room");
+                      }
+                    })
+                    .catch(() => toast.error("Failed to change room"))
+                    .finally(() => setRoomBusy(false));
+                }}
+              >
+                Apply
+              </Button>
+            </div>
+          </div>
           <label className="flex cursor-pointer items-start justify-between gap-4 rounded-xl bg-secondary/60 px-3 py-3">
             <span className="min-w-0">
               <span className="block text-sm font-medium">Autoplay</span>

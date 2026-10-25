@@ -352,6 +352,57 @@ def set_media_directories():
     return jsonify(result)
 
 
+
+@app.route("/api/syncplay_room", methods=["GET"])
+def get_syncplay_room():
+    """Current room + connection (empty room means not connected)."""
+    from playerctl_web import syncplay_ini
+    sp = _sp()
+    settings = syncplay_ini.read_client_settings()
+    room = (getattr(sp, "room", None) if sp else None) or settings.get("room") or ""
+    connected = False
+    if sp:
+        try:
+            connected = bool(sp.connected() if callable(getattr(sp, "connected", None)) else sp._connected)
+        except Exception:
+            connected = bool(getattr(sp, "_connected", False))
+    return jsonify({
+        "ok": True,
+        "room": room,
+        "name": (getattr(sp, "name", None) if sp else None) or settings.get("name") or "",
+        "connected": connected and bool(room),
+    })
+
+
+@app.route("/api/syncplay_room", methods=["POST"])
+def set_syncplay_room():
+    """
+    Switch Syncplay room. Body: { "room": "name" }.
+    Empty string disconnects and stays offline.
+    Persists to syncplay.ini when possible.
+    """
+    from playerctl_web import syncplay_ini
+    data = request.json if request.is_json else None
+    if not isinstance(data, dict) or "room" not in data:
+        return jsonify({"ok": False, "error": "room string required"}), 400
+    room = str(data.get("room") or "").strip()
+    try:
+        syncplay_ini.write_client_setting("room", room)
+    except OSError as e:
+        logger.warning("could not persist room to ini: %s", e)
+    sp = _sp()
+    if sp is None:
+        from playerctl_web import init_syncplay
+        # Only init if non-empty room
+        if room:
+            os.environ.setdefault("SIMULPLAY_OWN_MPV", "1")
+            sp = init_syncplay()
+            if sp:
+                sp.room = room
+        return jsonify({"ok": True, "room": room, "connected": bool(room)})
+    result = sp.switch_room(room)
+    return jsonify(result)
+
 @app.route("/api/room", methods=["GET"])
 def room_status():
     """Users in the Syncplay room and recent log (for local UI panels)."""

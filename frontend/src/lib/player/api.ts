@@ -277,6 +277,17 @@ export const playerctlApi = {
       directories,
     }),
 
+  syncplayRoom: () =>
+    getJson<{ ok: boolean; room: string; name?: string; connected?: boolean }>(
+      "/api/syncplay_room",
+    ),
+
+  setSyncplayRoom: (room: string) =>
+    postJson<{ ok: boolean; room?: string; connected?: boolean; error?: string }>(
+      "/api/syncplay_room",
+      { room },
+    ),
+
   room: (logLimit = 100) =>
     getJson<{
       ok: boolean;

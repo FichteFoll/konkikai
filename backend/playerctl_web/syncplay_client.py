@@ -129,6 +129,10 @@ class SyncplayConnection:
         return self._connected and self.connection is not None
 
     def start(self):
+        if not (self.room or "").strip():
+            logger.info("Syncplay start skipped — no room configured")
+            self.running = False
+            return
         if self.running:
             return
         self.running = True
@@ -160,7 +164,10 @@ class SyncplayConnection:
         """Open TCP session and send Hello. Raises on failure.
 
         If the username is taken, retry once with a trailing '_' (Syncplay-style).
+        Empty room → do not connect.
         """
+        if not (self.room or "").strip():
+            raise ConnectionError("no room configured")
         conn = JsonProtocolConnection(self.server)
         candidates = [self.name]
         if not self.name.endswith("_"):
@@ -236,6 +243,9 @@ class SyncplayConnection:
         attempt = 0
         while self.running:
             try:
+                if not (self.room or "").strip():
+                    time.sleep(1.0)
+                    continue
                 if self.connection is None:
                     self._connect_and_hello()
                     attempt = 0
@@ -895,6 +905,72 @@ class SyncplayConnection:
             "hold_active": False,
         }
 
+
+    # Max |local − room| (seconds) before we soft-seek to the room while both play.
+    _OWNED_DRIFT_S = 3.5
+
+    def _handle_ping_owned_player(self, playstate: dict) -> dict:
+        """State reply + room→mpv control when we own the real player."""
+        srv_pos_raw = playstate.get("position")
+        try:
+            srv_pos = float(srv_pos_raw) if srv_pos_raw is not None else None
+        except (TypeError, ValueError):
+            srv_pos = None
+        srv_paused = playstate.get("paused")
+        if srv_paused is None:
+            srv_paused = self._global_paused if self._global_initialized else True
+        else:
+            srv_paused = bool(srv_paused)
+
+        age = max(0.0, float(getattr(self, "_fwd_delay", 0.05) or 0.0))
+        if srv_pos is not None:
+            aged = srv_pos + (0.0 if srv_paused else age)
+            self._snap_global(aged, srv_paused)
+        else:
+            aged = None
+
+        do_seek = playstate.get("doSeek") is True
+        set_by = playstate.get("setBy")
+        other = isinstance(set_by, str) and set_by not in ("", self.name)
+
+        sampled = self._sample_mpv()
+        if sampled is not None:
+            pos, paused = sampled
+        elif self._ps_initialized:
+            pos, paused = self._current_playhead()
+        else:
+            pos, paused = 0.0, True
+
+        if other and do_seek and aged is not None:
+            # Explicit remote seek — follow once.
+            self._apply_room_to_mpv(aged, srv_paused, seek=True)
+            sampled = self._sample_mpv()
+            if sampled is not None:
+                pos, paused = sampled
+        elif other and srv_paused != paused:
+            # Remote pause/unpause only (no seek).
+            self._apply_room_to_mpv(pos, srv_paused, seek=False)
+            sampled = self._sample_mpv()
+            if sampled is not None:
+                pos, paused = sampled
+        elif (
+            not paused
+            and not srv_paused
+            and aged is not None
+            and abs(pos - aged) > self._OWNED_DRIFT_S
+        ):
+            # Both playing but far apart — gentle resync.
+            self._apply_room_to_mpv(aged, False, seek=True)
+            sampled = self._sample_mpv()
+            if sampled is not None:
+                pos, paused = sampled
+
+        self._ps_pos = pos
+        self._ps_paused = paused
+        self._ps_mono = time.monotonic()
+        self._ps_initialized = True
+        return {"position": pos, "paused": paused, "doSeek": False}
+
     def _handle_ping(self, state_data):
         """
         Answer server State/ping promptly — delayed replies get us disconnected.
@@ -915,33 +991,18 @@ class SyncplayConnection:
         except (TypeError, ValueError):
             client_rtt = 0.05
         client_rtt = max(0.0, min(client_rtt, 2.0))
-        if self.pretend_playing:
+        if self.pretend_playing or getattr(self, "_owns_player", False):
             self._update_fwd_delay(server_rtt)
 
-        if self.pretend_playing or getattr(self, "_owns_player", False):
+        if getattr(self, "_owns_player", False):
+            # Real player: report mpv truth; only follow explicit remote seeks /
+            # pause changes from other users. Never use polite-lead virtual playhead
+            # (that caused 1s stutter and play→pause-at-0 loops).
+            out_ps = self._handle_ping_owned_player(playstate)
+        elif self.pretend_playing:
             # messageAge ≈ one-way delay; official clients add this to unpaused pos.
-            prev_paused = self._ps_paused if self._ps_initialized else None
             self._adopt_server_playstate(playstate, message_age=self._fwd_delay)
             pos, paused = self._current_playhead()
-
-            # When we own mpv: drive the player from room state, then prefer real IPC.
-            if getattr(self, "_owns_player", False):
-                do_seek = playstate.get("doSeek") is True
-                set_by = playstate.get("setBy")
-                other = isinstance(set_by, str) and set_by not in ("", self.name)
-                need_seek = bool(do_seek or other)
-                # Pause changes from room
-                if prev_paused is None or prev_paused != paused or need_seek:
-                    self._apply_room_to_mpv(pos, paused, seek=need_seek)
-                sampled = self._sample_mpv()
-                if sampled is not None:
-                    pos, paused = sampled
-                    # Keep virtual playhead in sync with real player
-                    self._ps_pos = pos
-                    self._ps_paused = paused
-                    self._ps_mono = time.monotonic()
-                    self._ps_initialized = True
-
             # Floor against live global again so a race can't report behind.
             gpos, gpaused = self._current_global()
             if not paused and not gpaused:
@@ -1053,7 +1114,7 @@ class SyncplayConnection:
             return True
 
     def _mpv_load_current(self) -> None:
-        """Resolve current playlist item and load it into managed mpv."""
+        """Resolve current playlist item, load into mpv, then advertise real duration/size."""
         if not getattr(self, "_owns_player", False):
             return
         item = self.current_item
@@ -1067,8 +1128,22 @@ class SyncplayConnection:
             from playerctl_web.mpv_manager import ensure_mpv_running
             from playerctl_web import mpv_ipc
             ensure_mpv_running()
+            # Drop stale meta so we never advertise the previous episode's length/size.
+            self._ps_duration = None
+            self._ps_duration_source = None
+            self._ps_size = None
+            self._advertised_file = None
+            self._ready_advertised = False
             mpv_ipc.load_file(path, replace=True)
             logger.info("mpv loadfile %s", path)
+            # Wait briefly for demuxer to expose duration/size.
+            deadline = time.monotonic() + 3.0
+            while time.monotonic() < deadline:
+                self._try_mpv_file_meta()
+                if self._ps_duration and self._ps_duration > 1 and self._ps_size and self._ps_size > 1:
+                    break
+                time.sleep(0.1)
+            self._advertise_file_and_ready(item, force=True)
         except Exception as e:
             logger.warning("mpv loadfile failed: %s", e)
 
@@ -1127,6 +1202,37 @@ class SyncplayConnection:
                 mpv_ipc.seek_absolute(position)
         except Exception as e:
             logger.debug("apply room→mpv failed: %s", e)
+
+
+    def switch_room(self, room: str | None) -> dict:
+        """
+        Change room and reconnect. Empty/None → disconnect and stay offline
+        (no room).
+        """
+        room = (room or "").strip()
+        with self.lock:
+            old = self.room
+            self.room = room
+        if not room:
+            logger.info("room cleared — disconnecting Syncplay")
+            self.running = False
+            try:
+                self._teardown_connection()
+            except Exception:
+                pass
+            self._connected = False
+            self._log_line("Disconnected (no room)")
+            return {"ok": True, "room": "", "connected": False, "previous": old}
+        # Ensure receive loop will reconnect into the new room
+        self.running = True
+        self._log_line(f"Switching room {old!r} → {room!r}")
+        try:
+            self._teardown_connection()
+        except Exception as e:
+            logger.warning("switch_room teardown: %s", e)
+        if not self._recv_thread or not self._recv_thread.is_alive():
+            self.start()
+        return {"ok": True, "room": room, "connected": True, "previous": old}
 
     def get_playlist(self):
         with self.lock:

@@ -168,3 +168,79 @@ def round_trip_unchanged(path: Path, paths: list[str] | None = None) -> bool:
     write_media_directories(paths if paths is not None else current, path)
     after = path.read_text(encoding="utf-8", errors="replace")
     return before == after
+
+
+_CLIENT_KEY_RE = {
+    "room": re.compile(r"^(\s*)room(\s*)=(\s*)(.*)$", re.IGNORECASE),
+    "name": re.compile(r"^(\s*)name(\s*)=(\s*)(.*)$", re.IGNORECASE),
+}
+
+
+def read_client_settings(path: Path | None = None) -> dict[str, str]:
+    """Read name/room (and leave host to config.get_syncplay_config)."""
+    path = path or config_path()
+    out = {"name": "", "room": ""}
+    if not path.is_file():
+        return out
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        for key, cre in _CLIENT_KEY_RE.items():
+            m = cre.match(line)
+            if m:
+                out[key] = (m.group(4) or "").strip().strip("\"'")
+    return out
+
+
+def write_client_setting(key: str, value: str, path: Path | None = None) -> dict:
+    """Surgical write of client_settings name or room."""
+    if key not in ("room", "name"):
+        raise ValueError("only room/name supported")
+    path = path or config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    value = (value or "").strip()
+    cre = _CLIENT_KEY_RE[key]
+
+    if path.is_file():
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines(keepends=True)
+    else:
+        lines = []
+
+    found = False
+    out: list[str] = []
+    for line in lines:
+        bare = line.rstrip("\r\n")
+        ending = line[len(bare):]
+        m = cre.match(bare)
+        if m:
+            out.append(f"{m.group(1)}{key}{m.group(2)}={m.group(3)}{value}{ending}")
+            found = True
+        else:
+            out.append(line)
+
+    if not found:
+        result: list[str] = []
+        inserted = False
+        for line in out:
+            result.append(line)
+            if re.match(r"^\s*\[client_settings\]\s*$", line.rstrip("\r\n"), re.I):
+                result.append(f"{key} = {value}\n")
+                inserted = True
+        if not inserted:
+            if result and not result[-1].endswith("\n"):
+                result[-1] += "\n"
+            result.append("\n[client_settings]\n")
+            result.append(f"{key} = {value}\n")
+        out = result
+
+    import tempfile
+    fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=".syncplay.ini.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write("".join(out))
+        os.replace(tmp, path)
+    except Exception:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+    return {"ok": True, "path": str(path), key: value}
