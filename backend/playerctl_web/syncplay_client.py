@@ -180,6 +180,7 @@ class SyncplayConnection:
         if not self.name.endswith("_"):
             candidates.append(self.name + "_")
         last_err = None
+        first_msg = None
         for uname in candidates:
             hello = {
                 "username": uname,
@@ -190,9 +191,9 @@ class SyncplayConnection:
             }
             try:
                 conn.send({"Hello": hello})
-                # Brief wait for immediate rejection — but do NOT drop the first
-                # non-Error message (often State/ping or List). Discarding a State
-                # without a reply gets us kicked by the server.
+                # Single non-blocking-ish read for immediate Error only.
+                # Do NOT drain the socket here — State/pings must be handled by
+                # the receive loop *after* self.connection is set so replies work.
                 try:
                     msg = conn.recv()
                 except Exception:
@@ -203,36 +204,27 @@ class SyncplayConnection:
                     logger.warning("Hello rejected for %r: %s", uname, err)
                     continue
                 self.name = uname
-                if isinstance(msg, dict):
-                    logger.debug(
-                        "post-Hello first message keys=%s",
-                        list(msg.keys()),
-                    )
-                    self.message_queue.put(msg)
-                # Drain any further lines already buffered (non-blocking timeouts)
-                for _ in range(20):
-                    try:
-                        more = conn.recv()
-                    except Exception:
-                        break
-                    if more is None:
-                        break
-                    if isinstance(more, dict):
-                        logger.debug(
-                            "post-Hello drained keys=%s",
-                            list(more.keys()),
-                        )
-                        self.message_queue.put(more)
+                first_msg = msg if isinstance(msg, dict) else None
                 break
             except OSError as e:
                 last_err = e
                 continue
         else:
+            try:
+                conn.close()
+            except Exception:
+                pass
             if last_err:
                 raise ConnectionError(f"Hello failed: {last_err}")
+            raise ConnectionError("Hello failed")
+
+        # Publish connection BEFORE any message processing so State replies work.
         with self._conn_lock:
             self.connection = conn
             self._connected = True
+        if first_msg is not None:
+            logger.debug("post-Hello first message keys=%s", list(first_msg.keys()))
+            self.message_queue.put(first_msg)
         try:
             conn.send({"List": None})
             logger.debug("sent List request after Hello")
