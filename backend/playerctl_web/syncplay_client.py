@@ -328,8 +328,8 @@ class SyncplayConnection:
                 logger.warning("Syncplay server error: %s", msg["Error"])
             self.last_update = time.time()
 
-        # After releasing the lock: optionally claim the playlist file + ready.
-        if self.pretend_playing:
+        # After releasing the lock: claim the playlist file + ready (real or pretend).
+        if self.pretend_playing or getattr(self, "_owns_player", False):
             with self.lock:
                 item = self.current_item
                 meta_dirty = self._meta_dirty
@@ -472,9 +472,9 @@ class SyncplayConnection:
                             self._ps_duration = df
                             self._ps_duration_source = "mpv"
                             self._meta_dirty = True
-                            logger.info("pretend-playing: learned duration=%.3fs from mpv", df)
+                            logger.info("file meta: learned duration=%.3fs from mpv", df)
         except Exception as e:
-            logger.debug("pretend-playing: mpv duration unavailable: %s", e)
+            logger.debug("file meta: mpv duration unavailable: %s", e)
         try:
             if self._ps_size is None or self._ps_size <= 0:
                 # file-size is bytes; falls back to stream path via path + os.stat if needed
@@ -486,9 +486,9 @@ class SyncplayConnection:
                         if si > 1:
                             self._ps_size = si
                             self._meta_dirty = True
-                            logger.info("pretend-playing: learned size=%d from mpv", si)
+                            logger.info("file meta: learned size=%d from mpv", si)
         except Exception as e:
-            logger.debug("pretend-playing: mpv file-size unavailable: %s", e)
+            logger.debug("file meta: mpv file-size unavailable: %s", e)
 
     def _effective_duration(self) -> float:
         if self._ps_duration is not None and self._ps_duration > 0:
@@ -557,11 +557,11 @@ class SyncplayConnection:
             self._ps_duration = best_dur
             self._ps_duration_source = "peer"
             changed = True
-            logger.info("pretend-playing: learned duration=%.3fs from peers", best_dur)
+            logger.info("file meta: learned duration=%.3fs from peers", best_dur)
         if best_size is not None and best_size != self._ps_size:
             self._ps_size = best_size
             changed = True
-            logger.info("pretend-playing: learned size=%d bytes from peers", best_size)
+            logger.info("file meta: learned size=%d bytes from peers", best_size)
         if changed:
             self._meta_dirty = True
 
