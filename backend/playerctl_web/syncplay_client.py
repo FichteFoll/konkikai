@@ -50,8 +50,10 @@ class SyncplayConnection:
         self.server = server
         self.room = room
         self.original_name = name
-        # Distinct username so we do not collide with the real Syncplay GUI client
-        self.name = name + "_pCTLweb"
+        # Standalone (own mpv): real client name. Legacy attach: suffix to avoid collision.
+        self._owns_player = self._detect_owns_player()
+        self.name = name if self._owns_player else (name + "_pCTLweb")
+        self._pending_mpv_load = False
         self.connection = None
         self.playlist = []
         self.current_item = None
@@ -80,9 +82,14 @@ class SyncplayConnection:
         #   adjustment jumps, no doSeek, never lead the room.
         # Autoplay (virtual ready client) is on by default; set either env var to
         # 0/false/off to disable at startup.
-        self.pretend_playing = _env_flag_default_on(
-            "PLAYERCTL_SYNCPLAY_PRETEND_PLAYING"
-        ) and _env_flag_default_on("SYNCPLAY_PRETEND_PLAYING")
+        # Virtual second client was a hack for attaching alongside the official client.
+        # Standalone owns mpv: we are a normal client — no pretend_playing.
+        if self._owns_player:
+            self.pretend_playing = False
+        else:
+            self.pretend_playing = _env_flag_default_on(
+                "PLAYERCTL_SYNCPLAY_PRETEND_PLAYING"
+            ) and _env_flag_default_on("SYNCPLAY_PRETEND_PLAYING")
         self._advertised_file: str | None = None
         self._ready_advertised = False
         # basename -> full file.name last seen from a peer (URLs keep full path).
@@ -150,17 +157,43 @@ class SyncplayConnection:
                 pass
 
     def _connect_and_hello(self):
-        """Open TCP session and send Hello. Raises on failure."""
+        """Open TCP session and send Hello. Raises on failure.
+
+        If the username is taken, retry once with a trailing '_' (Syncplay-style).
+        """
         conn = JsonProtocolConnection(self.server)
-        hello = {
-            "username": self.name,
-            "room": {"name": self.room},
-            # Official clients send a low "version" for 1.2.x servers plus realversion.
-            "version": "1.2.255",
-            "realversion": "1.7.4",
-            "features": dict(_CLIENT_FEATURES),
-        }
-        conn.send({"Hello": hello})
+        candidates = [self.name]
+        if not self.name.endswith("_"):
+            candidates.append(self.name + "_")
+        last_err = None
+        for uname in candidates:
+            hello = {
+                "username": uname,
+                "room": {"name": self.room},
+                "version": "1.2.255",
+                "realversion": "1.7.4",
+                "features": dict(_CLIENT_FEATURES),
+            }
+            try:
+                conn.send({"Hello": hello})
+                # Brief wait for immediate rejection
+                try:
+                    msg = conn.recv()
+                except Exception:
+                    msg = None
+                if isinstance(msg, dict) and "Error" in msg:
+                    err = msg.get("Error") or {}
+                    last_err = err
+                    logger.warning("Hello rejected for %r: %s", uname, err)
+                    continue
+                self.name = uname
+                break
+            except OSError as e:
+                last_err = e
+                continue
+        else:
+            if last_err:
+                raise ConnectionError(f"Hello failed: {last_err}")
         with self._conn_lock:
             self.connection = conn
             self._connected = True
@@ -184,12 +217,16 @@ class SyncplayConnection:
         self._cancel_ready_hold_timer()
         self._ready_hold_until = 0.0
         self._log_line(f"Connected to {self.server} room={self.room} as {self.name}")
-        if self.pretend_playing:
-            # Re-advertise after reconnect once we know the current item
+        if self.pretend_playing or getattr(self, "_owns_player", False):
             with self.lock:
                 item = self.current_item
             if item:
                 self._advertise_file_and_ready(item)
+                if getattr(self, "_owns_player", False):
+                    try:
+                        self._mpv_load_current()
+                    except Exception as e:
+                        logger.warning("mpv load after connect: %s", e)
 
     def _reconnect_delay(self, attempt):
         # Exponential backoff, capped.
@@ -637,7 +674,7 @@ class SyncplayConnection:
         Tell the room we have this file loaded. Does not send State/seek.
         Duration and size prefer values learned from other members.
         """
-        if not self.pretend_playing:
+        if not self.pretend_playing and not getattr(self, "_owns_player", False):
             return
         name = self._syncplay_filename(path_or_name)
         if not name:
@@ -664,11 +701,12 @@ class SyncplayConnection:
             )
             self._advertised_file = path_or_name
             logger.info(
-                "pretend-playing: advertised file name=%r duration=%s size=%s (dur_src=%s)",
+                "advertised file name=%r duration=%s size=%s (dur_src=%s owns=%s)",
                 name,
                 duration,
                 size,
                 self._ps_duration_source or "fallback",
+                getattr(self, "_owns_player", False),
             )
         except (OSError, ConnectionError) as e:
             logger.warning("pretend-playing: failed to Set file: %s", e)
@@ -676,7 +714,7 @@ class SyncplayConnection:
         self._advertise_ready(True)
 
     def _advertise_ready(self, is_ready: bool = True) -> None:
-        if not self.pretend_playing:
+        if not self.pretend_playing and not getattr(self, "_owns_player", False):
             return
         # During a modeset hold, never claim ready — even if file re-advertise asks for it.
         if is_ready and self._ready_hold_active():
@@ -1256,8 +1294,15 @@ class SyncplayConnection:
                 item = self.playlist[index]
                 self.current_item = item
         self._send({"Set": {"playlistIndex": {"index": index}}})
-        if self.pretend_playing and item:
+        if item and (self.pretend_playing or getattr(self, "_owns_player", False)):
+            self._pending_mpv_load = True
             self._advertise_file_and_ready(item)
+            if getattr(self, "_owns_player", False):
+                try:
+                    self._mpv_load_current()
+                    self._pending_mpv_load = False
+                except Exception as e:
+                    logger.warning("mpv load on index change: %s", e)
 
 
 class JsonProtocolConnection:

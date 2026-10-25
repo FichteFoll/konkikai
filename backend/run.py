@@ -4,8 +4,8 @@
 from __future__ import annotations
 
 import argparse
-import os
 import logging
+import os
 import signal
 import sys
 import time
@@ -43,15 +43,19 @@ def main() -> None:
     )
     args, _unknown = parser.parse_known_args()
 
+    # Must be set before SyncplayConnection is constructed.
+    os.environ.setdefault("SIMULPLAY_OWN_MPV", "1")
+
     from playerctl_web import logutil
 
     level = logging.DEBUG if args.verbose else logging.INFO
     logutil.configure_logging(level)
 
-    # Import after logging is configured so import-time messages use the level.
     from playerctl_web import server as server_mod
     from playerctl_web.server import app
     from playerctl_web.dual_server import DualServer
+    from playerctl_web.mpv_manager import ensure_mpv_running, get_mpv_manager
+    from playerctl_web import init_syncplay
 
     if args.verbose:
         logging.getLogger("playerctl_web").info(
@@ -65,18 +69,23 @@ def main() -> None:
         logging.getLogger("playerctl_web").info(
             "Legacy single listener on %s:%s", host, port
         )
+        try:
+            ensure_mpv_running()
+        except FileNotFoundError:
+            pass
+        init_syncplay()
         app.run(host=host, port=port)
         return
 
-    # Own mpv early so IPC is ready before any client polls.
-    from playerctl_web.mpv_manager import ensure_mpv_running, get_mpv_manager
-    os.environ.setdefault("SIMULPLAY_OWN_MPV", "1")
     try:
         ensure_mpv_running()
     except FileNotFoundError:
         logging.getLogger("playerctl_web").error(
             "mpv not found on PATH — install mpv; continuing without player"
         )
+
+    # Syncplay after mpv + SIMULPLAY_OWN_MPV so we are a real client (no suffix).
+    init_syncplay()
 
     dual = DualServer(app=app)
     server_mod.dual_server = dual
@@ -108,12 +117,15 @@ def main() -> None:
     signal.signal(signal.SIGINT, _shutdown)
     signal.signal(signal.SIGTERM, _shutdown)
 
-    # Keep main thread alive while daemon server threads run.
     try:
         while True:
             time.sleep(3600)
     except KeyboardInterrupt:
         dual.shutdown()
+        try:
+            get_mpv_manager().stop()
+        except Exception:
+            pass
 
 
 if __name__ == "__main__":

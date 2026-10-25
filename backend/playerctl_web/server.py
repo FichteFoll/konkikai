@@ -7,8 +7,8 @@ import logging
 import playerctl_web.thumbnail as thumbnail
 from urllib.parse import unquote
 from flask import Flask, jsonify, request, redirect, make_response, url_for, abort, send_from_directory
+import playerctl_web as _pctl
 from playerctl_web import (
-    syncplay_connection,
     media_browser,
     resolve_title,
     parse_media,
@@ -19,6 +19,10 @@ from playerctl_web import (
     audio_devices,
     anilist_sync,
 )
+
+def _sp():
+    """Live SyncplayConnection (init_syncplay may run after this module loads)."""
+    return _pctl.syncplay_connection
 from flask_caching import Cache
 from playerctl_web import logutil
 from playerctl_web.dual_server import DualServer, is_local_request
@@ -31,13 +35,18 @@ logger = logging.getLogger("playerctl_web.server")
 cache = Cache(app, config={'CACHE_TYPE': 'SimpleCache'})
 
 # Optional static frontend (PKGBUILD installs dist/ here).
-_WWW_CANDIDATES = [
-    Path(os.environ["PLAYERCTL_WEB_WWW"]) if os.environ.get("PLAYERCTL_WEB_WWW") else None,
-    Path("/usr/share/simulplay/www"),
-    Path("/usr/share/playerctl-web/www"),
-    Path(__file__).resolve().parent.parent / "www",
-]
-_WWW_ROOT = next((p for p in _WWW_CANDIDATES if p and p.is_dir()), None)
+def _www_root() -> Path | None:
+    """Resolve static frontend dir at request time (env may be set after import)."""
+    candidates = [
+        Path(os.environ["PLAYERCTL_WEB_WWW"]) if os.environ.get("PLAYERCTL_WEB_WWW") else None,
+        Path("/usr/share/simulplay/www"),
+        Path("/usr/share/playerctl-web/www"),
+        Path(__file__).resolve().parent.parent / "www",
+    ]
+    for p in candidates:
+        if p and p.is_dir() and (p / "index.html").is_file():
+            return p
+    return None
 media_browser.register_media_browser(app)
 resolve_title.register_title_resolver(app)
 parse_media.register_parse_media(app)
@@ -151,14 +160,14 @@ def run_playerctl(command, args=[], player=None):
 
 @app.route('/api/syncplay_playlist')
 def get_syncplay_playlist():
-    payload = {"playlist": syncplay_connection.get_playlist() if syncplay_connection else []}
-    payload["autoplay"] = bool(syncplay_connection.get_autoplay()) if syncplay_connection else False
+    payload = {"playlist": _sp().get_playlist() if _sp() else []}
+    payload["autoplay"] = bool(_sp().get_autoplay()) if _sp() else False
     return jsonify(payload)
 
 @app.route('/api/syncplay_current')
 def fetch_syncplay_current():
-    item = syncplay_connection.get_current_item() if syncplay_connection else None
-    autoplay = bool(syncplay_connection.get_autoplay()) if syncplay_connection else False
+    item = _sp().get_current_item() if _sp() else None
+    autoplay = bool(_sp().get_autoplay()) if _sp() else False
     return jsonify({"current_item": item, "autoplay": autoplay})
 
 @app.route('/api/syncplay_playlist', methods=['POST'])
@@ -174,12 +183,12 @@ def update_syncplay_playlist():
         {"playlist": ["…", …]}
     """
     try:
-        if not syncplay_connection:
+        if not _sp():
             return jsonify({"error": "Syncplay connection not initialized"}), 500
         body = request.json or {}
         ops = body.get("ops")
         if isinstance(ops, list) and ops:
-            result = syncplay_connection.apply_playlist_ops(ops)
+            result = _sp().apply_playlist_ops(ops)
             logger.info(
                 "playlist ops applied (%d ops → %d items)",
                 len(ops),
@@ -193,7 +202,7 @@ def update_syncplay_playlist():
             new_playlist = body["playlist"]
             if not isinstance(new_playlist, list):
                 return jsonify({"error": "playlist must be a list"}), 400
-            syncplay_connection.update_playlist(new_playlist)
+            _sp().update_playlist(new_playlist)
             logger.info("playlist replaced (%d items)", len(new_playlist))
             return jsonify({
                 "message": "Playlist updated successfully",
@@ -206,10 +215,11 @@ def update_syncplay_playlist():
 @app.route("/")
 def index():
     """Serve SPA index when www/ is installed; otherwise API-only JSON."""
-    if _WWW_ROOT is not None:
-        index_html = _WWW_ROOT / "index.html"
+    root = _www_root()
+    if root is not None:
+        index_html = root / "index.html"
         if index_html.is_file():
-            return send_from_directory(_WWW_ROOT, "index.html")
+            return send_from_directory(root, "index.html")
     return jsonify(
         {
             "ok": True,
@@ -223,19 +233,20 @@ def index():
 @app.route("/<path:asset>")
 def static_frontend(asset: str):
     """Serve built frontend assets; never shadow /api."""
-    if asset.startswith("api/") or _WWW_ROOT is None:
+    root = _www_root()
+    if asset.startswith("api/") or root is None:
         abort(404)
-    target = (_WWW_ROOT / asset).resolve()
+    target = (root / asset).resolve()
     try:
-        target.relative_to(_WWW_ROOT.resolve())
+        target.relative_to(root.resolve())
     except ValueError:
         abort(404)
     if target.is_file():
-        return send_from_directory(_WWW_ROOT, asset)
+        return send_from_directory(root, asset)
     # SPA fallback
-    index_html = _WWW_ROOT / "index.html"
+    index_html = root / "index.html"
     if index_html.is_file():
-        return send_from_directory(_WWW_ROOT, "index.html")
+        return send_from_directory(root, "index.html")
     abort(404)
 
 
@@ -344,7 +355,7 @@ def set_media_directories():
 @app.route("/api/room", methods=["GET"])
 def room_status():
     """Users in the Syncplay room and recent log (for local UI panels)."""
-    if not syncplay_connection:
+    if not _sp():
         return jsonify({"ok": False, "error": "syncplay_not_connected", "users": [], "log": []}), 503
     limit = 100
     try:
@@ -354,13 +365,13 @@ def room_status():
     return jsonify(
         {
             "ok": True,
-            "room": getattr(syncplay_connection, "room", None),
-            "self_name": getattr(syncplay_connection, "name", None),
-            "users": syncplay_connection.get_room_users(),
-            "log": syncplay_connection.get_log(limit),
-            "connected": bool(getattr(syncplay_connection, "connected", lambda: False)()
-                              if callable(getattr(syncplay_connection, "connected", None))
-                              else getattr(syncplay_connection, "_connected", False)),
+            "room": getattr(_sp(), "room", None),
+            "self_name": getattr(_sp(), "name", None),
+            "users": _sp().get_room_users(),
+            "log": _sp().get_log(limit),
+            "connected": bool(getattr(_sp(), "connected", lambda: False)()
+                              if callable(getattr(_sp(), "connected", None))
+                              else getattr(_sp(), "_connected", False)),
         }
     )
 
@@ -515,8 +526,8 @@ def set_syncplay_index():
         if not isinstance(index, int):
             return jsonify({"error": "Index must be an integer"}), 400
 
-        if syncplay_connection:
-            syncplay_connection.set_playlist_index(index)
+        if _sp():
+            _sp().set_playlist_index(index)
             logger.info("playlist index → %s", index)
             return jsonify({"message": "Playlist index changed successfully"}), 200
         else:
@@ -536,13 +547,13 @@ def syncplay_ready_hold():
     Body JSON: { "seconds": 5.8 }  (optional; default 6.0)
     Works only when Syncplay autoplay is enabled (UI toggle or env).
     """
-    if not syncplay_connection:
+    if not _sp():
         return jsonify({"ok": False, "error": "syncplay_not_connected"}), 503
     data = request.json if request.is_json else None
     seconds = 6.0
     if isinstance(data, dict) and data.get("seconds") is not None:
         seconds = data.get("seconds")
-    result = syncplay_connection.hold_not_ready(seconds)
+    result = _sp().hold_not_ready(seconds)
     status = 200 if result.get("ok") else 400
     if result.get("error") == "pretend_playing_disabled":
         status = 409
@@ -552,9 +563,9 @@ def syncplay_ready_hold():
 @app.route('/api/syncplay_ready_hold', methods=['GET'])
 def syncplay_ready_hold_status():
     """Return current not-ready hold status (for debugging / scripts)."""
-    if not syncplay_connection:
+    if not _sp():
         return jsonify({"ok": False, "error": "syncplay_not_connected"}), 503
-    status = syncplay_connection.ready_hold_status()
+    status = _sp().ready_hold_status()
     status["ok"] = True
     return jsonify(status)
 
@@ -562,9 +573,9 @@ def syncplay_ready_hold_status():
 @app.route('/api/syncplay_autoplay', methods=['GET'])
 def get_syncplay_autoplay():
     """Shared server setting: Syncplay autoplay via virtual ready client."""
-    if not syncplay_connection:
+    if not _sp():
         return jsonify({"ok": False, "autoplay": False, "error": "syncplay_not_connected"}), 503
-    return jsonify({"ok": True, "autoplay": syncplay_connection.get_autoplay()})
+    return jsonify({"ok": True, "autoplay": _sp().get_autoplay()})
 
 
 @app.route('/api/syncplay_autoplay', methods=['POST'])
@@ -574,13 +585,13 @@ def set_syncplay_autoplay():
 
     Body: { "autoplay": true|false }
     """
-    if not syncplay_connection:
+    if not _sp():
         return jsonify({"ok": False, "error": "syncplay_not_connected"}), 503
     data = request.json if request.is_json else None
     if not isinstance(data, dict) or "autoplay" not in data:
         return jsonify({"ok": False, "error": "autoplay boolean required"}), 400
     enabled = bool(data.get("autoplay"))
-    result = syncplay_connection.set_autoplay(enabled)
+    result = _sp().set_autoplay(enabled)
     if result.get("changed"):
         logger.info("autoplay %s", "enabled" if enabled else "disabled")
     return jsonify(result)
