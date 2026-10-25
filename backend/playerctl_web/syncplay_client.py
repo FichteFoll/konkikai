@@ -63,6 +63,8 @@ class SyncplayConnection:
         self._join_synced = False  # True after we've seeked mpv to room pos
         self._room_state_seen = False  # True after first State/playstate
         self._mpv_aligned = False  # True after mpv matches room head
+        self._eof_handled = False
+        self._last_local_playlist_index_change = 0.0  # mono
         self._allow_autoplay_ready = False
         self._leases = LocalChangeGate()
         self.client_ignoring_on_the_fly = 0
@@ -146,6 +148,72 @@ class SyncplayConnection:
     def connected(self):
         return self._connected and self.connection is not None
 
+    def _eof_watch_loop(self) -> None:
+        """Advance playlist on true EOF (mpv keep-open), not near-end pause heuristics."""
+        while self.running and not self._list_refresh_stop.wait(0.4):
+            try:
+                if not getattr(self, "_owns_player", False):
+                    continue
+                if not self._mpv_aligned:
+                    continue
+                from playerctl_web import mpv_ipc
+                st = mpv_ipc.get_playback_state()
+                if not st.get("available"):
+                    continue
+                at_eof = bool(st.get("eof"))
+                if not at_eof:
+                    self._eof_handled = False
+                    continue
+                if self._eof_handled:
+                    continue
+                self._eof_handled = True
+                self._advance_after_eof()
+            except Exception as e:
+                logger.debug("eof watch: %s", e)
+
+    def _advance_after_eof(self) -> None:
+        """Idempotent next-item: only if room index still matches the index we finished."""
+        with self.lock:
+            files = list(self.playlist or [])
+            idx = self.playlist_index
+            if not isinstance(idx, int) or not files:
+                return
+            from_idx = idx
+            # Suppress if we or room just changed index
+            if time.monotonic() - float(getattr(self, "_last_local_playlist_index_change", 0) or 0) < 5.0:
+                logger.debug("eof advance suppressed (recent index change)")
+                return
+            next_idx = from_idx + 1
+            while next_idx < len(files) and self._is_separator_line(files[next_idx]):
+                next_idx += 1
+            if next_idx >= len(files):
+                logger.info("eof: end of playlist at index %s", from_idx)
+                self._log_line("End of playlist")
+                return
+            # Optional: only advance if next looks resolvable
+            nxt = files[next_idx]
+            self.playlist_index = next_idx
+            self.current_item = nxt
+            self._join_synced = False
+            self._mpv_aligned = False
+            self._eof_handled = False
+            self._last_local_playlist_index_change = time.monotonic()
+            self._pending_mpv_load = True
+        logger.info("eof: advancing playlist %s → %s (%r)", from_idx, next_idx, nxt)
+        self._log_line(f"Next after EOF → {self._syncplay_filename(nxt) or nxt}")
+        try:
+            self._send({"Set": {"playlistIndex": {"index": next_idx}}})
+        except Exception as e:
+            logger.warning("eof playlistIndex send failed: %s", e)
+        try:
+            self._mpv_load_current()
+        except Exception as e:
+            logger.warning("eof load next failed: %s", e)
+
+    @staticmethod
+    def _is_separator_line(path: str) -> bool:
+        return bool(path and path.lstrip().startswith("-" * 10))
+
     def _list_refresh_loop(self) -> None:
         """Ask the server for List every 15s so departed users leave the UI."""
         while self.running and not self._list_refresh_stop.wait(15.0):
@@ -176,6 +244,10 @@ class SyncplayConnection:
             target=self._list_refresh_loop, name="syncplay-list", daemon=True
         )
         self._list_refresh_thread.start()
+        self._eof_thread = threading.Thread(
+            target=self._eof_watch_loop, name="syncplay-eof", daemon=True
+        )
+        self._eof_thread.start()
 
     def stop(self):
         self.running = False
@@ -415,6 +487,8 @@ class SyncplayConnection:
                     idx = set_data["playlistIndex"].get("index")
                     if isinstance(idx, int):
                         self.playlist_index = idx
+                        self._last_local_playlist_index_change = time.monotonic()
+                        self._eof_handled = False
                         who = set_data["playlistIndex"].get("user")
                         if who:
                             self._log_line(f"{who} changed the playlist selection")
@@ -450,28 +524,6 @@ class SyncplayConnection:
                     if self.pretend_playing or getattr(self, "_owns_player", False):
                         self._ingest_peer_durations(room_users)
                 logger.debug("List users=%s", list(room_users.keys()))
-                # Only adopt a peer file when we have no playlist at all. Prefer
-                # playlistChange + playlistIndex from the server (vanilla order).
-                if (
-                    getattr(self, "_owns_player", False)
-                    and not self.playlist
-                    and not self.current_item
-                ):
-                    for uname, entry in room_users.items():
-                        if uname == self.name or not isinstance(entry, dict):
-                            continue
-                        f = entry.get("file")
-                        if isinstance(f, dict) and f.get("name"):
-                            name = f["name"]
-                            logger.info("List: empty playlist — adopting peer file from %s: %r", uname, name)
-                            self._log_line(f"Loading room file from {uname}")
-                            with self.lock:
-                                self.playlist = [name]
-                                self.playlist_index = 0
-                                self.current_item = name
-                                self._join_synced = False
-                            self._pending_mpv_load = True
-                            break
 
         # --- State: ping already answered in receive loop ---
         if "State" in msg:
