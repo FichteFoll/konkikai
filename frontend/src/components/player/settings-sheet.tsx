@@ -391,7 +391,7 @@ export function SettingsSheet({
           <div className="space-y-2 rounded-xl bg-secondary/60 px-3 py-3">
             <span className="block text-sm font-medium">Rooms</span>
             <span className="block text-xs text-muted-foreground">
-              Room names for the local dropdown (one per line). Stored as simulplayRooms in syncplay.ini.
+              Room names for the local dropdown (one per line). Stored as roomList in syncplay.ini.
             </span>
             <textarea
               className="mt-1 min-h-[4rem] w-full resize-y rounded-lg border border-border bg-background px-2.5 py-2 font-mono text-xs"

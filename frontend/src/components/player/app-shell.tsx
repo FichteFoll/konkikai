@@ -253,7 +253,9 @@ export function AppShell() {
           if (cancelled || !r?.ok) return;
           setRoomUsers(Array.isArray(r.users) ? r.users : []);
           setRoomLog(Array.isArray(r.log) ? r.log : []);
-          if (r.room) setRoomName(r.room);
+          if (!roomEditing && typeof r.room === "string") {
+            setRoomName(r.room);
+          }
         },
         () => {},
       );
@@ -329,18 +331,31 @@ export function AppShell() {
                 <label className="text-xs text-muted-foreground">Room</label>
                 <select
                   className="min-w-[10rem] flex-1 rounded-md border border-border bg-background px-2 py-1 font-mono text-sm"
-                  value={roomList.includes(roomName) ? roomName : roomName ? "__custom__" : ""}
+                  value={roomName || ""}
                   onFocus={() => setRoomEditing(true)}
                   onChange={(e) => {
                     const v = e.target.value;
-                    if (v === "__custom__") return;
+                    setRoomEditing(true);
                     setRoomName(v);
-                    setRoomEditing(false);
-                    void playerctlApi.setSyncplayRoom(v).then((r) => {
-                      if (r?.ok) setRoomName(r.room ?? v);
-                    });
+                    void playerctlApi
+                      .setSyncplayRoom(v)
+                      .then((r) => {
+                        if (r?.ok && typeof r.room === "string") {
+                          setRoomName(r.room);
+                          // Keep list complete after join
+                          setRoomList((prev) =>
+                            r.room && !prev.includes(r.room)
+                              ? [...prev, r.room]
+                              : prev,
+                          );
+                        }
+                      })
+                      .finally(() => setRoomEditing(false));
                   }}
-                  onBlur={() => setRoomEditing(false)}
+                  onBlur={() => {
+                    // Delay so onChange can finish before poll resumes overwriting
+                    window.setTimeout(() => setRoomEditing(false), 500);
+                  }}
                 >
                   <option value="">(offline)</option>
                   {roomList.map((r) => (

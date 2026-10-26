@@ -183,6 +183,7 @@ def _safe_join(root: Path, relative: str) -> Path | None:
 
 _BASENAME_INDEX: set[str] | None = None
 _BASENAME_INDEX_AT: float = 0.0
+_BASENAME_SCANNING: bool = False
 
 
 def request_rescan(*, reason: str = "") -> bool:
@@ -194,9 +195,9 @@ def request_rescan(*, reason: str = "") -> bool:
     if _BASENAME_SCANNING:
         log.debug("rescan already running (%s)", reason)
         return False
+    _BASENAME_SCANNING = True
     def _run():
         global _BASENAME_INDEX, _BASENAME_INDEX_AT, _BASENAME_SCANNING
-        _BASENAME_SCANNING = True
         try:
             log.info("media rescan started (%s)", reason or "-")
             _BASENAME_INDEX = None

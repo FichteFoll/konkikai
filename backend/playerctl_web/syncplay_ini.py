@@ -246,22 +246,29 @@ def write_client_setting(key: str, value: str, path: Path | None = None) -> dict
     return {"ok": True, "path": str(path), key: value}
 
 
-# --- server list (publicServers) and room list (simulplayRooms) ---
+# --- server list (publicServers) and room list (roomList) ---
 
 _PUBLIC_SERVERS_RE = re.compile(
     r"^(\s*)publicServers(\s*)=(\s*)(.*)$", re.IGNORECASE
 )
 _ROOMS_RE = re.compile(
-    r"^(\s*)simulplayRooms(\s*)=(\s*)(.*)$", re.IGNORECASE
+    r"^(\s*)roomList(\s*)=(\s*)(.*)$", re.IGNORECASE
 )
 
 
 def _parse_list_value(raw: str) -> list[str]:
+    """Parse Syncplay-style lists: JSON, Python literals, or comma-separated."""
     s = (raw or "").strip()
     if not s:
         return []
-    # JSON-ish list or comma-separated
-    if s.startswith("["):
+    if s.startswith("[") or s.startswith("("):
+        try:
+            import ast
+            data = ast.literal_eval(s)
+            if isinstance(data, (list, tuple)):
+                return [str(x).strip() for x in data if str(x).strip()]
+        except Exception:
+            pass
         try:
             import json
             data = json.loads(s.replace("'", '"'))
@@ -269,8 +276,14 @@ def _parse_list_value(raw: str) -> list[str]:
                 return [str(x).strip() for x in data if str(x).strip()]
         except Exception:
             pass
-        s = s.strip("[]")
-    return [p.strip().strip(chr(34) + chr(39)) for p in s.split(",") if p.strip().strip(chr(34) + chr(39))]
+        s = s.strip("[]()")
+    out: list[str] = []
+    for p in s.split(","):
+        bit = p.strip().strip("\"'")
+        if bit:
+            out.append(bit)
+    return out
+
 
 
 def _format_list_value(items: list[str]) -> str:
@@ -280,13 +293,8 @@ def _format_list_value(items: list[str]) -> str:
 
 def read_public_servers(path: Path | None = None) -> list[str]:
     path = path or config_path()
-    if not path.is_file():
-        return []
-    for line in path.read_text(encoding="utf-8", errors="surrogateescape").splitlines():
-        m = _PUBLIC_SERVERS_RE.match(line)
-        if m:
-            return _parse_list_value(m.group(4))
-    return []
+    raw = _read_assignment_block(path, _PUBLIC_SERVERS_RE)
+    return _parse_list_value(raw) if raw else []
 
 
 def write_public_servers(servers: list[str], path: Path | None = None) -> None:
@@ -294,25 +302,65 @@ def write_public_servers(servers: list[str], path: Path | None = None) -> None:
     _write_key_line(path, _PUBLIC_SERVERS_RE, "publicServers", _format_list_value(servers), section_hint="client_settings")
 
 
+def _read_assignment_block(path: Path, key_re: re.Pattern) -> str:
+    """Read a key=value that may continue on following indented / bracket lines."""
+    if not path.is_file():
+        return ""
+    lines = path.read_text(encoding="utf-8", errors="surrogateescape").splitlines()
+    for i, line in enumerate(lines):
+        m = key_re.match(line)
+        if not m:
+            continue
+        parts = [m.group(4) or ""]
+        # Continuation: indented lines or until brackets balance
+        j = i + 1
+        joined = parts[0]
+        while j < len(lines):
+            nxt = lines[j]
+            if not nxt.strip() or nxt.lstrip().startswith("#") or nxt.lstrip().startswith(";"):
+                j += 1
+                continue
+            # Stop at next top-level key or section
+            if re.match(r"^\S", nxt) and not nxt.lstrip().startswith(("[", "'", '"', ",")):
+                # another key= or [section]
+                if re.match(r"^\s*\[", nxt) or re.match(r"^\s*\w+\s*=", nxt):
+                    break
+            if re.match(r"^\s+", nxt) or nxt.lstrip().startswith(("]", ",", "'", '"')):
+                parts.append(nxt.strip())
+                joined = " ".join(parts)
+                j += 1
+                # stop when brackets balanced if we opened any
+                if "[" in joined:
+                    if joined.count("[") <= joined.count("]"):
+                        break
+                continue
+            break
+        return " ".join(parts).strip()
+    return ""
+
+
 def read_room_list(path: Path | None = None) -> list[str]:
     path = path or config_path()
-    rooms: list[str] = []
-    if path.is_file():
-        for line in path.read_text(encoding="utf-8", errors="surrogateescape").splitlines():
-            m = _ROOMS_RE.match(line)
-            if m:
-                rooms = _parse_list_value(m.group(4))
-                break
-    # Always include current room from client_settings
+    raw = _read_assignment_block(path, _ROOMS_RE)
+    rooms = _parse_list_value(raw) if raw else []
+    # Deduplicate preserving order
+    seen: set[str] = set()
+    out: list[str] = []
+    for r in rooms:
+        if r not in seen:
+            seen.add(r)
+            out.append(r)
     cur = (read_client_settings(path).get("room") or "").strip()
-    if cur and cur not in rooms:
-        rooms = [cur] + rooms
-    return rooms
+    if cur and cur not in seen:
+        out = [cur] + out
+    return out
 
 
 def write_room_list(rooms: list[str], path: Path | None = None) -> None:
     path = path or config_path()
-    _write_key_line(path, _ROOMS_RE, "simulplayRooms", _format_list_value(rooms), section_hint="client_settings")
+    # Syncplay uses comma-separated roomList values
+    value = ", ".join(str(r).strip() for r in rooms if str(r).strip())
+    _write_key_line(path, _ROOMS_RE, "roomList", value, section_hint="client_settings")
 
 
 def _write_key_line(
