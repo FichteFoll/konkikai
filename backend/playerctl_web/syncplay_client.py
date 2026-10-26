@@ -160,6 +160,21 @@ class SyncplayConnection:
                 st = mpv_ipc.get_playback_state()
                 if not st.get("available"):
                     continue
+                # Approaching end → warm next file or rescan if missing
+                try:
+                    from playerctl_web.media_warmup import maybe_prepare_next
+                    with self.lock:
+                        pl = list(self.playlist or [])
+                        idx = self.playlist_index
+                    maybe_prepare_next(
+                        playlist=pl,
+                        index=idx if isinstance(idx, int) else None,
+                        position=float(st.get("position") or 0),
+                        duration=float(st.get("duration") or 0) or None,
+                        paused=bool(st.get("paused", True)),
+                    )
+                except Exception:
+                    pass
                 at_eof = bool(st.get("eof"))
                 if not at_eof:
                     self._eof_handled = False
@@ -595,6 +610,12 @@ class SyncplayConnection:
                 self._pending_mpv_load = False
             else:
                 self._pending_mpv_load = True
+                # Manual switch / room selection: rescan if missing, else warm
+                try:
+                    from playerctl_web.media_warmup import prepare_playlist_item
+                    prepare_playlist_item(new_item, reason="select")
+                except Exception:
+                    pass
             # Position from previous file must not apply to the new one
             self._room_pos = None
             self._room_state_seen = False
@@ -1717,6 +1738,11 @@ class SyncplayConnection:
         path = self._resolve_media_path(item)
         if not path:
             logger.warning("mpv load: could not resolve path for %r", item)
+            try:
+                from playerctl_web.media_warmup import prepare_playlist_item
+                prepare_playlist_item(item, reason="load-miss")
+            except Exception:
+                pass
             return
         try:
             from playerctl_web.mpv_manager import ensure_mpv_running
