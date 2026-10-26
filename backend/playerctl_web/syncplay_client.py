@@ -1626,7 +1626,15 @@ class SyncplayConnection:
         for name, entry in users.items():
             if not isinstance(entry, dict):
                 entry = {}
-            file_ = entry.get("file") if isinstance(entry.get("file"), dict) else {}
+            raw_file = entry.get("file")
+            if isinstance(raw_file, dict):
+                file_name = raw_file.get("name") or raw_file.get("path") or None
+            elif isinstance(raw_file, str):
+                file_name = raw_file
+            else:
+                file_name = None
+            if isinstance(file_name, str) and ("/" in file_name or "\\" in file_name):
+                file_name = file_name.replace("\\", "/").rsplit("/", 1)[-1]
             pos = entry.get("position")
             try:
                 pos_f = float(pos) if pos is not None else None
@@ -1635,7 +1643,7 @@ class SyncplayConnection:
             out.append(
                 {
                     "name": name,
-                    "file": (file_ or {}).get("name") or entry.get("file"),
+                    "file": file_name if isinstance(file_name, str) else None,
                     "position": pos_f,
                     "paused": entry.get("paused"),
                     "ready": ready.get(name, entry.get("isReady")),
@@ -1785,7 +1793,7 @@ class SyncplayConnection:
                 except Exception:
                     pass
         except Exception as e:
-            logger.warning("mpv loadfile failed: %s", e)
+            logger.warning("mpv loadfile failed: %s (path=%r)", e, path)
             return
 
         def _finish_meta() -> None:

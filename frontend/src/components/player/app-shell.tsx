@@ -400,9 +400,20 @@ export function AppShell() {
                         ) : null}
                       </div>
                       <span className="truncate font-mono text-xs text-muted-foreground">
-                        {u.file
-                          ? String(u.file).split(/[/\\]/).pop()
-                          : "—"}
+                        {(() => {
+                          const f = u.file as unknown;
+                          const s =
+                            typeof f === "string"
+                              ? f
+                              : f &&
+                                  typeof f === "object" &&
+                                  "name" in (f as object)
+                                ? String((f as { name?: string }).name || "")
+                                : "";
+                          return s
+                            ? s.replace(/\\/g, "/").split("/").pop()
+                            : "—";
+                        })()}
                         {u.paused === true
                           ? " · paused"
                           : u.paused === false
