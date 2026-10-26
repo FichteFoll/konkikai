@@ -561,18 +561,25 @@ def load_file(
     start: float | None = None,
     pause: bool | None = None,
 ) -> dict[str, Any]:
-    """Load a file. Optional start= seconds (mpv loadfile options) for join mid-playback."""
+    """Load a file; apply start/pause via properties (loadfile 4th arg is fragile)."""
     mode = "replace" if replace else "append"
-    opts: list[str] = []
-    if start is not None and float(start) > 0.05:
-        opts.append(f"start={float(start)}")
-    if pause is not None:
-        opts.append(f"pause={'yes' if pause else 'no'}")
-    if opts:
-        reply = _command(["loadfile", path, mode, ",".join(opts)])
-    else:
-        reply = _command(["loadfile", path, mode])
+    reply = _command(["loadfile", path, mode])
     err = reply.get("error")
     if err not in (None, "success"):
         raise RuntimeError(err or "mpv error")
-    return {"ok": True, "path": path, "mode": mode, "start": start, "pause": pause}
+    want_pause = True if pause is None else bool(pause)
+    try:
+        set_pause(True)
+    except Exception:
+        pass
+    if start is not None and float(start) > 0.05:
+        try:
+            seek_absolute(float(start))
+        except Exception as e:
+            logger.debug("post-load seek to %.1f failed: %s", float(start), e)
+    try:
+        set_pause(want_pause)
+    except Exception:
+        pass
+    return {"ok": True, "path": path, "mode": mode, "start": start, "pause": want_pause}
+
