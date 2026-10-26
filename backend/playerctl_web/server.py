@@ -64,7 +64,7 @@ def _mpv_snapshot() -> dict:
         "length": length_i,
         "position": pos,
         "volume": float(vol) if vol is not None else None,
-        "thumbnail": None,
+        "thumbnail": None,  # no MPRIS art for owned mpv
         "player": "mpv",
     }
 cache = Cache(app, config={'CACHE_TYPE': 'SimpleCache'})
@@ -597,20 +597,25 @@ def seek_absolute(position):
 @app.route('/thumb/<string:hash_>.webp')
 def get_thumbnail(hash_):
     player = request.args.get('player')
+    # Local owned-mpv has no MPRIS art URL — do not fetch placeholders
+    if _owns_mpv() and (not player or str(player).startswith("mpv")):
+        return ("", 204)
     url = get_thumbnail_url(player)
+    if not url:
+        return ("", 204)
     urlhash = generate_thumbnail_hash(url)
     if urlhash and hash_ != urlhash:
         return redirect(url_for("get_thumbnail", hash_=urlhash, player=player))
     try:
-        assert url
         blob = thumbnail.generate(url)
-        assert blob
+        if not blob:
+            return ("", 204)
         response = make_response(blob)
         response.headers.set('Content-Type', 'image/webp')
         return response
     except Exception as e:
-        app.logger.warning('thumbnail error: %s', e, exc_info=True)
-        return redirect(f"https://fakeimg.pl/{thumbnail.THUMBSIZE}x{int(thumbnail.THUMBSIZE*9/16)}/?text=%20")
+        app.logger.debug("thumbnail error: %s", e)
+        return ("", 204)
 
 @app.route('/api/metadata')
 def get_metadata():

@@ -997,12 +997,9 @@ export const Playlist = memo(function Playlist({
       );
     };
     check();
-    // Rescan once when we still have misses; re-check periodically so downloads
-    // turn white without requiring a playlist change.
-    void playerctlApi.mediaRescan().finally(() => {
-      window.setTimeout(check, 2000);
-    });
-    const id = window.setInterval(check, 15000);
+    // Availability check only — full media-dir rescan is throttled to 10min
+    // server-side and triggered when selecting a missing item / load miss.
+    const id = window.setInterval(check, 30000);
     return () => {
       cancelled = true;
       window.clearInterval(id);

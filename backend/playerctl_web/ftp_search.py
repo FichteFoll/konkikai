@@ -175,7 +175,7 @@ def _basename(path: str) -> str:
 
 
 def _fetch_server_catalog() -> list[str]:
-    """Blocking HTTP fetch of /api/server/files."""
+    """Blocking HTTP fetch of /api/server/files (search API)."""
     import json
 
     status, body = _http_get(f"{_host()}/api/server/files", timeout=60.0)
@@ -285,41 +285,36 @@ def _parse_path_from_html(raw: bytes) -> str | None:
 
 
 def _search_cloud_files(q: str) -> list[dict[str, Any]]:
-    """GET /api/cloud/v2/search/<term>?folder=false → [{title, path}, …]."""
+    """GET /api/search?src=cloud&type=files&q=… (search API)."""
     import json
 
-    term = urllib.parse.quote(q, safe="")
-    url = f"{_host()}/api/cloud/v2/search/{term}?folder=false"
-    status, body = _http_get(url, timeout=30.0)
+    qs = urllib.parse.urlencode(
+        {"src": "cloud", "type": "files", "limit": "100000", "q": q}
+    )
+    url = f"{_host()}/api/search?{qs}"
+    status, body = _http_get(url, timeout=45.0)
     if status != 200:
         raise RuntimeError(f"cloud search HTTP {status}")
-    text = body.decode("utf-8", errors="replace").strip()
-    if not text:
-        raise RuntimeError("cloud search empty body")
-    data = json.loads(text)
-    if not isinstance(data, list):
+    data = json.loads(body.decode("utf-8", errors="replace"))
+    if not isinstance(data, dict) or not isinstance(data.get("results"), list):
         raise RuntimeError("cloud search: unexpected JSON shape")
 
     out: list[dict[str, Any]] = []
-    for entry in data:
+    for entry in data["results"]:
         if not isinstance(entry, dict):
             continue
-        title = entry.get("title")
         path = entry.get("path")
+        name = entry.get("name")
         if not isinstance(path, str) or not path.strip():
-            if isinstance(title, str) and title.strip():
-                path = title.strip()
-            else:
-                continue
+            continue
         path = path.strip()
-        name = _basename(path)
-        display_title = title.strip() if isinstance(title, str) and title.strip() else name
+        display = name.strip() if isinstance(name, str) and name.strip() else _basename(path)
         out.append(
             {
-                "name": name or display_title,
+                "name": display,
                 "path": _with_sftp_root(path, "cloud"),
                 "source": "cloud",
-                "title": display_title,
+                "title": display,
             }
         )
     return out
