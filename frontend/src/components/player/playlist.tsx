@@ -979,26 +979,33 @@ export const Playlist = memo(function Playlist({
       setMissingLocalSources(new Set());
       return;
     }
-    void playerctlApi.mediaAvailable(paths).then(
-      (r) => {
-        if (cancelled || !r?.available) return;
-        const miss = new Set<string>();
-        for (const [name, ok] of Object.entries(r.available)) {
-          if (!ok) {
-            miss.add(name);
-            const base = name.replace(/\\/g, "/").split("/").pop();
-            if (base) miss.add(base);
+    const check = () => {
+      void playerctlApi.mediaAvailable(paths).then(
+        (r) => {
+          if (cancelled || !r?.available) return;
+          const miss = new Set<string>();
+          for (const [name, ok] of Object.entries(r.available)) {
+            if (!ok) {
+              miss.add(name);
+              const base = name.replace(/\\/g, "/").split("/").pop();
+              if (base) miss.add(base);
+            }
           }
-        }
-        setMissingLocalSources(miss);
-        if (miss.size > 0) {
-          void playerctlApi.mediaRescan().catch(() => {});
-        }
-      },
-      () => {},
-    );
+          setMissingLocalSources(miss);
+        },
+        () => {},
+      );
+    };
+    check();
+    // Rescan once when we still have misses; re-check periodically so downloads
+    // turn white without requiring a playlist change.
+    void playerctlApi.mediaRescan().finally(() => {
+      window.setTimeout(check, 2000);
+    });
+    const id = window.setInterval(check, 15000);
     return () => {
       cancelled = true;
+      window.clearInterval(id);
     };
   }, [items]);
 

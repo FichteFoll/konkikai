@@ -340,14 +340,21 @@ def _read_assignment_block(path: Path, key_re: re.Pattern) -> str:
 
 
 def read_room_list(path: Path | None = None) -> list[str]:
+    """Read Syncplay roomList / roomlist (Python list or comma-separated)."""
     path = path or config_path()
-    raw = _read_assignment_block(path, _ROOMS_RE)
-    rooms = _parse_list_value(raw) if raw else []
-    # Deduplicate preserving order
+    rooms: list[str] = []
+    if path.is_file():
+        for line in path.read_text(encoding="utf-8", errors="surrogateescape").splitlines():
+            m = re.match(r"^\s*roomlist\s*=\s*(.*)$", line, re.IGNORECASE)
+            if not m:
+                continue
+            raw = (m.group(1) or "").strip()
+            rooms = _parse_list_value(raw)
+            break
     seen: set[str] = set()
     out: list[str] = []
     for r in rooms:
-        if r not in seen:
+        if r and r not in seen:
             seen.add(r)
             out.append(r)
     cur = (read_client_settings(path).get("room") or "").strip()
@@ -358,9 +365,9 @@ def read_room_list(path: Path | None = None) -> list[str]:
 
 def write_room_list(rooms: list[str], path: Path | None = None) -> None:
     path = path or config_path()
-    # Syncplay uses comma-separated roomList values
-    value = ", ".join(str(r).strip() for r in rooms if str(r).strip())
-    _write_key_line(path, _ROOMS_RE, "roomList", value, section_hint="client_settings")
+    cleaned = [str(r).strip() for r in rooms if str(r).strip()]
+    value = repr(cleaned)  # Syncplay-style: ['a', 'b']
+    _write_key_line(path, _ROOMS_RE, "roomlist", value, section_hint="client_settings")
 
 
 def _write_key_line(
@@ -413,3 +420,70 @@ def _write_key_line(
             result.append(f"{key} = {value}\n")
         out = result
     path.write_text("".join(out), encoding="utf-8", errors="surrogateescape")
+
+
+# --- Simulplay extras (search / download) stored in [simulplay] ---
+
+_SIMULPLAY_KEYS = (
+    "ftpHost",
+    "ftpDownloadDir",
+    "rcloneRcAddr",
+    "searchScript",
+)
+
+
+def read_simulplay_settings(path: Path | None = None) -> dict[str, str]:
+    path = path or config_path()
+    out = {k: "" for k in _SIMULPLAY_KEYS}
+    if not path.is_file():
+        return out
+    in_sec = False
+    for line in path.read_text(encoding="utf-8", errors="surrogateescape").splitlines():
+        sm = re.match(r"^\s*\[([^\]]+)\]\s*$", line)
+        if sm:
+            in_sec = sm.group(1).strip().lower() == "simulplay"
+            continue
+        if not in_sec:
+            continue
+        m = re.match(r"^\s*(\w+)\s*=\s*(.*)$", line)
+        if not m:
+            continue
+        key, val = m.group(1), m.group(2).strip().strip("\"'")
+        for want in _SIMULPLAY_KEYS:
+            if key.lower() == want.lower():
+                out[want] = val
+    # env overrides still win when set (applied by callers)
+    return out
+
+
+def write_simulplay_settings(updates: dict[str, str], path: Path | None = None) -> dict[str, str]:
+    path = path or config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    current = read_simulplay_settings(path)
+    for k, v in updates.items():
+        if k in _SIMULPLAY_KEYS:
+            current[k] = str(v or "").strip()
+    if path.is_file():
+        lines = path.read_text(encoding="utf-8", errors="surrogateescape").splitlines(keepends=True)
+    else:
+        lines = []
+    # Drop existing [simulplay] section
+    out_lines: list[str] = []
+    in_sec = False
+    for line in lines:
+        sm = re.match(r"^\s*\[([^\]]+)\]\s*$", line.rstrip("\r\n"))
+        if sm:
+            if sm.group(1).strip().lower() == "simulplay":
+                in_sec = True
+                continue
+            in_sec = False
+        if in_sec:
+            continue
+        out_lines.append(line)
+    if out_lines and not out_lines[-1].endswith("\n"):
+        out_lines.append("\n")
+    out_lines.append("[simulplay]\n")
+    for k in _SIMULPLAY_KEYS:
+        out_lines.append(f"{k} = {current.get(k) or ''}\n")
+    path.write_text("".join(out_lines), encoding="utf-8", errors="surrogateescape")
+    return current

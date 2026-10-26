@@ -65,7 +65,16 @@ _download_active = 0
 MAX_CONCURRENT_DOWNLOADS = 2
 
 
+def _ini() -> dict[str, str]:
+    try:
+        from playerctl_web.syncplay_ini import read_simulplay_settings
+        return read_simulplay_settings()
+    except Exception:
+        return {}
+
+
 def _host() -> str:
+    # Legacy HTTP search host; preferred path is searchScript in [simulplay]
     return (os.environ.get("SEARCH_API_HOST") or "https://sftp.example.com:8443").rstrip("/")
 
 
@@ -74,16 +83,37 @@ def _cookie() -> str:
 
 
 def _ftp_host() -> str:
+    ini = _ini()
     return (
         os.environ.get("SFTP_HOST")
         or os.environ.get("FTP_HOST")
+        or ini.get("ftpHost")
         or "sftp.example.com"
     ).strip()
 
 
 def _download_dir() -> Path:
-    raw = (os.environ.get("FTP_DOWNLOAD_DIR") or "~/PlayerCTL Downloads").strip()
+    ini = _ini()
+    raw = (
+        os.environ.get("FTP_DOWNLOAD_DIR")
+        or ini.get("ftpDownloadDir")
+        or "~/PlayerCTL Downloads"
+    ).strip()
     return Path(raw).expanduser().resolve()
+
+
+def _rclone_rc() -> str:
+    ini = _ini()
+    return (
+        os.environ.get("RCLONE_RC_ADDR")
+        or ini.get("rcloneRcAddr")
+        or ""
+    ).strip()
+
+
+def _search_script() -> str:
+    ini = _ini()
+    return (os.environ.get("SIMULPLAY_SEARCH_SCRIPT") or ini.get("searchScript") or "").strip()
 
 
 def _ssl_ctx() -> ssl.SSLContext:
@@ -303,11 +333,21 @@ def unified_search(q: str) -> dict[str, Any]:
     if len(q) < 2:
         return {"ok": False, "error": "query_too_short", "results": []}
 
+    # Prefer external search script (handles its own auth) when configured
+    script_hits = search_via_script(q)
+    if script_hits:
+        return {
+            "ok": True,
+            "results": script_hits,
+            "count": len(script_hits),
+            "source": "script",
+        }
+
     if not _cookie():
         return {
             "ok": False,
             "error": "not_configured",
-            "message": "SEARCH_API_COOKIE is not set",
+            "message": "Set searchScript in [simulplay] or SEARCH_API_COOKIE",
             "results": [],
         }
 
@@ -970,7 +1010,7 @@ def register_ftp_search(app: Flask) -> None:
     def ftp_status():
         return jsonify(
             {
-                "search_configured": bool(_cookie()),
+                "search_configured": bool(_cookie() or _search_script()),
                 "host": _host(),
                 "ftp_host": _ftp_hostname() if _ftp_host() else None,
                 "ftp_port": _ftp_port(),
@@ -978,3 +1018,37 @@ def register_ftp_search(app: Flask) -> None:
                 "download_dir": str(_download_dir()),
             }
         )
+
+
+def search_via_script(query: str, *, limit: int = 50) -> list[dict[str, Any]]:
+    """Run configured searchScript with query; expect one result path per stdout line."""
+    import shutil
+    import subprocess
+    script = _search_script()
+    if not script:
+        return []
+    exe = shutil.which(script) if not Path(script).is_file() else script
+    if not exe:
+        logger.warning("searchScript not found: %s", script)
+        return []
+    try:
+        proc = subprocess.run(
+            [exe, query],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+    except Exception as e:
+        logger.warning("searchScript failed: %s", e)
+        return []
+    out: list[dict[str, Any]] = []
+    for line in (proc.stdout or "").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        name = line.replace("\\", "/").rsplit("/", 1)[-1]
+        out.append({"name": name, "path": line, "source": "script"})
+        if len(out) >= limit:
+            break
+    return out

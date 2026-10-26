@@ -290,6 +290,20 @@ export const playerctlApi = {
     getJson<{ ok?: boolean; servers?: string[]; current?: string }>(
       "/api/syncplay_servers",
     ),
+  simulplaySettings: () =>
+    getJson<{
+      ok?: boolean;
+      ftpHost?: string;
+      ftpDownloadDir?: string;
+      rcloneRcAddr?: string;
+      searchScript?: string;
+    }>("/api/simulplay_settings"),
+  setSimulplaySettings: (body: {
+    ftpHost?: string;
+    ftpDownloadDir?: string;
+    rcloneRcAddr?: string;
+    searchScript?: string;
+  }) => postJson<{ ok?: boolean }>("/api/simulplay_settings", body),
   setSyncplayServers: (servers: string[]) =>
     postJson<{ ok?: boolean; servers?: string[] }>("/api/syncplay_servers", {
       servers,

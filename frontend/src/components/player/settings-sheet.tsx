@@ -88,12 +88,24 @@ export function SettingsSheet({
   const [roomsBusy, setRoomsBusy] = useState(false);
   const [serversDraft, setServersDraft] = useState("");
   const [serversBusy, setServersBusy] = useState(false);
+  const [ftpHost, setFtpHost] = useState("");
+  const [ftpDownloadDir, setFtpDownloadDir] = useState("");
+  const [rcloneRcAddr, setRcloneRcAddr] = useState("");
+  const [searchScript, setSearchScript] = useState("");
+  const [searchBusy, setSearchBusy] = useState(false);
   useEffect(() => {
     void playerctlApi.syncplayRooms().then((r) => {
       if (Array.isArray(r?.rooms)) setRoomsDraft(r.rooms.join("\n"));
     });
     void playerctlApi.syncplayServers().then((r) => {
       if (Array.isArray(r?.servers)) setServersDraft(r.servers.join("\n"));
+    });
+    void playerctlApi.simulplaySettings().then((r) => {
+      if (!r) return;
+      if (typeof r.ftpHost === "string") setFtpHost(r.ftpHost);
+      if (typeof r.ftpDownloadDir === "string") setFtpDownloadDir(r.ftpDownloadDir);
+      if (typeof r.rcloneRcAddr === "string") setRcloneRcAddr(r.rcloneRcAddr);
+      if (typeof r.searchScript === "string") setSearchScript(r.searchScript);
     });
   }, []);
   const [roomDraft, setRoomDraft] = useState("");
@@ -456,6 +468,42 @@ export function SettingsSheet({
               }}
             >
               Save servers
+            </Button>
+          </div>
+
+          <div className="space-y-2 rounded-xl bg-secondary/60 px-3 py-3">
+            <span className="block text-sm font-medium">Search / download</span>
+            <span className="block text-xs text-muted-foreground">
+              Stored in [simulplay] of syncplay.ini. searchScript replaces SEARCH_API_* (script prints one path per line).
+            </span>
+            <label className="block text-xs text-muted-foreground">FTP host</label>
+            <Input value={ftpHost} onChange={(e) => setFtpHost(e.target.value)} className="font-mono text-xs" />
+            <label className="block text-xs text-muted-foreground">Download directory</label>
+            <Input value={ftpDownloadDir} onChange={(e) => setFtpDownloadDir(e.target.value)} className="font-mono text-xs" />
+            <label className="block text-xs text-muted-foreground">rclone RC address</label>
+            <Input value={rcloneRcAddr} onChange={(e) => setRcloneRcAddr(e.target.value)} className="font-mono text-xs" placeholder="127.0.0.1:5572" />
+            <label className="block text-xs text-muted-foreground">Search script (name or path)</label>
+            <Input value={searchScript} onChange={(e) => setSearchScript(e.target.value)} className="font-mono text-xs" placeholder="search_print" />
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              disabled={searchBusy}
+              onClick={() => {
+                setSearchBusy(true);
+                void playerctlApi
+                  .setSimulplaySettings({
+                    ftpHost,
+                    ftpDownloadDir,
+                    rcloneRcAddr,
+                    searchScript,
+                  })
+                  .then(() => toast.success("Search settings saved"))
+                  .catch(() => toast.error("Failed to save"))
+                  .finally(() => setSearchBusy(false));
+              }}
+            >
+              Save search settings
             </Button>
           </div>
 

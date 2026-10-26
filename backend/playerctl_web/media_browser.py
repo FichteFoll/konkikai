@@ -426,10 +426,12 @@ def register_media_browser(app: Flask) -> None:
             if not isinstance(n, str):
                 continue
             base = n.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
-            # network / separator → treat as available (not "missing local")
             if "://" in n or "@" in n or base.startswith("-" * 10):
                 out[n] = True
+                out[base] = True
                 continue
-            out[n] = base.lower() in index
-        return jsonify({"available": out})
+            ok = base.lower() in index
+            out[n] = ok
+            out[base] = ok
+        return jsonify({"available": out, "index_size": len(index)})
 

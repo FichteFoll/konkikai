@@ -609,7 +609,7 @@ def get_thumbnail(hash_):
         response.headers.set('Content-Type', 'image/webp')
         return response
     except Exception as e:
-        app.logger.info('Error: %s', e)
+        app.logger.warning('thumbnail error: %s', e, exc_info=True)
         return redirect(f"https://fakeimg.pl/{thumbnail.THUMBSIZE}x{int(thumbnail.THUMBSIZE*9/16)}/?text=%20")
 
 @app.route('/api/metadata')
@@ -754,3 +754,19 @@ def api_syncplay_rooms_set():
         return jsonify({"ok": False, "error": "rooms must be a list"}), 400
     write_room_list([str(r).strip() for r in rooms if str(r).strip()])
     return jsonify({"ok": True, "rooms": read_room_list()})
+
+
+@app.get("/api/simulplay_settings")
+def api_simulplay_settings_get():
+    from playerctl_web.syncplay_ini import read_simulplay_settings
+    return jsonify({"ok": True, **read_simulplay_settings()})
+
+
+@app.post("/api/simulplay_settings")
+def api_simulplay_settings_set():
+    from playerctl_web.syncplay_ini import write_simulplay_settings, read_simulplay_settings
+    body = request.get_json(silent=True) or {}
+    allowed = ("ftpHost", "ftpDownloadDir", "rcloneRcAddr", "searchScript")
+    updates = {k: body[k] for k in allowed if k in body}
+    write_simulplay_settings(updates)
+    return jsonify({"ok": True, **read_simulplay_settings()})
