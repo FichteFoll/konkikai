@@ -64,6 +64,9 @@ class SyncplayConnection:
         self._room_state_seen = False  # True after first State/playstate
         self._mpv_aligned = False  # True after mpv matches room head
         self._eof_handled = False
+        self._start_at_zero = False  # local file switch → open at 0 + doSeek
+        self._load_generation = 0
+        self._suppress_local_seek_until = 0.0
         self._last_local_playlist_index_change = 0.0  # mono
         self._allow_autoplay_ready = False
         self._leases = LocalChangeGate()
@@ -506,6 +509,8 @@ class SyncplayConnection:
                         self.playlist_index = idx
                         self._last_local_playlist_index_change = time.monotonic()
                         self._eof_handled = False
+                        # Room-driven switch: follow room head, do not force 0
+                        self._start_at_zero = False
                         who = set_data["playlistIndex"].get("user")
                         if who:
                             self._log_line(f"{who} changed the playlist selection")
@@ -616,9 +621,10 @@ class SyncplayConnection:
                     prepare_playlist_item(new_item, reason="select")
                 except Exception:
                     pass
-            # Position from previous file must not apply to the new one
-            self._room_pos = None
-            self._room_state_seen = False
+            # Previous file's head must not apply unless local start-at-zero set it
+            if not getattr(self, "_start_at_zero", False):
+                self._room_pos = None
+                self._room_state_seen = False
 
     def _basename(self, path_or_name: str) -> str:
         """Last path segment for comparisons (URLs, user:pass@host/…, local paths)."""
@@ -1251,7 +1257,9 @@ class SyncplayConnection:
         # Suppress local-intent until room State seen, join seek applied, and
         # mpv has accepted the room head (cold HD seek can take a long time).
         can_send = self._can_send_modifications(pos if sampled is not None else None, paused)
-        if can_send:
+        if can_send and time.monotonic() >= float(
+            getattr(self, "_suppress_local_seek_until", 0) or 0
+        ):
             if self._last_reported_paused is not None and paused != self._last_reported_paused:
                 self._leases.open(PAUSE, paused, reason="local-pause")
                 local_pause = True
@@ -1709,6 +1717,7 @@ class SyncplayConnection:
                 self._ps_initialized = True
                 self._last_reported_pos = target
                 self._last_reported_paused = paused
+                self._suppress_local_seek_until = time.monotonic() + 2.0
                 msg = (
                     f"Seeking to room position {target:.1f}s "
                     f"(mpv={cur:.1f}s {'paused' if paused else 'playing'})"
@@ -1762,36 +1771,59 @@ class SyncplayConnection:
             self._ps_size = None
             self._advertised_file = None
             self._ready_advertised = False
-            start = float(self._room_pos) if self._room_pos is not None else None
-            want_paused = bool(self._room_paused) if self._room_pos is not None else True
+            start_zero = bool(getattr(self, "_start_at_zero", False))
+            start = 0.0 if start_zero else (
+                float(self._room_pos) if self._room_pos is not None else None
+            )
+            want_paused = True if start_zero else (
+                bool(self._room_paused) if self._room_pos is not None else True
+            )
             self._join_synced = False
             self._mpv_aligned = False
-            # loadfile with start= so demuxer opens at room head (not 0 then seek)
+            self._load_generation = int(getattr(self, "_load_generation", 0)) + 1
+            # Suppress false "local seek to 0" while demuxer opens
+            self._suppress_local_seek_until = time.monotonic() + 3.0
             mpv_ipc.load_file(
                 path,
                 replace=True,
-                start=start if start and start > 0.05 else None,
+                start=start if start is not None and start > 0.05 else None,
                 pause=True,
             )
             logger.info(
-                "mpv loadfile %s start=%s pause=True",
+                "mpv loadfile %s start=%s pause=True start_at_zero=%s",
                 path,
                 f"{start:.1f}" if start is not None else "-",
+                start_zero,
             )
             logger.debug("mpv loadfile issued path=%s item=%r", path, item)
             try:
                 mpv_ipc.set_pause(True)
             except Exception:
                 pass
-            # Confirm seek landed before we allow local doSeek
-            if not self._maybe_seek_to_room(reason="post-load", force=True):
-                # Still opening — keep echoing room until aligned
-                pass
-            if not want_paused and self._join_synced:
+            if start_zero:
                 try:
-                    mpv_ipc.set_pause(False)
+                    mpv_ipc.seek_absolute(0.0)
                 except Exception:
                     pass
+                self._room_pos = 0.0
+                self._room_paused = True
+                self._join_synced = True
+                self._mpv_aligned = True
+                self._last_reported_pos = 0.0
+                self._last_reported_paused = True
+                self._pending_state_change = True  # announce doSeek 0 to room
+                self._start_at_zero = False
+                self._ps_pos = 0.0
+                self._ps_paused = True
+                self._ps_initialized = True
+            else:
+                if not self._maybe_seek_to_room(reason="post-load", force=True):
+                    pass
+                if not want_paused and self._join_synced:
+                    try:
+                        mpv_ipc.set_pause(False)
+                    except Exception:
+                        pass
         except Exception as e:
             logger.warning("mpv loadfile failed: %s (path=%r)", e, path)
             return
@@ -2073,22 +2105,30 @@ class SyncplayConnection:
         return out
 
     def set_playlist_index(self, index):
+        """Local UI / API: switch item and start at 0:00 (doSeek to room)."""
         with self.lock:
             self.playlist_index = index
             item = None
             if 0 <= index < len(self.playlist):
                 item = self.playlist[index]
                 self.current_item = item
+            self._start_at_zero = True
+            self._room_pos = 0.0
+            self._room_paused = True
+            self._join_synced = False
+            self._mpv_aligned = False
+            self._last_local_playlist_index_change = time.monotonic()
         self._send({"Set": {"playlistIndex": {"index": index}}})
         if item and (self.pretend_playing or getattr(self, "_owns_player", False)):
             self._pending_mpv_load = True
-            self._advertise_file_and_ready(item)
             if getattr(self, "_owns_player", False):
                 try:
                     self._mpv_load_current()
                     self._pending_mpv_load = False
                 except Exception as e:
                     logger.warning("mpv load on index change: %s", e)
+            else:
+                self._advertise_file_and_ready(item)
 
 
 class JsonProtocolConnection:
