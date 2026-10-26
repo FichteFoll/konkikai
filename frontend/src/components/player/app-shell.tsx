@@ -42,6 +42,8 @@ export function AppShell() {
   const [roomLog, setRoomLog] = useState<string[]>([]);
   const [roomName, setRoomName] = useState<string>("");
   const [lanRunning, setLanRunning] = useState(false);
+  const [roomList, setRoomList] = useState<string[]>([]);
+  const [roomEditing, setRoomEditing] = useState(false);
 
   const ANILIST_USER_KEY = "pctl-anilist-username";
   const [anilistUsername, setAnilistUsername] = useState(() => {
@@ -262,7 +264,7 @@ export function AppShell() {
       cancelled = true;
       window.clearInterval(id);
     };
-  }, [isLocal]);
+  }, [isLocal, roomEditing]);
 
 
   return (
@@ -325,29 +327,31 @@ export function AppShell() {
               </p>
               <div className="flex flex-wrap items-center gap-2">
                 <label className="text-xs text-muted-foreground">Room</label>
-                <input
-                  type="text"
+                <select
                   className="min-w-[10rem] flex-1 rounded-md border border-border bg-background px-2 py-1 font-mono text-sm"
-                  value={roomName}
-                  placeholder="(offline — type a room to join)"
-                  onChange={(e) => setRoomName(e.target.value)}
-                  onBlur={() => {
-                    const next = roomName.trim();
-                    void playerctlApi
-                      .setSyncplayRoom(next)
-                      .then((r) => {
-                        if (r?.ok) {
-                          setRoomName(r.room ?? next);
-                        }
-                      })
-                      .catch(() => {});
+                  value={roomList.includes(roomName) ? roomName : roomName ? "__custom__" : ""}
+                  onFocus={() => setRoomEditing(true)}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    if (v === "__custom__") return;
+                    setRoomName(v);
+                    setRoomEditing(false);
+                    void playerctlApi.setSyncplayRoom(v).then((r) => {
+                      if (r?.ok) setRoomName(r.room ?? v);
+                    });
                   }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      (e.target as HTMLInputElement).blur();
-                    }
-                  }}
-                />
+                  onBlur={() => setRoomEditing(false)}
+                >
+                  <option value="">(offline)</option>
+                  {roomList.map((r) => (
+                    <option key={r} value={r}>
+                      {r}
+                    </option>
+                  ))}
+                  {roomName && !roomList.includes(roomName) ? (
+                    <option value={roomName}>{roomName}</option>
+                  ) : null}
+                </select>
                 <button
                   type="button"
                   className="rounded-md border border-border bg-secondary px-2 py-1 text-xs font-medium"

@@ -714,3 +714,43 @@ def set_syncplay_autoplay():
     if result.get("changed"):
         logger.info("autoplay %s", "enabled" if enabled else "disabled")
     return jsonify(result)
+
+
+@app.get("/api/syncplay_servers")
+def api_syncplay_servers():
+    from playerctl_web.syncplay_ini import read_public_servers
+    from playerctl_web.config import get_syncplay_config
+    cfg = get_syncplay_config()
+    servers = read_public_servers()
+    current = f"{cfg['host']}:{cfg['port']}"
+    if current not in servers:
+        servers = [current] + [s for s in servers if s != current]
+    return jsonify({"ok": True, "servers": servers, "current": current})
+
+
+@app.post("/api/syncplay_servers")
+def api_syncplay_servers_set():
+    from playerctl_web.syncplay_ini import write_public_servers, read_public_servers
+    body = request.get_json(silent=True) or {}
+    servers = body.get("servers")
+    if not isinstance(servers, list):
+        return jsonify({"ok": False, "error": "servers must be a list"}), 400
+    write_public_servers([str(s).strip() for s in servers if str(s).strip()])
+    return jsonify({"ok": True, "servers": read_public_servers()})
+
+
+@app.get("/api/syncplay_rooms")
+def api_syncplay_rooms():
+    from playerctl_web.syncplay_ini import read_room_list
+    return jsonify({"ok": True, "rooms": read_room_list()})
+
+
+@app.post("/api/syncplay_rooms")
+def api_syncplay_rooms_set():
+    from playerctl_web.syncplay_ini import write_room_list, read_room_list
+    body = request.get_json(silent=True) or {}
+    rooms = body.get("rooms")
+    if not isinstance(rooms, list):
+        return jsonify({"ok": False, "error": "rooms must be a list"}), 400
+    write_room_list([str(r).strip() for r in rooms if str(r).strip()])
+    return jsonify({"ok": True, "rooms": read_room_list()})

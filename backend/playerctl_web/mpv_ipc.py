@@ -71,10 +71,8 @@ def _sockets_from_proc() -> list[str]:
 def discover_mpv_socket(*, force: bool = False) -> str | None:
     """Return a live mpv IPC socket path, or None.
 
-    Preference order:
-      1. Managed instance (MpvManager / MPV_IPC_SOCKET)
-      2. Env MPV_IPC_SOCKET if still set externally
-      3. Discover from /proc (legacy: official Syncplay-started mpv)
+    When Simulplay owns mpv, ONLY the MpvManager socket is used — never
+    /proc discovery (that can hit official Syncplay's mpv on the same machine).
     """
     global _socket_cache
     now = time.monotonic()
@@ -85,26 +83,40 @@ def discover_mpv_socket(*, force: bool = False) -> str | None:
         if cached is None and now < expires:
             return None
 
-    # Prefer our managed instance
     try:
         from playerctl_web.mpv_manager import get_mpv_manager
-
         mgr = get_mpv_manager()
         if mgr.running and _is_socket(mgr.ipc_socket):
             _socket_cache = (mgr.ipc_socket, now + _SOCKET_CACHE_TTL)
             return mgr.ipc_socket
+        # Own-mpv mode: do not fall through to /proc (wrong player)
+        if getattr(mgr, "socket_path", None) and (
+            (os.environ.get("SIMULPLAY_OWN_MPV") or "1").strip().lower()
+            not in ("0", "false", "no", "off")
+        ):
+            if _is_socket(str(mgr.socket_path)):
+                _socket_cache = (str(mgr.socket_path), now + _SOCKET_CACHE_TTL)
+                return str(mgr.socket_path)
+            _socket_cache = (None, now + 1.0)
+            return None
     except Exception:
         pass
 
     env = (os.environ.get("MPV_IPC_SOCKET") or "").strip()
     if env and _is_socket(env):
-        _socket_cache = (env, now + _SOCKET_CACHE_TTL)
-        return env
+        # Only trust env if it is our simulplay socket name
+        if "simulplay-mpv" in env or "playerctl-web-mpv" in env:
+            _socket_cache = (env, now + _SOCKET_CACHE_TTL)
+            return env
 
-    candidates = _sockets_from_proc()
-    for path in candidates:
-        _socket_cache = (path, now + _SOCKET_CACHE_TTL)
-        return path
+    # Legacy attach mode only: scan /proc
+    if (os.environ.get("SIMULPLAY_OWN_MPV") or "").strip().lower() in (
+        "0", "false", "no", "off",
+    ):
+        candidates = _sockets_from_proc()
+        for path in candidates:
+            _socket_cache = (path, now + _SOCKET_CACHE_TTL)
+            return path
 
     _socket_cache = (None, now + min(3.0, _SOCKET_CACHE_TTL))
     return None

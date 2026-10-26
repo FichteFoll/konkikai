@@ -84,6 +84,18 @@ export function SettingsSheet({
   const [mediaDirs, setMediaDirs] = useState<string[]>([]);
   const [mediaDirsDraft, setMediaDirsDraft] = useState("");
   const [mediaDirsBusy, setMediaDirsBusy] = useState(false);
+  const [roomsDraft, setRoomsDraft] = useState("");
+  const [roomsBusy, setRoomsBusy] = useState(false);
+  const [serversDraft, setServersDraft] = useState("");
+  const [serversBusy, setServersBusy] = useState(false);
+  useEffect(() => {
+    void playerctlApi.syncplayRooms().then((r) => {
+      if (Array.isArray(r?.rooms)) setRoomsDraft(r.rooms.join("\n"));
+    });
+    void playerctlApi.syncplayServers().then((r) => {
+      if (Array.isArray(r?.servers)) setServersDraft(r.servers.join("\n"));
+    });
+  }, []);
   const [roomDraft, setRoomDraft] = useState("");
   const [roomBusy, setRoomBusy] = useState(false);
   const [roomConnected, setRoomConnected] = useState(false);
@@ -373,6 +385,77 @@ export function SettingsSheet({
               }}
             >
               Save directories
+            </Button>
+          </div>
+
+          <div className="space-y-2 rounded-xl bg-secondary/60 px-3 py-3">
+            <span className="block text-sm font-medium">Rooms</span>
+            <span className="block text-xs text-muted-foreground">
+              Room names for the local dropdown (one per line). Stored as simulplayRooms in syncplay.ini.
+            </span>
+            <textarea
+              className="mt-1 min-h-[4rem] w-full resize-y rounded-lg border border-border bg-background px-2.5 py-2 font-mono text-xs"
+              value={roomsDraft}
+              onChange={(e) => setRoomsDraft(e.target.value)}
+              spellCheck={false}
+            />
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              disabled={roomsBusy}
+              onClick={() => {
+                const rooms = roomsDraft.split("\n").map((s) => s.trim()).filter(Boolean);
+                setRoomsBusy(true);
+                void playerctlApi
+                  .setSyncplayRooms(rooms)
+                  .then((r) => {
+                    if (r?.ok && Array.isArray(r.rooms)) {
+                      setRoomsDraft(r.rooms.join("\n"));
+                      toast.success("Rooms saved");
+                    } else toast.error("Failed to save rooms");
+                  })
+                  .catch(() => toast.error("Failed to save rooms"))
+                  .finally(() => setRoomsBusy(false));
+              }}
+            >
+              Save rooms
+            </Button>
+          </div>
+
+          <div className="space-y-2 rounded-xl bg-secondary/60 px-3 py-3">
+            <span className="block text-sm font-medium">Servers</span>
+            <span className="block text-xs text-muted-foreground">
+              host:port list (one per line). Uses publicServers in syncplay.ini. Active server is still server_data host/port.
+            </span>
+            <textarea
+              className="mt-1 min-h-[4rem] w-full resize-y rounded-lg border border-border bg-background px-2.5 py-2 font-mono text-xs"
+              value={serversDraft}
+              onChange={(e) => setServersDraft(e.target.value)}
+              spellCheck={false}
+              placeholder="syncplay.pl:8999"
+            />
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              disabled={serversBusy}
+              onClick={() => {
+                const servers = serversDraft.split("\n").map((s) => s.trim()).filter(Boolean);
+                setServersBusy(true);
+                void playerctlApi
+                  .setSyncplayServers(servers)
+                  .then((r) => {
+                    if (r?.ok && Array.isArray(r.servers)) {
+                      setServersDraft(r.servers.join("\n"));
+                      toast.success("Servers saved");
+                    } else toast.error("Failed to save servers");
+                  })
+                  .catch(() => toast.error("Failed to save servers"))
+                  .finally(() => setServersBusy(false));
+              }}
+            >
+              Save servers
             </Button>
           </div>
 

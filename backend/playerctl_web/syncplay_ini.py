@@ -244,3 +244,124 @@ def write_client_setting(key: str, value: str, path: Path | None = None) -> dict
             pass
         raise
     return {"ok": True, "path": str(path), key: value}
+
+
+# --- server list (publicServers) and room list (simulplayRooms) ---
+
+_PUBLIC_SERVERS_RE = re.compile(
+    r"^(\s*)publicServers(\s*)=(\s*)(.*)$", re.IGNORECASE
+)
+_ROOMS_RE = re.compile(
+    r"^(\s*)simulplayRooms(\s*)=(\s*)(.*)$", re.IGNORECASE
+)
+
+
+def _parse_list_value(raw: str) -> list[str]:
+    s = (raw or "").strip()
+    if not s:
+        return []
+    # JSON-ish list or comma-separated
+    if s.startswith("["):
+        try:
+            import json
+            data = json.loads(s.replace("'", '"'))
+            if isinstance(data, list):
+                return [str(x).strip() for x in data if str(x).strip()]
+        except Exception:
+            pass
+        s = s.strip("[]")
+    return [p.strip().strip(chr(34) + chr(39)) for p in s.split(",") if p.strip().strip(chr(34) + chr(39))]
+
+
+def _format_list_value(items: list[str]) -> str:
+    import json
+    return json.dumps(list(items), ensure_ascii=False)
+
+
+def read_public_servers(path: Path | None = None) -> list[str]:
+    path = path or config_path()
+    if not path.is_file():
+        return []
+    for line in path.read_text(encoding="utf-8", errors="surrogateescape").splitlines():
+        m = _PUBLIC_SERVERS_RE.match(line)
+        if m:
+            return _parse_list_value(m.group(4))
+    return []
+
+
+def write_public_servers(servers: list[str], path: Path | None = None) -> None:
+    path = path or config_path()
+    _write_key_line(path, _PUBLIC_SERVERS_RE, "publicServers", _format_list_value(servers), section_hint="client_settings")
+
+
+def read_room_list(path: Path | None = None) -> list[str]:
+    path = path or config_path()
+    rooms: list[str] = []
+    if path.is_file():
+        for line in path.read_text(encoding="utf-8", errors="surrogateescape").splitlines():
+            m = _ROOMS_RE.match(line)
+            if m:
+                rooms = _parse_list_value(m.group(4))
+                break
+    # Always include current room from client_settings
+    cur = (read_client_settings(path).get("room") or "").strip()
+    if cur and cur not in rooms:
+        rooms = [cur] + rooms
+    return rooms
+
+
+def write_room_list(rooms: list[str], path: Path | None = None) -> None:
+    path = path or config_path()
+    _write_key_line(path, _ROOMS_RE, "simulplayRooms", _format_list_value(rooms), section_hint="client_settings")
+
+
+def _write_key_line(
+    path: Path,
+    cre: re.Pattern,
+    key: str,
+    value: str,
+    *,
+    section_hint: str = "client_settings",
+) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.is_file():
+        lines = path.read_text(encoding="utf-8", errors="surrogateescape").splitlines(keepends=True)
+    else:
+        lines = []
+    found = False
+    out: list[str] = []
+    in_section = False
+    section_re = re.compile(r"^\s*\[([^\]]+)\]\s*$")
+    for line in lines:
+        bare = line.rstrip("\r\n")
+        ending = line[len(bare):]
+        sm = section_re.match(bare)
+        if sm:
+            in_section = sm.group(1).strip().lower() == section_hint.lower()
+        m = cre.match(bare)
+        if m and (in_section or not any(section_re.match(x.rstrip("\r\n")) for x in lines)):
+            out.append(f"{m.group(1)}{key}{m.group(2)}={m.group(3)}{value}{ending}")
+            found = True
+        else:
+            out.append(line)
+    if not found:
+        # append under section
+        result: list[str] = []
+        inserted = False
+        in_section = False
+        for line in out:
+            bare = line.rstrip("\r\n")
+            sm = section_re.match(bare)
+            if sm:
+                if in_section and not inserted:
+                    result.append(f"{key} = {value}\n")
+                    inserted = True
+                in_section = sm.group(1).strip().lower() == section_hint.lower()
+            result.append(line)
+        if not inserted:
+            if result and not result[-1].endswith("\n"):
+                result.append("\n")
+            result.append(f"[{section_hint}]\n")
+            result.append(f"{key} = {value}\n")
+        out = result
+    path.write_text("".join(out), encoding="utf-8", errors="surrogateescape")

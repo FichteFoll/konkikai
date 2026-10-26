@@ -40,7 +40,8 @@ def xdg_runtime_dir() -> Path:
 
 
 def default_ipc_socket_path() -> Path:
-    return xdg_runtime_dir() / "playerctl-web-mpv.sock"
+    # Per-process path so official Syncplay's mpv (or a second instance) cannot collide.
+    return xdg_runtime_dir() / f"simulplay-mpv-{os.getpid()}.sock"
 
 
 class MpvManager:

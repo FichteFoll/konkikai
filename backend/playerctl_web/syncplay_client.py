@@ -284,6 +284,14 @@ class SyncplayConnection:
             self._connected = False
         with self.lock:
             self.room_users = {}
+            self.playlist = []
+            self.playlist_index = None
+            self.current_item = None
+            self._advertised_file = None
+            self._ready_advertised = False
+            self._join_synced = False
+            self._mpv_aligned = False
+            self._start_at_zero = False
         if conn is not None:
             try:
                 conn.close()
@@ -502,7 +510,10 @@ class SyncplayConnection:
                         self._log_line(f"{who} updated the playlist")
                     else:
                         self._log_line(f"playlist updated ({len(files)} items)")
-                    self._rebind_playlist_index_locked()
+                    # Do not invent index 0 / first file before playlistIndex —
+                    # that advertised the wrong episode and doSeek'd peers to 0.
+                    if self.playlist_index is not None and self.current_item:
+                        self._rebind_playlist_index_locked()
                 if "playlistIndex" in set_data:
                     idx = set_data["playlistIndex"].get("index")
                     if isinstance(idx, int):
@@ -925,6 +936,15 @@ class SyncplayConnection:
         Duration and size prefer values learned from other members.
         """
         if not self.pretend_playing and not getattr(self, "_owns_player", False):
+            return
+        # Wait for a real playlistIndex (or local explicit switch) so we never
+        # announce playlist[0] for a few hundred ms after join.
+        if (
+            getattr(self, "_owns_player", False)
+            and self.playlist_index is None
+            and not getattr(self, "_start_at_zero", False)
+        ):
+            logger.debug("advertise deferred — no playlistIndex yet")
             return
         name = self._syncplay_filename(path_or_name)
         if not name:
@@ -1470,10 +1490,12 @@ class SyncplayConnection:
         self._ps_mono = time.monotonic()
         self._ps_initialized = True
         do_seek = bool(force_do_seek)
-        # Never publish seeks until mpv has accepted the room head
+        # Never publish seeks until mpv has accepted the room head (join / load)
         if not getattr(self, "_mpv_aligned", False):
             do_seek = False
             self._pending_state_change = False
+        if time.monotonic() < float(getattr(self, "_suppress_local_seek_until", 0) or 0):
+            do_seek = False
         if self._pending_state_change or do_seek:
             if do_seek or self._leases.is_open(POSITION):
                 do_seek = True
