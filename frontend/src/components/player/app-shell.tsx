@@ -277,7 +277,13 @@ export function AppShell() {
         <audio ref={audioRef} className="hidden" playsInline loop preload="auto" />
       ) : null}
 
-      <section className="flex min-w-0 flex-col gap-6 px-4 pb-6 pt-safe md:col-span-5 md:min-h-0 md:max-h-[calc(100dvh-5.75rem)] md:overflow-hidden md:px-6 md:pb-4">
+      <section
+        className={
+          isLocal
+            ? "flex min-w-0 flex-col gap-6 px-4 pb-6 pt-safe md:col-span-5 md:min-h-0 md:max-h-dvh md:overflow-hidden md:px-6 md:pb-4"
+            : "flex min-w-0 flex-col gap-6 px-4 pb-6 pt-safe md:col-span-5 md:min-h-0 md:max-h-[calc(100dvh-5.75rem)] md:overflow-hidden md:px-6 md:pb-4"
+        }
+      >
         <header className="flex shrink-0 items-center justify-between gap-3">
           <div>
             <p className="text-xs font-medium tracking-widest text-muted-foreground uppercase">
@@ -437,7 +443,11 @@ export function AppShell() {
 
       <section
         data-playlist-root
-        className="flex flex-col px-4 pb-4 pt-0 [overflow-anchor:none] md:col-span-7 md:min-h-0 md:max-h-[calc(100dvh-5.75rem)] md:overflow-y-auto md:overscroll-contain md:border-l md:border-border md:px-6 md:pb-4 md:pt-0"
+        className={
+          isLocal
+            ? "flex flex-col px-4 pb-4 pt-0 [overflow-anchor:none] md:col-span-7 md:min-h-0 md:max-h-dvh md:overflow-y-auto md:overscroll-contain md:border-l md:border-border md:px-6 md:pb-4 md:pt-0"
+            : "flex flex-col px-4 pb-4 pt-0 [overflow-anchor:none] md:col-span-7 md:min-h-0 md:max-h-[calc(100dvh-5.75rem)] md:overflow-y-auto md:overscroll-contain md:border-l md:border-border md:px-6 md:pb-4 md:pt-0"
+        }
       >
         {/*
           Top padding lives ON the sticky header (not the scroll section).
