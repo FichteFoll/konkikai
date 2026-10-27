@@ -429,7 +429,8 @@ def register_media_browser(app: Flask) -> None:
         from flask import request
         body = request.get_json(silent=True) or {}
         reason = (body.get("reason") if isinstance(body, dict) else None) or "api"
-        started = request_rescan(reason=str(reason))
+        force = bool(body.get("force")) if isinstance(body, dict) else False
+        started = request_rescan(reason=str(reason), force=force)
         return jsonify({"ok": True, "started": started, "running": not started})
 
     @app.post("/api/media/available")

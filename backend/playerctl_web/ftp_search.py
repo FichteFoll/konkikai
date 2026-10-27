@@ -7,14 +7,9 @@ Search never walks the remote tree — catalog queries use the catalog HTTP API
 Interactive browse lists one SFTP directory at a time (user navigation only).
 
 Env:
-  SEARCH_API_HOST      default https://sftp.example.com:8443
-  SEARCH_API_COOKIE    cookie header value for the search API (required for search)
-  FTP_HOST / SFTP_HOST SFTP hostname (default sftp.example.com)
   FTP_PORT / SFTP_PORT SFTP port (default 22)
   FTP_TIMEOUT          socket timeout seconds (default 90)
   FTP_DOWNLOAD_DIR     local download root (default ~/PlayerCTL Downloads)
-  SFTP_ROOT_SERVER     server share root (default empty)
-  SFTP_ROOT_CLOUD      cloud share root (default empty)
   RCLONE_RC_ADDR       rclone rc address (default 127.0.0.1:5572); empty disables
   RCLONE_MOUNT_ROOT    local mount root used to map FTP_DOWNLOAD_DIR → vfs dir
                        (default /data → /data/PlayerCTL Downloads becomes
@@ -74,21 +69,21 @@ def _ini() -> dict[str, str]:
 
 
 def _host() -> str:
-    # Legacy HTTP search host; preferred path is searchScript in [simulplay]
-    return (os.environ.get("SEARCH_API_HOST") or "https://sftp.example.com:8443").rstrip("/")
+    raise RuntimeError("built-in catalog HTTP search removed; use searchScript")
 
 
 def _cookie() -> str:
-    return (os.environ.get("SEARCH_API_COOKIE") or "").strip()
+    return ""
 
 
 def _ftp_host() -> str:
+    """SFTP host for downloads only — no built-in default (must configure)."""
     ini = _ini()
     return (
         os.environ.get("SFTP_HOST")
         or os.environ.get("FTP_HOST")
         or ini.get("ftpHost")
-        or "sftp.example.com"
+        or ""
     ).strip()
 
 
@@ -146,9 +141,7 @@ def _sftp_root_server() -> str:
 
 
 def _sftp_root_cloud() -> str:
-    return (
-        os.environ.get("SFTP_ROOT_CLOUD") or ""
-    ).strip().strip("/")
+    return (os.environ.get("SFTP_ROOT_CLOUD") or "").strip().strip("/")
 
 
 def _with_sftp_root(path: str, source: str) -> str:
@@ -321,103 +314,33 @@ def _search_cloud_files(q: str) -> list[dict[str, Any]]:
 
 
 def unified_search(q: str) -> dict[str, Any]:
-    import time
-    from concurrent.futures import ThreadPoolExecutor, as_completed
-
+    """Search only via configured searchScript (no built-in catalog/HTTP catalog)."""
     q = " ".join((q or "").split())
     if len(q) < 2:
         return {"ok": False, "error": "query_too_short", "results": []}
 
-    # Prefer external search script (handles its own auth) when configured
-    script_hits = search_via_script(q)
-    if script_hits:
-        return {
-            "ok": True,
-            "results": script_hits,
-            "count": len(script_hits),
-            "source": "script",
-        }
-
-    if not _cookie():
+    if not _search_script():
         return {
             "ok": False,
             "error": "not_configured",
-            "message": "Set searchScript in [simulplay] or SEARCH_API_COOKIE",
+            "message": "Set searchScript in [simulplay] of syncplay.ini",
             "results": [],
         }
 
-    t0 = time.monotonic()
-    server_hits: list[dict[str, Any]] = []
-    cloud_hits: list[dict[str, Any]] = []
-    warnings: list[str] = []
-
-    # Cloud is fast (~0.3–0.6s); server catalog is larger but cached. Run in parallel.
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        fut_server = pool.submit(_search_server_files, q)
-        fut_cloud = pool.submit(_search_cloud_files, q)
-        for fut, label in ((fut_server, "server"), (fut_cloud, "cloud")):
-            try:
-                hits = fut.result()
-                if label == "server":
-                    server_hits = hits
-                else:
-                    cloud_hits = hits
-            except Exception as e:
-                logger.info("FTP %s search unavailable: %s", label, e)
-                warnings.append(f"{label}: {e}")
-
-    if not server_hits and not cloud_hits and warnings:
-        return {
-            "ok": False,
-            "error": "offline",
-            "message": "FTP search is offline or unreachable",
-            "detail": warnings,
-            "results": [],
-        }
-
-    # Dedup by full path (not basename) — basename collapse was dropping releases.
-    # Server wins when the same path appears in both.
-    by_path: dict[str, dict[str, Any]] = {}
-    for hit in cloud_hits:
-        key = hit["path"].replace("\\", "/").casefold()
-        by_path[key] = hit
-    for hit in server_hits:
-        key = hit["path"].replace("\\", "/").casefold()
-        by_path[key] = hit  # server overwrites cloud
-
-    results = list(by_path.values())
-    results.sort(key=lambda h: h["name"].casefold())
-    truncated = len(results) > MAX_RESULTS
-    results = results[:MAX_RESULTS]
-    elapsed_ms = int((time.monotonic() - t0) * 1000)
-    logger.info(
-        "catalog search q=%r → %d hits (server=%d cloud=%d) in %dms%s",
-        q,
-        len(results),
-        len(server_hits),
-        len(cloud_hits),
-        elapsed_ms,
-        f" warnings={warnings}" if warnings else "",
-    )
+    script_hits = search_via_script(q)
     return {
         "ok": True,
-        "results": results,
-        "count": len(results),
-        "truncated": truncated,
-        "warnings": warnings,
-        "ms": elapsed_ms,
+        "results": script_hits,
+        "count": len(script_hits),
+        "source": "script",
     }
 
 
 
 def _parse_sftp_endpoint() -> tuple[str, int]:
-    """Return (hostname, port) for SFTP — never the catalog https search URL.
+    """Parse configured FTP/SFTP host into (hostname, port).
 
-    Accepts FTP_HOST/SFTP_HOST forms such as:
-      sftp.example.com
-      sftp.example.com:22
-      sftp://sftp.example.com:22
-      https://sftp.example.com:8443   → host only; port falls back to 22
+    Accepts host, host:port, or sftp://host:port. No built-in default host.
     """
     raw = _ftp_host()
     port = 22
@@ -453,7 +376,6 @@ def _parse_sftp_endpoint() -> tuple[str, int]:
             ):
                 host, port = h, int(p)
             else:
-                # e.g. pasted https://sftp.example.com:8443 — keep host, default SFTP port
                 host = h
                 # port stays 22 (or env override already applied)
         else:
@@ -461,7 +383,7 @@ def _parse_sftp_endpoint() -> tuple[str, int]:
 
     host = host.strip().strip(".")
     if not host or host.lower() in ("https", "http", "sftp", "ftp"):
-        host = "sftp.example.com"
+        host = ""
     return host, port
 
 
@@ -1005,8 +927,8 @@ def register_ftp_search(app: Flask) -> None:
     def ftp_status():
         return jsonify(
             {
-                "search_configured": bool(_cookie() or _search_script()),
-                "host": _host(),
+                "search_configured": bool(_search_script()),
+                "search_script": _search_script() or None,
                 "ftp_host": _ftp_hostname() if _ftp_host() else None,
                 "ftp_port": _ftp_port(),
                 "protocol": "sftp",

@@ -946,6 +946,19 @@ class SyncplayConnection:
         ):
             logger.debug("advertise deferred — no playlistIndex yet")
             return
+        # Never claim a file we cannot open locally (still "red" / not downloaded)
+        if getattr(self, "_owns_player", False) and path_or_name:
+            if self._is_separator_line(path_or_name):
+                return
+            if "://" not in path_or_name and not self._resolve_media_path(path_or_name):
+                logger.info(
+                    "advertise skipped — file not found locally: %r",
+                    self._basename(path_or_name),
+                )
+                self._log_line(
+                    f"Not advertising missing file: {self._basename(path_or_name)}"
+                )
+                return
         name = self._syncplay_filename(path_or_name)
         if not name:
             return

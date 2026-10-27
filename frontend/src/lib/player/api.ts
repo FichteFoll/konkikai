@@ -439,8 +439,11 @@ export const playerctlApi = {
     }),
 
   /** Substring search across all media roots (files only, basename match). */
-  mediaRescan: () =>
-    postJson<{ ok?: boolean; running?: boolean; started?: boolean }>("/api/media/rescan", {}),
+  mediaRescan: (opts?: { force?: boolean; reason?: string }) =>
+    postJson<{ ok?: boolean; running?: boolean; started?: boolean }>("/api/media/rescan", {
+      force: !!opts?.force,
+      reason: opts?.reason || "ui",
+    }),
   mediaAvailable: (names: string[]) =>
     postJson<{ available: Record<string, boolean> }>("/api/media/available", {
       names,

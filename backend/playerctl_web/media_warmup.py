@@ -172,9 +172,14 @@ def prepare_playlist_item(name_or_path: str, *, reason: str = "") -> None:
                 _warmed.add(base_l)
         return
 
-    # Missing → rescan; warmup queued if/when found
+    # Missing → force rescan (manual/auto switch to red file); warmup when found
     logger.info("prepare missing %r (%s) — rescanning media dirs", base, reason or "-")
-    request_rescan_for(name_or_path, reason=reason)
+    try:
+        from playerctl_web import media_browser
+        media_browser.request_rescan(reason=reason or f"missing:{base}", force=True)
+        request_rescan_for(name_or_path, reason=reason)  # queue warmup after scan
+    except Exception:
+        request_rescan_for(name_or_path, reason=reason)
 
 
 def maybe_prepare_next(

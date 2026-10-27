@@ -474,7 +474,7 @@ export function SettingsSheet({
           <div className="space-y-2 rounded-xl bg-secondary/60 px-3 py-3">
             <span className="block text-sm font-medium">Search / download</span>
             <span className="block text-xs text-muted-foreground">
-              Stored in [simulplay] of syncplay.ini. searchScript replaces SEARCH_API_* (script prints one path per line).
+              Stored in [simulplay] of syncplay.ini. External searchScript only (prints one path per line). No built-in FTP catalog.
             </span>
             <label className="block text-xs text-muted-foreground">FTP host</label>
             <Input value={ftpHost} onChange={(e) => setFtpHost(e.target.value)} className="font-mono text-xs" />
@@ -483,7 +483,7 @@ export function SettingsSheet({
             <label className="block text-xs text-muted-foreground">rclone RC address</label>
             <Input value={rcloneRcAddr} onChange={(e) => setRcloneRcAddr(e.target.value)} className="font-mono text-xs" placeholder="127.0.0.1:5572" />
             <label className="block text-xs text-muted-foreground">Search script (name or path)</label>
-            <Input value={searchScript} onChange={(e) => setSearchScript(e.target.value)} className="font-mono text-xs" placeholder="search_print" />
+            <Input value={searchScript} onChange={(e) => setSearchScript(e.target.value)} className="font-mono text-xs" placeholder="/path/to/search-script" />
             <Button
               type="button"
               size="sm"
