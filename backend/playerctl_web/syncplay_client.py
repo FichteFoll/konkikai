@@ -1796,12 +1796,6 @@ class SyncplayConnection:
                 pass
             return
         try:
-            from playerctl_web.media_browser import note_present
-            note_present(item)
-            note_present(path)
-        except Exception:
-            pass
-        try:
             from playerctl_web.mpv_manager import ensure_mpv_running
             from playerctl_web import mpv_ipc
             ensure_mpv_running()
@@ -1900,34 +1894,26 @@ class SyncplayConnection:
         ).start()
 
     def _resolve_media_path(self, name_or_path: str) -> str | None:
-        """Return a filesystem path or URL suitable for mpv loadfile."""
+        """Return a filesystem path or URL suitable for mpv loadfile.
+
+        Uses the same mediaSearchDirectories walk as availability checks.
+        """
         s = (name_or_path or "").strip()
         if not s:
             return None
         if self._is_network_path(s):
             return s
-        # Absolute path that exists
         if s.startswith("/") and os.path.isfile(s):
             return s
-        # Basename search in media directories
         try:
-            from playerctl_web import media_browser
-            roots = media_browser._load_roots()  # type: ignore[attr-defined]
-            base = self._basename(s)
-            for root in roots:
-                # shallow + recursive limited walk
-                hit = media_browser._find_basename(root, base) if hasattr(media_browser, "_find_basename") else None
-                if hit:
-                    return str(hit)
-            # fallback walk
-            for root in roots:
-                for dirpath, _dirnames, filenames in os.walk(root):
-                    for fn in filenames:
-                        if fn == base or fn.lower() == base.lower():
-                            return str(Path(dirpath) / fn)
+            from playerctl_web.media_browser import find_basename_path
+            hit = find_basename_path(self._basename(s))
+            if hit:
+                return hit
         except Exception as e:
             logger.debug("media resolve failed: %s", e)
         return s if os.path.isfile(s) else None
+
 
     def _sample_mpv(self) -> tuple[float, bool] | None:
         """Return (position, paused) from managed mpv, or None if unavailable."""

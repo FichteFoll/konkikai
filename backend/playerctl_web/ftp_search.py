@@ -847,9 +847,8 @@ def start_download(remote_path: str) -> dict[str, Any]:
                 "name": name,
             }
             try:
-                from playerctl_web.media_browser import note_present
-                note_present(name)
-                note_present(str(dest))
+                from playerctl_web.media_browser import invalidate_basename_index
+                invalidate_basename_index()
             except Exception:
                 pass
             return {

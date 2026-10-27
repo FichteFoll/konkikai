@@ -186,17 +186,33 @@ _BASENAME_INDEX_AT: float = 0.0
 _BASENAME_SCANNING: bool = False
 _BASENAME_RESCAN_MIN_INTERVAL = 600.0  # seconds between forced rescans
 _BASENAME_LAST_RESCAN_AT = 0.0
-_PRESENT_BASENAMES: set[str] = set()  # known on-disk (resolve/download)
 
 
-def note_present(name_or_path: str) -> None:
-    """Mark a basename as present (successful resolve or finished download)."""
-    global _PRESENT_BASENAMES
-    if not name_or_path:
-        return
-    base = name_or_path.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
-    if base:
-        _PRESENT_BASENAMES.add(base.lower())
+
+def find_basename_path(base: str) -> str | None:
+    """Live search under mediaSearchDirectories (same rules as mpv resolve)."""
+    base = (base or "").replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
+    if not base:
+        return None
+    for root in _load_roots():
+        try:
+            root_p = Path(root)
+            if not root_p.is_dir():
+                continue
+            for dirpath, _dns, fnames in os.walk(root_p):
+                for fn in fnames:
+                    if fn == base or fn.lower() == base.lower():
+                        return str(Path(dirpath) / fn)
+        except OSError:
+            continue
+    return None
+
+
+def invalidate_basename_index() -> None:
+    """Drop cached basename index so the next lookup rebuilds."""
+    global _BASENAME_INDEX, _BASENAME_INDEX_AT
+    _BASENAME_INDEX = None
+    _BASENAME_INDEX_AT = 0.0
 
 
 def request_rescan(*, reason: str = "", force: bool = False) -> bool:
@@ -463,7 +479,13 @@ def register_media_browser(app: Flask) -> None:
                 out[base] = True
                 continue
             key = base.lower()
-            ok = key in index or key in _PRESENT_BASENAMES
+            ok = key in index
+            if not ok:
+                # Index cache can lag new downloads; live walk matches mpv resolve
+                hit = find_basename_path(base)
+                if hit:
+                    ok = True
+                    index.add(key)
             out[n] = ok
             out[base] = ok
             if not ok:
