@@ -1,5 +1,5 @@
 import { useState, memo } from "react";
-import { ListPlus, MoreVertical, Pencil, Trash2 } from "lucide-react";
+import { Download, ListPlus, MoreVertical, Pencil, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import {
   DropdownMenu,
@@ -67,6 +67,8 @@ export const MediaLinksMenu = memo(function MediaLinksMenu({
   onRemove,
   onResetSwipe,
   triggerClassName,
+  missingLocal = false,
+  sourceName = "",
 }: {
   /** Accessible name for the trigger (usually the filename or title). */
   label: string;
@@ -78,11 +80,101 @@ export const MediaLinksMenu = memo(function MediaLinksMenu({
   onRemove?: () => void;
   onResetSwipe?: () => void;
   triggerClassName?: string;
+  /** Show Download when file is missing under media dirs */
+  missingLocal?: boolean;
+  /** Playlist source (filename) used for parse + search */
+  sourceName?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [anilistBusy, setAnilistBusy] = useState(false);
   const [imdbBusy, setImdbBusy] = useState(false);
   const [nextBusy, setNextBusy] = useState(false);
+  const [downloadBusy, setDownloadBusy] = useState(false);
+
+
+  const downloadMissing = async () => {
+    if (!missingLocal || downloadBusy) return;
+    const raw = (sourceName || label || "").trim();
+    if (!raw) return;
+    setDownloadBusy(true);
+    try {
+      const base = raw.replace(/\\/g, "/").split("/").pop() || raw;
+      let series = "";
+      let ep: string | number | null = null;
+      try {
+        const parsed = await playerctlApi.parseMedia(base);
+        const p = parsed?.parsed as Record<string, unknown> | undefined;
+        if (p) {
+          series =
+            String(p.anime_title || p.title || p.anime_title_romaji || "").trim() ||
+            "";
+          const en = p.episode_number ?? p.episode;
+          if (en != null && String(en).trim()) ep = String(en).trim();
+        }
+      } catch {
+        /* fall through to filename query */
+      }
+      if (!series) {
+        series = lookupQueryFromFilename(base);
+      }
+      // Prefer "Title 12" style query so script can match series + episode
+      const q = ep != null ? `${series} ${ep}`.trim() : series;
+      if (!q) {
+        toast.error("Could not parse a search title from this item");
+        return;
+      }
+      toast.message(`Searching for “${q}”…`);
+      const res = await playerctlApi.ftpSearch(q);
+      const hits = Array.isArray(res?.results) ? res.results : [];
+      if (!res?.ok || hits.length === 0) {
+        toast.error(res?.message || res?.error || "No search results");
+        return;
+      }
+      const seriesTokens = series
+        .toLowerCase()
+        .split(/\s+/)
+        .filter((t) => t.length > 2);
+      const epStr = ep != null ? String(ep) : null;
+      const scored = hits.map((h) => {
+        const name = `${h.name || ""} ${h.path || ""}`.toLowerCase();
+        let score = 0;
+        for (const tok of seriesTokens) {
+          if (name.includes(tok)) score += 1;
+        }
+        if (epStr) {
+          // Episode token: avoid matching 12 in 120
+          const epRe = new RegExp(
+            `(?:^|[^0-9])0*${epStr.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:[^0-9]|$)`,
+          );
+          if (epRe.test(name)) score += 3;
+        }
+        return { h, score };
+      });
+      scored.sort((a, b) => b.score - a.score);
+      const best = scored[0];
+      if (!best || best.score < 1) {
+        toast.error("No result matched title/episode");
+        return;
+      }
+      const path = best.h.path || best.h.name;
+      if (!path) {
+        toast.error("Search hit had no path");
+        return;
+      }
+      toast.message(`Downloading ${best.h.name || path}…`);
+      const dl = await playerctlApi.ftpDownload(path);
+      if (dl?.ok) {
+        toast.success(dl.message || `Queued: ${dl.name || path}`);
+        window.dispatchEvent(new Event("simulplay-media-available"));
+      } else {
+        toast.error(dl?.message || dl?.error || "Download failed");
+      }
+    } catch {
+      toast.error("Download failed");
+    } finally {
+      setDownloadBusy(false);
+    }
+  };
 
   const lookupQuery = () => {
     const q = (anilistQuery || "").trim();
@@ -218,6 +310,19 @@ export const MediaLinksMenu = memo(function MediaLinksMenu({
             >
               <ListPlus className="size-3.5 shrink-0" />
               {nextBusy ? "Next episode…" : "Add next episode"}
+            </DropdownMenuItem>
+          ) : null}
+          {missingLocal ? (
+            <DropdownMenuItem
+              disabled={downloadBusy}
+              onSelect={(e) => {
+                e.preventDefault();
+                void downloadMissing();
+              }}
+              className="gap-2"
+            >
+              <Download className="size-3.5 shrink-0" />
+              {downloadBusy ? "Download…" : "Download"}
             </DropdownMenuItem>
           ) : null}
           {onEdit ? (

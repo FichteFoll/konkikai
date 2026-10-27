@@ -676,6 +676,8 @@ const PlaylistRow = memo(function PlaylistRow({
               onResetSwipe={resetSwipe}
               anilistUsername={anilistUsername}
               onAddPath={onAddPath}
+              missingLocal={missingLocal}
+              sourceName={item.source}
             />
           ) : null}
         </div>
@@ -997,12 +999,15 @@ export const Playlist = memo(function Playlist({
       );
     };
     check();
+    const onAvail = () => check();
+    window.addEventListener("simulplay-media-available", onAvail);
     // Availability check only — full media-dir rescan is throttled to 10min
-    // server-side and triggered when selecting a missing item / load miss.
+    // server-side and force-triggered on switch to a missing item.
     const id = window.setInterval(check, 30000);
     return () => {
       cancelled = true;
       window.clearInterval(id);
+      window.removeEventListener("simulplay-media-available", onAvail);
     };
   }, [items]);
 
