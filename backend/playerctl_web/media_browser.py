@@ -454,5 +454,22 @@ def register_media_browser(app: Flask) -> None:
             ok = base.lower() in index
             out[n] = ok
             out[base] = ok
+            if not ok:
+                import logging
+                logging.getLogger(__name__).debug(
+                    "media available=False name=%r base=%r index_size=%s",
+                    n,
+                    base,
+                    len(index),
+                )
+        missing = sum(1 for v in out.values() if not v)
+        if missing:
+            import logging
+            logging.getLogger(__name__).info(
+                "media available: %s/%s missing (index=%s names)",
+                missing,
+                len(out),
+                len(index),
+            )
         return jsonify({"available": out, "index_size": len(index)})
 
