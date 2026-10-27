@@ -846,6 +846,12 @@ def start_download(remote_path: str) -> dict[str, Any]:
                 "local_path": str(dest),
                 "name": name,
             }
+            try:
+                from playerctl_web.media_browser import note_present
+                note_present(name)
+                note_present(str(dest))
+            except Exception:
+                pass
             return {
                 "ok": True,
                 "status": "done",

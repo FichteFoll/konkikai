@@ -632,10 +632,9 @@ class SyncplayConnection:
                     prepare_playlist_item(new_item, reason="select")
                 except Exception:
                     pass
-            # Previous file's head must not apply unless local start-at-zero set it
-            if not getattr(self, "_start_at_zero", False):
-                self._room_pos = None
-                self._room_state_seen = False
+            # Previous file's head must never apply to a different basename
+            self._room_pos = None
+            self._room_state_seen = False
 
     def _basename(self, path_or_name: str) -> str:
         """Last path segment for comparisons (URLs, user:pass@host/…, local paths)."""
@@ -1796,6 +1795,12 @@ class SyncplayConnection:
             except Exception:
                 pass
             return
+        try:
+            from playerctl_web.media_browser import note_present
+            note_present(item)
+            note_present(path)
+        except Exception:
+            pass
         try:
             from playerctl_web.mpv_manager import ensure_mpv_running
             from playerctl_web import mpv_ipc

@@ -186,6 +186,17 @@ _BASENAME_INDEX_AT: float = 0.0
 _BASENAME_SCANNING: bool = False
 _BASENAME_RESCAN_MIN_INTERVAL = 600.0  # seconds between forced rescans
 _BASENAME_LAST_RESCAN_AT = 0.0
+_PRESENT_BASENAMES: set[str] = set()  # known on-disk (resolve/download)
+
+
+def note_present(name_or_path: str) -> None:
+    """Mark a basename as present (successful resolve or finished download)."""
+    global _PRESENT_BASENAMES
+    if not name_or_path:
+        return
+    base = name_or_path.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
+    if base:
+        _PRESENT_BASENAMES.add(base.lower())
 
 
 def request_rescan(*, reason: str = "", force: bool = False) -> bool:
@@ -451,7 +462,8 @@ def register_media_browser(app: Flask) -> None:
                 out[n] = True
                 out[base] = True
                 continue
-            ok = base.lower() in index
+            key = base.lower()
+            ok = key in index or key in _PRESENT_BASENAMES
             out[n] = ok
             out[base] = ok
             if not ok:
