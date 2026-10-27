@@ -69,7 +69,11 @@ export function Cover({
   playing?: boolean;
   className?: string;
 }) {
-  const src = (thumbnail || item?.thumbnail || "").trim();
+  const rawSrc = (thumbnail || item?.thumbnail || "").trim();
+  const src =
+    !rawSrc || rawSrc.includes("/thumb/_pending") || rawSrc.includes("_pending.webp")
+      ? ""
+      : rawSrc;
   const [imgOk, setImgOk] = useState(false);
 
   useEffect(() => {

@@ -455,8 +455,10 @@ export function AppShell() {
           <NowPlaying
             track={track}
             thumbnail={
-              liveRuntime.thumbnail ||
-              playerctlApi.pendingThumb(selectedPlayer)
+              isLocal
+                ? undefined
+                : liveRuntime.thumbnail ||
+                  playerctlApi.pendingThumb(selectedPlayer)
             }
             status={liveRuntime.status}
             volume={liveRuntime.volume}

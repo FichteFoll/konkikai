@@ -275,8 +275,7 @@ export const MediaLinksMenu = memo(function MediaLinksMenu({
           <MoreVertical className="size-4" />
         </button>
       </DropdownMenuTrigger>
-      {open ? (
-        <DropdownMenuContent align="end" className="w-48">
+      <DropdownMenuContent align="end" className="w-48">
           <DropdownMenuItem
             disabled={anilistBusy}
             onSelect={(e) => {
@@ -340,8 +339,7 @@ export const MediaLinksMenu = memo(function MediaLinksMenu({
               Remove
             </DropdownMenuItem>
           ) : null}
-        </DropdownMenuContent>
-      ) : null}
+      </DropdownMenuContent>
     </DropdownMenu>
   );
 });
