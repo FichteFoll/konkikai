@@ -243,6 +243,24 @@ export function AppShell() {
     };
   }, []);
 
+  // Local UI: room dropdown from syncplay.ini roomList
+  useEffect(() => {
+    if (!isLocal) return;
+    const loadRooms = () => {
+      void playerctlApi.syncplayRooms().then(
+        (r) => {
+          if (Array.isArray(r?.rooms)) {
+            setRoomList(r.rooms);
+          }
+        },
+        () => {},
+      );
+    };
+    loadRooms();
+    const rid = window.setInterval(loadRooms, 60000);
+    return () => window.clearInterval(rid);
+  }, [isLocal]);
+
   // Local UI: poll room users + log
   useEffect(() => {
     if (!isLocal) return;

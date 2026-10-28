@@ -162,7 +162,7 @@ function anilistTitleTone(
 }
 
 const ANILIST_TONE_CLASS: Record<Exclude<AnilistListTone, null>, string> = {
-  red: "text-red-600 dark:text-red-400",
+  red: "text-rose-400 dark:text-rose-300",  // AniList not-on-list (not the same as missing-local)
   // Gap / order warnings (formerly orange) — yellow for clearer contrast vs blue
   orange: "text-yellow-500 dark:text-yellow-300",
   green: "text-emerald-600 dark:text-emerald-400",
@@ -617,7 +617,7 @@ const PlaylistRow = memo(function PlaylistRow({
                   "min-w-0 truncate text-sm font-medium",
                   // Priority: missing local (red) > network purple > anilist > default
                   missingLocal
-                    ? "text-red-500 dark:text-red-400"
+                    ? "text-red-500 underline decoration-red-500/60 decoration-2 underline-offset-2 dark:text-red-400"
                     : isNetworkMediaPath(item.source) &&
                         !isResolvableVideoUrl(item.source)
                       ? "text-purple-400"
@@ -627,7 +627,11 @@ const PlaylistRow = memo(function PlaylistRow({
                           ? "text-foreground"
                           : "text-foreground/90",
                 )}
-                title={item.title}
+                title={
+                  missingLocal
+                    ? `${item.title} — not found under media directories (⋯ → Download)`
+                    : item.title
+                }
               >
                 {item.title}
               </span>
