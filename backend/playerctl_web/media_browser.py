@@ -208,6 +208,20 @@ def find_basename_path(base: str) -> str | None:
     return None
 
 
+def mark_basename_present(name_or_path: str) -> None:
+    """Record a basename that resolve/load just found under media roots.
+
+    Only mutates an existing index — never replaces a full scan with a
+    one-entry set (that would mark everything else missing for the TTL).
+    """
+    global _BASENAME_INDEX
+    base = (name_or_path or "").replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
+    if not base or "://" in base:
+        return
+    if _BASENAME_INDEX is not None:
+        _BASENAME_INDEX.add(base.lower())
+
+
 def invalidate_basename_index() -> None:
     """Drop cached basename index so the next lookup rebuilds."""
     global _BASENAME_INDEX, _BASENAME_INDEX_AT
@@ -462,48 +476,54 @@ def register_media_browser(app: Flask) -> None:
 
     @app.post("/api/media/available")
     def media_available():
-        """Body: {"names": ["file.mkv", ...]}. Returns {"available": {name: bool}}."""
+        """Body: {"names": ["file.mkv", ...]}.
+
+        Returns {"available": {<basename>: bool, ...}, "index_size": N}.
+        Keys are always basenames (never display titles). Uses the same
+        find_basename_path() walk as mpv loadfile resolve.
+        """
         from flask import request, jsonify
+        import logging
+        log = logging.getLogger(__name__)
         body = request.get_json(silent=True) or {}
         names = body.get("names") or []
         if not isinstance(names, list):
             return jsonify({"error": "names must be a list"}), 400
         index = _basename_index()
-        out = {}
+        out: dict[str, bool] = {}
         for n in names:
-            if not isinstance(n, str):
+            if not isinstance(n, str) or not n.strip():
                 continue
-            base = n.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
-            if "://" in n or "@" in n or base.startswith("-" * 10):
-                out[n] = True
+            raw = n.strip()
+            base = raw.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
+            if not base:
+                continue
+            # Network / separator — treat as "present" (not downloadable local miss)
+            if "://" in raw or "@" in raw or base.startswith("-" * 10):
                 out[base] = True
+                out[raw] = True
                 continue
             key = base.lower()
             ok = key in index
             if not ok:
-                # Index cache can lag new downloads; live walk matches mpv resolve
                 hit = find_basename_path(base)
                 if hit:
                     ok = True
-                    index.add(key)
-            out[n] = ok
+                    mark_basename_present(base)
             out[base] = ok
+            out[raw] = ok
             if not ok:
-                import logging
-                logging.getLogger(__name__).debug(
-                    "media available=False name=%r base=%r index_size=%s",
-                    n,
+                log.debug(
+                    "media available=False base=%r index_size=%s",
                     base,
-                    len(index),
+                    len(index) if index else 0,
                 )
         missing = sum(1 for v in out.values() if not v)
         if missing:
-            import logging
-            logging.getLogger(__name__).info(
-                "media available: %s/%s missing (index=%s names)",
+            log.info(
+                "media available: %s keys missing of %s (index=%s)",
                 missing,
                 len(out),
-                len(index),
+                len(index) if index else 0,
             )
-        return jsonify({"available": out, "index_size": len(index)})
-
+        return jsonify({"available": out, "index_size": len(index) if index else 0})

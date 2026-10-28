@@ -1950,9 +1950,10 @@ class SyncplayConnection:
         if s.startswith("/") and os.path.isfile(s):
             return s
         try:
-            from playerctl_web.media_browser import find_basename_path
+            from playerctl_web.media_browser import find_basename_path, mark_basename_present
             hit = find_basename_path(self._basename(s))
             if hit:
+                mark_basename_present(self._basename(s))
                 return hit
         except Exception as e:
             logger.debug("media resolve failed: %s", e)

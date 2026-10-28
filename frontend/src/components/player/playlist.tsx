@@ -672,6 +672,7 @@ const PlaylistRow = memo(function PlaylistRow({
 
           {!selecting ? (
             <RowMenu
+              key={`rm-${item.id}-${missingLocal ? "miss" : "ok"}`}
               title={item.title}
               anilistQuery={seriesTitleForAnilist(item)}
               afterEpisode={episodeNumberFromLabel(item.episodeLabel)}
@@ -991,10 +992,20 @@ export const Playlist = memo(function Playlist({
           if (cancelled || !r?.available) return;
           const miss = new Set<string>();
           for (const [name, ok] of Object.entries(r.available)) {
-            if (!ok) {
-              miss.add(name);
-              const base = name.replace(/\\/g, "/").split("/").pop();
-              if (base) miss.add(base);
+            if (ok) continue;
+            const base = name.replace(/\\/g, "/").split("/").pop() || name;
+            miss.add(base);
+            miss.add(name);
+            miss.add(base.toLowerCase());
+          }
+          // Also mark any requested path whose basename is missing
+          for (const p of paths) {
+            const base = p.replace(/\\/g, "/").split("/").pop() || p;
+            const av = r.available[p] ?? r.available[base] ?? r.available[base.toLowerCase()];
+            if (av === false) {
+              miss.add(p);
+              miss.add(base);
+              miss.add(base.toLowerCase());
             }
           }
           setMissingLocalSources(miss);
@@ -1824,12 +1835,15 @@ export const Playlist = memo(function Playlist({
             anilistTitleToneClass={anilistLoggedIn ? titleTone : null}
             anilistEpisodeToneClass={anilistLoggedIn ? epTone : null}
             episodeOrderWarning={orderWarningIds.has(item.id)}
-            missingLocal={
-              missingLocalSources.has(item.source) ||
-              missingLocalSources.has(
-                item.source.replace(/\\/g, "/").split("/").pop() || "",
-              )
-            }
+            missingLocal={(() => {
+              const src = item.source || "";
+              const base = src.replace(/\\/g, "/").split("/").pop() || "";
+              return (
+                missingLocalSources.has(src) ||
+                missingLocalSources.has(base) ||
+                missingLocalSources.has(base.toLowerCase())
+              );
+            })()}
             onAddPath={onAddPath}
             onGripPointerDown={onGripPointerDown}
             onToggleSelect={toggleSelect}
