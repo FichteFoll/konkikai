@@ -65,6 +65,9 @@ class SyncplayConnection:
         self._mpv_aligned = False  # True after mpv matches room head
         self._eof_handled = False
         self._start_at_zero = False  # local file switch → open at 0 + doSeek
+        # After a network file change, wait for State before loadfile so we
+        # do not open at 0:00 and yank the room (join / peer index change).
+        self._awaiting_room_head = False
         self._load_generation = 0
         self._suppress_local_seek_until = 0.0
         self._last_local_playlist_index_change = 0.0  # mono
@@ -632,9 +635,22 @@ class SyncplayConnection:
                     prepare_playlist_item(new_item, reason="select")
                 except Exception:
                     pass
-            # Previous file's head must never apply to a different basename
-            self._room_pos = None
-            self._room_state_seen = False
+            # IMPORTANT (join / peer index change):
+            # Do NOT blindly wipe _room_pos here. A State message may already
+            # have set the room head for this session; clearing it caused load
+            # at 0:00 and doSeek 0 that yanked peers.
+            # - Local switch (start_at_zero): explicit 0
+            # - Network switch: await next State playhead before loadfile
+            if getattr(self, "_start_at_zero", False):
+                self._room_pos = 0.0
+                self._room_paused = True
+                self._awaiting_room_head = False
+            else:
+                # Drop only if it belonged to the previous basename; require
+                # a fresh State for the new file before we trust a head.
+                self._room_pos = None
+                self._awaiting_room_head = True
+                self._room_state_seen = False
 
     def _basename(self, path_or_name: str) -> str:
         """Last path segment for comparisons (URLs, user:pass@host/…, local paths)."""
@@ -1266,6 +1282,18 @@ class SyncplayConnection:
 
         if srv_pos is not None or playstate.get("paused") is not None:
             self._room_state_seen = True
+        if getattr(self, "_awaiting_room_head", False) and self._room_pos is not None:
+            self._awaiting_room_head = False
+            if getattr(self, "_pending_mpv_load", False) or (
+                getattr(self, "_owns_player", False)
+                and self.current_item
+            ):
+                self._pending_mpv_load = False
+                try:
+                    self._mpv_load_current()
+                except Exception as e:
+                    logger.warning("deferred mpv load after room head: %s", e)
+
 
         do_seek = playstate.get("doSeek") is True
         set_by = playstate.get("setBy")
@@ -1504,6 +1532,10 @@ class SyncplayConnection:
         do_seek = bool(force_do_seek)
         # Never publish seeks until mpv has accepted the room head (join / load)
         if not getattr(self, "_mpv_aligned", False):
+            do_seek = False
+            self._pending_state_change = False
+        if getattr(self, "_awaiting_room_head", False):
+            # Still joining / switching to room file — never publish a seek
             do_seek = False
             self._pending_state_change = False
         if time.monotonic() < float(getattr(self, "_suppress_local_seek_until", 0) or 0):
@@ -1794,6 +1826,18 @@ class SyncplayConnection:
                 prepare_playlist_item(item, reason="load-miss")
             except Exception:
                 pass
+            return
+        # Join/network file change: do not loadfile at 0 before we know room head
+        if (
+            getattr(self, "_awaiting_room_head", False)
+            and not getattr(self, "_start_at_zero", False)
+            and self._room_pos is None
+        ):
+            logger.info(
+                "mpv load deferred — waiting for room playhead before opening %r",
+                self._basename(item),
+            )
+            self._pending_mpv_load = True
             return
         try:
             from playerctl_web.mpv_manager import ensure_mpv_running
