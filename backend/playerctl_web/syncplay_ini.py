@@ -344,23 +344,31 @@ def read_room_list(path: Path | None = None) -> list[str]:
     path = path or config_path()
     rooms: list[str] = []
     if path.is_file():
-        for line in path.read_text(encoding="utf-8", errors="surrogateescape").splitlines():
+        file_lines = path.read_text(encoding="utf-8", errors="surrogateescape").splitlines()
+        for idx, line in enumerate(file_lines):
             m = re.match(r"^\s*roomlist\s*=\s*(.*)$", line, re.IGNORECASE)
             if not m:
                 continue
             raw = (m.group(1) or "").strip()
+            if raw.startswith("[") and "]" not in raw:
+                parts = [raw]
+                for cont in file_lines[idx + 1 :]:
+                    parts.append(cont.strip())
+                    if "]" in cont:
+                        break
+                raw = " ".join(parts)
             rooms = _parse_list_value(raw)
             break
     seen: set[str] = set()
-    out: list[str] = []
+    out_rooms: list[str] = []
     for r in rooms:
         if r and r not in seen:
             seen.add(r)
-            out.append(r)
+            out_rooms.append(r)
     cur = (read_client_settings(path).get("room") or "").strip()
     if cur and cur not in seen:
-        out = [cur] + out
-    return out
+        out_rooms = [cur] + out_rooms
+    return out_rooms
 
 
 def write_room_list(rooms: list[str], path: Path | None = None) -> None:
