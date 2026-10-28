@@ -1,4 +1,4 @@
-import { useState, memo } from "react";
+import { useState } from "react";
 import { Download, ListPlus, MoreVertical, Pencil, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -56,7 +56,7 @@ export function lookupQueryFromFilename(name: string): string {
  * AniList / IMDb / optional Add next episode — shared by playlist rows and add dialog.
  * Does not include Edit path / Remove.
  */
-export const MediaLinksMenu = memo(function MediaLinksMenu({
+function MediaLinksMenuInner({
   label,
   anilistQuery,
   anilistUsername,
@@ -90,17 +90,23 @@ export const MediaLinksMenu = memo(function MediaLinksMenu({
   const [imdbBusy, setImdbBusy] = useState(false);
   const [nextBusy, setNextBusy] = useState(false);
   const [downloadBusy, setDownloadBusy] = useState(false);
-
+  // Parent missingLocal is the same flag as underline-red (basename under media dirs).
+  // Never gate on display title — that produced false "missing" for every white row.
+  const showDownload = Boolean(missingLocal);
 
   const downloadMissing = async () => {
-    if (!missingLocal || downloadBusy) return;
-    const raw = (sourceName || label || "").trim();
-    if (!raw) return;
+    if (!showDownload || downloadBusy) return;
+    // Always use playlist source (filename), never display title
+    const raw = (sourceName || "").trim();
+    if (!raw) {
+      toast.error("No playlist filename for this row");
+      return;
+    }
     setDownloadBusy(true);
     try {
       const base = raw.replace(/\\/g, "/").split("/").pop() || raw;
       let series = "";
-      let ep: string | number | null = null;
+      let ep: string | null = null;
       try {
         const parsed = await playerctlApi.parseMedia(base);
         const p = parsed?.parsed as Record<string, unknown> | undefined;
@@ -112,12 +118,12 @@ export const MediaLinksMenu = memo(function MediaLinksMenu({
           if (en != null && String(en).trim()) ep = String(en).trim();
         }
       } catch {
-        /* fall through to filename query */
+        /* fall through */
       }
       if (!series) {
         series = lookupQueryFromFilename(base);
       }
-      // Prefer "Title 12" style query so script can match series + episode
+      // Match what works manually: "series title N"
       const q = ep != null ? `${series} ${ep}`.trim() : series;
       if (!q) {
         toast.error("Could not parse a search title from this item");
@@ -130,30 +136,49 @@ export const MediaLinksMenu = memo(function MediaLinksMenu({
         toast.error(res?.message || res?.error || "No search results");
         return;
       }
+      const VIDEO_EXT = /\.(mkv|mp4|avi|webm|mov|m4v|ts|m2ts|wmv|flv)$/i;
       const seriesTokens = series
         .toLowerCase()
         .split(/\s+/)
-        .filter((t) => t.length > 2);
-      const epStr = ep != null ? String(ep) : null;
-      const scored = hits.map((h) => {
-        const name = `${h.name || ""} ${h.path || ""}`.toLowerCase();
-        let score = 0;
-        for (const tok of seriesTokens) {
-          if (name.includes(tok)) score += 1;
-        }
-        if (epStr) {
-          // Episode token: avoid matching 12 in 120
-          const epRe = new RegExp(
-            `(?:^|[^0-9])0*${epStr.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:[^0-9]|$)`,
-          );
-          if (epRe.test(name)) score += 3;
-        }
-        return { h, score };
-      });
+        .filter((tok) => tok.length > 2);
+      const epStr = ep;
+      const scored = hits
+        .map((h) => {
+          const path = `${h.path || ""}`;
+          const name = `${h.name || path}`.toLowerCase();
+          const full = `${name} ${path}`.toLowerCase();
+          // Reject non-video (e.g. .nfo pack files)
+          if (!VIDEO_EXT.test(path) && !VIDEO_EXT.test(h.name || "")) {
+            return { h, score: -1 };
+          }
+          let score = 0;
+          for (const tok of seriesTokens) {
+            if (full.includes(tok)) score += 1;
+          }
+          if (epStr) {
+            const epRe = new RegExp(
+              `(?:^|[^0-9])0*${epStr.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:[^0-9]|$)`,
+            );
+            // Prefer explicit Ep N / E0N patterns
+            const epLabel = new RegExp(
+              `(?:ep(?:isode)?\\s*|e)\\s*0*${epStr.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:[^0-9]|$)`,
+              "i",
+            );
+            if (epLabel.test(full)) score += 5;
+            else if (epRe.test(full)) score += 3;
+            else score -= 10; // have episode number but hit does not — discard
+          }
+          return { h, score };
+        })
+        .filter((x) => x.score > 0);
       scored.sort((a, b) => b.score - a.score);
       const best = scored[0];
-      if (!best || best.score < 1) {
-        toast.error("No result matched title/episode");
+      if (!best) {
+        toast.error(
+          ep
+            ? `No video match for episode ${ep}`
+            : "No video search results",
+        );
         return;
       }
       const path = best.h.path || best.h.name;
@@ -311,7 +336,7 @@ export const MediaLinksMenu = memo(function MediaLinksMenu({
               {nextBusy ? "Next episode…" : "Add next episode"}
             </DropdownMenuItem>
           ) : null}
-          {missingLocal ? (
+          {showDownload ? (
             <DropdownMenuItem
               disabled={downloadBusy}
               onSelect={(e) => {
@@ -342,4 +367,6 @@ export const MediaLinksMenu = memo(function MediaLinksMenu({
       </DropdownMenuContent>
     </DropdownMenu>
   );
-});
+}
+
+export const MediaLinksMenu = MediaLinksMenuInner;
