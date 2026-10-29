@@ -424,7 +424,9 @@ def _write_key_line(
         if not inserted:
             if result and not result[-1].endswith("\n"):
                 result.append("\n")
-            result.append(f"[{section_hint}]\n")
+            # The section may be the last one in the file; only add a header if it is missing.
+            if not in_section:
+                result.append(f"[{section_hint}]\n")
             result.append(f"{key} = {value}\n")
         out = result
     path.write_text("".join(out), encoding="utf-8", errors="surrogateescape")
