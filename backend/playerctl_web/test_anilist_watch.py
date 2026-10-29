@@ -1,0 +1,200 @@
+"""Tests of the server-side AniList watch tracker and its routes."""
+
+from __future__ import annotations
+
+import time
+from types import SimpleNamespace
+
+import pytest
+
+from playerctl_web import anilist_sync, server
+from playerctl_web.anilist_sync import WatchSettings
+from playerctl_web.dual_server import ENV_KEY
+
+DEFAULTS = WatchSettings(enabled=True, position_percent=50.0, played_percent=25.0)
+
+
+def test_progress_route_is_gone():
+    response = server.app.test_client().post(
+        "/api/anilist/progress",
+        json={"title": "Show", "episode": 1, "source": "x.mkv"},
+        environ_base={ENV_KEY: "local"},
+    )
+
+    assert response.status_code in (404, 405)
+
+
+def _use_ini(monkeypatch, tmp_path, text: str | None):
+    ini = tmp_path / "syncplay.ini"
+    if text is not None:
+        ini.write_text(text)
+    monkeypatch.setenv("SYNCPLAY_CONFIG_PATH", str(ini))
+
+
+def test_read_watch_settings_defaults(monkeypatch, tmp_path):
+    _use_ini(monkeypatch, tmp_path, None)
+    assert anilist_sync.read_watch_settings() == DEFAULTS
+
+    _use_ini(
+        monkeypatch,
+        tmp_path,
+        "[simulplay]\nanilistSync =\nanilistPositionPercent =\nanilistPlayedPercent =\n",
+    )
+    assert anilist_sync.read_watch_settings() == DEFAULTS
+
+
+def test_read_watch_settings_values(monkeypatch, tmp_path):
+    _use_ini(
+        monkeypatch,
+        tmp_path,
+        "[simulplay]\nanilistSync = 0\nanilistPositionPercent = 40\nanilistPlayedPercent = 10\n",
+    )
+    assert anilist_sync.read_watch_settings() == WatchSettings(
+        enabled=False, position_percent=40.0, played_percent=10.0
+    )
+
+    _use_ini(monkeypatch, tmp_path, "[simulplay]\nanilistSync = OFF\n")
+    assert anilist_sync.read_watch_settings().enabled is False
+
+
+@pytest.mark.parametrize("value", ["abc", "0", "150"])
+def test_read_watch_settings_invalid_percentages(monkeypatch, tmp_path, value):
+    _use_ini(
+        monkeypatch,
+        tmp_path,
+        f"[simulplay]\nanilistPositionPercent = {value}\nanilistPlayedPercent = {value}\n",
+    )
+
+    assert anilist_sync.read_watch_settings() == DEFAULTS
+
+
+@pytest.mark.parametrize(
+    ("position", "played", "duration", "settings", "expected"),
+    [
+        (49.0, 25.0, 100.0, DEFAULTS, False),
+        (50.0, 25.0, 100.0, DEFAULTS, True),
+        (50.0, 24.0, 100.0, DEFAULTS, False),
+        (80.0, 30.0, 100.0, DEFAULTS, True),
+        (50.0, 25.0, 0.0, DEFAULTS, False),
+        (None, 25.0, 100.0, DEFAULTS, False),
+        (
+            30.0,
+            10.0,
+            100.0,
+            WatchSettings(enabled=True, position_percent=30.0, played_percent=10.0),
+            True,
+        ),
+        (
+            29.0,
+            10.0,
+            100.0,
+            WatchSettings(enabled=True, position_percent=30.0, played_percent=10.0),
+            False,
+        ),
+    ],
+)
+def test_progress_threshold_met(position, played, duration, settings, expected):
+    assert anilist_sync.progress_threshold_met(position, played, duration, settings) is expected
+
+
+@pytest.fixture
+def watch(monkeypatch):
+    """Drive ``_watch_tick`` with a fake clock, playback snapshot and AniList."""
+    state = SimpleNamespace(now=0.0, position=0.0, snapshots=0, calls=[], settings=DEFAULTS)
+
+    def snapshot():
+        state.snapshots += 1
+        return "[Grp] Show - 03.mkv", True, 8.0, state.position
+
+    def record(**kwargs):
+        state.calls.append(kwargs)
+        return {"updated": True}
+
+    # Replace only the module's reference: patching time.monotonic itself
+    # would change the clock of every thread in the process.
+    monkeypatch.setattr(
+        anilist_sync,
+        "time",
+        SimpleNamespace(monotonic=lambda: state.now, time=time.time, sleep=time.sleep),
+    )
+    monkeypatch.setattr(anilist_sync, "_playback_snapshot", snapshot)
+    monkeypatch.setattr(anilist_sync, "_all_session_keys", lambda **_: ["k"])
+    monkeypatch.setattr(anilist_sync, "_get_session", lambda key=None: {"user_id": 1})
+    monkeypatch.setattr(anilist_sync, "try_update_progress", record)
+    monkeypatch.setattr(anilist_sync, "read_watch_settings", lambda: state.settings)
+    monkeypatch.setattr(anilist_sync, "_watch_source", None)
+    monkeypatch.setattr(anilist_sync, "_watch_accum", 0.0)
+    monkeypatch.setattr(anilist_sync, "_watch_last_tick", None)
+    monkeypatch.setattr(anilist_sync, "_watch_logged_no_ep", set())
+    monkeypatch.setattr(anilist_sync, "_watch_logged_threshold", set())
+    monkeypatch.setattr(anilist_sync, "_watch_settings_error", None)
+    return state
+
+
+def _tick(watch, now: float, position: float) -> None:
+    watch.now = now
+    watch.position = position
+    anilist_sync._watch_tick()
+
+
+def test_watch_tick_updates_after_thresholds(watch):
+    # 8 s long: position 4 s and 2 s of playing time are needed.
+    _tick(watch, 0.0, 0.0)
+    _tick(watch, 1.0, 4.0)
+    assert watch.calls == []
+    _tick(watch, 2.0, 3.9)
+    assert watch.calls == []
+
+    _tick(watch, 3.0, 4.0)
+
+    assert len(watch.calls) == 1
+    assert watch.calls[0]["episode"] == 3
+
+
+def test_disabled_sync_never_updates(watch):
+    watch.settings = WatchSettings(enabled=False, position_percent=50.0, played_percent=25.0)
+
+    for now, position in [(0.0, 0.0), (1.0, 4.0), (2.0, 3.9), (3.0, 4.0)]:
+        _tick(watch, now, position)
+
+    assert watch.calls == []
+    assert watch.snapshots == 0
+
+
+def test_unreadable_settings_warn_once_and_pause(watch, monkeypatch, caplog):
+    def unreadable():
+        raise PermissionError("syncplay.ini")
+
+    monkeypatch.setattr(anilist_sync, "read_watch_settings", unreadable)
+
+    with caplog.at_level("WARNING", logger="playerctl_web.anilist_sync"):
+        for now, position in [(0.0, 0.0), (1.0, 4.0), (2.0, 3.9), (3.0, 4.0)]:
+            _tick(watch, now, position)
+
+    assert watch.calls == []
+    assert watch.snapshots == 0
+    assert len(caplog.records) == 1
+    assert "cannot read settings" in caplog.records[0].getMessage()
+
+
+def test_simulplay_settings_roundtrip_anilist_keys(monkeypatch, tmp_path):
+    _use_ini(monkeypatch, tmp_path, "[simulplay]\nftpHost = h\n")
+    client = server.app.test_client()
+    env = {ENV_KEY: "local"}
+
+    client.post(
+        "/api/simulplay_settings",
+        json={"anilistSync": "0", "anilistPositionPercent": "60", "anilistPlayedPercent": "30"},
+        environ_base=env,
+    )
+    settings = client.get("/api/simulplay_settings", environ_base=env).json
+
+    assert settings["anilistSync"] == "0"
+    assert settings["anilistPositionPercent"] == "60"
+    assert settings["anilistPlayedPercent"] == "30"
+    assert settings["ftpHost"] == "h"
+
+    client.post("/api/simulplay_settings", json={"anilistSync": False}, environ_base=env)
+    settings = client.get("/api/simulplay_settings", environ_base=env).json
+
+    assert settings["anilistSync"] == "0"

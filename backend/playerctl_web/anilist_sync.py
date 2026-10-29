@@ -5,8 +5,12 @@ No server env configuration. Each frontend client (X-Client-Id) logs in on its
 own; the backend stores that client's access token (enough for GraphQL mutations)
 and uses it for progress writes.
 
-A background watch tracker follows host playerctl/mpv Playing time so AniList
-updates continue while mobile clients are asleep. OAuth client id/secret are
+A background watch tracker is the only reporter of watching progress: it follows
+host playerctl/mpv playback, independent of any connected client, and reports an
+episode once the playback position and the accumulated playing time both reach
+their configured shares of the video length (``anilistPositionPercent``/
+``anilistPlayedPercent`` in the ``[simulplay]`` section of syncplay.ini, default
+50/25); ``anilistSync`` there switches it off. OAuth client id/secret are
 supplied by the frontend for the token exchange only — never configured on the
 server.
 """
@@ -24,6 +28,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -33,6 +38,7 @@ from playerctl_web import anilist_resolve
 from playerctl_web import anilist_catalog
 from playerctl_web import anime_relations
 from playerctl_web import parse_media as _parse_media
+from playerctl_web import syncplay_ini
 
 logger = logging.getLogger("playerctl_web.anilist_sync")
 
@@ -572,8 +578,6 @@ def try_update_progress(
     title: str,
     episode: int,
     source: str,
-    played_seconds: float,
-    duration: float,
 ) -> dict[str, Any]:
     auth = _get_session(client_key)
     if not auth:
@@ -581,12 +585,6 @@ def try_update_progress(
 
     if episode < 1:
         return {"ok": False, "error": "bad_episode"}
-
-    threshold = 120.0
-    if duration > 0:
-        threshold = min(120.0, max(1.0, duration))
-    if played_seconds < threshold - 0.5:
-        return {"ok": False, "error": "not_enough_watch_time", "need": threshold}
 
     try:
         user_id = int(auth["user_id"])
@@ -840,6 +838,46 @@ _watch_last_tick: float | None = None
 _watch_thread_started = False
 _watch_logged_no_ep: set[str] = set()
 _watch_logged_threshold: set[str] = set()
+_watch_settings_error: str | None = None
+
+DEFAULT_POSITION_PERCENT = 50.0
+DEFAULT_PLAYED_PERCENT = 25.0
+
+
+@dataclass(frozen=True)
+class WatchSettings:
+    enabled: bool
+    position_percent: float
+    played_percent: float
+
+
+def _percent(raw: str, default: float) -> float:
+    try:
+        value = float(raw)
+    except ValueError:
+        return default
+    return value if 0 < value <= 100 else default
+
+
+def read_watch_settings() -> WatchSettings:
+    """Watch sync settings from ``[simulplay]`` in ``syncplay.ini``, with defaults."""
+    raw = syncplay_ini.read_simulplay_settings()
+    return WatchSettings(
+        enabled=raw["anilistSync"].strip().lower() not in ("0", "false", "no", "off"),
+        position_percent=_percent(raw["anilistPositionPercent"], DEFAULT_POSITION_PERCENT),
+        played_percent=_percent(raw["anilistPlayedPercent"], DEFAULT_PLAYED_PERCENT),
+    )
+
+
+def progress_threshold_met(
+    position: float | None, played: float, duration: float, settings: WatchSettings
+) -> bool:
+    if duration <= 0 or position is None:
+        return False
+    return (
+        position >= duration * settings.position_percent / 100
+        and played >= duration * settings.played_percent / 100
+    )
 
 
 def _basename(path: str) -> str:
@@ -919,8 +957,10 @@ def _series_title_from_name(name: str) -> str:
     return " ".join(t.split()).strip()
 
 
-def _playback_snapshot() -> tuple[str | None, bool, float]:
-    """Return (source_path, is_playing, duration_seconds).
+def _playback_snapshot() -> tuple[str | None, bool, float, float | None]:
+    """Return (source_path, is_playing, duration_seconds, position_seconds).
+
+    The position is ``None`` when no source reports it.
 
     Prefer mpv IPC and Syncplay state — playerctl often cannot see this host's
     mpv ("No player could handle this command") under Syncplay.
@@ -928,6 +968,7 @@ def _playback_snapshot() -> tuple[str | None, bool, float]:
     source: str | None = None
     paused: bool | None = None
     duration = 0.0
+    position: float | None = None
 
     # 1) Syncplay current item + playhead (works with pretend-playing)
     try:
@@ -938,7 +979,8 @@ def _playback_snapshot() -> tuple[str | None, bool, float]:
             if item:
                 source = str(item)
             try:
-                _pos, sc_paused = sc.get_playhead()
+                sc_pos, sc_paused = sc.get_playhead()
+                position = float(sc_pos)
                 paused = bool(sc_paused)
             except Exception:
                 pass
@@ -949,7 +991,7 @@ def _playback_snapshot() -> tuple[str | None, bool, float]:
     except Exception:
         pass
 
-    # 2) mpv IPC — authoritative pause/path/duration when available
+    # 2) mpv IPC — authoritative pause/path/duration/position when available
     try:
         from playerctl_web import mpv_client
 
@@ -964,11 +1006,14 @@ def _playback_snapshot() -> tuple[str | None, bool, float]:
             d = client.get("duration")
             if d is not None:
                 duration = float(d)
+            pos = client.position()
+            if pos is not None:
+                position = float(pos)
     except Exception:
         pass
 
     # 3) playerctl fallback
-    if source is None or paused is None:
+    if source is None or paused is None or position is None:
         import shutil
         import subprocess
         from urllib.parse import unquote
@@ -1023,9 +1068,21 @@ def _playback_snapshot() -> tuple[str | None, bool, float]:
                         duration = int(raw) / 1_000_000.0
                 except Exception:
                     pass
+            if position is None:
+                try:
+                    ps = subprocess.run(
+                        [pct, "--player=mpv", "position"],
+                        capture_output=True,
+                        text=True,
+                        timeout=3,
+                        check=False,
+                    )
+                    position = float((ps.stdout or "").strip())
+                except Exception:
+                    pass
 
     is_playing = paused is False
-    return source, is_playing, duration
+    return source, is_playing, duration, position
 
 
 def _all_session_keys(*, for_background: bool = False) -> list[str]:
@@ -1063,8 +1120,23 @@ def _all_session_keys(*, for_background: bool = False) -> list[str]:
 
 
 def _watch_tick() -> None:
-    global _watch_source, _watch_accum, _watch_last_tick
-    source_raw, is_playing, duration = _playback_snapshot()
+    global _watch_source, _watch_accum, _watch_last_tick, _watch_settings_error
+    try:
+        settings = read_watch_settings()
+    except OSError as e:
+        # Ticks run every 2 s; warn once per distinct error instead of every tick.
+        if str(e) != _watch_settings_error:
+            logger.warning("AniList watch: cannot read settings, sync paused: %s", e)
+            _watch_settings_error = str(e)
+        settings = None
+    else:
+        _watch_settings_error = None
+    if settings is None or not settings.enabled:
+        with _watch_lock:
+            _watch_last_tick = None
+        return
+
+    source_raw, is_playing, duration, position = _playback_snapshot()
     now = time.monotonic()
     # Identity by basename so mpv full path vs Syncplay relative item don't reset timer
     source = _basename(source_raw) if source_raw else None
@@ -1085,7 +1157,7 @@ def _watch_tick() -> None:
                 if k.startswith(source + "::"):
                     _watch_logged_threshold.discard(k)
             logger.info(
-                "AniList watch: 2min timer started for %r",
+                "AniList watch: timer started for %r",
                 source[:120],
             )
             return
@@ -1096,10 +1168,7 @@ def _watch_tick() -> None:
         _watch_last_tick = now
         accum = _watch_accum
 
-    threshold = 120.0
-    if duration > 0:
-        threshold = min(120.0, max(1.0, duration))
-    if accum < threshold - 0.5:
+    if not progress_threshold_met(position, accum, duration, settings):
         return
 
     base = _basename(source)
@@ -1154,8 +1223,6 @@ def _watch_tick() -> None:
                 title=title,
                 episode=episode,
                 source=source,
-                played_seconds=accum,
-                duration=duration,
             )
             # One line for the meaningful outcome; suppress repeated already_reported
             if result.get("updated"):
@@ -1487,41 +1554,6 @@ def register_anilist_sync(app: Flask) -> None:
     def anilist_auth_logout():
         _clear_session(_client_key())
         return jsonify({"ok": True, "loggedIn": False})
-
-    @app.post("/api/anilist/progress")
-    def anilist_progress():
-        _touch_session()
-        body = request.get_json(silent=True) or {}
-        title = (body.get("title") or "").strip()
-        source = (body.get("source") or body.get("path") or "").strip()
-        try:
-            episode = int(body.get("episode"))
-        except (TypeError, ValueError):
-            return jsonify({"ok": False, "error": "bad_episode"}), 400
-        try:
-            played = float(body.get("playedSeconds") or body.get("played_seconds") or 0)
-        except (TypeError, ValueError):
-            played = 0.0
-        try:
-            duration = float(body.get("duration") or 0)
-        except (TypeError, ValueError):
-            duration = 0.0
-        if not title or not source:
-            return jsonify({"ok": False, "error": "title_and_source_required"}), 400
-        result = try_update_progress(
-            client_key=_client_key(),
-            title=title,
-            episode=episode,
-            source=source,
-            played_seconds=played,
-            duration=duration,
-        )
-        status = 200
-        if result.get("error") == "not_logged_in":
-            status = 401
-        elif result.get("error") == "update_failed":
-            status = 502
-        return jsonify(result), status
 
     @app.get("/api/anilist/toasts")
     def anilist_toasts():

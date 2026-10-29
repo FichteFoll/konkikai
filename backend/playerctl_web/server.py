@@ -905,9 +905,18 @@ def api_simulplay_settings_get():
 
 @app.post("/api/simulplay_settings")
 def api_simulplay_settings_set():
-    from playerctl_web.syncplay_ini import write_simulplay_settings, read_simulplay_settings
+    from playerctl_web.syncplay_ini import (
+        SIMULPLAY_KEYS,
+        read_simulplay_settings,
+        write_simulplay_settings,
+    )
     body = request.get_json(silent=True) or {}
-    allowed = ("ftpHost", "ftpDownloadDir", "rcloneRcAddr", "searchScript")
-    updates = {k: body[k] for k in allowed if k in body}
+    # The ini stores strings and `false` would be written as empty,
+    # which reads back as the default (enabled).
+    updates = {
+        k: ("1" if body[k] else "0") if isinstance(body[k], bool) else body[k]
+        for k in SIMULPLAY_KEYS
+        if k in body
+    }
     write_simulplay_settings(updates)
     return jsonify({"ok": True, **read_simulplay_settings()})
