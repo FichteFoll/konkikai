@@ -119,7 +119,18 @@ function makeFlaskProxyHandler(
       },
     );
 
+    let clientAborted = false;
+    // Long-lived /api/events streams would otherwise keep the upstream
+    // connection open after the tab is gone.
+    res.on("close", () => {
+      if (res.writableFinished) return;
+      clientAborted = true;
+      proxyReq.destroy();
+    });
+
     proxyReq.on("error", (err) => {
+      // Destroying proxyReq emits a "socket hang up" error, not an upstream failure.
+      if (clientAborted) return;
       console.error("[flask-proxy]", err.message);
       if (!res.headersSent) {
         res.statusCode = 502;
