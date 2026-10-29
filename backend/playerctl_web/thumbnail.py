@@ -3,14 +3,19 @@ import json
 import tempfile
 import threading
 import os
-import functools
 import logging
 import urllib.parse
+from collections import OrderedDict
 
 THUMBSIZE = 512
 TIMEOUT = 60
 
+CACHE_SIZE = 5
+
+# Serializes the slow ffmpeg runs; cache hits only take `_cache_lock`.
 lock = threading.Lock()
+_cache_lock = threading.Lock()
+_cache: OrderedDict[str, bytes] = OrderedDict()
 logger = logging.getLogger("playerctl_web.thumbnail")
 
 
@@ -98,7 +103,6 @@ def thumbnail_from_attachment(infile, idx):
         return thumbnail_from_videostream(tmpfile, "v:0", first_frame_only=True)
 
 
-@functools.lru_cache(maxsize=5)
 def _generate_thumbnail(url):
     if not url:
         return None
@@ -143,9 +147,33 @@ def _generate_thumbnail(url):
     raise Exception(f"thumbnail generation failed for {url}" + (f" ({infile})" if url != infile else ""))
 
 
+def _cached(url):
+    with _cache_lock:
+        blob = _cache.get(url)
+        if blob is not None:
+            _cache.move_to_end(url)
+        return blob
+
+
+def _store(url, blob):
+    with _cache_lock:
+        _cache[url] = blob
+        _cache.move_to_end(url)
+        while len(_cache) > CACHE_SIZE:
+            _cache.popitem(last=False)
+
+
 def generate(url):
+    if (blob := _cached(url)) is not None:
+        return blob
     with lock:
-        return _generate_thumbnail(url)
+        # Another request may have generated it while this one waited
+        if (blob := _cached(url)) is not None:
+            return blob
+        blob = _generate_thumbnail(url)
+        if blob:
+            _store(url, blob)
+        return blob
 
 
 if __name__ == "__main__":

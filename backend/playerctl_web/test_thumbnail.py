@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+import threading
 from types import SimpleNamespace
 
 from playerctl_web import thumbnail
@@ -26,3 +27,42 @@ def test_timed_out_step_falls_through_to_the_next_stream(monkeypatch):
 
     monkeypatch.setattr(thumbnail, "_run", fake_run)
     assert thumbnail._generate_thumbnail("file:///timeout.mkv") == b"webp"
+
+
+def test_cached_thumbnail_is_served_while_another_is_generating(monkeypatch):
+    calls = []
+
+    def fake_generate(url):
+        calls.append(url)
+        return f"blob:{url}".encode()
+
+    monkeypatch.setattr(thumbnail, "_generate_thumbnail", fake_generate)
+    monkeypatch.setattr(thumbnail, "_cache", thumbnail.OrderedDict())
+    assert thumbnail.generate("a") == b"blob:a"
+
+    results = []
+    with thumbnail.lock:  # a slow generation for another URL holds the lock
+        lookup = threading.Thread(target=lambda: results.append(thumbnail.generate("a")))
+        lookup.start()
+        lookup.join(1)
+        assert not lookup.is_alive()
+    assert results == [b"blob:a"]
+    assert calls == ["a"]
+
+
+def test_cache_evicts_the_least_recently_used_thumbnail(monkeypatch):
+    calls = []
+
+    def fake_generate(url):
+        calls.append(url)
+        return url.encode()
+
+    monkeypatch.setattr(thumbnail, "_generate_thumbnail", fake_generate)
+    monkeypatch.setattr(thumbnail, "_cache", thumbnail.OrderedDict())
+    for i in range(thumbnail.CACHE_SIZE):
+        thumbnail.generate(str(i))
+    thumbnail.generate("0")
+    thumbnail.generate("new")
+    thumbnail.generate("0")
+    thumbnail.generate("1")
+    assert calls == [str(i) for i in range(thumbnail.CACHE_SIZE)] + ["new", "1"]
