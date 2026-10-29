@@ -34,10 +34,10 @@ _RULE_RE = re.compile(
     r"""
     ^-\s*
     (?P<smal>[0-9?]+)\|(?P<skitsu>[0-9?]+)\|(?P<sal>[0-9?]+)
-    :(?P<sep>[0-9]+(?:-[0-9]+)?)
+    :(?P<sep>[0-9]+(?:-[0-9?]+)?)
     \s*->\s*
     (?P<dmal>[0-9?~]+)\|(?P<dkitsu>[0-9?~]+)\|(?P<dal>[0-9?~]+)
-    :(?P<dep>[0-9]+(?:-[0-9]+)?)
+    :(?P<dep>[0-9]+(?:-[0-9?]+)?)
     (?P<bang>!)?
     \s*$
     """,
@@ -58,10 +58,14 @@ def _cache_path() -> Path:
     return _config_dir() / "anime-relations.txt"
 
 
+# Upper bound of an open-ended range such as `13-?` (a still airing sequel).
+_OPEN_END = 10**9
+
+
 def _parse_ep_range(s: str) -> tuple[int, int]:
     if "-" in s:
         a, b = s.split("-", 1)
-        lo, hi = int(a), int(b)
+        lo, hi = int(a), (_OPEN_END if b == "?" else int(b))
         if hi < lo:
             lo, hi = hi, lo
         return lo, hi
@@ -173,6 +177,8 @@ def _map_range(
     if src_span <= 0:
         return dst_lo
     offset = episode - src_lo
+    if src_hi == _OPEN_END or dst_hi == _OPEN_END:
+        return min(dst_hi, dst_lo + offset)
     if dst_span <= 0:
         return dst_lo
     dest_ep = dst_lo + int(round(offset * (dst_span / src_span)))
