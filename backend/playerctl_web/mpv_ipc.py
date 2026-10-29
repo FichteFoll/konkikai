@@ -501,7 +501,8 @@ def get_playback_state() -> dict[str, Any]:
     out["position"] = client.position() or 0.0
     dur = client.get("duration")
     out["duration"] = float(dur) if dur is not None else None
-    out["volume"] = float(client.get("volume") or 100.0) / 100.0  # mpv 0-100 → 0-1
+    vol = client.get("volume")
+    out["volume"] = (float(vol) if vol is not None else 100.0) / 100.0  # mpv 0-100 → 0-1
     out["muted"] = bool(client.get("mute", False))
     out["path"] = client.get("path")
     out["media_title"] = client.get("media-title") or client.get("filename")
