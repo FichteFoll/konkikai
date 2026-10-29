@@ -41,6 +41,8 @@ from urllib.parse import urlencode
 
 from flask import Flask, jsonify, request
 
+from playerctl_web.request_body import json_object
+
 logger = logging.getLogger(__name__)
 try:
     from playerctl_web import logutil
@@ -1691,8 +1693,8 @@ def register_anilist_resolve(app: Flask) -> None:
     @app.post("/api/anilist/watching_next")
     def anilist_watching_next():
         """Add next N episodes for every CURRENT (watching) show on the user's list."""
-        body = request.get_json(silent=True) or {}
-        username = body.get("username") if isinstance(body, dict) else None
+        body = json_object()
+        username = body.get("username")
         if not isinstance(username, str) or not username.strip():
             return jsonify({"ok": False, "error": "bad_request", "message": "username required"}), 400
         try:
@@ -1722,10 +1724,10 @@ def register_anilist_resolve(app: Flask) -> None:
 
         Body JSON: { "username": "...", "title": "..." }
         """
-        body = request.get_json(silent=True) or {}
-        username = body.get("username") if isinstance(body, dict) else None
-        title = body.get("title") if isinstance(body, dict) else None
-        after_raw = body.get("afterEpisode") if isinstance(body, dict) else None
+        body = json_object()
+        username = body.get("username")
+        title = body.get("title")
+        after_raw = body.get("afterEpisode")
         after_episode = None
         if after_raw is not None:
             try:

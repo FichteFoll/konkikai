@@ -12,7 +12,9 @@ import shutil
 import subprocess
 from typing import Any
 
-from flask import Flask, jsonify, request
+from flask import Flask, jsonify
+
+from playerctl_web.request_body import json_object
 
 logger = logging.getLogger("playerctl_web.audio")
 
@@ -235,7 +237,7 @@ def register_audio_devices(app: Flask) -> None:
     def audio_default_sink():
         if not _available():
             return jsonify({"ok": False, "error": "pactl unavailable"}), 501
-        body = request.get_json(silent=True) or {}
+        body = json_object()
         name = (body.get("name") or body.get("sink") or "").strip()
         if not name:
             return jsonify({"ok": False, "error": "name required"}), 400
@@ -252,7 +254,7 @@ def register_audio_devices(app: Flask) -> None:
     def audio_sink_volume():
         if not _available():
             return jsonify({"ok": False, "error": "pactl unavailable"}), 501
-        body = request.get_json(silent=True) or {}
+        body = json_object()
         name = (body.get("name") or body.get("sink") or "").strip()
         if not name:
             return jsonify({"ok": False, "error": "name required"}), 400
@@ -286,7 +288,7 @@ def register_audio_devices(app: Flask) -> None:
     def audio_sink_mute():
         if not _available():
             return jsonify({"ok": False, "error": "pactl unavailable"}), 501
-        body = request.get_json(silent=True) or {}
+        body = json_object()
         name = (body.get("name") or body.get("sink") or "").strip()
         if not name:
             return jsonify({"ok": False, "error": "name required"}), 400

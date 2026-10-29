@@ -38,6 +38,8 @@ from typing import Any
 
 from flask import Flask, jsonify, request
 
+from playerctl_web.request_body import json_object
+
 logger = logging.getLogger(__name__)
 
 MAX_RESULTS = 5000
@@ -933,8 +935,8 @@ def register_ftp_search(app: Flask) -> None:
 
     @app.post("/api/ftp/download")
     def ftp_download():
-        body = request.get_json(silent=True) or {}
-        path = body.get("path") if isinstance(body, dict) else None
+        body = json_object()
+        path = body.get("path")
         if not isinstance(path, str):
             return jsonify({"ok": False, "error": "path required"}), 400
         return jsonify(start_download(path))

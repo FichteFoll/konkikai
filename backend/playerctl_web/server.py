@@ -28,6 +28,7 @@ def _sp():
 from flask_caching import Cache
 from playerctl_web import logutil
 from playerctl_web.dual_server import DualServer, is_local_request
+from playerctl_web.request_body import json_object
 
 IGNORE_LIST = ["kdeconnect"]
 
@@ -314,7 +315,7 @@ def update_syncplay_playlist():
     try:
         if not _sp():
             return jsonify({"error": "Syncplay connection not initialized"}), 500
-        body = request.json or {}
+        body = json_object()
         ops = body.get("ops")
         if isinstance(ops, list) and ops:
             result = _sp().apply_playlist_ops(ops)
@@ -773,8 +774,8 @@ def get_metadata():
 @app.route('/api/syncplay_set_index', methods=['POST'])
 def set_syncplay_index():
     try:
-        data = request.json
-        if not data or not isinstance(data, dict):
+        data = json_object()
+        if not data:
             return jsonify({"error": "Invalid request data"}), 400
 
         index = data.get('index')
@@ -872,7 +873,7 @@ def api_syncplay_servers():
 @app.post("/api/syncplay_servers")
 def api_syncplay_servers_set():
     from playerctl_web.syncplay_ini import write_public_servers, read_public_servers
-    body = request.get_json(silent=True) or {}
+    body = json_object()
     servers = body.get("servers")
     if not isinstance(servers, list):
         return jsonify({"ok": False, "error": "servers must be a list"}), 400
@@ -889,7 +890,7 @@ def api_syncplay_rooms():
 @app.post("/api/syncplay_rooms")
 def api_syncplay_rooms_set():
     from playerctl_web.syncplay_ini import write_room_list, read_room_list
-    body = request.get_json(silent=True) or {}
+    body = json_object()
     rooms = body.get("rooms")
     if not isinstance(rooms, list):
         return jsonify({"ok": False, "error": "rooms must be a list"}), 400
@@ -910,7 +911,7 @@ def api_simulplay_settings_set():
         read_simulplay_settings,
         write_simulplay_settings,
     )
-    body = request.get_json(silent=True) or {}
+    body = json_object()
     # The ini stores strings and `false` would be written as empty,
     # which reads back as the default (enabled).
     updates = {

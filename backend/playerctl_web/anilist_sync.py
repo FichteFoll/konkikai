@@ -39,6 +39,7 @@ from playerctl_web import anilist_catalog
 from playerctl_web import anime_relations
 from playerctl_web import parse_media as _parse_media
 from playerctl_web import syncplay_ini
+from playerctl_web.request_body import json_object
 
 logger = logging.getLogger("playerctl_web.anilist_sync")
 
@@ -1456,7 +1457,7 @@ def register_anilist_sync(app: Flask) -> None:
         client_id + client_secret are provided by the frontend (device-local).
         Session is stored under this request's X-Client-Id.
         """
-        body = request.get_json(silent=True) or {}
+        body = json_object()
         code = (body.get("code") or "").strip()
         client_id = (body.get("client_id") or body.get("clientId") or "").strip()
         client_secret = (body.get("client_secret") or body.get("clientSecret") or "").strip()
@@ -1536,7 +1537,7 @@ def register_anilist_sync(app: Flask) -> None:
     @app.post("/api/anilist/auth/login")
     def anilist_auth_login():
         """Register an existing access token for this frontend client."""
-        body = request.get_json(silent=True) or {}
+        body = json_object()
         token = (body.get("accessToken") or body.get("access_token") or "").strip()
         if not token:
             return jsonify({"ok": False, "error": "accessToken required"}), 400
@@ -1611,7 +1612,7 @@ def register_anilist_sync(app: Flask) -> None:
     def anilist_match_batch():
         """Resolve many titles in as few GraphQL calls as possible."""
         _touch_session()
-        body = request.get_json(silent=True) or {}
+        body = json_object()
         titles = body.get("titles") or []
         if not isinstance(titles, list):
             return jsonify({"ok": False, "error": "titles must be a list"}), 400
@@ -1658,7 +1659,7 @@ def register_anilist_sync(app: Flask) -> None:
         sess = _get_session()
         if not sess:
             return jsonify({"ok": False, "error": "not_logged_in"}), 401
-        body = request.get_json(silent=True) or {}
+        body = json_object()
         raw_ids = body.get("mediaIds") or body.get("ids") or []
         raw_items = body.get("items") or []
         # Optional episodes keyed by mediaId (string) for relation redirects
@@ -1889,7 +1890,7 @@ def register_anilist_sync(app: Flask) -> None:
         sess = _get_session()
         if not sess:
             return jsonify({"ok": False, "error": "not_logged_in"}), 401
-        body = request.get_json(silent=True) or {}
+        body = json_object()
         try:
             media_id = int(body.get("mediaId"))
         except (TypeError, ValueError):

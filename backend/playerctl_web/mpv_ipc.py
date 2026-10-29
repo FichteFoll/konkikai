@@ -22,9 +22,10 @@ import time
 from pathlib import Path
 from typing import Any
 
-from flask import Flask, jsonify, request
+from flask import Flask, jsonify
 
 from playerctl_web import mpv_client
+from playerctl_web.request_body import json_object
 
 logger = logging.getLogger(__name__)
 
@@ -382,7 +383,7 @@ def register_mpv_ipc(app: Flask) -> None:
 
     @app.post("/api/mpv/track")
     def mpv_set_track():
-        body = request.get_json(silent=True) or {}
+        body = json_object()
         kind = (body.get("type") or body.get("kind") or "").strip().lower()
         if kind in ("audio", "aid"):
             kind = "audio"
@@ -455,7 +456,7 @@ def register_mpv_ipc(app: Flask) -> None:
         Body: { "index": N } absolute 0-based chapter, or { "delta": ±1 }
         for mpv-native relative chapter seek (preferred for next/prev).
         """
-        body = request.get_json(silent=True) or {}
+        body = json_object()
         if "delta" in body and body.get("delta") is not None:
             try:
                 delta = int(body.get("delta"))

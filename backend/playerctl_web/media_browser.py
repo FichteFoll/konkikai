@@ -25,6 +25,8 @@ from pathlib import Path
 
 from flask import Flask, jsonify, request
 
+from playerctl_web.request_body import json_object
+
 MAX_ENTRIES = 500
 # Cap returned hits only — walk every configured root fully (rclone-cached FS).
 MAX_SEARCH_RESULTS = 400
@@ -482,10 +484,9 @@ def register_media_browser(app: Flask) -> None:
     @app.post("/api/media/rescan")
     def media_rescan():
         """Force rebuild of the basename index (local UI after adding a missing file)."""
-        from flask import request
-        body = request.get_json(silent=True) or {}
-        reason = (body.get("reason") if isinstance(body, dict) else None) or "api"
-        force = bool(body.get("force")) if isinstance(body, dict) else False
+        body = json_object()
+        reason = body.get("reason") or "api"
+        force = bool(body.get("force"))
         started = request_rescan(reason=str(reason), force=force)
         return jsonify({"ok": True, "started": started, "running": not started})
 
@@ -499,10 +500,9 @@ def register_media_browser(app: Flask) -> None:
         (`SyncplayConnection._resolve_media_path`): an existing absolute path,
         or a basename found under the media roots.
         """
-        from flask import request, jsonify
         import logging
         log = logging.getLogger(__name__)
-        body = request.get_json(silent=True) or {}
+        body = json_object()
         names = body.get("names") or []
         if not isinstance(names, list):
             return jsonify({"error": "names must be a list"}), 400

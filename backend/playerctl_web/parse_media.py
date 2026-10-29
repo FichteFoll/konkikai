@@ -23,6 +23,8 @@ from urllib.parse import unquote
 
 from flask import Flask, jsonify, request
 
+from playerctl_web.request_body import json_object
+
 logger = logging.getLogger(__name__)
 
 try:
@@ -143,7 +145,7 @@ def register_parse_media(app: Flask) -> None:
                 501,
             )
 
-        body = request.get_json(silent=True) or {}
+        body = json_object()
         raw_list = body.get("names") or body.get("paths") or []
         if not isinstance(raw_list, list):
             return jsonify({"available": True, "error": "names must be a list"}), 400
