@@ -127,7 +127,16 @@ def discover_mpv_socket(*, force: bool = False) -> str | None:
     return None
 
 
-def _command(command: list[Any], *, retries: int = 5) -> dict[str, Any]:
+def _command(command: list[Any], *, retries: int = 5, autostart: bool = True) -> dict[str, Any]:
+    """Send ``command`` to mpv, rediscovering the socket and starting mpv if needed.
+
+    ``autostart=False`` makes a single attempt over the persistent connection,
+    bounded by its command timeout, and never starts mpv. Callers holding
+    ``SyncplayConnection._mpv_state_lock`` use it: retries and autostart can take
+    seconds, and the ping reply waiting for that lock must not be delayed.
+    """
+    if not autostart:
+        return mpv_client.get_mpv_client().command(command)
     last: Exception | None = None
     for attempt in range(max(1, retries)):
         path = discover_mpv_socket(force=(attempt > 0))
@@ -500,16 +509,16 @@ def get_playback_state() -> dict[str, Any]:
     return out
 
 
-def set_pause(paused: bool) -> dict[str, Any]:
-    reply = _command(["set_property", "pause", bool(paused)])
+def set_pause(paused: bool, *, autostart: bool = True) -> dict[str, Any]:
+    reply = _command(["set_property", "pause", bool(paused)], autostart=autostart)
     err = reply.get("error")
     if err not in (None, "success"):
         raise RuntimeError(err or "mpv error")
     return {"ok": True, "paused": bool(paused)}
 
 
-def seek_absolute(seconds: float) -> dict[str, Any]:
-    reply = _command(["set_property", "time-pos", float(max(0.0, seconds))])
+def seek_absolute(seconds: float, *, autostart: bool = True) -> dict[str, Any]:
+    reply = _command(["set_property", "time-pos", float(max(0.0, seconds))], autostart=autostart)
     err = reply.get("error")
     if err not in (None, "success"):
         raise RuntimeError(err or "mpv error")
@@ -534,10 +543,10 @@ def set_volume_fraction(level: float) -> dict[str, Any]:
     return {"ok": True, "volume": pct / 100.0}
 
 
-def set_rate(rate: float) -> dict[str, Any]:
+def set_rate(rate: float, *, autostart: bool = True) -> dict[str, Any]:
     """Playback speed (1.0 = normal). Clamped to a sensible range."""
     r = max(0.25, min(4.0, float(rate)))
-    reply = _command(["set_property", "speed", r])
+    reply = _command(["set_property", "speed", r], autostart=autostart)
     err = reply.get("error")
     if err not in (None, "success"):
         raise RuntimeError(err or "mpv error")
@@ -550,25 +559,26 @@ def load_file(
     replace: bool = True,
     start: float | None = None,
     pause: bool | None = None,
+    autostart: bool = True,
 ) -> dict[str, Any]:
     """Load a file; apply start/pause via properties (loadfile 4th arg is fragile)."""
     mode = "replace" if replace else "append"
-    reply = _command(["loadfile", path, mode])
+    reply = _command(["loadfile", path, mode], autostart=autostart)
     err = reply.get("error")
     if err not in (None, "success"):
         raise RuntimeError(err or "mpv error")
     want_pause = True if pause is None else bool(pause)
     try:
-        set_pause(True)
+        set_pause(True, autostart=autostart)
     except Exception:
         pass
     if start is not None and float(start) > 0.05:
         try:
-            seek_absolute(float(start))
+            seek_absolute(float(start), autostart=autostart)
         except Exception as e:
             logger.debug("post-load seek to %.1f failed: %s", float(start), e)
     try:
-        set_pause(want_pause)
+        set_pause(want_pause, autostart=autostart)
     except Exception:
         pass
     return {"ok": True, "path": path, "mode": mode, "start": start, "pause": want_pause}

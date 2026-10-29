@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import shutil
+import time
 
 import pytest
 
 import playerctl_web
-from playerctl_web import anilist_sync, mpv_client, mpv_ipc
+from playerctl_web import anilist_sync, mpv_client, mpv_ipc, mpv_manager
 
 TRACKS = [
     {"id": 1, "type": "audio", "lang": "jpn", "title": "Stereo", "selected": True},
@@ -119,6 +120,63 @@ def test_setters_use_the_persistent_connection(fake):
     assert ["set_property", "pause", True] in fake.commands
     assert ["set_property", "time-pos", 5.0] in fake.commands
     assert fake.connections == 1
+
+
+class _StoppedManager:
+    """``MpvManager`` stand-in whose mpv never comes up; ``start`` records its calls."""
+
+    running = False
+    ipc_socket = "/nonexistent/mpv.sock"
+
+    def __init__(self) -> None:
+        self.starts = 0
+
+    def start(self, **kwargs) -> None:
+        self.starts += 1
+
+    def wait_until_ready(self, timeout_s: float = 5.0) -> bool:
+        return False
+
+
+class _UnreachableClient:
+    def __init__(self) -> None:
+        self.commands: list[list] = []
+
+    def command(self, command: list, timeout: float = 1.5) -> dict:
+        self.commands.append(command)
+        raise FileNotFoundError("no mpv IPC socket")
+
+
+@pytest.fixture
+def mpv_gone(monkeypatch):
+    """No socket is discovered and mpv does not start; returns (manager, client)."""
+    manager, client = _StoppedManager(), _UnreachableClient()
+    monkeypatch.setattr(mpv_ipc, "discover_mpv_socket", lambda *a, **k: None)
+    monkeypatch.setattr(mpv_manager, "get_mpv_manager", lambda: manager)
+    monkeypatch.setattr(mpv_client, "get_mpv_client", lambda: client)
+    return manager, client
+
+
+def test_setter_without_autostart_makes_one_bounded_attempt(mpv_gone):
+    manager, client = mpv_gone
+
+    started = time.monotonic()
+    with pytest.raises(FileNotFoundError):
+        mpv_ipc.set_pause(True, autostart=False)
+
+    assert time.monotonic() - started < 0.5
+    assert client.commands == [["set_property", "pause", True]]
+    assert manager.starts == 0
+
+
+def test_setter_retries_and_autostarts_by_default(mpv_gone, monkeypatch):
+    manager, _ = mpv_gone
+    monkeypatch.setattr(mpv_ipc.time, "sleep", lambda s: None)
+
+    with pytest.raises(FileNotFoundError):
+        mpv_ipc.set_pause(True)
+
+    assert manager.starts == 5
 
 
 def test_playback_state_without_socket(monkeypatch):
