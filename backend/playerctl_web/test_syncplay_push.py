@@ -437,3 +437,63 @@ def test_eof_advance_opens_the_next_file_at_zero(conn, monkeypatch):
 
     assert loads == [("b.mkv", True, 0.0, True)]
     assert {"Set": {"playlistIndex": {"index": 1}}} in conn.connection.sent
+
+
+class ScriptedSocket:
+    """Replaces ``JsonProtocolConnection``: each instance answers the Hello with the next reply."""
+
+    replies: list[Any] = []
+    instances: list["ScriptedSocket"] = []
+
+    def __init__(self, server: str) -> None:
+        self.sent: list[dict[str, Any]] = []
+        self.closed = False
+        self.reply = ScriptedSocket.replies.pop(0)
+        ScriptedSocket.instances.append(self)
+
+    def send(self, obj: dict[str, Any]) -> None:
+        if self.closed:
+            raise ConnectionError("socket closed")
+        self.sent.append(obj)
+
+    def recv(self) -> Any:
+        if isinstance(self.reply, Exception):
+            raise self.reply
+        return self.reply
+
+    def close(self) -> None:
+        self.closed = True
+
+
+@pytest.fixture
+def scripted_sockets(monkeypatch) -> type[ScriptedSocket]:
+    monkeypatch.setattr(syncplay_client, "JsonProtocolConnection", ScriptedSocket)
+    monkeypatch.setattr(ScriptedSocket, "instances", [])
+    return ScriptedSocket
+
+
+def test_hello_error_retries_on_a_new_connection(conn, scripted_sockets, monkeypatch):
+    monkeypatch.setattr(conn, "_notify_ui", lambda *topics: None)
+    conn.connection = None
+    scripted_sockets.replies = [{"Error": {"message": "name taken"}}, {"Hello": {"username": "me_"}}]
+
+    conn._connect_and_hello()
+
+    first, second = scripted_sockets.instances
+    assert first.closed and not second.closed
+    assert [m["Hello"]["username"] for m in first.sent + second.sent if "Hello" in m] == ["me", "me_"]
+    assert conn.connection is second
+    assert conn.name == "me_"
+
+
+def test_hello_recv_failure_is_not_a_success(conn, scripted_sockets, monkeypatch):
+    monkeypatch.setattr(conn, "_notify_ui", lambda *topics: None)
+    conn.connection = None
+    scripted_sockets.replies = [ConnectionResetError("closed")]
+
+    with pytest.raises(ConnectionResetError):
+        conn._connect_and_hello()
+
+    assert [s.closed for s in scripted_sockets.instances] == [True]
+    assert conn.connection is None
+    assert conn.name == "me"

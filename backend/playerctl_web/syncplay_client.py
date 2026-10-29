@@ -301,12 +301,10 @@ class SyncplayConnection:
         """
         if not (self.room or "").strip():
             raise ConnectionError("no room configured")
-        conn = JsonProtocolConnection(self.server)
         candidates = [self.name]
         if not self.name.endswith("_"):
             candidates.append(self.name + "_")
         last_err = None
-        first_msg = None
         for uname in candidates:
             hello = {
                 "username": uname,
@@ -315,34 +313,27 @@ class SyncplayConnection:
                 "realversion": "1.7.4",
                 "features": dict(_CLIENT_FEATURES),
             }
+            # The server closes the connection after an Error: each attempt needs its own.
+            conn = JsonProtocolConnection(self.server)
             try:
                 conn.send({"Hello": hello})
-                # Single non-blocking-ish read for immediate Error only.
+                # Single read for an immediate Error only; None means no reply yet.
                 # Do NOT drain the socket here — State/pings must be handled by
                 # the receive loop *after* self.connection is set so replies work.
-                try:
-                    msg = conn.recv()
-                except Exception:
-                    msg = None
-                if isinstance(msg, dict) and "Error" in msg:
-                    err = msg.get("Error") or {}
-                    last_err = err
-                    logger.warning("Hello rejected for %r: %s", uname, err)
-                    continue
-                self.name = uname
-                first_msg = msg if isinstance(msg, dict) else None
-                break
-            except OSError as e:
-                last_err = e
-                continue
-        else:
-            try:
+                msg = conn.recv()
+            except (OSError, ValueError):
                 conn.close()
-            except Exception:
-                pass
-            if last_err:
-                raise ConnectionError(f"Hello failed: {last_err}")
-            raise ConnectionError("Hello failed")
+                raise
+            if isinstance(msg, dict) and "Error" in msg:
+                last_err = msg.get("Error") or {}
+                logger.warning("Hello rejected for %r: %s", uname, last_err)
+                conn.close()
+                continue
+            self.name = uname
+            first_msg = msg if isinstance(msg, dict) else None
+            break
+        else:
+            raise ConnectionError(f"Hello failed: {last_err}")
 
         # Publish connection BEFORE any message processing so State replies work.
         with self._conn_lock:
