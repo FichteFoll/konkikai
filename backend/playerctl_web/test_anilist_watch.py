@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from playerctl_web import anilist_sync, server
+from playerctl_web import anilist_resolve, anilist_sync, server
 from playerctl_web.anilist_sync import WatchSettings
 from playerctl_web.dual_server import ENV_KEY
 
@@ -294,3 +294,23 @@ def test_list_status_batch_fetches_covers_outside_list_lock(monkeypatch):
         7: {"inList": False, "progress": None, "status": None, "coverImage": "https://img/7"},
         8: {"inList": True, "progress": 3, "status": "CURRENT", "coverImage": "https://img/8"},
     }
+
+
+@pytest.mark.parametrize(
+    ("resolved", "status"),
+    [
+        ({"id": None, "mode": "rate_limited", "rateLimited": True}, 503),
+        ({"id": None, "mode": "unavailable", "rateLimited": False}, 503),
+        ({"id": None, "mode": "search"}, 404),
+    ],
+)
+def test_next_episode_unresolved_title_status(monkeypatch, resolved, status):
+    monkeypatch.setattr(anilist_resolve, "_resolve", lambda title: resolved)
+
+    response = server.app.test_client().post(
+        "/api/anilist_next_episode",
+        json={"username": "u", "title": "Show"},
+        environ_base={ENV_KEY: "local"},
+    )
+
+    assert response.status_code == status

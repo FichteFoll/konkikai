@@ -1282,6 +1282,15 @@ def _next_episode_for_user(
         return {"ok": False, "error": "no_title", "message": "No title to look up"}
 
     resolved = _resolve(title)
+    if resolved.get("mode") in ("rate_limited", "unavailable"):
+        return {
+            "ok": False,
+            "error": "anilist_down",
+            "message": "AniList is rate limiting requests"
+            if resolved.get("rateLimited")
+            else "AniList API unreachable",
+            "resolve": resolved,
+        }
     if resolved.get("mode") == "search" or not resolved.get("id"):
         return {
             "ok": False,
