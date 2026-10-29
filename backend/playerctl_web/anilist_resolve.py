@@ -637,6 +637,10 @@ def resolve_many(titles: list[str]) -> dict[str, dict[str, Any]]:
         if cached is not None:
             results[title] = cached
             continue
+        local = _catalog_match(title, cache_key)
+        if local is not None:
+            results[title] = local
+            continue
         if is_rate_limited():
             results[title] = {
                 "url": _search_url(title),
@@ -815,6 +819,23 @@ def _fuzzy_token_cover(media: dict[str, Any], query: str) -> bool:
     return False
 
 
+def _catalog_match(title: str, cache_key: str) -> dict[str, Any] | None:
+    """Local catalog / title_map (rapidfuzz) match, cached like a GraphQL success.
+
+    Every lookup path consults it first, so colors, links and progress agree
+    on the id for a title.
+    """
+    try:
+        local = anilist_catalog.try_match(title)
+    except Exception as e:
+        logger.debug("catalog match failed: %s", e)
+        return None
+    if not local or not isinstance(local.get("id"), int):
+        return None
+    _cache_set(cache_key, local, TTL_SUCCESS)
+    return local
+
+
 def _resolve(title: str) -> dict[str, Any]:
     # Cache under folded key so "Nüwu" / "Nuwu" / "S1" share one entry
     cache_key = _fold(title) or title
@@ -822,14 +843,9 @@ def _resolve(title: str) -> dict[str, Any]:
     if cached is not None:
         return cached
 
-    # Local catalog / title_map (rapidfuzz) — same id for colors, links, progress
-    try:
-        local = anilist_catalog.try_match(title)
-        if local and isinstance(local.get("id"), int):
-            _cache_set(cache_key, local, TTL_SUCCESS)
-            return local
-    except Exception as e:
-        logger.debug("catalog match failed: %s", e)
+    local = _catalog_match(title, cache_key)
+    if local is not None:
+        return local
 
     if is_rate_limited():
         return {

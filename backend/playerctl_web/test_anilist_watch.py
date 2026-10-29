@@ -314,3 +314,17 @@ def test_next_episode_unresolved_title_status(monkeypatch, resolved, status):
     )
 
     assert response.status_code == status
+
+
+def test_resolve_many_prefers_catalog_match(monkeypatch):
+    local = {"id": 7, "mode": "catalog_map", "title": "Show"}
+
+    def no_network(*args, **kwargs):
+        raise AssertionError("catalog match must not query AniList")
+
+    monkeypatch.setattr(anilist_resolve, "_cache", {})
+    monkeypatch.setattr(anilist_resolve.anilist_catalog, "try_match", lambda title: local)
+    monkeypatch.setattr(anilist_resolve, "_graphql_search_batch", no_network)
+
+    assert anilist_resolve.resolve_many(["Show"]) == {"Show": local}
+    assert anilist_resolve._resolve("Show") == local
