@@ -191,6 +191,25 @@ def test_setter_never_starts_mpv_in_legacy_attach_mode(mpv_gone, monkeypatch):
     assert manager.starts == 0
 
 
+def test_setter_does_not_resend_after_a_timeout(monkeypatch):
+    class _SlowClient:
+        def __init__(self) -> None:
+            self.commands: list[list] = []
+
+        def command(self, command: list, timeout: float = 1.5) -> dict:
+            self.commands.append(command)
+            raise TimeoutError("no reply")
+
+    client = _SlowClient()
+    monkeypatch.setattr(mpv_ipc, "discover_mpv_socket", lambda *a, **k: "/tmp/mpv.sock")
+    monkeypatch.setattr(mpv_client, "get_mpv_client", lambda: client)
+
+    with pytest.raises(TimeoutError):
+        mpv_ipc.seek_relative(10.0)
+
+    assert len(client.commands) == 1
+
+
 def test_playback_state_without_socket(monkeypatch):
     monkeypatch.setattr(mpv_ipc, "discover_mpv_socket", lambda *a, **k: None)
 

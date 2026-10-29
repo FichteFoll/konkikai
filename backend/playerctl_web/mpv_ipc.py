@@ -162,7 +162,11 @@ def _command(command: list[Any], *, retries: int = 5, autostart: bool = True) ->
             continue
         try:
             return mpv_client.get_mpv_client().command(command)
-        except (ConnectionError, TimeoutError, FileNotFoundError, OSError) as e:
+        except TimeoutError:
+            # The command was sent and mpv may have applied it; resending could
+            # repeat a non-idempotent command such as a relative seek.
+            raise
+        except OSError as e:
             last = e
             time.sleep(0.1 * (attempt + 1))
             continue
