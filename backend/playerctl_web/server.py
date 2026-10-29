@@ -662,12 +662,23 @@ def api(command):
 @app.route('/api/volume/<float:level>')
 def set_volume(level):
     player = request.args.get('player')
+    if _owns_mpv():
+        from playerctl_web import mpv_ipc
+        mpv_ipc.set_volume_fraction(level)
+        return jsonify({"result": "Volume set"})
+    # playerctl volume <N> prints nothing on success; None means the command failed
     result = run_playerctl("volume", [f"{level:.2f}"], player=player)
-    return jsonify({"result": "Volume set" if result else "Error setting volume"})
+    return jsonify({"result": "Volume set" if result is not None else "Error setting volume"})
 
 @app.route('/api/volume')
 def get_volume():
     player = request.args.get('player')
+    if _owns_mpv():
+        from playerctl_web import mpv_ipc
+        st = mpv_ipc.get_playback_state()
+        if not st.get("available"):
+            return jsonify({"error": "Unable to get volume"}), 400
+        return jsonify({"volume": st["volume"]})
     result = run_playerctl_cached("volume", player=player)
     if result:
         return jsonify({"volume": float(result)})
@@ -678,6 +689,10 @@ def seek(seconds):
     player = request.args.get('player')
     try:
         seconds = int(seconds)
+        if _owns_mpv():
+            from playerctl_web import mpv_ipc
+            mpv_ipc.seek_relative(seconds)
+            return jsonify({"result": "Position changed"})
         current_raw = run_playerctl("position", player=player)
         if current_raw is None:
             return jsonify({"error": "Unable to read position"}), 400
