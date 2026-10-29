@@ -497,3 +497,34 @@ def test_hello_recv_failure_is_not_a_success(conn, scripted_sockets, monkeypatch
     assert [s.closed for s in scripted_sockets.instances] == [True]
     assert conn.connection is None
     assert conn.name == "me"
+
+
+def test_sample_ignores_an_mpv_without_a_file(conn, monkeypatch):
+    monkeypatch.setattr(
+        mpv_ipc, "get_playback_state",
+        lambda: {"available": True, "paused": False, "position": 0.0, "path": None},
+    )
+
+    assert SyncplayConnection._sample_mpv(conn) is None
+
+
+def test_restarted_mpv_does_not_seek_the_room_to_zero(conn, stub, monkeypatch):
+    def playback_state() -> dict[str, Any]:
+        return {"available": True, "paused": stub.fresh["pause"], "position": stub.position(), "path": "/a.mkv"}
+
+    monkeypatch.setattr(mpv_ipc, "get_playback_state", playback_state)
+    monkeypatch.setattr(conn, "_notify_ui", lambda *topics: None)
+    ping = {
+        "playstate": {"position": 100.0, "paused": False, "setBy": "other", "doSeek": False},
+        "ping": {"latencyCalculation": 1.0, "serverRtt": 0.0},
+    }
+
+    conn._on_mpv_event(MpvEvent("disconnected", None))
+    # A new mpv opened the file at 0:00.
+    stub.set("time-pos", 0.0)
+    conn._handle_ping(ping)
+
+    (reply,) = conn.connection.states()
+    assert reply["playstate"]["position"] == pytest.approx(100.0, abs=0.5)
+    assert reply["playstate"]["doSeek"] is False
+    assert stub.position() == pytest.approx(100.0, abs=0.5)

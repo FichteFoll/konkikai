@@ -1352,6 +1352,11 @@ class SyncplayConnection:
             self._maybe_advance_on_eof()
         elif ev.kind == "disconnected":
             self._cancel_warmup_timer()
+            # mpv closed or restarted: whatever it reports next (idle at 0:00, another
+            # file) is not a local seek. Rejoin the room head as after a load.
+            with self._mpv_state_lock:
+                self._join_synced = False
+                self._mpv_aligned = False
 
     def _maybe_advance_on_eof(self) -> None:
         """Start the playlist advance once per EOF, on its own thread.
@@ -2208,7 +2213,8 @@ class SyncplayConnection:
         try:
             from playerctl_web import mpv_ipc
             st = mpv_ipc.get_playback_state()
-            if not st.get("available"):
+            # Without a file, mpv has no time-pos, which get_playback_state reports as 0.0.
+            if not st.get("available") or not st.get("path"):
                 return None
             pos = float(st.get("position") or 0.0)
             paused = bool(st.get("paused", True))
