@@ -849,7 +849,9 @@ def start_download(remote_path: str) -> dict[str, Any]:
                 "active": _download_active,
                 "queued": len(_download_queue),
             }
-        if dest.is_file() and dest.stat().st_size > 0:
+        # A failed download keeps its partial file for a resume; do not report it as done.
+        resume = bool(cur and cur.get("status") == "error")
+        if not resume and dest.is_file() and dest.stat().st_size > 0:
             _downloads[remote_path] = {
                 "status": "done",
                 "local_path": str(dest),
