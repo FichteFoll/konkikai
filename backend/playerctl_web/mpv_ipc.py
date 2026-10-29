@@ -282,13 +282,14 @@ def list_chapters(fresh: bool = False) -> dict[str, Any]:
 
     chapter_idx: int | None = None
     cdata = read("chapter")
-    if isinstance(cdata, int) and cdata >= 0:
-        chapter_idx = cdata
-    elif cdata is not None:
+    if cdata is not None:
         try:
             chapter_idx = int(cdata)
         except (TypeError, ValueError):
             chapter_idx = None
+    # mpv reports -1 before the first chapter starts
+    if chapter_idx is not None and chapter_idx < 0:
+        chapter_idx = None
 
     path = None
     pdata = read("path")
