@@ -142,17 +142,29 @@ def _patch_mpv_unavailable(monkeypatch) -> None:
     monkeypatch.setattr(mpv_ipc, "list_chapters", no_socket)
 
 
-@pytest.mark.parametrize("available", [True, False], ids=["available", "unavailable"])
-def test_mpv_topics_match_their_routes(monkeypatch, available):
+def _patch_mpv_failing(monkeypatch) -> None:
+    def mpv_error(fresh: bool = False):
+        raise RuntimeError("property unavailable")
+
+    # A non-numeric duration makes the status snapshot raise TypeError.
+    monkeypatch.setattr(mpv_ipc, "get_playback_state", lambda: {"available": True, "duration": []})
+    monkeypatch.setattr(mpv_ipc, "list_tracks", mpv_error)
+    monkeypatch.setattr(mpv_ipc, "list_chapters", mpv_error)
+
+
+@pytest.mark.parametrize("state", ["available", "unavailable", "failing"])
+def test_mpv_topics_match_their_routes(monkeypatch, state):
     monkeypatch.setenv("SIMULPLAY_OWN_MPV", "1")
     registering = _RegisteringHub()
     monkeypatch.setattr(events, "get_hub", lambda: registering)
     fake_client = _FakeMpvClient()
     monkeypatch.setattr(mpv_client, "get_mpv_client", lambda: fake_client)
-    if available:
-        _patch_mpv_available(monkeypatch)
-    else:
-        _patch_mpv_unavailable(monkeypatch)
+    available = state == "available"
+    {
+        "available": _patch_mpv_available,
+        "unavailable": _patch_mpv_unavailable,
+        "failing": _patch_mpv_failing,
+    }[state](monkeypatch)
 
     server._register_event_topics()
 

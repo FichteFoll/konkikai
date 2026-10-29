@@ -97,10 +97,12 @@ audio_devices.register_audio_devices(app)
 anilist_sync.register_anilist_sync(app)
 
 
+# The producers mirror the error handling of /api/status, /api/mpv/tracks
+# and /api/mpv/chapters, so a failure replaces the topic's previous value.
 def _status_event() -> dict:
     try:
         return _mpv_snapshot()
-    except ValueError:
+    except (ValueError, TypeError):
         return {"available": False}
 
 
@@ -109,6 +111,8 @@ def _tracks_event() -> dict:
         return mpv_ipc.list_tracks()
     except FileNotFoundError:
         return mpv_ipc.TRACKS_UNAVAILABLE
+    except Exception as e:
+        return {**mpv_ipc.TRACKS_UNAVAILABLE, "error": str(e)}
 
 
 def _chapters_event() -> dict:
@@ -116,6 +120,8 @@ def _chapters_event() -> dict:
         return mpv_ipc.list_chapters()
     except FileNotFoundError:
         return mpv_ipc.CHAPTERS_UNAVAILABLE
+    except Exception as e:
+        return {**mpv_ipc.CHAPTERS_UNAVAILABLE, "error": str(e)}
 
 
 def _playlist_event() -> dict:
