@@ -222,8 +222,17 @@ def _save() -> None:
     tmp.replace(path)
 
 
-def remember_media(media: dict[str, Any], *, query: str | None = None, score: float | None = None) -> None:
-    """Upsert a media entry; optionally bind a query string as high-confidence map."""
+def remember_media(
+    media: dict[str, Any],
+    *,
+    query: str | None = None,
+    score: float | None = None,
+    save: bool = True,
+) -> None:
+    """Upsert a media entry; optionally bind a query string as high-confidence map.
+
+    Pass `save=False` when merging many entries and call `_save` once afterwards.
+    """
     _load()
     mid = media.get("id")
     if not isinstance(mid, int):
@@ -274,6 +283,8 @@ def remember_media(media: dict[str, Any], *, query: str | None = None, score: fl
                     "at": time.time(),
                     "query": query[:200],
                 }
+        if not save:
+            return
         try:
             _save()
         except OSError as e:
@@ -548,7 +559,7 @@ def ingest_user_lists(user_id: int, token: str, graphql_fn) -> dict[str, Any]:
                 continue
             n_entries += 1
             mid = int(media["id"])
-            remember_media(media)
+            remember_media(media, save=False)
             n_media += 1
             # Keep a usable MediaList-shaped row for progress cache
             list_rows[mid] = {
@@ -558,6 +569,12 @@ def ingest_user_lists(user_id: int, token: str, graphql_fn) -> dict[str, Any]:
                 else 0,
                 "media": media,
             }
+    if n_entries:
+        with _lock:
+            try:
+                _save()
+            except OSError as e:
+                logger.warning("AniList catalog save failed: %s", e)
     logger.info(
         "AniList catalog ingest user=%s entries=%s unique_media≈%s catalog_size=%s",
         user_id,
