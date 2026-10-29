@@ -434,17 +434,20 @@ def _write_key_line(
 
 # --- Simulplay extras (search / download) stored in [simulplay] ---
 
-_SIMULPLAY_KEYS = (
+SIMULPLAY_KEYS = (
     "ftpHost",
     "ftpDownloadDir",
     "rcloneRcAddr",
     "searchScript",
+    "anilistSync",
+    "anilistPositionPercent",
+    "anilistPlayedPercent",
 )
 
 
 def read_simulplay_settings(path: Path | None = None) -> dict[str, str]:
     path = path or config_path()
-    out = {k: "" for k in _SIMULPLAY_KEYS}
+    out = {k: "" for k in SIMULPLAY_KEYS}
     if not path.is_file():
         return out
     in_sec = False
@@ -459,7 +462,7 @@ def read_simulplay_settings(path: Path | None = None) -> dict[str, str]:
         if not m:
             continue
         key, val = m.group(1), m.group(2).strip().strip("\"'")
-        for want in _SIMULPLAY_KEYS:
+        for want in SIMULPLAY_KEYS:
             if key.lower() == want.lower():
                 out[want] = val
     # env overrides still win when set (applied by callers)
@@ -471,7 +474,7 @@ def write_simulplay_settings(updates: dict[str, str], path: Path | None = None) 
     path.parent.mkdir(parents=True, exist_ok=True)
     current = read_simulplay_settings(path)
     for k, v in updates.items():
-        if k in _SIMULPLAY_KEYS:
+        if k in SIMULPLAY_KEYS:
             current[k] = str(v or "").strip()
     if path.is_file():
         lines = path.read_text(encoding="utf-8", errors="surrogateescape").splitlines(keepends=True)
@@ -493,7 +496,7 @@ def write_simulplay_settings(updates: dict[str, str], path: Path | None = None) 
     if out_lines and not out_lines[-1].endswith("\n"):
         out_lines.append("\n")
     out_lines.append("[simulplay]\n")
-    for k in _SIMULPLAY_KEYS:
+    for k in SIMULPLAY_KEYS:
         out_lines.append(f"{k} = {current.get(k) or ''}\n")
     path.write_text("".join(out_lines), encoding="utf-8", errors="surrogateescape")
     return current

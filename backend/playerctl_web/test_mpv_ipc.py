@@ -191,9 +191,9 @@ def test_anilist_snapshot_reads_the_client_cache(fake, monkeypatch):
 
     commands_before = len(fake.commands)
 
-    assert anilist_sync._playback_snapshot() == ("/a.mkv", True, 1400.0)
+    assert anilist_sync._playback_snapshot() == ("/a.mkv", True, 1400.0, 12.5)
     assert fake.connections == 1
-    assert fake.commands[commands_before:] == []
+    assert fake.commands[commands_before:] == [["get_property", "time-pos"]]
 
 
 def test_mute_uses_mpv_mute_and_keeps_volume(fake):

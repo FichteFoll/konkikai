@@ -10,7 +10,13 @@ from typing import Any
 
 import pytest
 
+from playerctl_web import anilist_sync
 from playerctl_web.mpv_client import MpvClient, MpvEvent
+
+# Importing ``server`` runs ``register_anilist_sync``, which would start the
+# real tracker thread against the host's mpv and AniList sessions and race
+# the tests that call ``_watch_tick`` directly.
+anilist_sync._watch_thread_started = True
 
 
 class _FakeConnection:
