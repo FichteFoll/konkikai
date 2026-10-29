@@ -275,3 +275,22 @@ def test_list_status_batch_skips_failed_fetches(progress, monkeypatch):
     assert anilist_sync.fetch_list_status_batch(1, "t", [42]) == {
         42: {"inList": False, "progress": None, "status": None, "coverImage": None}
     }
+
+
+def test_list_status_batch_fetches_covers_outside_list_lock(monkeypatch):
+    def cover(mid, entry=None):
+        assert not anilist_sync._list_lock.locked()
+        return f"https://img/{mid}"
+
+    expires = time.monotonic() + 60
+    monkeypatch.setattr(
+        anilist_sync,
+        "_list_cache",
+        {(1, 7): (expires, None), (1, 8): (expires, {"progress": 3, "status": "CURRENT"})},
+    )
+    monkeypatch.setattr(anilist_sync, "_cover_for_media_id", cover)
+
+    assert anilist_sync.fetch_list_status_batch(1, "t", [7, 8]) == {
+        7: {"inList": False, "progress": None, "status": None, "coverImage": "https://img/7"},
+        8: {"inList": True, "progress": 3, "status": "CURRENT", "coverImage": "https://img/8"},
+    }

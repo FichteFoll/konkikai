@@ -1314,6 +1314,23 @@ def start_watch_tracker() -> None:
 
 
 
+def _list_status(media_id: int, entry: dict[str, Any] | None) -> dict[str, Any]:
+    if entry is None:
+        return {
+            "inList": False,
+            "progress": None,
+            "status": None,
+            "coverImage": _cover_for_media_id(media_id, None),
+        }
+    prog = entry.get("progress")
+    return {
+        "inList": True,
+        "progress": int(prog) if isinstance(prog, int) else 0,
+        "status": entry.get("status"),
+        "coverImage": _cover_for_media_id(media_id, entry),
+    }
+
+
 def fetch_list_status_batch(
     user_id: int, token: str, media_ids: list[int]
 ) -> dict[int, dict[str, Any]]:
@@ -1327,30 +1344,19 @@ def fetch_list_status_batch(
     if not media_ids:
         return out
 
+    cached: dict[int, dict[str, Any] | None] = {}
     missing: list[int] = []
-    for mid in media_ids:
-        with _list_lock:
+    now = time.monotonic()
+    with _list_lock:
+        for mid in media_ids:
             hit = _list_cache.get((user_id, mid))
-            if hit is not None and time.monotonic() < hit[0]:
-                entry = hit[1]
-                if entry is None:
-                    out[mid] = {
-                        "inList": False,
-                        "progress": None,
-                        "status": None,
-                        "coverImage": _cover_for_media_id(mid, None),
-                    }
-                else:
-                    out[mid] = {
-                        "inList": True,
-                        "progress": entry.get("progress")
-                        if isinstance(entry.get("progress"), int)
-                        else 0,
-                        "status": entry.get("status"),
-                        "coverImage": _cover_for_media_id(mid, entry),
-                    }
-                continue
-        missing.append(mid)
+            if hit is not None and now < hit[0]:
+                cached[mid] = hit[1]
+            else:
+                missing.append(mid)
+    # Outside _list_lock: a cover lookup can make a GraphQL request.
+    for mid, entry in cached.items():
+        out[mid] = _list_status(mid, entry)
 
     for i, mid in enumerate(missing):
         if anilist_resolve.is_rate_limited():
@@ -1361,21 +1367,7 @@ def fetch_list_status_batch(
         except ListFetchError:
             # Do not mark as not-on-list
             continue
-        if entry is None:
-            out[mid] = {
-                "inList": False,
-                "progress": None,
-                "status": None,
-                "coverImage": _cover_for_media_id(mid, None),
-            }
-        else:
-            prog = entry.get("progress")
-            out[mid] = {
-                "inList": True,
-                "progress": int(prog) if isinstance(prog, int) else 0,
-                "status": entry.get("status"),
-                "coverImage": _cover_for_media_id(mid, entry),
-            }
+        out[mid] = _list_status(mid, entry)
         # Light spacing so a flush of dozens of ids is less likely to 429
         if i + 1 < len(missing):
             time.sleep(0.15)
