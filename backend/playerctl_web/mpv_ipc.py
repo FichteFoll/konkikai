@@ -107,17 +107,18 @@ def discover_mpv_socket(*, force: bool = False) -> str | None:
     except Exception:
         pass
 
+    legacy_attach = (os.environ.get("SIMULPLAY_OWN_MPV") or "").strip().lower() in (
+        "0", "false", "no", "off",
+    )
     env = (os.environ.get("MPV_IPC_SOCKET") or "").strip()
     if env and _is_socket(env):
-        # Only trust env if it is our simulplay socket name
-        if "simulplay-mpv" in env or "playerctl-web-mpv" in env:
+        # In own-mpv mode only trust env if it is our simulplay socket name
+        if legacy_attach or "simulplay-mpv" in env or "playerctl-web-mpv" in env:
             _socket_cache = (env, now + _SOCKET_CACHE_TTL)
             return env
 
     # Legacy attach mode only: scan /proc
-    if (os.environ.get("SIMULPLAY_OWN_MPV") or "").strip().lower() in (
-        "0", "false", "no", "off",
-    ):
+    if legacy_attach:
         candidates = _sockets_from_proc()
         for path in candidates:
             _socket_cache = (path, now + _SOCKET_CACHE_TTL)
