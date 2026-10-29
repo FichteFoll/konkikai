@@ -2228,23 +2228,6 @@ class SyncplayConnection:
         except Exception:
             return None
 
-    def _apply_room_to_mpv(self, position: float, paused: bool, *, seek: bool) -> None:
-        if not getattr(self, "_owns_player", False):
-            return
-        from playerctl_web import mpv_ipc
-        with self._mpv_state_lock:
-            self._last_reported_paused = bool(paused)
-            if seek:
-                self._last_reported_pos = float(position)
-                self._ps_mono = time.monotonic()
-            try:
-                mpv_ipc.set_pause(paused, autostart=False)
-                if seek:
-                    mpv_ipc.seek_absolute(position, autostart=False)
-            except Exception as e:
-                logger.debug("apply room→mpv failed: %s", e)
-
-
     def switch_room(self, room: str | None) -> dict:
         """
         Change room and reconnect. Empty/None → disconnect and stay offline
