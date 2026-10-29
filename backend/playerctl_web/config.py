@@ -1,13 +1,13 @@
 from configparser import ConfigParser
-from pathlib import Path
 
-SYNCPLAY_CONFIG_PATH = Path("~/.config/syncplay.ini").expanduser()
+from playerctl_web.syncplay_ini import config_path
 
 def get_syncplay_config():
     # No interpolation: values such as the room name may contain a literal `%`.
     parser = ConfigParser(strict=False, interpolation=None)
-    if SYNCPLAY_CONFIG_PATH.exists():
-        with SYNCPLAY_CONFIG_PATH.open(encoding='utf_8_sig') as fp:
+    path = config_path()
+    if path.exists():
+        with path.open(encoding='utf_8_sig') as fp:
             parser.read_file(fp)
 
     host = parser.get('server_data', 'host', fallback='syncplay.pl')
