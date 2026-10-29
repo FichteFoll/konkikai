@@ -1,3 +1,4 @@
+import functools
 import os
 from pathlib import Path
 import subprocess
@@ -629,7 +630,22 @@ def event_stream():
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
 
+def _mpv_errors_as_503(view):
+    """Answer a failing mpv command with a JSON 503, like the track and chapter routes."""
+    @functools.wraps(view)
+    def wrapper(*args, **kwargs):
+        try:
+            return view(*args, **kwargs)
+        except FileNotFoundError:
+            return jsonify({"error": "mpv IPC socket not found", "available": False}), 503
+        # RuntimeError is an mpv error reply; other OSErrors are failed connections.
+        except (RuntimeError, OSError) as e:
+            logger.debug("mpv command failed: %s", e)
+            return jsonify({"error": str(e)}), 503
+    return wrapper
+
 @app.route('/api/<command>')
+@_mpv_errors_as_503
 def api(command):
     player = request.args.get('player')
     valid_commands = ['play', 'pause', 'play-pause', 'next', 'previous']
@@ -653,6 +669,7 @@ def api(command):
     return jsonify({"result": result})
 
 @app.route('/api/volume/<float:level>')
+@_mpv_errors_as_503
 def set_volume(level):
     player = request.args.get('player')
     if _owns_mpv():
@@ -664,6 +681,7 @@ def set_volume(level):
     return jsonify({"result": "Volume set" if result is not None else "Error setting volume"})
 
 @app.route('/api/mute/<int:muted>')
+@_mpv_errors_as_503
 def set_mute(muted):
     # MPRIS (and thus playerctl) has no mute; clients fall back to volume 0.
     if not _owns_mpv():
@@ -687,6 +705,7 @@ def get_volume():
     return jsonify({"error": "Unable to get volume"}), 400
 
 @app.route('/api/seek/<string:seconds>')
+@_mpv_errors_as_503
 def seek(seconds):
     player = request.args.get('player')
     try:
@@ -708,6 +727,7 @@ def seek(seconds):
         return jsonify({"error": "Invalid seek value"}), 400
 
 @app.route('/api/seek_absolute/<int:position>')
+@_mpv_errors_as_503
 def seek_absolute(position):
     player = request.args.get('player')
     if _owns_mpv():
