@@ -216,12 +216,31 @@ export function mediaBasename(input: string): string {
       return tail.split("/").filter(Boolean).pop() || s;
     }
   }
-  // user:pass@host/dir/file.mkv (common Syncplay playlist form, no scheme)
+  // Local paths and user:pass@host/dir/file.mkv (common Syncplay playlist form, no scheme)
   const norm = s.split("?")[0].split("#")[0].replace(/\\/g, "/");
-  if (norm.includes("@") || (norm.includes("/") && !/^[A-Za-z]:[\\/]/.test(norm) && !norm.startsWith("/"))) {
-    return norm.split("/").filter(Boolean).pop() || s;
+  return lastPathSegment(norm) || s;
+}
+
+/**
+ * Last non-empty segment, ignoring slashes inside square brackets.
+ * Separator entries such as `-----[/nano]-----` are not paths,
+ * and no real file or directory name can contain a slash.
+ */
+function lastPathSegment(path: string): string {
+  let depth = 0;
+  let last = "";
+  let current = "";
+  for (const ch of path) {
+    if (ch === "[") depth++;
+    else if (ch === "]" && depth > 0) depth--;
+    if (ch === "/" && depth === 0) {
+      if (current) last = current;
+      current = "";
+    } else {
+      current += ch;
+    }
   }
-  return norm.split("/").filter(Boolean).pop() || s;
+  return current || last;
 }
 
 /** Remote / authenticated path — not a local filesystem path. */
