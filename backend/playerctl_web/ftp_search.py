@@ -461,7 +461,11 @@ def _sftp_connect():
         transport.packetizer.REKEY_PACKETS = pow(2, 40)
     except Exception:
         pass
-    transport.connect(username=login, password=password)
+    try:
+        transport.connect(username=login, password=password)
+    except Exception:
+        transport.close()
+        raise
     sftp = paramiko.SFTPClient.from_transport(transport)
     if sftp is None:
         transport.close()
