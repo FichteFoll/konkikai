@@ -171,24 +171,31 @@ export function refreshClientDeviceHint(): void {
   }
 }
 
-function clientIdentityHeaders(): Record<string, string> {
-  const headers: Record<string, string> = {};
-  if (typeof window === "undefined") return headers;
-  headers["X-Client-Id"] = getOrCreateClientId();
+type ClientIdentity = { clientId?: string; device?: string; pageHost?: string };
+
+function clientIdentity(): ClientIdentity {
+  if (typeof window === "undefined") return {};
+  const identity: ClientIdentity = { clientId: getOrCreateClientId() };
   try {
-    const device = sessionStorage.getItem(CLIENT_DEVICE_KEY);
-    if (device) headers["X-Client-Device"] = device;
+    identity.device = sessionStorage.getItem(CLIENT_DEVICE_KEY) || undefined;
   } catch {
     /* ignore */
   }
   // Page host as seen by the browser (LAN IP / hostname user typed).
   try {
-    if (window.location?.host) {
-      headers["X-Client-Page-Host"] = window.location.host;
-    }
+    identity.pageHost = window.location?.host || undefined;
   } catch {
     /* ignore */
   }
+  return identity;
+}
+
+function clientIdentityHeaders(): Record<string, string> {
+  const { clientId, device, pageHost } = clientIdentity();
+  const headers: Record<string, string> = {};
+  if (clientId) headers["X-Client-Id"] = clientId;
+  if (device) headers["X-Client-Device"] = device;
+  if (pageHost) headers["X-Client-Page-Host"] = pageHost;
   return headers;
 }
 
@@ -201,6 +208,12 @@ function url(path: string, query?: Record<string, string | number | undefined>):
     }
   }
   return u.toString();
+}
+
+/** `EventSource` cannot send headers, so the identity goes into the query. */
+export function eventsUrl(): string {
+  const { clientId, device, pageHost } = clientIdentity();
+  return url("/api/events", { client_id: clientId, device, page_host: pageHost });
 }
 
 async function getJson<T>(path: string, query?: Record<string, string | number | undefined>): Promise<T> {

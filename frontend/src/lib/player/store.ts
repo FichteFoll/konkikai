@@ -1,5 +1,15 @@
 import { create } from "zustand";
-import { playerctlApi, refreshClientDeviceHint } from "./api";
+import {
+  eventsUrl,
+  playerctlApi,
+  refreshClientDeviceHint,
+  type PlayerStatus,
+} from "./api";
+import {
+  openEventStream,
+  streamHasTopic,
+  type StreamTopic,
+} from "./event-stream";
 import {
   clamp,
   parseMediaInput,
@@ -720,6 +730,273 @@ function applyChapterPayload(data: {
   usePlayerStore.setState({ chapters, chapterIndex, chaptersPath: path });
 }
 
+
+function isMpvPlayer(id: string): boolean {
+  return id === "mpv" || id.startsWith("mpv");
+}
+
+function notePollFailure(): void {
+  pollFailures += 1;
+  if (pollFailures >= 3) usePlayerStore.setState({ backendOnline: false });
+}
+
+/** Apply an `/api/status` sample, from a poll or the event stream. */
+function applyStatusPayload(id: string, snap: PlayerStatus): void {
+  const status = normalizeStatus(snap.result);
+  const serverPosition = Number(snap.position) || 0;
+  const duration = Number(snap.length) || 0;
+  const volume =
+    typeof snap.volume === "number"
+      ? clamp(snap.volume, 0, 1)
+      : (usePlayerStore.getState().players[id]?.volume ?? 0.7);
+  const thumb = playerctlApi.thumbUrl(snap.thumbnail) ?? undefined;
+  const trusting = Date.now() < localTrustUntil;
+  let durationChanged = false;
+
+  usePlayerStore.setState((s) => {
+    const players = ensureRuntime(s.players, id);
+    const prev = players[id]!;
+    const nextThumb = thumb ?? prev.thumbnail ?? playerctlApi.pendingThumb(id);
+    const predicted =
+      prev.status === "Playing" && prev.startedAt != null
+        ? prev.basePosition + (Date.now() - prev.startedAt) / 1000
+        : prev.position;
+
+    // During local-trust window, keep optimistic position & status so the
+    // bar / play button do not snap back to a stale server sample.
+    const statusOut = trusting ? prev.status : status;
+    const nextDuration = duration || prev.duration;
+    durationChanged = Math.abs(prev.duration - nextDuration) >= 0.5;
+    const posDrift = Math.abs(predicted - serverPosition);
+    // Local free-run past the reported end (or short/wrong duration metadata)
+    // clamps the seek bar to 100%. Once that happens, server is always
+    // "behind" predicted and STALE_BACKWARD would refuse every resync.
+    const pastReportedEnd =
+      nextDuration > 0 && predicted >= nextDuration - 0.05;
+
+    // Metadata-only changes must not reset the playback clock (that was
+    // invalidating seek-bar deps and causing visible jumps every poll).
+    const playbackSteady =
+      prev.status === statusOut &&
+      (statusOut !== "Playing" ||
+        (prev.startedAt != null &&
+          (trusting || posDrift < 1.25) &&
+          !pastReportedEnd));
+
+    let position: number;
+    let basePosition: number;
+    let startedAt: number | null;
+    if (trusting) {
+      position = predicted;
+      basePosition = prev.basePosition;
+      startedAt =
+        statusOut === "Playing"
+          ? (prev.startedAt ??
+            Date.now() -
+              Math.max(0, predicted - (prev.basePosition || 0)) * 1000)
+          : null;
+    } else if (
+      // Must re-anchor once we hit the duration ceiling while still playing,
+      // otherwise the bar stays at 100% forever.
+      statusOut === "Playing" &&
+      pastReportedEnd &&
+      serverPosition + 0.5 < nextDuration
+    ) {
+      position = serverPosition;
+      basePosition = serverPosition;
+      startedAt = Date.now();
+    } else if (playbackSteady && statusOut === "Playing" && prev.startedAt != null) {
+      // Re-anchor every ~20s so a free-running local clock cannot drift
+      // forever or appear frozen after long desktop sessions.
+      const anchorAgeS = (Date.now() - prev.startedAt) / 1000;
+      if (anchorAgeS >= 20 && posDrift >= 0.35 && posDrift < STALE_BACKWARD_S) {
+        position = serverPosition;
+        basePosition = serverPosition;
+        startedAt = Date.now();
+      } else {
+        position = predicted;
+        basePosition = prev.basePosition;
+        startedAt = prev.startedAt;
+      }
+    } else if (
+      // Mobile Firefox often delivers a status sample that started before the
+      // tab was frozen; applying it rewinds the bar by minutes. Keep the local
+      // playing clock when the server is clearly behind — but not when we have
+      // already hit the duration clamp (see pastReportedEnd above).
+      statusOut === "Playing" &&
+      prev.startedAt != null &&
+      !pastReportedEnd &&
+      serverPosition + STALE_BACKWARD_S < predicted
+    ) {
+      position = predicted;
+      basePosition = prev.basePosition;
+      startedAt = prev.startedAt;
+    } else if (statusOut === "Playing") {
+      position = serverPosition;
+      basePosition = serverPosition;
+      startedAt = Date.now();
+    } else {
+      position = serverPosition;
+      basePosition = serverPosition;
+      startedAt = null;
+    }
+
+    const nextTitle = snap.title ?? prev.title;
+    const nextArtist = snap.artist ?? prev.artist;
+    const same =
+      prev.status === statusOut &&
+      posDrift < 1.25 &&
+      Math.abs(prev.duration - nextDuration) < 0.5 &&
+      Math.abs(prev.volume - volume) < 0.01 &&
+      prev.thumbnail === nextThumb &&
+      prev.title === nextTitle &&
+      prev.artist === nextArtist &&
+      prev.startedAt === startedAt &&
+      prev.basePosition === basePosition;
+    if (same) {
+      return s.backendOnline ? s : { ...s, backendOnline: true };
+    }
+    return {
+      backendOnline: true,
+      players: {
+        ...players,
+        [id]: {
+          ...prev,
+          status: statusOut,
+          position,
+          basePosition,
+          startedAt,
+          duration: nextDuration,
+          volume,
+          muted: prev.muted,
+          title: nextTitle,
+          artist: nextArtist,
+          thumbnail: nextThumb,
+        },
+      },
+    };
+  });
+  pollFailures = 0;
+  // Streamed chapters are not refetched after every status sample, so a list
+  // applied before the new file's duration arrived may have been cut short.
+  if (durationChanged && isMpvPlayer(id) && streamHasTopic("chapters")) {
+    void usePlayerStore.getState().refreshChapters();
+  }
+}
+
+type PlaylistPayload = {
+  playlist?: unknown[];
+  current_item?: string | null;
+  autoplay?: boolean;
+};
+
+/** Apply the Syncplay playlist and current item, from a poll or the event stream. */
+function applyPlaylistPayload(data: PlaylistPayload): void {
+  const paths = Array.isArray(data.playlist) ? data.playlist.map(String) : [];
+  let serverIndex = 0;
+  if (data.current_item) {
+    const idx = paths.findIndex((p) => p === data.current_item);
+    if (idx >= 0) serverIndex = idx;
+  }
+
+  const now = Date.now();
+  const trusting =
+    playlistIndexTrusted != null && now < playlistIndexTrustUntil;
+  // Server caught up to our optimistic pick — drop the hold.
+  if (
+    playlistIndexTrusted != null &&
+    serverIndex === playlistIndexTrusted
+  ) {
+    clearPlaylistIndexTrust();
+  } else if (!trusting && playlistIndexTrusted != null) {
+    // Max window expired without confirmation.
+    clearPlaylistIndexTrust();
+  }
+
+  const stillTrusting =
+    playlistIndexTrusted != null && Date.now() < playlistIndexTrustUntil;
+  const currentIndex = stillTrusting
+    ? clamp(playlistIndexTrusted!, 0, Math.max(0, paths.length - 1))
+    : serverIndex;
+
+  const prev = usePlayerStore.getState();
+  const pathsEqual =
+    prev.playlistPaths.length === paths.length &&
+    prev.playlistPaths.every((p, i) => p === paths[i]);
+  // Shared server setting — always pick up from playlist poll when present.
+  const autoplayUpdate =
+    typeof data.autoplay === "boolean" && data.autoplay !== prev.autoplay
+      ? { autoplay: data.autoplay }
+      : {};
+
+  if (pathsEqual) {
+    // Index-only or no-op polls must not rebuild MediaItems.
+    if (prev.currentIndex !== currentIndex) {
+      usePlayerStore.setState({ currentIndex, backendOnline: true, ...autoplayUpdate });
+    } else if (!prev.backendOnline || Object.keys(autoplayUpdate).length) {
+      usePlayerStore.setState({ backendOnline: true, ...autoplayUpdate });
+    }
+    pollFailures = 0;
+  } else {
+    const playlist = playlistFromPaths(paths, prev.playlist);
+    usePlayerStore.setState({
+      playlistPaths: paths,
+      playlist,
+      currentIndex,
+      backendOnline: true,
+      ...autoplayUpdate,
+    });
+    void resolvePlaylistTitles();
+    void enrichPlaylistWithAniparse();
+    pollFailures = 0;
+  }
+}
+
+type MpvChaptersPayload = Awaited<ReturnType<typeof playerctlApi.mpvChapters>>;
+
+/** Apply an `/api/mpv/chapters` list, from a poll or the event stream. */
+function applyChapterListPayload(id: string, data: MpvChaptersPayload): void {
+  if (!data.available || !Array.isArray(data.chapters)) {
+    usePlayerStore.setState({ chapters: [], chapterIndex: null, chaptersPath: null });
+    return;
+  }
+  const path = typeof data.path === "string" && data.path ? data.path : null;
+  const prev = usePlayerStore.getState();
+  // New file path → never keep previous episode markers.
+  if (path && prev.chaptersPath && path !== prev.chaptersPath) {
+    usePlayerStore.setState({ chapters: [], chapterIndex: null, chaptersPath: path });
+  }
+  const chapters = data.chapters
+    .filter((c) => c && typeof c.time === "number" && Number.isFinite(c.time) && c.time >= 0)
+    .map((c, i) => ({
+      index: typeof c.index === "number" ? c.index : i,
+      time: Number(c.time),
+      title: c.title ?? null,
+    }));
+  // Only drop out-of-range markers when duration is trustworthy and chapters
+  // would clearly belong to a longer/other file (avoid wiping during load).
+  const dur = prev.players[id]?.duration ?? 0;
+  const maxT = chapters.reduce((m, c) => Math.max(m, c.time), 0);
+  const filtered =
+    dur > 30 && maxT > dur + 5
+      ? chapters.filter((c) => c.time <= dur + 1.0)
+      : chapters;
+  const chapterIndex =
+    typeof data.chapter === "number" && data.chapter >= 0
+      ? data.chapter
+      : filtered.length
+        ? chapterIndexAt(getDisplayPosition(prev), filtered)
+        : null;
+  const same =
+    prev.chaptersPath === path &&
+    prev.chapterIndex === chapterIndex &&
+    prev.chapters.length === filtered.length &&
+    prev.chapters.every(
+      (c, i) =>
+        c.time === filtered[i]!.time && c.index === filtered[i]!.index,
+    );
+  if (!same) usePlayerStore.setState({ chapters: filtered, chapterIndex, chaptersPath: path });
+}
 
 export function getDisplayPosition(
   state: Pick<PlayerStoreState, "players" | "selectedPlayer">,
@@ -1572,48 +1849,9 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     }
     try {
       const data = await playerctlApi.mpvChapters();
-      if (!data.available || !Array.isArray(data.chapters)) {
-        set({ chapters: [], chapterIndex: null, chaptersPath: null });
-        return;
-      }
-      const path = typeof data.path === "string" && data.path ? data.path : null;
-      const prev = get();
-      // New file path → never keep previous episode markers.
-      if (path && prev.chaptersPath && path !== prev.chaptersPath) {
-        set({ chapters: [], chapterIndex: null, chaptersPath: path });
-      }
-      const chapters = data.chapters
-        .filter((c) => c && typeof c.time === "number" && Number.isFinite(c.time) && c.time >= 0)
-        .map((c, i) => ({
-          index: typeof c.index === "number" ? c.index : i,
-          time: Number(c.time),
-          title: c.title ?? null,
-        }));
-      // Only drop out-of-range markers when duration is trustworthy and chapters
-      // would clearly belong to a longer/other file (avoid wiping during load).
-      const dur = prev.players[id]?.duration ?? 0;
-      const maxT = chapters.reduce((m, c) => Math.max(m, c.time), 0);
-      const filtered =
-        dur > 30 && maxT > dur + 5
-          ? chapters.filter((c) => c.time <= dur + 1.0)
-          : chapters;
-      const chapterIndex =
-        typeof data.chapter === "number" && data.chapter >= 0
-          ? data.chapter
-          : filtered.length
-            ? chapterIndexAt(getDisplayPosition(get()), filtered)
-            : null;
-      const same =
-        prev.chaptersPath === path &&
-        prev.chapterIndex === chapterIndex &&
-        prev.chapters.length === filtered.length &&
-        prev.chapters.every(
-          (c, i) =>
-            c.time === filtered[i]!.time && c.index === filtered[i]!.index,
-        );
-      if (!same) set({ chapters: filtered, chapterIndex, chaptersPath: path });
+      applyChapterListPayload(id, data);
     } catch {
-      // Keep last good list on transient IPC blips — only clear on hard unavailable above.
+      // Keep last good list on transient IPC blips — only clear when reported unavailable.
     }
   },
 
@@ -1659,64 +1897,11 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
         playerctlApi.syncplayPlaylist(),
         playerctlApi.syncplayCurrent(),
       ]);
-      const paths = Array.isArray(pl.playlist) ? pl.playlist.map(String) : [];
-      let serverIndex = 0;
-      if (cur.current_item) {
-        const idx = paths.findIndex((p) => p === cur.current_item);
-        if (idx >= 0) serverIndex = idx;
-      }
-
-      const now = Date.now();
-      const trusting =
-        playlistIndexTrusted != null && now < playlistIndexTrustUntil;
-      // Server caught up to our optimistic pick — drop the hold.
-      if (
-        playlistIndexTrusted != null &&
-        serverIndex === playlistIndexTrusted
-      ) {
-        clearPlaylistIndexTrust();
-      } else if (!trusting && playlistIndexTrusted != null) {
-        // Max window expired without confirmation.
-        clearPlaylistIndexTrust();
-      }
-
-      const stillTrusting =
-        playlistIndexTrusted != null && Date.now() < playlistIndexTrustUntil;
-      const currentIndex = stillTrusting
-        ? clamp(playlistIndexTrusted!, 0, Math.max(0, paths.length - 1))
-        : serverIndex;
-
-      const prev = get();
-      const pathsEqual =
-        prev.playlistPaths.length === paths.length &&
-        prev.playlistPaths.every((p, i) => p === paths[i]);
-      // Shared server setting — always pick up from playlist poll when present.
-      const autoplayUpdate =
-        typeof pl.autoplay === "boolean" && pl.autoplay !== prev.autoplay
-          ? { autoplay: pl.autoplay }
-          : {};
-
-      if (pathsEqual) {
-        // Index-only or no-op polls must not rebuild MediaItems.
-        if (prev.currentIndex !== currentIndex) {
-          set({ currentIndex, backendOnline: true, ...autoplayUpdate });
-        } else if (!prev.backendOnline || Object.keys(autoplayUpdate).length) {
-          set({ backendOnline: true, ...autoplayUpdate });
-        }
-        pollFailures = 0;
-      } else {
-        const playlist = playlistFromPaths(paths, prev.playlist);
-        set({
-          playlistPaths: paths,
-          playlist,
-          currentIndex,
-          backendOnline: true,
-          ...autoplayUpdate,
-        });
-        void resolvePlaylistTitles();
-        void enrichPlaylistWithAniparse();
-        pollFailures = 0;
-      }
+      applyPlaylistPayload({
+        playlist: pl.playlist,
+        current_item: cur.current_item,
+        autoplay: pl.autoplay,
+      });
     } catch {
       pollFailures += 1;
       if (pollFailures >= 3) set({ backendOnline: false });
@@ -1741,152 +1926,18 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
       if (seq !== statusPollSeq) {
         return;
       }
-      const status = normalizeStatus(snap.result);
       if (looksLikeOurMediaSession(snap)) {
         pollInFlight = false;
         void get().refreshPlayers();
         return;
       }
-      const serverPosition = Number(snap.position) || 0;
-      const duration = Number(snap.length) || 0;
-      const volume =
-        typeof snap.volume === "number"
-          ? clamp(snap.volume, 0, 1)
-          : (get().players[id]?.volume ?? 0.7);
-      const thumb = playerctlApi.thumbUrl(snap.thumbnail) ?? undefined;
-      const trusting = Date.now() < localTrustUntil;
-
-      set((s) => {
-        const players = ensureRuntime(s.players, id);
-        const prev = players[id]!;
-        const nextThumb = thumb ?? prev.thumbnail ?? playerctlApi.pendingThumb(id);
-        const predicted =
-          prev.status === "Playing" && prev.startedAt != null
-            ? prev.basePosition + (Date.now() - prev.startedAt) / 1000
-            : prev.position;
-
-        // During local-trust window, keep optimistic position & status so the
-        // bar / play button do not snap back to a stale server sample.
-        const statusOut = trusting ? prev.status : status;
-        const nextDuration = duration || prev.duration;
-        const posDrift = Math.abs(predicted - serverPosition);
-        // Local free-run past the reported end (or short/wrong duration metadata)
-        // clamps the seek bar to 100%. Once that happens, server is always
-        // "behind" predicted and STALE_BACKWARD would refuse every resync.
-        const pastReportedEnd =
-          nextDuration > 0 && predicted >= nextDuration - 0.05;
-
-        // Metadata-only changes must not reset the playback clock (that was
-        // invalidating seek-bar deps and causing visible jumps every poll).
-        const playbackSteady =
-          prev.status === statusOut &&
-          (statusOut !== "Playing" ||
-            (prev.startedAt != null &&
-              (trusting || posDrift < 1.25) &&
-              !pastReportedEnd));
-
-        let position: number;
-        let basePosition: number;
-        let startedAt: number | null;
-        if (trusting) {
-          position = predicted;
-          basePosition = prev.basePosition;
-          startedAt =
-            statusOut === "Playing"
-              ? (prev.startedAt ??
-                Date.now() -
-                  Math.max(0, predicted - (prev.basePosition || 0)) * 1000)
-              : null;
-        } else if (
-          // Must re-anchor once we hit the duration ceiling while still playing,
-          // otherwise the bar stays at 100% forever.
-          statusOut === "Playing" &&
-          pastReportedEnd &&
-          serverPosition + 0.5 < nextDuration
-        ) {
-          position = serverPosition;
-          basePosition = serverPosition;
-          startedAt = Date.now();
-        } else if (playbackSteady && statusOut === "Playing" && prev.startedAt != null) {
-          // Re-anchor every ~20s so a free-running local clock cannot drift
-          // forever or appear frozen after long desktop sessions.
-          const anchorAgeS = (Date.now() - prev.startedAt) / 1000;
-          if (anchorAgeS >= 20 && posDrift >= 0.35 && posDrift < STALE_BACKWARD_S) {
-            position = serverPosition;
-            basePosition = serverPosition;
-            startedAt = Date.now();
-          } else {
-            position = predicted;
-            basePosition = prev.basePosition;
-            startedAt = prev.startedAt;
-          }
-        } else if (
-          // Mobile Firefox often delivers a status sample that started before the
-          // tab was frozen; applying it rewinds the bar by minutes. Keep the local
-          // playing clock when the server is clearly behind — but not when we have
-          // already hit the duration clamp (see pastReportedEnd above).
-          statusOut === "Playing" &&
-          prev.startedAt != null &&
-          !pastReportedEnd &&
-          serverPosition + STALE_BACKWARD_S < predicted
-        ) {
-          position = predicted;
-          basePosition = prev.basePosition;
-          startedAt = prev.startedAt;
-        } else if (statusOut === "Playing") {
-          position = serverPosition;
-          basePosition = serverPosition;
-          startedAt = Date.now();
-        } else {
-          position = serverPosition;
-          basePosition = serverPosition;
-          startedAt = null;
-        }
-
-        const nextTitle = snap.title ?? prev.title;
-        const nextArtist = snap.artist ?? prev.artist;
-        const same =
-          prev.status === statusOut &&
-          posDrift < 1.25 &&
-          Math.abs(prev.duration - nextDuration) < 0.5 &&
-          Math.abs(prev.volume - volume) < 0.01 &&
-          prev.thumbnail === nextThumb &&
-          prev.title === nextTitle &&
-          prev.artist === nextArtist &&
-          prev.startedAt === startedAt &&
-          prev.basePosition === basePosition;
-        if (same) {
-          return s.backendOnline ? s : { ...s, backendOnline: true };
-        }
-        return {
-          backendOnline: true,
-          players: {
-            ...players,
-            [id]: {
-              ...prev,
-              status: statusOut,
-              position,
-              basePosition,
-              startedAt,
-              duration: nextDuration,
-              volume,
-              muted: prev.muted,
-              title: nextTitle,
-              artist: nextArtist,
-              thumbnail: nextThumb,
-            },
-          },
-        };
-      });
-      pollFailures = 0;
+      applyStatusPayload(id, snap);
       // Keep chapter markers in lockstep with the playing file (title/path).
-      if (id === "mpv" || id.startsWith("mpv")) {
+      if (isMpvPlayer(id) && !streamHasTopic("chapters")) {
         void get().refreshChapters();
       }
-
     } catch {
-      pollFailures += 1;
-      if (pollFailures >= 3) set({ backendOnline: false });
+      notePollFailure();
     } finally {
       pollInFlight = false;
       if (pendingRefreshSelected) {
@@ -1902,8 +1953,75 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
 
 }));
 
-/** Call once from the shell to start backend polling. */
-export function startPlayerBackendSync() {
+function applyStreamStatus(data: unknown): void {
+  const id = usePlayerStore.getState().selectedPlayer;
+  if (!isMpvPlayer(id)) return;
+  const snap = data as PlayerStatus & { available?: boolean };
+  // The status poll gets a 400 when mpv is unavailable; count it the same way.
+  if (snap.available === false) {
+    notePollFailure();
+    return;
+  }
+  // A status poll still in flight carries an older sample than this event.
+  statusPollSeq += 1;
+  applyStatusPayload(id, snap);
+}
+
+function applyStreamTopic(topic: StreamTopic, data: unknown): void {
+  if (!data) return;
+  switch (topic) {
+    case "status":
+      applyStreamStatus(data);
+      break;
+    case "playlist":
+      applyPlaylistPayload(data as PlaylistPayload);
+      break;
+    case "chapters": {
+      const id = usePlayerStore.getState().selectedPlayer;
+      if (isMpvPlayer(id)) applyChapterListPayload(id, data as MpvChaptersPayload);
+      break;
+    }
+  }
+}
+
+let backendSyncUsers = 0;
+let stopBackendSync: (() => void) | null = null;
+
+/**
+ * Start backend polling and the event stream; returns the matching stop function.
+ * Reference counted, so that several shells (or StrictMode re-mounts) share one sync.
+ */
+export function startPlayerBackendSync(): () => void {
+  backendSyncUsers += 1;
+  if (backendSyncUsers === 1) stopBackendSync = runPlayerBackendSync();
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    backendSyncUsers -= 1;
+    if (backendSyncUsers > 0) return;
+    stopBackendSync?.();
+    stopBackendSync = null;
+  };
+}
+
+type Poll = { run: () => void; timer: number; ms: number };
+
+function newPoll(run: () => void): Poll {
+  return { run, timer: 0, ms: 0 };
+}
+
+/** Run `poll` every `ms` (0 = stopped); an unchanged interval keeps its phase. */
+function setPollInterval(poll: Poll, ms: number): void {
+  if (poll.ms === ms) return;
+  window.clearInterval(poll.timer);
+  poll.timer = ms > 0 ? window.setInterval(poll.run, ms) : 0;
+  poll.ms = ms;
+}
+
+const RESUME_TRUST_MS = 2500;
+
+function runPlayerBackendSync(): () => void {
   refreshClientDeviceHint();
 
   const store = usePlayerStore.getState();
@@ -1920,55 +2038,90 @@ export function startPlayerBackendSync() {
   void store.refreshPlaylist();
   void store.refreshChapters();
 
-  let statusTimer = 0;
-  let playlistTimer = 0;
-  let playersTimer = 0;
-  let chaptersTimer = 0;
+  const getState = usePlayerStore.getState;
+  const statusPoll = newPoll(() => void getState().refreshSelected());
+  const playlistPoll = newPoll(() => void getState().refreshPlaylist());
+  const playersPoll = newPoll(() => void getState().refreshPlayers());
+  const chaptersPoll = newPoll(() => void getState().refreshChapters());
 
-  const clearTimers = () => {
-    window.clearInterval(statusTimer);
-    window.clearInterval(playlistTimer);
-    window.clearInterval(playersTimer);
-    window.clearInterval(chaptersTimer);
-    statusTimer = playlistTimer = playersTimer = chaptersTimer = 0;
-  };
+  const isHidden = () =>
+    typeof document !== "undefined" && document.visibilityState === "hidden";
 
-  const armTimers = () => {
-    clearTimers();
+  // Polls of streamed topics stop while the stream is open; status keeps a
+  // slow poll so that drift no event reports still re-anchors the clock.
+  const retimePolls = () => {
     // Hidden tabs: no polling (saves CPU/battery; resume refreshes immediately)
-    if (typeof document !== "undefined" && document.visibilityState === "hidden") {
-      return;
-    }
-    statusTimer = window.setInterval(() => {
-      void usePlayerStore.getState().refreshSelected();
-    }, 3000);
-    playlistTimer = window.setInterval(() => {
-      void usePlayerStore.getState().refreshPlaylist();
-    }, 12000);
-    playersTimer = window.setInterval(() => {
-      void usePlayerStore.getState().refreshPlayers();
-    }, 60_000);
-    chaptersTimer = window.setInterval(() => {
-      void usePlayerStore.getState().refreshChapters();
-    }, 4000);
+    const visible = !isHidden();
+    const polled = (topic: StreamTopic) => visible && !streamHasTopic(topic);
+    const statusStreamed =
+      streamHasTopic("status") && isMpvPlayer(getState().selectedPlayer);
+    setPollInterval(statusPoll, !visible ? 0 : statusStreamed ? 30_000 : 3000);
+    setPollInterval(playlistPoll, polled("playlist") ? 12_000 : 0);
+    setPollInterval(playersPoll, visible ? 60_000 : 0);
+    setPollInterval(chaptersPoll, polled("chapters") ? 4000 : 0);
   };
 
-  armTimers();
+  let closeStream: (() => void) | null = null;
+
+  const openStream = () => {
+    if (closeStream || isHidden()) return;
+    closeStream = openEventStream({
+      url: eventsUrl(),
+      onTopic: applyStreamTopic,
+      onOpenChange: retimePolls,
+    });
+  };
+
+  const stopStream = () => {
+    const close = closeStream;
+    closeStream = null;
+    close?.();
+  };
+
+  openStream();
+  retimePolls();
+
+  const unsubscribeSelection = usePlayerStore.subscribe((state, prev) => {
+    if (state.selectedPlayer === prev.selectedPlayer) return;
+    retimePolls();
+    // The chapter poll that would pick up the new player is off while streamed.
+    if (streamHasTopic("chapters")) void state.refreshChapters();
+    // refreshPlayers() switches players without fetching a sample, and the
+    // slowed status poll would leave the new runtime stale for up to 30s.
+    // Deferred, so that a refreshSelected() started by selectPlayer() wins.
+    if (streamHasTopic("status") && isMpvPlayer(state.selectedPlayer)) {
+      const seqAtChange = statusPollSeq;
+      queueMicrotask(() => {
+        if (statusPollSeq === seqAtChange) void getState().refreshSelected();
+      });
+    }
+  });
+
+  let resumeRefreshTimer = 0;
 
   const onVisibility = () => {
+    window.clearTimeout(resumeRefreshTimer);
     if (document.visibilityState === "visible") {
       // Invalidate any status response that was in flight while frozen.
       statusPollSeq += 1;
       // Hold the local playing clock briefly so the first post-resume poll
       // cannot snap the bar backward (common on mobile Firefox).
-      grantLocalTrust(2500);
+      grantLocalTrust(RESUME_TRUST_MS);
       const s = usePlayerStore.getState();
       void s.refreshSelected();
       void s.refreshPlaylist();
       void s.refreshChapters();
-      armTimers();
+      openStream();
+      retimePolls();
+      // Samples landing inside the trust window keep the pre-hide clock, and a
+      // streamed status is otherwise only polled every 30s.
+      resumeRefreshTimer = window.setTimeout(
+        () => void getState().refreshSelected(),
+        RESUME_TRUST_MS + 50,
+      );
     } else {
-      clearTimers();
+      stopStream();
+      retimePolls();
       // Drop in-flight status so a delayed reply cannot apply after resume.
       statusPollSeq += 1;
       pollInFlight = false;
@@ -1978,8 +2131,12 @@ export function startPlayerBackendSync() {
   document.addEventListener("visibilitychange", onVisibility);
 
   return () => {
-    clearTimers();
     document.removeEventListener("visibilitychange", onVisibility);
+    window.clearTimeout(resumeRefreshTimer);
+    unsubscribeSelection();
+    stopStream();
+    for (const poll of [statusPoll, playlistPoll, playersPoll, chaptersPoll]) {
+      window.clearInterval(poll.timer);
+    }
   };
 }
-

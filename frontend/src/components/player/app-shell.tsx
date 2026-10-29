@@ -25,6 +25,14 @@ import { readStoredTheme, useThemeEffect } from "@/lib/player/use-theme";
 import { useWakeLock } from "@/lib/player/use-wake-lock";
 import type { PlayerId } from "@/lib/player/types";
 import { playerctlApi } from "@/lib/player/api";
+import {
+  isStreamOpen,
+  streamHasTopic,
+  subscribeOpen,
+  subscribeTopic,
+} from "@/lib/player/event-stream";
+
+type RoomPayload = Awaited<ReturnType<typeof playerctlApi.room>>;
 
 export function AppShell() {
   const [mounted, setMounted] = useState(false);
@@ -261,28 +269,44 @@ export function AppShell() {
     return () => window.clearInterval(rid);
   }, [isLocal]);
 
-  // Local UI: poll room users + log
+  // Local UI: room users + log, streamed when possible, else polled
   useEffect(() => {
     if (!isLocal) return;
     let cancelled = false;
-    const tick = () => {
-      void playerctlApi.room(80).then(
-        (r) => {
-          if (cancelled || !r?.ok) return;
-          setRoomUsers(Array.isArray(r.users) ? r.users : []);
-          setRoomLog(Array.isArray(r.log) ? r.log : []);
-          if (!roomEditing && typeof r.room === "string") {
-            setRoomName(r.room);
-          }
-        },
-        () => {},
-      );
+    let intervalId: number | undefined;
+    const apply = (r: RoomPayload | undefined) => {
+      if (cancelled || !r?.ok) return;
+      setRoomUsers(Array.isArray(r.users) ? r.users : []);
+      setRoomLog(Array.isArray(r.log) ? r.log : []);
+      if (!roomEditing && typeof r.room === "string") {
+        setRoomName(r.room);
+      }
     };
+    const tick = () => {
+      void playerctlApi.room(80).then(apply, () => {});
+    };
+    const syncPolling = () => {
+      const streamed = isStreamOpen() && streamHasTopic("room");
+      if (streamed && intervalId !== undefined) {
+        window.clearInterval(intervalId);
+        intervalId = undefined;
+      } else if (!streamed && intervalId === undefined) {
+        intervalId = window.setInterval(tick, 3000);
+      }
+    };
+    // Unconditional: a snapshot streamed before this effect subscribed is lost,
+    // and the backend does not resend an unchanged room.
     tick();
-    const id = window.setInterval(tick, 3000);
+    syncPolling();
+    const unsubscribeTopic = subscribeTopic("room", (data) =>
+      apply(data as RoomPayload),
+    );
+    const unsubscribeOpen = subscribeOpen(syncPolling);
     return () => {
       cancelled = true;
-      window.clearInterval(id);
+      unsubscribeTopic();
+      unsubscribeOpen();
+      window.clearInterval(intervalId);
     };
   }, [isLocal, roomEditing]);
 

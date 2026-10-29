@@ -194,6 +194,7 @@ class SyncplayConnection:
             # Separators / unresolvable: still select the row, do not load as video
             is_sep = self._is_separator_line(nxt)
             self._pending_mpv_load = not is_sep
+        self._notify_ui("playlist")
         logger.info("eof: advancing playlist %s → %s (%r)", from_idx, next_idx, nxt)
         self._log_line(f"Next after EOF → {self._syncplay_filename(nxt) or nxt}")
         try:
@@ -277,6 +278,7 @@ class SyncplayConnection:
                 conn.close()
             except Exception:
                 pass
+        self._notify_ui("playlist", "room")
 
     def _connect_and_hello(self):
         """Open TCP session and send Hello. Raises on failure.
@@ -333,6 +335,7 @@ class SyncplayConnection:
         with self._conn_lock:
             self.connection = conn
             self._connected = True
+        self._notify_ui("playlist", "room")
         if first_msg is not None:
             logger.debug("post-Hello first message keys=%s", list(first_msg.keys()))
             self.message_queue.put(first_msg)
@@ -558,6 +561,8 @@ class SyncplayConnection:
             self._log_line(f"Server error: {msg['Error']}")
 
         self.last_update = time.time()
+        # Before the mpv load below, which can wait for the file's metadata.
+        self._notify_ui("playlist", "room")
 
         # After handling: load mpv when playlist identity changed
         if getattr(self, "_pending_mpv_load", False):
@@ -1123,6 +1128,7 @@ class SyncplayConnection:
 
         if want:
             self.pretend_playing = True
+            self._notify_ui("playlist", "room")
             self._ps_initialized = False
             self._global_initialized = False
             self._ps_rate = 1.0
@@ -1154,6 +1160,7 @@ class SyncplayConnection:
         self._cancel_ready_hold_timer()
         self._ready_hold_until = 0.0
         self.pretend_playing = False
+        self._notify_ui("playlist", "room")
         self._ready_advertised = False
         self._advertised_file = None
         self._ps_duration = None
@@ -1868,7 +1875,13 @@ class SyncplayConnection:
             self._log_lines.append(line)
             if len(self._log_lines) > self._log_max:
                 self._log_lines = self._log_lines[-self._log_max :]
+        self._notify_ui("room")
         logger.info("%s", msg)
+
+    def _notify_ui(self, *topics: str) -> None:
+        """Mark event stream topics dirty; safe under any lock, never runs a producer."""
+        from playerctl_web import events
+        events.get_hub().notify(*topics)
 
     def get_log(self, limit: int = 100) -> list[str]:
         with self.lock:
@@ -2202,6 +2215,7 @@ class SyncplayConnection:
         with self.lock:
             old = self.room
             self.room = room
+        self._notify_ui("playlist", "room")
         if not room:
             logger.info("room cleared — disconnecting Syncplay")
             self.running = False
@@ -2287,6 +2301,7 @@ class SyncplayConnection:
             self.playlist = files
             self._rebind_playlist_index_locked()
             idx = self.playlist_index
+        self._notify_ui("playlist", "room")
         self._send({"Set": {"playlistChange": {"files": files}}})
         if isinstance(idx, int):
             self._send({"Set": {"playlistIndex": {"index": idx}}})
@@ -2374,6 +2389,7 @@ class SyncplayConnection:
             self._rebind_playlist_index_locked()
             out = list(files)
             idx = self.playlist_index
+        self._notify_ui("playlist", "room")
 
         self._send({"Set": {"playlistChange": {"files": out}}})
         # Publish rebound index so peers/UI do not keep a stale slot after deletes.
@@ -2395,6 +2411,7 @@ class SyncplayConnection:
             self._join_synced = False
             self._mpv_aligned = False
             self._last_local_playlist_index_change = time.monotonic()
+        self._notify_ui("playlist", "room")
         self._send({"Set": {"playlistIndex": {"index": index}}})
         if item and (self.pretend_playing or getattr(self, "_owns_player", False)):
             self._pending_mpv_load = True
