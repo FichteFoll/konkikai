@@ -73,6 +73,13 @@ def _sockets_from_proc() -> list[str]:
     return found
 
 
+def legacy_attach_mode() -> bool:
+    """True when ``SIMULPLAY_OWN_MPV`` is off: attach to an external mpv, never start one."""
+    return (os.environ.get("SIMULPLAY_OWN_MPV") or "").strip().lower() in (
+        "0", "false", "no", "off",
+    )
+
+
 def discover_mpv_socket(*, force: bool = False) -> str | None:
     """Return a live mpv IPC socket path, or None.
 
@@ -95,10 +102,7 @@ def discover_mpv_socket(*, force: bool = False) -> str | None:
             _socket_cache = (mgr.ipc_socket, now + _SOCKET_CACHE_TTL)
             return mgr.ipc_socket
         # Own-mpv mode: do not fall through to /proc (wrong player)
-        if getattr(mgr, "socket_path", None) and (
-            (os.environ.get("SIMULPLAY_OWN_MPV") or "1").strip().lower()
-            not in ("0", "false", "no", "off")
-        ):
+        if getattr(mgr, "socket_path", None) and not legacy_attach_mode():
             if _is_socket(str(mgr.socket_path)):
                 _socket_cache = (str(mgr.socket_path), now + _SOCKET_CACHE_TTL)
                 return str(mgr.socket_path)
@@ -107,9 +111,7 @@ def discover_mpv_socket(*, force: bool = False) -> str | None:
     except Exception:
         pass
 
-    legacy_attach = (os.environ.get("SIMULPLAY_OWN_MPV") or "").strip().lower() in (
-        "0", "false", "no", "off",
-    )
+    legacy_attach = legacy_attach_mode()
     env = (os.environ.get("MPV_IPC_SOCKET") or "").strip()
     if env and _is_socket(env):
         # In own-mpv mode only trust env if it is our simulplay socket name
@@ -129,7 +131,8 @@ def discover_mpv_socket(*, force: bool = False) -> str | None:
 
 
 def _command(command: list[Any], *, retries: int = 5, autostart: bool = True) -> dict[str, Any]:
-    """Send ``command`` to mpv, rediscovering the socket and starting mpv if needed.
+    """Send ``command`` to mpv, rediscovering the socket and, in own-mpv mode,
+    starting the managed mpv if needed.
 
     ``autostart=False`` makes a single attempt over the persistent connection,
     bounded by its command timeout, and never starts mpv. Callers holding
@@ -141,7 +144,7 @@ def _command(command: list[Any], *, retries: int = 5, autostart: bool = True) ->
     last: Exception | None = None
     for attempt in range(max(1, retries)):
         path = discover_mpv_socket(force=(attempt > 0))
-        if not path:
+        if not path and not legacy_attach_mode():
             # Managed instance may still be binding the socket
             try:
                 from playerctl_web.mpv_manager import get_mpv_manager
@@ -153,10 +156,10 @@ def _command(command: list[Any], *, retries: int = 5, autostart: bool = True) ->
                     path = discover_mpv_socket(force=True) or mgr.ipc_socket
             except Exception as e:
                 last = e
-            if not path:
-                last = FileNotFoundError("no mpv IPC socket")
-                time.sleep(0.1 * (attempt + 1))
-                continue
+        if not path:
+            last = FileNotFoundError("no mpv IPC socket")
+            time.sleep(0.1 * (attempt + 1))
+            continue
         try:
             return mpv_client.get_mpv_client().command(command)
         except (ConnectionError, TimeoutError, FileNotFoundError, OSError) as e:

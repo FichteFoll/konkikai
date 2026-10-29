@@ -171,12 +171,24 @@ def test_setter_without_autostart_makes_one_bounded_attempt(mpv_gone):
 
 def test_setter_retries_and_autostarts_by_default(mpv_gone, monkeypatch):
     manager, _ = mpv_gone
+    monkeypatch.setenv("SIMULPLAY_OWN_MPV", "1")
     monkeypatch.setattr(mpv_ipc.time, "sleep", lambda s: None)
 
     with pytest.raises(FileNotFoundError):
         mpv_ipc.set_pause(True)
 
     assert manager.starts == 5
+
+
+def test_setter_never_starts_mpv_in_legacy_attach_mode(mpv_gone, monkeypatch):
+    manager, _ = mpv_gone
+    monkeypatch.setenv("SIMULPLAY_OWN_MPV", "0")
+    monkeypatch.setattr(mpv_ipc.time, "sleep", lambda s: None)
+
+    with pytest.raises(FileNotFoundError):
+        mpv_ipc.set_pause(True)
+
+    assert manager.starts == 0
 
 
 def test_playback_state_without_socket(monkeypatch):
