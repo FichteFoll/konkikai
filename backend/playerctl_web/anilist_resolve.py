@@ -1565,15 +1565,13 @@ def _watching_next_batch(
                 )
                 continue
             results = (search or {}).get("results") or []
-            # Prefer filenames that match episode
+            # Only filenames that match the episode: a fuzzy hit may be another one
             pick = None
             for r in results:
                 name = (r.get("name") or r.get("path") or "")
                 if _filename_matches_episode(name, next_ep):
                     pick = r
                     break
-            if pick is None and results:
-                pick = results[0]
             if not pick:
                 skipped.append(
                     {
