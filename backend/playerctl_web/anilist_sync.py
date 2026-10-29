@@ -18,6 +18,7 @@ import json
 import logging
 import os
 import re
+import tempfile
 import threading
 import time
 import urllib.error
@@ -80,12 +81,20 @@ def _load_sessions() -> dict[str, dict[str, Any]]:
 
 
 def _save_sessions(clients: dict[str, dict[str, Any]]) -> None:
+    # Atomic and private from the start: the file holds access tokens, and a
+    # torn write would make `_load_sessions` drop every login.
     path = _sessions_path()
-    path.write_text(json.dumps({"clients": clients}, indent=2), encoding="utf-8")
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
     try:
-        os.chmod(path, 0o600)
-    except OSError:
-        pass
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump({"clients": clients}, fh, indent=2)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
 
 
 def _client_key() -> str:
