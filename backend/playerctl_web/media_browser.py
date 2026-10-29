@@ -355,9 +355,7 @@ def register_media_browser(app: Flask) -> None:
         files: list[dict] = []
         try:
             with os.scandir(target) as it:
-                for i, entry in enumerate(it):
-                    if i >= MAX_ENTRIES:
-                        break
+                for entry in it:
                     try:
                         name = entry.name
                         if name.startswith("."):
@@ -382,7 +380,14 @@ def register_media_browser(app: Flask) -> None:
         except ValueError:
             rel = ""
 
-        return jsonify({"path": rel, "entries": dirs + files})
+        # Cap after sorting so that a large folder shows its first entries
+        # instead of an arbitrary subset in directory order.
+        entries = dirs + files
+        return jsonify({
+            "path": rel,
+            "entries": entries[:MAX_ENTRIES],
+            "truncated": len(entries) > MAX_ENTRIES,
+        })
 
     @app.get("/api/media/search")
     def media_search():
