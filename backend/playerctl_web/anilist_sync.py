@@ -572,8 +572,6 @@ def try_update_progress(
     title: str,
     episode: int,
     source: str,
-    played_seconds: float,
-    duration: float,
 ) -> dict[str, Any]:
     auth = _get_session(client_key)
     if not auth:
@@ -581,12 +579,6 @@ def try_update_progress(
 
     if episode < 1:
         return {"ok": False, "error": "bad_episode"}
-
-    threshold = 120.0
-    if duration > 0:
-        threshold = min(120.0, max(1.0, duration))
-    if played_seconds < threshold - 0.5:
-        return {"ok": False, "error": "not_enough_watch_time", "need": threshold}
 
     try:
         user_id = int(auth["user_id"])
@@ -1154,8 +1146,6 @@ def _watch_tick() -> None:
                 title=title,
                 episode=episode,
                 source=source,
-                played_seconds=accum,
-                duration=duration,
             )
             # One line for the meaningful outcome; suppress repeated already_reported
             if result.get("updated"):
@@ -1487,41 +1477,6 @@ def register_anilist_sync(app: Flask) -> None:
     def anilist_auth_logout():
         _clear_session(_client_key())
         return jsonify({"ok": True, "loggedIn": False})
-
-    @app.post("/api/anilist/progress")
-    def anilist_progress():
-        _touch_session()
-        body = request.get_json(silent=True) or {}
-        title = (body.get("title") or "").strip()
-        source = (body.get("source") or body.get("path") or "").strip()
-        try:
-            episode = int(body.get("episode"))
-        except (TypeError, ValueError):
-            return jsonify({"ok": False, "error": "bad_episode"}), 400
-        try:
-            played = float(body.get("playedSeconds") or body.get("played_seconds") or 0)
-        except (TypeError, ValueError):
-            played = 0.0
-        try:
-            duration = float(body.get("duration") or 0)
-        except (TypeError, ValueError):
-            duration = 0.0
-        if not title or not source:
-            return jsonify({"ok": False, "error": "title_and_source_required"}), 400
-        result = try_update_progress(
-            client_key=_client_key(),
-            title=title,
-            episode=episode,
-            source=source,
-            played_seconds=played,
-            duration=duration,
-        )
-        status = 200
-        if result.get("error") == "not_logged_in":
-            status = 401
-        elif result.get("error") == "update_failed":
-            status = 502
-        return jsonify(result), status
 
     @app.get("/api/anilist/toasts")
     def anilist_toasts():
