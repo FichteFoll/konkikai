@@ -510,8 +510,6 @@ def _graphql_search_batch(
         uniq.append(s)
     if not uniq:
         return {}
-    if not _wait_turn():
-        return {s: None for s in uniq}
 
     max_n = 5
     out: dict[str, list[dict[str, Any]] | None] = {}
@@ -525,6 +523,11 @@ def _graphql_search_batch(
 
     for offset in range(0, len(uniq), max_n):
         chunk = uniq[offset : offset + max_n]
+        # Per chunk: a 429 on an earlier chunk must stop the remaining ones.
+        if not _wait_turn():
+            for s in uniq[offset:]:
+                out[s] = None
+            break
         variables: dict[str, Any] = {}
         alias_blocks: list[str] = []
         for i, s in enumerate(chunk):
@@ -607,11 +610,13 @@ def _graphql_search_batch(
                 )
         data = payload.get("data") or {}
         for i, s in enumerate(chunk):
-            block = data.get("m%d" % i) or {}
+            block = data.get("m%d" % i)
+            if not isinstance(block, dict):
+                # Failed alias (errors with no data): unknown, not "no match"
+                out[s] = None
+                continue
             media_list = block.get("media") or []
             out[s] = [m for m in media_list if isinstance(m, dict) and m.get("id")]
-        if offset + max_n < len(uniq):
-            time.sleep(_RATE_MIN_INTERVAL)
     return out
 
 
