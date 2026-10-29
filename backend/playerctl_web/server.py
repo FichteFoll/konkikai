@@ -6,7 +6,7 @@ import base64
 import logging
 import playerctl_web.thumbnail as thumbnail
 from urllib.parse import unquote
-from flask import Flask, jsonify, request, redirect, make_response, url_for, abort, send_from_directory
+from flask import Flask, Response, jsonify, request, redirect, make_response, url_for, abort, send_from_directory, stream_with_context
 import playerctl_web as _pctl
 from playerctl_web import (
     media_browser,
@@ -15,6 +15,8 @@ from playerctl_web import (
     anilist_resolve,
     imdb_resolve,
     mpv_ipc,
+    mpv_client,
+    events,
     ftp_search,
     audio_devices,
     anilist_sync,
@@ -92,6 +94,60 @@ ftp_search.register_ftp_search(app)
 audio_devices.register_audio_devices(app)
 anilist_sync.register_anilist_sync(app)
 
+
+_MPV_TRACKS_UNAVAILABLE = {
+    "available": False,
+    "audio": [],
+    "sub": [],
+    "aid": None,
+    "sid": None,
+    "error": "mpv IPC socket not found",
+}
+_MPV_CHAPTERS_UNAVAILABLE = {
+    "available": False,
+    "path": None,
+    "chapters": [],
+    "chapter": None,
+    "count": 0,
+    "error": "mpv IPC socket not found",
+}
+
+
+def _status_event() -> dict:
+    try:
+        return _mpv_snapshot()
+    except ValueError:
+        return {"available": False}
+
+
+def _tracks_event() -> dict:
+    try:
+        return mpv_ipc.list_tracks()
+    except FileNotFoundError:
+        return _MPV_TRACKS_UNAVAILABLE
+
+
+def _chapters_event() -> dict:
+    try:
+        return mpv_ipc.list_chapters()
+    except FileNotFoundError:
+        return _MPV_CHAPTERS_UNAVAILABLE
+
+
+def _register_event_topics() -> None:
+    if not _owns_mpv():
+        return
+    hub = events.get_hub()
+    hub.register("status", _status_event, dedupe=False)
+    hub.register("tracks", _tracks_event)
+    hub.register("chapters", _chapters_event)
+    mpv_client.get_mpv_client().subscribe(
+        lambda ev: events.get_hub().notify(*events.mpv_event_topics(ev))
+    )
+
+
+_register_event_topics()
+
 # Shared dual-listener controller (started from run.py / launcher).
 dual_server: DualServer | None = None
 
@@ -111,21 +167,24 @@ def _host_allowlist_loopback():
         abort(400)
 
 
+def _client_session_args() -> dict:
+    # EventSource cannot set headers, so /api/events passes the identity as query parameters.
+    return {
+        "client_id": request.headers.get("X-Client-Id") or request.args.get("client_id"),
+        "remote": logutil.client_ip_from_request(request),
+        "ua": request.headers.get("User-Agent", ""),
+        "device_hint": request.headers.get("X-Client-Device") or request.args.get("device"),
+        "page_host": request.headers.get("X-Client-Page-Host") or request.args.get("page_host"),
+    }
+
+
 @app.before_request
 def _track_client_session():
     # Session tracking for API polls only.
     path = request.path or ""
     if not path.startswith("/api"):
         return
-    remote = logutil.client_ip_from_request(request)
-    ua = request.headers.get("User-Agent", "")
-    logutil.sessions.touch(
-        client_id=request.headers.get("X-Client-Id"),
-        remote=remote,
-        ua=ua,
-        device_hint=request.headers.get("X-Client-Device"),
-        page_host=request.headers.get("X-Client-Page-Host"),
-    )
+    logutil.sessions.touch(**_client_session_args())
 
 
 
@@ -343,6 +402,8 @@ def lan_control():
         status = 200 if result.get("ok") else 409
         return jsonify(result), status
     result = ds.stop_lan()
+    # stop_lan() only stops accepting; open streams of LAN clients would keep running.
+    events.get_hub().close_subscriptions(local=False)
     return jsonify(result)
 
 
@@ -526,6 +587,36 @@ def get_status():
     except (ValueError, TypeError, subprocess.CalledProcessError):
         # Preserve 400 so clients can treat unreachable/dormant players as dead
         return jsonify({"error": "Unable to get metadata", "result": None}), 400
+
+@app.route('/api/events')
+def event_stream():
+    """Server-Sent Events stream of the hub's topics (see ``events``)."""
+    local = is_local_request()
+    session_args = _client_session_args()
+
+    def gen():
+        hub = events.get_hub()
+        sub = hub.subscribe(local=local)
+        try:
+            yield "retry: 2000\n\n"
+            while True:
+                item = sub.get(timeout=events.KEEPALIVE_S)
+                if item is not None:
+                    yield events.format_sse(*item)
+                    continue
+                if sub.closed:
+                    return
+                # A failing keepalive write is how werkzeug notices a gone client.
+                yield ": keepalive\n\n"
+                logutil.sessions.touch(**session_args)
+        finally:
+            hub.unsubscribe(sub)
+
+    return Response(
+        stream_with_context(gen()),
+        mimetype="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 @app.route('/api/<command>')
 def api(command):

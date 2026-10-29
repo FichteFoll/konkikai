@@ -1,0 +1,142 @@
+"""Unit tests for the Server-Sent Events hub."""
+
+from __future__ import annotations
+
+import itertools
+import json
+import time
+
+import pytest
+
+from playerctl_web import events
+from playerctl_web.events import EventHub, Subscription
+
+
+@pytest.fixture
+def hub():
+    hub = EventHub()
+    hub.start()
+    return hub
+
+
+def _next_event(sub: Subscription, topic: str, timeout: float = 2.0) -> object:
+    """Read events from ``sub`` until one of ``topic`` arrives; return its decoded payload."""
+    deadline = time.monotonic() + timeout
+    while (remaining := deadline - time.monotonic()) > 0:
+        item = sub.get(timeout=remaining)
+        if item is not None and item[0] == topic:
+            return json.loads(item[1])
+    pytest.fail(f"no {topic!r} event within {timeout}s")
+
+
+def test_overflowing_subscriber_is_closed_without_blocking_others(hub):
+    counter = itertools.count()
+    hub.register("tick", lambda: next(counter))
+    slow = hub.subscribe(local=True)
+    fast = hub.subscribe(local=True)
+
+    for _ in range(80):
+        hub.notify("tick")
+        _next_event(fast, "tick")
+
+    assert slow.closed
+    assert slow.get(timeout=0.1) is None
+    assert slow not in hub._subscriptions
+    assert not fast.closed
+
+
+def _drain(sub: Subscription, quiet: float = 0.2) -> list[tuple[str, object]]:
+    """Read events until none arrives for ``quiet`` seconds."""
+    out = []
+    while (item := sub.get(timeout=quiet)) is not None:
+        out.append((item[0], json.loads(item[1])))
+    return out
+
+
+def test_unchanged_topic_is_published_once_unless_not_deduplicated(hub):
+    calls = {"same": 0, "status": 0}
+
+    def same():
+        calls["same"] += 1
+        return {"v": 1}
+
+    def status():
+        calls["status"] += 1
+        return {"v": 1}
+
+    hub.register("same", same)
+    hub.register("status", status, dedupe=False)
+    sub = hub.subscribe(local=True)
+    _drain(sub)
+
+    published = []
+    for _ in range(2):
+        hub.notify("same", "status")
+        published += [topic for topic, _ in _drain(sub)]
+
+    assert calls == {"same": 3, "status": 3}
+    assert published == ["status", "status"]
+
+
+def test_new_subscription_gets_snapshot_and_fresh_status(hub):
+    counter = itertools.count()
+    hub.register("playlist", lambda: {"items": ["a"]})
+    hub.register("status", lambda: {"n": next(counter)}, dedupe=False)
+    first = hub.subscribe(local=True)
+    assert _next_event(first, "status") == {"n": 0}
+    _drain(first)
+
+    second = hub.subscribe(local=True)
+
+    assert second.get(timeout=1) == ("topics", json.dumps({"topics": ["playlist", "status"]}))
+    assert second.get(timeout=1) == ("playlist", '{"items":["a"]}')
+    assert second.get(timeout=1) == ("status", '{"n":1}')
+
+
+def test_local_only_topic_is_hidden_from_and_closable_for_lan_subscriptions(hub):
+    hub.register("status", lambda: {})
+    hub.register("room", lambda: {"users": []}, local_only=True)
+    lan = hub.subscribe(local=False)
+    local = hub.subscribe(local=True)
+
+    assert _next_event(lan, "topics") == {"topics": ["status"]}
+    assert _next_event(local, "topics") == {"topics": ["status", "room"]}
+    assert _next_event(local, "room") == {"users": []}
+    assert "room" not in [topic for topic, _ in _drain(lan)]
+
+    hub.close_subscriptions(local=False)
+
+    assert lan.closed
+    assert lan.get(timeout=0.1) is None
+    assert not local.closed
+    assert hub._subscriptions == [local]
+
+
+def test_producer_may_notify_without_deadlock(hub):
+    def status():
+        hub.notify("other")
+        return {}
+
+    hub.register("status", status, dedupe=False)
+    hub.register("other", lambda: {"ok": True})
+    sub = hub.subscribe(local=True)
+
+    assert _next_event(sub, "other", timeout=2.0) == {"ok": True}
+
+
+@pytest.mark.parametrize(
+    ("event", "topics"),
+    [
+        (events.MpvEvent("property", "pause", True), {"status"}),
+        (events.MpvEvent("property", "track-list", []), {"tracks"}),
+        (events.MpvEvent("property", "path", "/a.mkv"), {"status", "chapters"}),
+        (events.MpvEvent("property", "chapter", 2), {"chapters"}),
+        (events.MpvEvent("property", "file-size", 1), set()),
+        (events.MpvEvent("event", "playback-restart", {}), {"status"}),
+        (events.MpvEvent("event", "end-file", {}), set()),
+        (events.MpvEvent("connected", None), {"status", "tracks", "chapters"}),
+        (events.MpvEvent("disconnected", None), {"status", "tracks", "chapters"}),
+    ],
+)
+def test_mpv_event_topics(event, topics):
+    assert events.mpv_event_topics(event) == topics
