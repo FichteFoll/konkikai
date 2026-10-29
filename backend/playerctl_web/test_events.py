@@ -140,3 +140,38 @@ def test_producer_may_notify_without_deadlock(hub):
 )
 def test_mpv_event_topics(event, topics):
     assert events.mpv_event_topics(event) == topics
+
+
+class _RecordingHub:
+    def __init__(self) -> None:
+        self.notified: list[str] = []
+
+    def notify(self, *topics: str) -> None:
+        self.notified.extend(topics)
+
+
+@pytest.fixture
+def ui_hub(monkeypatch) -> _RecordingHub:
+    recording = _RecordingHub()
+    monkeypatch.setattr(events, "get_hub", lambda: recording)
+    return recording
+
+
+@pytest.fixture
+def syncplay(monkeypatch):
+    from playerctl_web.syncplay_client import SyncplayConnection
+
+    monkeypatch.setenv("SIMULPLAY_OWN_MPV", "0")
+    return SyncplayConnection("127.0.0.1:1", "room", "me")
+
+
+def test_syncplay_log_line_notifies_room(syncplay, ui_hub):
+    syncplay._log_line("x")
+
+    assert "room" in ui_hub.notified
+
+
+def test_syncplay_playlist_change_notifies_playlist(syncplay, ui_hub):
+    syncplay._process_message({"Set": {"playlistChange": {"files": ["a.mkv"]}}})
+
+    assert "playlist" in ui_hub.notified

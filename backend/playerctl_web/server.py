@@ -134,10 +134,40 @@ def _chapters_event() -> dict:
         return _MPV_CHAPTERS_UNAVAILABLE
 
 
+def _playlist_event() -> dict:
+    sp = _sp()
+    if not sp:
+        return {"playlist": [], "current_item": None, "autoplay": False}
+    return {
+        "playlist": sp.get_playlist(),
+        "current_item": sp.get_current_item(),
+        "autoplay": bool(sp.get_autoplay()),
+    }
+
+
+def _room_payload(limit: int) -> dict:
+    """``/api/room`` body; also the ``room`` event stream topic."""
+    sp = _sp()
+    if not sp:
+        return {"ok": False, "error": "syncplay_not_connected", "users": [], "log": []}
+    return {
+        "ok": True,
+        "room": getattr(sp, "room", None),
+        "self_name": getattr(sp, "name", None),
+        "users": sp.get_room_users(),
+        "log": sp.get_log(limit),
+        "connected": bool(getattr(sp, "connected", lambda: False)()
+                          if callable(getattr(sp, "connected", None))
+                          else getattr(sp, "_connected", False)),
+    }
+
+
 def _register_event_topics() -> None:
+    hub = events.get_hub()
+    hub.register("playlist", _playlist_event)
+    hub.register("room", lambda: _room_payload(80), local_only=True)
     if not _owns_mpv():
         return
-    hub = events.get_hub()
     hub.register("status", _status_event, dedupe=False)
     hub.register("tracks", _tracks_event)
     hub.register("chapters", _chapters_event)
@@ -506,25 +536,13 @@ def set_syncplay_room():
 @app.route("/api/room", methods=["GET"])
 def room_status():
     """Users in the Syncplay room and recent log (for local UI panels)."""
-    if not _sp():
-        return jsonify({"ok": False, "error": "syncplay_not_connected", "users": [], "log": []}), 503
     limit = 100
     try:
         limit = int(request.args.get("log_limit") or 100)
     except (TypeError, ValueError):
         limit = 100
-    return jsonify(
-        {
-            "ok": True,
-            "room": getattr(_sp(), "room", None),
-            "self_name": getattr(_sp(), "name", None),
-            "users": _sp().get_room_users(),
-            "log": _sp().get_log(limit),
-            "connected": bool(getattr(_sp(), "connected", lambda: False)()
-                              if callable(getattr(_sp(), "connected", None))
-                              else getattr(_sp(), "_connected", False)),
-        }
-    )
+    payload = _room_payload(limit)
+    return jsonify(payload), 200 if payload["ok"] else 503
 
 @app.route('/api/players')
 def get_players():
