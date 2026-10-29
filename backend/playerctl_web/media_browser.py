@@ -21,6 +21,7 @@ import ast
 import configparser
 import os
 import re
+import threading
 from pathlib import Path
 
 from flask import Flask, jsonify, request
@@ -187,6 +188,7 @@ def _safe_join(root: Path, relative: str) -> Path | None:
 _BASENAME_INDEX: set[str] | None = None
 _BASENAME_INDEX_AT: float = 0.0
 _BASENAME_SCANNING: bool = False
+_BASENAME_SCAN_LOCK = threading.Lock()
 _BASENAME_RESCAN_MIN_INTERVAL = 600.0  # seconds between forced rescans
 _BASENAME_LAST_RESCAN_AT = 0.0
 
@@ -249,27 +251,27 @@ def request_rescan(*, reason: str = "", force: bool = False) -> bool:
     """
     global _BASENAME_SCANNING, _BASENAME_LAST_RESCAN_AT
     import logging
-    import threading
     import time as _time
     log = logging.getLogger(__name__)
-    if _BASENAME_SCANNING:
-        log.debug("rescan already running (%s)", reason)
-        return False
-    now = _time.monotonic()
-    if (
-        not force
-        and _BASENAME_LAST_RESCAN_AT
-        and now - _BASENAME_LAST_RESCAN_AT < _BASENAME_RESCAN_MIN_INTERVAL
-    ):
-        log.debug(
-            "rescan skipped (%.0fs since last; need %.0fs) (%s)",
-            now - _BASENAME_LAST_RESCAN_AT,
-            _BASENAME_RESCAN_MIN_INTERVAL,
-            reason,
-        )
-        return False
-    _BASENAME_SCANNING = True
-    _BASENAME_LAST_RESCAN_AT = now
+    with _BASENAME_SCAN_LOCK:
+        if _BASENAME_SCANNING:
+            log.debug("rescan already running (%s)", reason)
+            return False
+        now = _time.monotonic()
+        if (
+            not force
+            and _BASENAME_LAST_RESCAN_AT
+            and now - _BASENAME_LAST_RESCAN_AT < _BASENAME_RESCAN_MIN_INTERVAL
+        ):
+            log.debug(
+                "rescan skipped (%.0fs since last; need %.0fs) (%s)",
+                now - _BASENAME_LAST_RESCAN_AT,
+                _BASENAME_RESCAN_MIN_INTERVAL,
+                reason,
+            )
+            return False
+        _BASENAME_SCANNING = True
+        _BASENAME_LAST_RESCAN_AT = now
     def _run():
         global _BASENAME_SCANNING
         try:

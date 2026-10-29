@@ -52,3 +52,38 @@ def test_find_basename_paths_resolves_several_names_at_once(client, tmp_path):
     (tmp_path / "media" / "Other.mp4").touch()
     hits = media_browser.find_basename_paths({"other.MP4", "[Grp] Show - 01.mkv", "nope.mkv"})
     assert set(hits) == {"other.mp4", "[grp] show - 01.mkv"}
+
+
+def test_concurrent_rescan_requests_start_a_single_scan(monkeypatch):
+    import threading
+
+    release = threading.Event()
+    scans = []
+
+    def slow_index(max_age_s=600.0):
+        scans.append(max_age_s)
+        release.wait(5)
+        return set()
+
+    monkeypatch.setattr(media_browser, "_basename_index", slow_index)
+    monkeypatch.setattr(media_browser, "_BASENAME_LAST_RESCAN_AT", 0.0)
+    start = threading.Barrier(8)
+    results = []
+
+    def request():
+        start.wait()
+        results.append(media_browser.request_rescan(reason="test", force=True))
+
+    threads = [threading.Thread(target=request) for _ in range(8)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    release.set()
+    assert results.count(True) == 1
+    for _ in range(100):
+        if not media_browser._BASENAME_SCANNING:
+            break
+        threading.Event().wait(0.01)
+    assert len(scans) == 1
+    assert not media_browser._BASENAME_SCANNING
