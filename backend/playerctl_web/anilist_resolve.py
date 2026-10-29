@@ -1069,6 +1069,8 @@ def _filename_matches_episode(name: str, ep: int) -> bool:
         re.compile(rf"(?i)(?:^|[^A-Za-z0-9])Episode[\s._-]*0*{ep}(?:[^0-9]|$)"),
         re.compile(rf"(?i)[-–—]\s*0*{ep}\s*[-–—]"),
         re.compile(rf"(?i)\[0*{ep}\]"),
+        # Fansub style: "Show - 05 (1080p)", "Show_-_05_[x264]", "Show - 05v2"
+        re.compile(rf"(?i)[\s_][-–—][\s_]*0*{ep}(?:v\d)?(?:$|[\s_\[(])"),
     ]
     if any(p.search(stem) for p in strong):
         # reject if a different explicit episode marker exists with another number
