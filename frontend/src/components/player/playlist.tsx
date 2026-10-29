@@ -189,6 +189,8 @@ const RowMenu = memo(function RowMenu({
   onRemove,
   onResetSwipe,
   onAddPath,
+  missingLocal,
+  sourceName,
 }: {
   title: string;
   anilistQuery: string;
@@ -198,6 +200,8 @@ const RowMenu = memo(function RowMenu({
   onRemove: () => void;
   onResetSwipe: () => void;
   onAddPath?: (path: string) => boolean;
+  missingLocal: boolean;
+  sourceName: string;
 }) {
   return (
     <MediaLinksMenu
@@ -209,6 +213,8 @@ const RowMenu = memo(function RowMenu({
       onEdit={onEdit}
       onRemove={onRemove}
       onResetSwipe={onResetSwipe}
+      missingLocal={missingLocal}
+      sourceName={sourceName}
     />
   );
 });
@@ -986,22 +992,18 @@ export const Playlist = memo(function Playlist({
       setMissingLocalSources(new Set());
       return;
     }
+    // Interval, event and effect checks overlap; only the newest may apply,
+    // or a slow older answer would restore rows that turned white meanwhile.
+    let latest = 0;
     const check = () => {
+      const seq = ++latest;
       void playerctlApi.mediaAvailable(paths).then(
         (r) => {
-          if (cancelled || !r?.available) return;
+          if (cancelled || seq !== latest || !r?.available) return;
           const miss = new Set<string>();
-          for (const [name, ok] of Object.entries(r.available)) {
-            if (ok) continue;
-            const base = name.replace(/\\/g, "/").split("/").pop() || name;
-            miss.add(base);
-            miss.add(name);
-            miss.add(base.toLowerCase());
-          }
-          // Also mark any requested path whose basename is missing
           for (const p of paths) {
             const base = p.replace(/\\/g, "/").split("/").pop() || p;
-            const av = r.available[p] ?? r.available[base] ?? r.available[base.toLowerCase()];
+            const av = r.available[p] ?? r.available[base];
             if (av === false) {
               miss.add(p);
               miss.add(base);
@@ -1018,13 +1020,15 @@ export const Playlist = memo(function Playlist({
     window.addEventListener("simulplay-media-available", onAvail);
     // Availability check only — full media-dir rescan is throttled to 10min
     // server-side and force-triggered on switch to a missing item.
+    // currentId re-runs the check on every switch, so a row that mpv just
+    // opened turns white right away.
     const id = window.setInterval(check, 30000);
     return () => {
       cancelled = true;
       window.clearInterval(id);
       window.removeEventListener("simulplay-media-available", onAvail);
     };
-  }, [items]);
+  }, [items, currentId]);
 
   const onFileDragOver = useCallback((e: React.DragEvent) => {
     if (![...e.dataTransfer.types].includes("Files")) return;
