@@ -13,6 +13,7 @@ server.
 
 from __future__ import annotations
 
+import http.client
 import json
 import logging
 import os
@@ -341,7 +342,15 @@ def _graphql(
             f" body={body_snip!r}" if body_snip else "",
         )
         return None
-    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as e:
+    # OSError/HTTPException: urlopen re-raises dropped connections unwrapped,
+    # and resp.read() can fail with IncompleteRead.
+    except (
+        urllib.error.URLError,
+        TimeoutError,
+        json.JSONDecodeError,
+        OSError,
+        http.client.HTTPException,
+    ) as e:
         logger.warning("AniList GraphQL failed for %s: %s", lookup, e)
         return None
 
