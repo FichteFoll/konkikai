@@ -112,8 +112,9 @@ def _read_syncplay_media_dirs() -> list[Path]:
 
     text = path.read_text(encoding="utf-8", errors="replace")
 
-    # configparser (case-insensitive keys); Syncplay uses no strict sections sometimes
-    parser = configparser.ConfigParser()
+    # configparser (case-insensitive keys); Syncplay uses no strict sections sometimes.
+    # No interpolation: values such as passwords may contain a literal `%`.
+    parser = configparser.ConfigParser(interpolation=None)
     try:
         # Allow keys outside sections by injecting a dummy section if needed
         if not re.search(r"^\s*\[.+\]", text, re.M):

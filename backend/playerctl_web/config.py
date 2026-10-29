@@ -4,7 +4,8 @@ from pathlib import Path
 SYNCPLAY_CONFIG_PATH = Path("~/.config/syncplay.ini").expanduser()
 
 def get_syncplay_config():
-    parser = ConfigParser(strict=False)
+    # No interpolation: values such as the room name may contain a literal `%`.
+    parser = ConfigParser(strict=False, interpolation=None)
     if SYNCPLAY_CONFIG_PATH.exists():
         with SYNCPLAY_CONFIG_PATH.open(encoding='utf_8_sig') as fp:
             parser.read_file(fp)
