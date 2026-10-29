@@ -93,6 +93,10 @@ export function SettingsSheet({
   const [rcloneRcAddr, setRcloneRcAddr] = useState("");
   const [searchScript, setSearchScript] = useState("");
   const [searchBusy, setSearchBusy] = useState(false);
+  const [anilistSync, setAnilistSync] = useState(true);
+  const [anilistPositionPercent, setAnilistPositionPercent] = useState("");
+  const [anilistPlayedPercent, setAnilistPlayedPercent] = useState("");
+  const [anilistSettingsBusy, setAnilistSettingsBusy] = useState(false);
   useEffect(() => {
     void playerctlApi.syncplayRooms().then((r) => {
       if (Array.isArray(r?.rooms)) setRoomsDraft(r.rooms.join("\n"));
@@ -106,6 +110,11 @@ export function SettingsSheet({
       if (typeof r.ftpDownloadDir === "string") setFtpDownloadDir(r.ftpDownloadDir);
       if (typeof r.rcloneRcAddr === "string") setRcloneRcAddr(r.rcloneRcAddr);
       if (typeof r.searchScript === "string") setSearchScript(r.searchScript);
+      if (typeof r.anilistSync === "string") {
+        setAnilistSync(!["0", "false", "no", "off"].includes(r.anilistSync.trim().toLowerCase()));
+      }
+      if (typeof r.anilistPositionPercent === "string") setAnilistPositionPercent(r.anilistPositionPercent);
+      if (typeof r.anilistPlayedPercent === "string") setAnilistPlayedPercent(r.anilistPlayedPercent);
     });
   }, []);
   const [roomDraft, setRoomDraft] = useState("");
@@ -717,6 +726,64 @@ export function SettingsSheet({
               Flush list cache
             </Button>
           ) : null}
+          <div className="space-y-2 rounded-xl bg-secondary/60 px-3 py-3">
+            <span className="block text-sm font-medium">Watching progress</span>
+            <span className="block text-xs text-muted-foreground">
+              Stored in [simulplay] of syncplay.ini and applies to every device.
+            </span>
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={anilistSync}
+                onChange={(e) => setAnilistSync(e.target.checked)}
+              />
+              Update watching progress
+            </label>
+            <label className="block text-xs text-muted-foreground">
+              Update once position reaches (% of length)
+            </label>
+            <Input
+              type="number"
+              min={1}
+              max={100}
+              value={anilistPositionPercent}
+              onChange={(e) => setAnilistPositionPercent(e.target.value)}
+              className="font-mono text-xs"
+              placeholder="50"
+            />
+            <label className="block text-xs text-muted-foreground">
+              Update after playing at least (% of length)
+            </label>
+            <Input
+              type="number"
+              min={1}
+              max={100}
+              value={anilistPlayedPercent}
+              onChange={(e) => setAnilistPlayedPercent(e.target.value)}
+              className="font-mono text-xs"
+              placeholder="25"
+            />
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              disabled={anilistSettingsBusy}
+              onClick={() => {
+                setAnilistSettingsBusy(true);
+                void playerctlApi
+                  .setSimulplaySettings({
+                    anilistSync: anilistSync ? "1" : "0",
+                    anilistPositionPercent,
+                    anilistPlayedPercent,
+                  })
+                  .then(() => toast.success("AniList settings saved"))
+                  .catch(() => toast.error("Failed to save"))
+                  .finally(() => setAnilistSettingsBusy(false));
+              }}
+            >
+              Save AniList settings
+            </Button>
+          </div>
           {anilistLoggedIn ? (
             <div className="space-y-2 rounded-lg border border-border/60 bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
               <p className="font-medium text-foreground">Playlist color hints</p>

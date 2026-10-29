@@ -312,12 +312,18 @@ export const playerctlApi = {
       ftpDownloadDir?: string;
       rcloneRcAddr?: string;
       searchScript?: string;
+      anilistSync?: string;
+      anilistPositionPercent?: string;
+      anilistPlayedPercent?: string;
     }>("/api/simulplay_settings"),
   setSimulplaySettings: (body: {
     ftpHost?: string;
     ftpDownloadDir?: string;
     rcloneRcAddr?: string;
     searchScript?: string;
+    anilistSync?: string;
+    anilistPositionPercent?: string;
+    anilistPlayedPercent?: string;
   }) => postJson<{ ok?: boolean }>("/api/simulplay_settings", body),
   setSyncplayServers: (servers: string[]) =>
     postJson<{ ok?: boolean; servers?: string[] }>("/api/syncplay_servers", {
