@@ -394,6 +394,12 @@ def _ftp_hostname() -> str:
     return _parse_sftp_endpoint()[0]
 
 
+def _netrc_machine_host(machine: str) -> str:
+    """Host part of a `.netrc` machine such as `sftp://host:22/`."""
+    host = machine.lower().split("://", 1)[-1].split("/", 1)[0]
+    return host.rsplit(":", 1)[0] if host.count(":") == 1 else host
+
+
 def _netrc_auth(host: str) -> tuple[str, str] | None:
     try:
         nrc = netrc.netrc()
@@ -418,7 +424,7 @@ def _netrc_auth(host: str) -> tuple[str, str] | None:
     ]
     try:
         for machine in list((nrc.hosts or {}).keys()):
-            if bare in machine and machine not in candidates:
+            if _netrc_machine_host(machine) == bare.lower() and machine not in candidates:
                 candidates.append(machine)
     except Exception:
         pass
