@@ -627,6 +627,18 @@ def _rclone_vfs_refresh_download(local_path: Path | None = None) -> None:
         logger.info("rclone vfs/refresh skipped: %s", e)
 
 
+def _netrc_quote(value: str) -> str:
+    """Quote a `.netrc` token so curl (7.84+) keeps whitespace and quotes in it."""
+    escaped = (
+        value.replace("\\", "\\\\")
+        .replace('"', '\\"')
+        .replace("\n", "\\n")
+        .replace("\r", "\\r")
+        .replace("\t", "\\t")
+    )
+    return f'"{escaped}"'
+
+
 def _ftp_download(remote_path: str, local_path: Path) -> None:
     """Download over SFTP with curl, writing directly to the final filename.
 
@@ -668,7 +680,10 @@ def _ftp_download(remote_path: str, local_path: Path) -> None:
         # curl --netrc-file avoids putting the password on the process argv
         fd, netrc_path = tempfile.mkstemp(prefix="playerctl_sftp_", text=True)
         with os.fdopen(fd, "w") as fh:
-            fh.write(f"machine {host} login {login} password {password}\n")
+            fh.write(
+                f"machine {host} login {_netrc_quote(login)} "
+                f"password {_netrc_quote(password)}\n"
+            )
         os.chmod(netrc_path, 0o600)
 
         # Resume if a partial already exists (failed earlier attempt / retry).
