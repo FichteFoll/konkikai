@@ -46,6 +46,7 @@ def _normalize_url(raw: str) -> str | None:
         return None
     try:
         u = urlparse(raw)
+        port = u.port
     except ValueError:
         return None
     if u.scheme not in ("http", "https"):
@@ -54,8 +55,8 @@ def _normalize_url(raw: str) -> str | None:
         return None
     # Drop credentials if present
     netloc = u.hostname
-    if u.port:
-        netloc = f"{netloc}:{u.port}"
+    if port:
+        netloc = f"{netloc}:{port}"
     return f"{u.scheme}://{netloc}{u.path or ''}{('?' + u.query) if u.query else ''}"
 
 
