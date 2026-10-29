@@ -11,8 +11,10 @@ from typing import Any
 logger = logging.getLogger("playerctl_web")
 
 # How long without an API poll before we consider a browser session gone.
-# Frontend status poll is ~3s; ~5 missed polls ≈ 15s.
-SESSION_IDLE_S = 15.0
+# Frontend status poll is ~3s. With an open /api/events stream it polls only
+# every 30s or more, but the stream touches its session at least once per
+# keepalive (events.KEEPALIVE_S, 15s); the limit stays well above that.
+SESSION_IDLE_S = 35.0
 SESSION_SWEEP_S = 3.0
 
 

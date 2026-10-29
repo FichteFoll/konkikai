@@ -612,6 +612,7 @@ def event_stream():
         try:
             yield "retry: 2000\n\n"
             while True:
+                logutil.sessions.touch(**session_args)
                 item = sub.get(timeout=events.KEEPALIVE_S)
                 if item is not None:
                     yield events.format_sse(*item)
@@ -620,7 +621,6 @@ def event_stream():
                     return
                 # A failing keepalive write is how werkzeug notices a gone client.
                 yield ": keepalive\n\n"
-                logutil.sessions.touch(**session_args)
         finally:
             hub.unsubscribe(sub)
 

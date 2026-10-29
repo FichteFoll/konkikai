@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from playerctl_web import events, mpv_client, mpv_ipc, server
+from playerctl_web import events, logutil, mpv_client, mpv_ipc, server
 from playerctl_web.dual_server import ENV_KEY
 from playerctl_web.mpv_client import MpvEvent
 
@@ -71,6 +71,33 @@ def test_event_stream_sends_topics_and_values(hub, environ, expected_topics):
     assert received["status"] == {"result": "Playing"}
     assert ("room" in received) == ("room" in expected_topics)
     assert hub._subscriptions == []
+
+
+class _RecordingSessions:
+    def __init__(self) -> None:
+        self.touches = 0
+
+    def touch(self, **session_args) -> None:
+        self.touches += 1
+
+
+def test_event_stream_touches_its_session_without_keepalives(hub, monkeypatch):
+    sessions = _RecordingSessions()
+    monkeypatch.setattr(logutil, "sessions", sessions)
+    monkeypatch.setattr(events, "KEEPALIVE_S", 30.0)
+    client = server.app.test_client()
+    response = client.get("/api/events", buffered=False)
+    try:
+        text = ""
+        chunks = iter(response.response)
+        while "event: status\n" not in text:
+            chunk = next(chunks)
+            text += chunk.decode() if isinstance(chunk, bytes) else chunk
+    finally:
+        response.close()
+
+    # One touch by the request hook, then one per delivered event.
+    assert sessions.touches >= 3
 
 
 class _RegisteringHub:
