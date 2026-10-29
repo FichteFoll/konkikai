@@ -23,6 +23,7 @@ import {
   joinSubParts,
   type AniparsePayload,
 } from "./aniparse-display";
+import { confirmsBackwardSample, type BackwardSample } from "./backward-sample";
 
 import { PLAYERS, PREFERRED_PLAYERS, newItemId } from "./library";
 import type {
@@ -354,6 +355,8 @@ const LOCAL_TRUST_MS = 1000;
 let statusPollSeq = 0;
 /** Reject server samples this many seconds behind the local playing clock. */
 const STALE_BACKWARD_S = 4;
+/** Last sample rejected as stale; a confirming successor is applied after all. */
+let refusedBackwardSample: BackwardSample | null = null;
 /** Monotonic id so stale chapter-seek responses cannot rewind the UI. */
 let chapterSeekSeq = 0;
 
@@ -791,6 +794,24 @@ function applyStatusPayload(id: string, snap: PlayerStatus): void {
     // "behind" predicted and STALE_BACKWARD would refuse every resync.
     const pastReportedEnd =
       nextDuration > 0 && predicted >= nextDuration - 0.05;
+    // Mobile Firefox often delivers a status sample that started before the
+    // tab was frozen; applying it rewinds the bar by minutes. Keep the local
+    // playing clock when the server is clearly behind, unless a successive
+    // sample confirms it (a backward seek in the player window), and not when
+    // we have already hit the duration clamp (see pastReportedEnd above).
+    const backwardSample: BackwardSample = {
+      playerId: id,
+      position: serverPosition,
+      receivedAt: Date.now(),
+    };
+    const refuseBackward =
+      !trusting &&
+      statusOut === "Playing" &&
+      prev.startedAt != null &&
+      !pastReportedEnd &&
+      serverPosition + STALE_BACKWARD_S < predicted &&
+      !confirmsBackwardSample(refusedBackwardSample, backwardSample);
+    refusedBackwardSample = refuseBackward ? backwardSample : null;
 
     // Metadata-only changes must not reset the playback clock (that was
     // invalidating seek-bar deps and causing visible jumps every poll).
@@ -836,16 +857,7 @@ function applyStatusPayload(id: string, snap: PlayerStatus): void {
         basePosition = prev.basePosition;
         startedAt = prev.startedAt;
       }
-    } else if (
-      // Mobile Firefox often delivers a status sample that started before the
-      // tab was frozen; applying it rewinds the bar by minutes. Keep the local
-      // playing clock when the server is clearly behind — but not when we have
-      // already hit the duration clamp (see pastReportedEnd above).
-      statusOut === "Playing" &&
-      prev.startedAt != null &&
-      !pastReportedEnd &&
-      serverPosition + STALE_BACKWARD_S < predicted
-    ) {
+    } else if (refuseBackward) {
       position = predicted;
       basePosition = prev.basePosition;
       startedAt = prev.startedAt;
