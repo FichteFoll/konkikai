@@ -115,7 +115,7 @@ def warm_file(path: Path) -> None:
         logger.debug("warm_file failed: %s", e)
 
 
-def request_rescan_for(name_or_path: str, *, reason: str = "") -> None:
+def request_rescan_for(name_or_path: str, *, reason: str = "", force: bool = False) -> None:
     """Ask for a media-dir rescan and queue warmup if the name appears later."""
     if _is_separator(name_or_path):
         return
@@ -126,7 +126,7 @@ def request_rescan_for(name_or_path: str, *, reason: str = "") -> None:
         _pending_after_scan.add(base.lower())
     try:
         from playerctl_web import media_browser
-        media_browser.request_rescan(reason=reason or f"missing:{base}")
+        media_browser.request_rescan(reason=reason or f"missing:{base}", force=force)
     except Exception as e:
         logger.debug("rescan request failed: %s", e)
 
@@ -174,12 +174,7 @@ def prepare_playlist_item(name_or_path: str, *, reason: str = "") -> None:
 
     # Missing → force rescan (manual/auto switch to red file); warmup when found
     logger.info("prepare missing %r (%s) — rescanning media dirs", base, reason or "-")
-    try:
-        from playerctl_web import media_browser
-        media_browser.request_rescan(reason=reason or f"missing:{base}", force=True)
-        request_rescan_for(name_or_path, reason=reason)  # queue warmup after scan
-    except Exception:
-        request_rescan_for(name_or_path, reason=reason)
+    request_rescan_for(name_or_path, reason=reason, force=True)
 
 
 def maybe_prepare_next(
