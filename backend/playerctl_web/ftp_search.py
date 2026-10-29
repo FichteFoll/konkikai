@@ -627,6 +627,15 @@ def _rclone_vfs_refresh_download(local_path: Path | None = None) -> None:
         logger.info("rclone vfs/refresh skipped: %s", e)
 
 
+def _incomplete_marker(local_path: Path) -> Path:
+    """Hidden file that marks `local_path` as a partial download.
+
+    It outlives a backend restart, unlike the in-memory `_downloads` status,
+    so a kept partial is resumed instead of being reported as done.
+    """
+    return local_path.with_name(f".{local_path.name}.incomplete")
+
+
 def _netrc_quote(value: str) -> str:
     """Quote a `.netrc` token so curl (7.84+) keeps whitespace and quotes in it."""
     escaped = (
@@ -721,6 +730,8 @@ def _ftp_download(remote_path: str, local_path: Path) -> None:
             )
         else:
             logger.info("SFTP curl download start → %s", local_path.name)
+        marker = _incomplete_marker(local_path)
+        marker.touch()
         proc = subprocess.Popen(
             cmd,
             stdout=subprocess.PIPE,
@@ -755,6 +766,8 @@ def _ftp_download(remote_path: str, local_path: Path) -> None:
                     # Keep non-empty partials for a later resume; only drop empties.
                     if partial == 0:
                         local_path.unlink()
+                if partial == 0:
+                    marker.unlink(missing_ok=True)
             except OSError:
                 pass
             if partial > 0:
@@ -764,6 +777,7 @@ def _ftp_download(remote_path: str, local_path: Path) -> None:
         size = local_path.stat().st_size if local_path.is_file() else 0
         if size <= 0:
             raise RuntimeError("download produced empty file")
+        marker.unlink(missing_ok=True)
         # If the file appeared only after curl exited (tiny file / fast finish)
         if not refreshed:
             _rclone_vfs_refresh_download(local_path)
@@ -867,7 +881,7 @@ def start_download(remote_path: str) -> dict[str, Any]:
                 "queued": len(_download_queue),
             }
         # A failed download keeps its partial file for a resume; do not report it as done.
-        resume = bool(cur and cur.get("status") == "error")
+        resume = bool(cur and cur.get("status") == "error") or _incomplete_marker(dest).exists()
         if not resume and dest.is_file() and dest.stat().st_size > 0:
             _downloads[remote_path] = {
                 "status": "done",
