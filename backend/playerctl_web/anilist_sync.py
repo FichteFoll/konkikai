@@ -928,30 +928,19 @@ def _playback_snapshot() -> tuple[str | None, bool, float]:
 
     # 2) mpv IPC — authoritative pause/path/duration when available
     try:
-        from playerctl_web import mpv_ipc
+        from playerctl_web import mpv_client
 
-        try:
-            preply = mpv_ipc._command(["get_property", "pause"])
-            if preply.get("error") in (None, "success"):
-                paused = bool(preply.get("data"))
-        except Exception:
-            pass
-        try:
-            path_r = mpv_ipc._command(["get_property", "path"])
-            if path_r.get("error") in (None, "success"):
-                pdata = path_r.get("data")
-                if isinstance(pdata, str) and pdata.strip():
-                    source = pdata.strip()
-        except Exception:
-            pass
-        try:
-            dur_r = mpv_ipc._command(["get_property", "duration"])
-            if dur_r.get("error") in (None, "success"):
-                d = dur_r.get("data")
-                if d is not None:
-                    duration = float(d)
-        except Exception:
-            pass
+        client = mpv_client.get_mpv_client()
+        if client.connected:
+            mpv_paused = client.get("pause")
+            if mpv_paused is not None:
+                paused = bool(mpv_paused)
+            pdata = client.get("path")
+            if isinstance(pdata, str) and pdata.strip():
+                source = pdata.strip()
+            d = client.get("duration")
+            if d is not None:
+                duration = float(d)
     except Exception:
         pass
 

@@ -1,25 +1,30 @@
 """
-mpv JSON IPC helper for track listing / selection.
+mpv JSON IPC helper for playback control, track listing / selection.
 
 Playerctl (MPRIS) does not expose audio/subtitle track picks. Syncplay's mpv
 is usually started with --input-ipc-server=… — we discover that socket and
 talk JSON IPC over a Unix domain socket (no socat required).
+
+All reads and commands go through the persistent connection of
+``mpv_client.get_mpv_client()``: observed properties come from its cache,
+``pause`` and ``time-pos`` (and the ``fresh`` reads after own writes) are
+asked for over that connection, so no call opens a socket of its own.
 
 Env override: MPV_IPC_SOCKET=/path/to/socket
 """
 
 from __future__ import annotations
 
-import json
 import logging
 import os
-import socket
 import stat
 import time
 from pathlib import Path
 from typing import Any
 
 from flask import Flask, jsonify, request
+
+from playerctl_web import mpv_client
 
 logger = logging.getLogger(__name__)
 
@@ -122,26 +127,16 @@ def discover_mpv_socket(*, force: bool = False) -> str | None:
     return None
 
 
-def mpv_json_command(sock_path: str, command: list[Any], timeout: float = 1.5) -> dict[str, Any]:
-    """Send one JSON IPC command; return the parsed reply object."""
-    payload = (json.dumps({"command": command}, ensure_ascii=False) + "\n").encode("utf-8")
-    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
-        sock.settimeout(timeout)
-        sock.connect(sock_path)
-        sock.sendall(payload)
-        buf = b""
-        while b"\n" not in buf:
-            chunk = sock.recv(8192)
-            if not chunk:
-                break
-            buf += chunk
-    line = buf.split(b"\n", 1)[0]
-    if not line:
-        raise ConnectionError("empty mpv IPC reply")
-    return json.loads(line.decode("utf-8"))
+def _command(command: list[Any], *, retries: int = 5, autostart: bool = True) -> dict[str, Any]:
+    """Send ``command`` to mpv, rediscovering the socket and starting mpv if needed.
 
-
-def _command(command: list[Any], *, retries: int = 5) -> dict[str, Any]:
+    ``autostart=False`` makes a single attempt over the persistent connection,
+    bounded by its command timeout, and never starts mpv. Callers holding
+    ``SyncplayConnection._mpv_state_lock`` use it: retries and autostart can take
+    seconds, and the ping reply waiting for that lock must not be delayed.
+    """
+    if not autostart:
+        return mpv_client.get_mpv_client().command(command)
     last: Exception | None = None
     for attempt in range(max(1, retries)):
         path = discover_mpv_socket(force=(attempt > 0))
@@ -153,7 +148,8 @@ def _command(command: list[Any], *, retries: int = 5) -> dict[str, Any]:
                 if not mgr.running:
                     mgr.start()
                 if mgr.wait_until_ready(timeout_s=1.5):
-                    path = mgr.ipc_socket
+                    # Refresh the discovery cache the client's socket provider reads.
+                    path = discover_mpv_socket(force=True) or mgr.ipc_socket
             except Exception as e:
                 last = e
             if not path:
@@ -161,8 +157,8 @@ def _command(command: list[Any], *, retries: int = 5) -> dict[str, Any]:
                 time.sleep(0.1 * (attempt + 1))
                 continue
         try:
-            return mpv_json_command(path, command)
-        except OSError as e:
+            return mpv_client.get_mpv_client().command(command)
+        except (ConnectionError, TimeoutError, FileNotFoundError, OSError) as e:
             last = e
             time.sleep(0.1 * (attempt + 1))
             continue
@@ -198,11 +194,18 @@ def _normalize_track(raw: dict[str, Any]) -> dict[str, Any] | None:
     }
 
 
-def list_tracks() -> dict[str, Any]:
-    reply = _command(["get_property", "track-list"])
-    if reply.get("error") not in (None, "success"):
-        raise RuntimeError(reply.get("error") or "mpv error")
-    data = reply.get("data") or []
+def _connected_client() -> mpv_client.MpvClient:
+    client = mpv_client.get_mpv_client()
+    if not client.ensure_connected():
+        raise FileNotFoundError("no mpv IPC socket")
+    return client
+
+
+def list_tracks(fresh: bool = False) -> dict[str, Any]:
+    """Audio and subtitle tracks; ``fresh`` asks mpv instead of the cache (after own writes)."""
+    client = _connected_client()
+    read = client.get_fresh if fresh else client.get
+    data = read("track-list") or []
     audio: list[dict[str, Any]] = []
     sub: list[dict[str, Any]] = []
     for item in data:
@@ -246,16 +249,16 @@ def set_track(kind: str, track_id: int | None) -> dict[str, Any]:
     return {"ok": True, "property": prop, "value": value}
 
 
-def list_chapters() -> dict[str, Any]:
+def list_chapters(fresh: bool = False) -> dict[str, Any]:
     """
     Return chapter markers from mpv (chapter-list) plus the current chapter index.
 
     Each chapter: { index, time (seconds), title }.
+    ``fresh`` asks mpv instead of the cache (after own writes).
     """
-    reply = _command(["get_property", "chapter-list"])
-    if reply.get("error") not in (None, "success"):
-        raise RuntimeError(reply.get("error") or "mpv error")
-    raw = reply.get("data") or []
+    client = _connected_client()
+    read = client.get_fresh if fresh else client.get
+    raw = read("chapter-list") or []
     chapters: list[dict[str, Any]] = []
     for i, item in enumerate(raw):
         if not isinstance(item, dict):
@@ -278,29 +281,19 @@ def list_chapters() -> dict[str, Any]:
         )
 
     chapter_idx: int | None = None
-    try:
-        creply = _command(["get_property", "chapter"])
-        if creply.get("error") in (None, "success"):
-            cdata = creply.get("data")
-            if isinstance(cdata, int) and cdata >= 0:
-                chapter_idx = cdata
-            elif cdata is not None:
-                try:
-                    chapter_idx = int(cdata)
-                except (TypeError, ValueError):
-                    chapter_idx = None
-    except Exception:
-        chapter_idx = None
+    cdata = read("chapter")
+    if isinstance(cdata, int) and cdata >= 0:
+        chapter_idx = cdata
+    elif cdata is not None:
+        try:
+            chapter_idx = int(cdata)
+        except (TypeError, ValueError):
+            chapter_idx = None
 
     path = None
-    try:
-        preply = _command(["get_property", "path"])
-        if preply.get("error") in (None, "success"):
-            pdata = preply.get("data")
-            if isinstance(pdata, str) and pdata.strip():
-                path = pdata.strip()
-    except Exception:
-        path = None
+    pdata = read("path")
+    if isinstance(pdata, str) and pdata.strip():
+        path = pdata.strip()
 
     return {
         "available": True,
@@ -323,7 +316,7 @@ def set_chapter(index: int) -> dict[str, Any]:
         raise RuntimeError(err or "mpv error")
     out: dict[str, Any] = {"ok": True, "chapter": idx}
     try:
-        out.update(list_chapters())
+        out.update(list_chapters(fresh=True))
     except Exception:
         pass
     return out
@@ -343,7 +336,7 @@ def step_chapter(delta: int) -> dict[str, Any]:
         raise RuntimeError(err or "mpv error")
     out: dict[str, Any] = {"ok": True, "delta": d}
     try:
-        out.update(list_chapters())
+        out.update(list_chapters(fresh=True))
     except Exception:
         pass
     return out
@@ -408,7 +401,7 @@ def register_mpv_ipc(app: Flask) -> None:
             result = set_track(kind, track_id)
             # Return refreshed list so the UI stays in sync
             try:
-                tracks = list_tracks()
+                tracks = list_tracks(fresh=True)
                 result.update(tracks)
             except Exception:
                 pass
@@ -494,44 +487,38 @@ def register_mpv_ipc(app: Flask) -> None:
 
 def get_playback_state() -> dict[str, Any]:
     """Return pause, time-pos, duration, volume, mute, path/media-title."""
-    out: dict[str, Any] = {"available": False}
-    path = discover_mpv_socket()
-    if not path:
-        return out
-    out["available"] = True
-    out["socket"] = path
+    if not discover_mpv_socket():
+        return {"available": False}
+    client = mpv_client.get_mpv_client()
+    if not client.ensure_connected(0.3):
+        return {"available": False}
 
-    def prop(name: str, default: Any = None) -> Any:
-        try:
-            r = mpv_json_command(path, ["get_property", name], timeout=0.8)
-            if r.get("error") in (None, "success"):
-                return r.get("data", default)
-        except Exception:
-            pass
-        return default
-
-    out["paused"] = bool(prop("pause", True))
-    out["position"] = float(prop("time-pos") or 0.0)
-    dur = prop("duration")
+    out: dict[str, Any] = {"available": True, "socket": client.socket_path}
+    # pause is asked for, not cached: callers sample right after their own writes.
+    # Right after a new connection the cache may not hold mpv's initial values yet;
+    # the defaults below then match those of an unavailable property.
+    out["paused"] = bool(client.get_fresh("pause", True))
+    out["position"] = client.position() or 0.0
+    dur = client.get("duration")
     out["duration"] = float(dur) if dur is not None else None
-    out["volume"] = float(prop("volume") or 100.0) / 100.0  # mpv 0-100 → 0-1
-    out["muted"] = bool(prop("mute", False))
-    out["path"] = prop("path")
-    out["media_title"] = prop("media-title") or prop("filename")
-    out["eof"] = bool(prop("eof-reached", False))
+    out["volume"] = float(client.get("volume") or 100.0) / 100.0  # mpv 0-100 → 0-1
+    out["muted"] = bool(client.get("mute", False))
+    out["path"] = client.get("path")
+    out["media_title"] = client.get("media-title") or client.get("filename")
+    out["eof"] = bool(client.get("eof-reached", False))
     return out
 
 
-def set_pause(paused: bool) -> dict[str, Any]:
-    reply = _command(["set_property", "pause", bool(paused)])
+def set_pause(paused: bool, *, autostart: bool = True) -> dict[str, Any]:
+    reply = _command(["set_property", "pause", bool(paused)], autostart=autostart)
     err = reply.get("error")
     if err not in (None, "success"):
         raise RuntimeError(err or "mpv error")
     return {"ok": True, "paused": bool(paused)}
 
 
-def seek_absolute(seconds: float) -> dict[str, Any]:
-    reply = _command(["set_property", "time-pos", float(max(0.0, seconds))])
+def seek_absolute(seconds: float, *, autostart: bool = True) -> dict[str, Any]:
+    reply = _command(["set_property", "time-pos", float(max(0.0, seconds))], autostart=autostart)
     err = reply.get("error")
     if err not in (None, "success"):
         raise RuntimeError(err or "mpv error")
@@ -556,10 +543,10 @@ def set_volume_fraction(level: float) -> dict[str, Any]:
     return {"ok": True, "volume": pct / 100.0}
 
 
-def set_rate(rate: float) -> dict[str, Any]:
+def set_rate(rate: float, *, autostart: bool = True) -> dict[str, Any]:
     """Playback speed (1.0 = normal). Clamped to a sensible range."""
     r = max(0.25, min(4.0, float(rate)))
-    reply = _command(["set_property", "speed", r])
+    reply = _command(["set_property", "speed", r], autostart=autostart)
     err = reply.get("error")
     if err not in (None, "success"):
         raise RuntimeError(err or "mpv error")
@@ -572,25 +559,26 @@ def load_file(
     replace: bool = True,
     start: float | None = None,
     pause: bool | None = None,
+    autostart: bool = True,
 ) -> dict[str, Any]:
     """Load a file; apply start/pause via properties (loadfile 4th arg is fragile)."""
     mode = "replace" if replace else "append"
-    reply = _command(["loadfile", path, mode])
+    reply = _command(["loadfile", path, mode], autostart=autostart)
     err = reply.get("error")
     if err not in (None, "success"):
         raise RuntimeError(err or "mpv error")
     want_pause = True if pause is None else bool(pause)
     try:
-        set_pause(True)
+        set_pause(True, autostart=autostart)
     except Exception:
         pass
     if start is not None and float(start) > 0.05:
         try:
-            seek_absolute(float(start))
+            seek_absolute(float(start), autostart=autostart)
         except Exception as e:
             logger.debug("post-load seek to %.1f failed: %s", float(start), e)
     try:
-        set_pause(want_pause)
+        set_pause(want_pause, autostart=autostart)
     except Exception:
         pass
     return {"ok": True, "path": path, "mode": mode, "start": start, "pause": want_pause}

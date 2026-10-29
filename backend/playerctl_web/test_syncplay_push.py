@@ -1,0 +1,355 @@
+"""Immediate State pushes on local mpv changes and ping replies of SyncplayConnection."""
+
+from __future__ import annotations
+
+import time
+from typing import Any
+
+import pytest
+
+from playerctl_web import media_warmup, mpv_client, mpv_ipc, mpv_manager, syncplay_client
+from playerctl_web.mpv_client import MpvEvent
+from playerctl_web.syncplay_client import SyncplayConnection
+
+
+class StubMpvClient:
+    """Stands in for ``MpvClient``: ``cache`` backs ``get``, ``fresh`` backs ``get_fresh``.
+
+    The two dicts diverge after a programmatic write, as with real mpv,
+    whose ``property-change`` arrives after the reply to ``set_property``.
+    """
+
+    def __init__(self) -> None:
+        self.cache: dict[str, Any] = {"pause": False, "speed": 1.0}
+        self.fresh: dict[str, Any] = {"pause": False, "time-pos": 100.0, "speed": 1.0}
+
+    def set(self, name: str, value: Any) -> None:
+        self.cache[name] = value
+        self.fresh[name] = value
+
+    def get(self, name: str, default: Any = None) -> Any:
+        value = self.cache.get(name)
+        return default if value is None else value
+
+    def get_fresh(self, name: str, default: Any = None) -> Any:
+        value = self.fresh.get(name)
+        return default if value is None else value
+
+    def position(self) -> float | None:
+        value = self.fresh.get("time-pos")
+        return None if value is None else float(value)
+
+    def subscribe(self, callback):
+        return lambda: None
+
+
+class RecordingConnection:
+    def __init__(self) -> None:
+        self.sent: list[dict[str, Any]] = []
+
+    def send(self, obj: dict[str, Any]) -> None:
+        self.sent.append(obj)
+
+    def close(self) -> None:
+        pass
+
+    def states(self) -> list[dict[str, Any]]:
+        return [msg["State"] for msg in self.sent if "State" in msg]
+
+
+@pytest.fixture
+def stub(monkeypatch) -> StubMpvClient:
+    client = StubMpvClient()
+    monkeypatch.setattr(mpv_client, "get_mpv_client", lambda: client)
+    return client
+
+
+@pytest.fixture
+def mpv_writes(monkeypatch, stub) -> list[tuple[str, Any, dict[str, Any]]]:
+    """Record setter calls with their keyword arguments.
+
+    They update only what ``get_fresh`` sees, emitting no events.
+    """
+    calls: list[tuple[str, Any, dict[str, Any]]] = []
+
+    def record(name: str, prop: str):
+        def setter(value, **kwargs):
+            calls.append((name, value, kwargs))
+            stub.fresh[prop] = value
+            return {"ok": True}
+        return setter
+
+    monkeypatch.setattr(mpv_ipc, "set_pause", record("set_pause", "pause"))
+    monkeypatch.setattr(mpv_ipc, "seek_absolute", record("seek_absolute", "time-pos"))
+    monkeypatch.setattr(mpv_ipc, "set_rate", record("set_rate", "speed"))
+    return calls
+
+
+@pytest.fixture
+def conn(monkeypatch, stub, mpv_writes) -> SyncplayConnection:
+    monkeypatch.setenv("SIMULPLAY_OWN_MPV", "1")
+    c = SyncplayConnection("127.0.0.1:1", "room", "me")
+    c.connection = RecordingConnection()
+    c._connected = True
+    c._room_state_seen = c._join_synced = c._mpv_aligned = True
+    c._last_reported_paused = False
+    c._last_reported_pos = 100.0
+    c._ps_mono = time.monotonic()
+    # Pause from the cache: a sample right after an own write may still see the old value.
+    monkeypatch.setattr(c, "_sample_mpv", lambda: (stub.position(), bool(stub.get("pause"))))
+    return c
+
+
+def test_local_pause_is_pushed_immediately(conn, stub):
+    stub.set("pause", True)
+    stub.set("time-pos", 100.2)
+
+    conn._on_mpv_event(MpvEvent("property", "pause", True))
+
+    states = conn.connection.states()
+    assert len(states) == 1
+    assert states[0]["playstate"] == {"position": 100.2, "paused": True, "doSeek": False}
+    assert states[0]["ignoringOnTheFly"] == {"client": 1}
+    assert "latencyCalculation" not in states[0]["ping"]
+
+
+def test_local_seek_is_pushed_with_do_seek(conn, stub):
+    stub.set("time-pos", 300.0)
+
+    conn._on_mpv_event(MpvEvent("event", "playback-restart", {"event": "playback-restart"}))
+
+    states = conn.connection.states()
+    assert len(states) == 1
+    assert states[0]["playstate"] == {"position": 300.0, "paused": False, "doSeek": True}
+    assert states[0]["ignoringOnTheFly"] == {"client": 1}
+
+
+def test_remote_pause_is_not_echoed_as_local_intent(conn, stub, mpv_writes):
+    out_ps = conn._handle_ping_owned_player(
+        {"position": 100.0, "paused": True, "setBy": "other", "doSeek": False}
+    )
+
+    # Issued under _mpv_state_lock: one bounded attempt, no mpv autostart.
+    assert mpv_writes == [("set_pause", True, {"autostart": False})]
+    assert stub.get("pause") is False  # property-change not delivered yet
+    assert out_ps["paused"] is True
+
+    sent_before = len(conn.connection.sent)
+    stub.cache["pause"] = True
+    conn._on_mpv_event(MpvEvent("property", "pause", True))
+
+    assert len(conn.connection.sent) == sent_before
+
+
+def test_ping_reply_content(conn, monkeypatch):
+    monkeypatch.setattr(syncplay_client.time, "time", lambda: 5000.0)
+
+    conn._handle_ping(
+        {
+            "playstate": {"position": 100.0, "paused": False, "setBy": "other", "doSeek": False},
+            "ping": {"latencyCalculation": 1.0, "serverRtt": 0.1},
+            "ignoringOnTheFly": {"server": 3},
+        }
+    )
+
+    # Captured from the implementation before the push was added.
+    assert conn.connection.states() == [
+        {
+            "playstate": {"position": 100.0, "paused": False, "doSeek": False},
+            "ping": {"latencyCalculation": 1.0, "clientLatencyCalculation": 5000.0, "clientRtt": 0.1},
+            "ignoringOnTheFly": {"server": 3},
+        }
+    ]
+
+
+class InlineThread:
+    """Replaces ``threading.Thread``: runs the target synchronously on ``start()``."""
+
+    def __init__(self, target=None, name=None, args=(), kwargs=None, daemon=None) -> None:
+        self._target = target
+        self._args = args
+        self._kwargs = kwargs or {}
+        self.name = name
+        self.daemon = daemon
+
+    def start(self) -> None:
+        self._target(*self._args, **self._kwargs)
+
+
+@pytest.fixture
+def inline_threads(monkeypatch) -> None:
+    monkeypatch.setattr(syncplay_client.threading, "Thread", InlineThread)
+
+
+def test_eof_advances_once_per_eof_and_after_alignment(conn, stub, monkeypatch, inline_threads):
+    advances: list[int] = []
+    monkeypatch.setattr(conn, "_advance_after_eof", lambda: advances.append(1))
+
+    def eof(value: bool) -> None:
+        stub.set("eof-reached", value)
+        conn._on_mpv_event(MpvEvent("property", "eof-reached", value))
+
+    eof(True)
+    assert len(advances) == 1
+    eof(True)
+    assert len(advances) == 1
+    eof(False)
+    eof(True)
+    assert len(advances) == 2
+
+    conn._mpv_aligned = False
+    eof(False)
+    eof(True)
+    assert len(advances) == 2
+
+    conn._mpv_aligned = True
+    conn._handle_ping_owned_player({"position": 100.0, "paused": False, "doSeek": False})
+    assert len(advances) == 3
+
+
+class RecordingTimer:
+    def __init__(self, interval: float, function) -> None:
+        self.interval = interval
+        self.function = function
+        self.daemon = False
+        self.started = False
+        self.cancelled = False
+
+    def start(self) -> None:
+        self.started = True
+
+    def cancel(self) -> None:
+        self.cancelled = True
+
+
+def test_warmup_fires_near_end_or_arms_timer(conn, stub, monkeypatch, inline_threads):
+    prepared: list[dict[str, Any]] = []
+    monkeypatch.setattr(media_warmup, "maybe_prepare_next", lambda **kw: prepared.append(kw))
+    timers: list[RecordingTimer] = []
+    monkeypatch.setattr(
+        syncplay_client.threading, "Timer",
+        lambda interval, function: timers.append(RecordingTimer(interval, function)) or timers[-1],
+    )
+    conn.playlist = ["a.mkv", "b.mkv"]
+    conn.playlist_index = 0
+    stub.set("duration", 1000.0)
+    stub.set("time-pos", 990.0)
+
+    conn._on_mpv_event(MpvEvent("property", "pause", False))
+
+    assert prepared == [
+        {"playlist": ["a.mkv", "b.mkv"], "index": 0, "position": 990.0, "duration": 1000.0, "paused": False}
+    ]
+    assert timers == []
+
+    stub.set("time-pos", 900.0)
+    conn._on_mpv_event(MpvEvent("property", "pause", False))
+
+    assert len(prepared) == 1
+    assert len(timers) == 1
+    assert timers[0].started and timers[0].daemon
+    assert timers[0].interval == pytest.approx(1000 - 900 - media_warmup.PREPARE_NEXT_S)
+
+    stub.set("time-pos", 976.0)
+    timers[0].function()
+    assert prepared[-1]["position"] == 976.0
+
+    conn._on_mpv_event(MpvEvent("disconnected", None))
+    assert timers[0].cancelled
+
+
+def test_warmup_timer_rearms_when_media_clock_lags(conn, stub, monkeypatch, inline_threads):
+    prepared: list[dict[str, Any]] = []
+    monkeypatch.setattr(media_warmup, "maybe_prepare_next", lambda **kw: prepared.append(kw))
+    timers: list[RecordingTimer] = []
+    monkeypatch.setattr(
+        syncplay_client.threading, "Timer",
+        lambda interval, function: timers.append(RecordingTimer(interval, function)) or timers[-1],
+    )
+    conn.playlist = ["a.mkv", "b.mkv"]
+    conn.playlist_index = 0
+    stub.set("duration", 1000.0)
+    stub.set("time-pos", 900.0)
+    conn._on_mpv_event(MpvEvent("property", "pause", False))
+    assert len(timers) == 1
+
+    # A cache stall: wall-clock time elapsed, but playback only advanced to 950.
+    stub.set("time-pos", 950.0)
+    timers[0].function()
+
+    assert prepared == []
+    assert len(timers) == 2
+    assert timers[1].started
+    assert timers[1].interval == pytest.approx(1000 - 950 - media_warmup.PREPARE_NEXT_S)
+
+    # Just outside the window: the re-arm still uses a positive floor delay.
+    stub.set("time-pos", 1000 - media_warmup.PREPARE_NEXT_S - 0.01)
+    timers[1].function()
+    assert prepared == []
+    assert timers[2].interval == pytest.approx(0.5)
+
+    # Paused when the timer fires: nothing prepared, nothing re-armed.
+    stub.set("pause", True)
+    stub.set("time-pos", 950.0)
+    timers[2].function()
+    assert prepared == [] and len(timers) == 3
+
+    # A timer cancelled by stop() does not re-arm when its callback still runs.
+    stub.set("pause", False)
+    conn._on_mpv_event(MpvEvent("property", "pause", False))
+    assert len(timers) == 4
+    conn.stop()
+    timers[3].function()
+    assert timers[3].cancelled and len(timers) == 4 and prepared == []
+
+
+def test_file_meta_waits_for_the_loaded_path(conn, stub):
+    stub.set("path", "/a.mkv")
+    stub.set("duration", 1400.0)
+
+    conn._try_mpv_file_meta(expected_path="/b.mkv")
+    assert conn._ps_duration is None
+
+    stub.set("path", "/b.mkv")
+    conn._try_mpv_file_meta(expected_path="/b.mkv")
+    assert conn._ps_duration == 1400.0
+
+
+class RunningManager:
+    """``MpvManager`` stand-in whose mpv is up and listening on ``ipc_socket``."""
+
+    running = True
+
+    def __init__(self, ipc_socket: str) -> None:
+        self.ipc_socket = ipc_socket
+
+
+def test_load_after_autostart_sees_the_new_socket(conn, fake_mpv, monkeypatch):
+    # mpv was just started: the manager reports its socket,
+    # but the discovery cache still holds the miss from before the start.
+    manager = RunningManager(fake_mpv.path)
+    monkeypatch.setattr(mpv_manager, "get_mpv_manager", lambda: manager)
+    monkeypatch.setattr(mpv_manager, "ensure_mpv_running", lambda: manager)
+    monkeypatch.setattr(mpv_ipc, "_socket_cache", (None, time.monotonic() + 60.0))
+    client = mpv_client.MpvClient(mpv_client._discover_socket)
+    monkeypatch.setattr(mpv_client, "get_mpv_client", lambda: client)
+    client.start()
+    monkeypatch.setattr(conn, "_resolve_media_path", lambda item: "/b.mkv")
+    real_thread = syncplay_client.threading.Thread
+
+    def thread(*args, name=None, **kwargs):
+        # Skip the post-load meta wait; the mpv client and fake still need real threads.
+        if name == "mpv-load-meta":
+            return InlineThread(target=lambda: None)
+        return real_thread(*args, name=name, **kwargs)
+
+    monkeypatch.setattr(syncplay_client.threading, "Thread", thread)
+    conn.current_item = "b.mkv"
+    conn._start_at_zero = True
+
+    try:
+        conn._mpv_load_current()
+    finally:
+        client.stop()
+
+    assert ["loadfile", "/b.mkv", "replace"] in fake_mpv.commands

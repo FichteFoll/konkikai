@@ -1,6 +1,9 @@
+import functools
 import json
 import logging
+from playerctl_web import media_warmup, mpv_client
 from playerctl_web.local_leases import LocalChangeGate, POSITION, PAUSE, SPEED
+from playerctl_web.mpv_client import MpvEvent
 import os
 import queue
 import socket
@@ -78,6 +81,16 @@ class SyncplayConnection:
         self._last_reported_pos: float | None = None
         self._last_reported_paused: bool | None = None
         self._pending_state_change = False  # next State reply includes doSeek
+        # Serializes the reported baseline (_last_reported_*, _ps_mono, suppression)
+        # with the mpv writes it describes, and the ping reply with the push, so a
+        # write's own property-change never reads as local intent and a reply built
+        # before a push can never be sent after it.
+        self._mpv_state_lock = threading.RLock()
+        self._last_client_rtt = 0.05
+        self._mpv_unsubscribe = None
+        self._warmup_timer: threading.Timer | None = None
+        self._warmup_lock = threading.Lock()
+        self._warmup_generation = 0
         self._list_refresh_stop = threading.Event()
         self.connection = None
         self.playlist = []
@@ -154,44 +167,6 @@ class SyncplayConnection:
     def connected(self):
         return self._connected and self.connection is not None
 
-    def _eof_watch_loop(self) -> None:
-        """Advance playlist on true EOF (mpv keep-open), not near-end pause heuristics."""
-        while self.running and not self._list_refresh_stop.wait(0.4):
-            try:
-                if not getattr(self, "_owns_player", False):
-                    continue
-                if not self._mpv_aligned:
-                    continue
-                from playerctl_web import mpv_ipc
-                st = mpv_ipc.get_playback_state()
-                if not st.get("available"):
-                    continue
-                # Approaching end → warm next file or rescan if missing
-                try:
-                    from playerctl_web.media_warmup import maybe_prepare_next
-                    with self.lock:
-                        pl = list(self.playlist or [])
-                        idx = self.playlist_index
-                    maybe_prepare_next(
-                        playlist=pl,
-                        index=idx if isinstance(idx, int) else None,
-                        position=float(st.get("position") or 0),
-                        duration=float(st.get("duration") or 0) or None,
-                        paused=bool(st.get("paused", True)),
-                    )
-                except Exception:
-                    pass
-                at_eof = bool(st.get("eof"))
-                if not at_eof:
-                    self._eof_handled = False
-                    continue
-                if self._eof_handled:
-                    continue
-                self._eof_handled = True
-                self._advance_after_eof()
-            except Exception as e:
-                logger.debug("eof watch: %s", e)
-
     def _advance_after_eof(self) -> None:
         """Idempotent next-item: only if room index still matches the index we finished."""
         with self.lock:
@@ -260,6 +235,8 @@ class SyncplayConnection:
         self._proc_thread = threading.Thread(
             target=self._process_loop, name="syncplay-proc", daemon=True
         )
+        if self._owns_player and self._mpv_unsubscribe is None:
+            self._mpv_unsubscribe = mpv_client.get_mpv_client().subscribe(self._on_mpv_event)
         self._recv_thread.start()
         self._proc_thread.start()
         self._list_refresh_stop.clear()
@@ -267,13 +244,13 @@ class SyncplayConnection:
             target=self._list_refresh_loop, name="syncplay-list", daemon=True
         )
         self._list_refresh_thread.start()
-        self._eof_thread = threading.Thread(
-            target=self._eof_watch_loop, name="syncplay-eof", daemon=True
-        )
-        self._eof_thread.start()
 
     def stop(self):
         self.running = False
+        unsubscribe, self._mpv_unsubscribe = self._mpv_unsubscribe, None
+        if unsubscribe is not None:
+            unsubscribe()
+        self._cancel_warmup_timer()
         try:
             self._list_refresh_stop.set()
         except Exception:
@@ -731,38 +708,36 @@ class SyncplayConnection:
     _FALLBACK_DURATION = 0.0
     _FALLBACK_SIZE = 0
 
-    def _try_mpv_file_meta(self) -> None:
-        """Pull duration + size from local mpv when peers have not reported yet."""
-        try:
-            from playerctl_web import mpv_ipc
-        except Exception:
+    def _try_mpv_file_meta(self, expected_path: str | None = None) -> None:
+        """Pull duration + size from local mpv when peers have not reported yet.
+
+        With expected_path, learn nothing until mpv reports that path: right after
+        loadfile the cache still holds the previous file's duration and size.
+        """
+        client = mpv_client.get_mpv_client()
+        if expected_path is not None and client.get("path") != expected_path:
             return
         try:
             if self._ps_duration is None or self._ps_duration <= 0:
-                reply = mpv_ipc._command(["get_property", "duration"])
-                if reply.get("error") in (None, "success"):
-                    d = reply.get("data")
-                    if d is not None:
-                        df = float(d)
-                        if df > 1:
-                            self._ps_duration = df
-                            self._ps_duration_source = "mpv"
-                            self._meta_dirty = True
-                            logger.info("file meta: learned duration=%.3fs from mpv", df)
+                d = client.get("duration")
+                if d is not None:
+                    df = float(d)
+                    if df > 1:
+                        self._ps_duration = df
+                        self._ps_duration_source = "mpv"
+                        self._meta_dirty = True
+                        logger.info("file meta: learned duration=%.3fs from mpv", df)
         except Exception as e:
             logger.debug("file meta: mpv duration unavailable: %s", e)
         try:
             if self._ps_size is None or self._ps_size <= 0:
-                # file-size is bytes; falls back to stream path via path + os.stat if needed
-                reply = mpv_ipc._command(["get_property", "file-size"])
-                if reply.get("error") in (None, "success"):
-                    s = reply.get("data")
-                    if s is not None:
-                        si = int(s)
-                        if si > 1:
-                            self._ps_size = si
-                            self._meta_dirty = True
-                            logger.info("file meta: learned size=%d from mpv", si)
+                s = client.get("file-size")
+                if s is not None:
+                    si = int(s)
+                    if si > 1:
+                        self._ps_size = si
+                        self._meta_dirty = True
+                        logger.info("file meta: learned size=%d from mpv", si)
         except Exception as e:
             logger.debug("file meta: mpv file-size unavailable: %s", e)
 
@@ -1216,12 +1191,13 @@ class SyncplayConnection:
     _OWNED_NUDGE_HITS = 2        # consecutive pings before rate change
 
     def _mpv_set_rate(self, rate: float) -> None:
-        try:
-            from playerctl_web import mpv_ipc
-            mpv_ipc.set_rate(rate)
-            self._ps_rate = float(rate)
-        except Exception as e:
-            logger.debug("mpv set rate failed: %s", e)
+        with self._mpv_state_lock:
+            try:
+                from playerctl_web import mpv_ipc
+                mpv_ipc.set_rate(rate, autostart=False)
+                self._ps_rate = float(rate)
+            except Exception as e:
+                logger.debug("mpv set rate failed: %s", e)
 
     def _can_send_modifications(
         self, pos: float | None, paused: bool
@@ -1251,15 +1227,8 @@ class SyncplayConnection:
             return True
         return False
 
-    def _handle_ping_owned_player(self, playstate: dict) -> dict:
-        """
-        Local mpv is authority. Room updates pass through LocalChangeGate.
-
-        Leases stay open until TTL or forced remote update — not until the next
-        local sample matches (that closed seeks in the same tick).
-        """
-        self._leases.expire()
-
+    def _room_head(self, playstate: dict) -> tuple[bool, float | None]:
+        """Room (paused, messageAge-adjusted position) from a server playstate."""
         srv_pos_raw = playstate.get("position")
         try:
             srv_pos = float(srv_pos_raw) if srv_pos_raw is not None else None
@@ -1270,17 +1239,24 @@ class SyncplayConnection:
             srv_paused = self._global_paused if self._global_initialized else True
         else:
             srv_paused = bool(srv_paused)
-
+        if srv_pos is None:
+            return srv_paused, None
         age = max(0.0, float(getattr(self, "_fwd_delay", 0.05) or 0.0))
-        if srv_pos is not None:
-            aged = srv_pos + (0.0 if srv_paused else age)
+        return srv_paused, srv_pos + (0.0 if srv_paused else age)
+
+    def _ingest_room_playstate(self, playstate: dict) -> None:
+        """Record the room head of a ping and run a load that waited for it.
+
+        Runs before the ping reply takes _mpv_state_lock: the load resolves
+        media paths and may start mpv, and takes the lock only for its writes.
+        """
+        srv_paused, aged = self._room_head(playstate)
+        if aged is not None:
             self._snap_global(aged, srv_paused)
             self._room_pos = aged
             self._room_paused = srv_paused
-        else:
-            aged = None
 
-        if srv_pos is not None or playstate.get("paused") is not None:
+        if aged is not None or playstate.get("paused") is not None:
             self._room_state_seen = True
         if getattr(self, "_awaiting_room_head", False) and self._room_pos is not None:
             self._awaiting_room_head = False
@@ -1294,6 +1270,209 @@ class SyncplayConnection:
                 except Exception as e:
                     logger.warning("deferred mpv load after room head: %s", e)
 
+    def _detect_local_intent(
+        self, pos: float, paused: bool, *, other_name: str | None, do_seek: bool
+    ) -> tuple[bool, bool]:
+        """Compare an mpv sample with the last report; return (local_pause, local_seek).
+
+        Opens the matching leases and marks the next State as a state change.
+        """
+        local_pause = False
+        local_seek = False
+        if self._last_reported_paused is not None and paused != self._last_reported_paused:
+            self._leases.open(PAUSE, paused, reason="local-pause")
+            local_pause = True
+            self._pending_state_change = True
+        if self._last_reported_pos is not None:
+            rate = float(getattr(self, "_ps_rate", 1.0) or 1.0)
+            expected = self._last_reported_pos
+            if not self._last_reported_paused:
+                # Pushes and pings arrive at any cadence: extrapolate by the real elapsed time.
+                expected += max(0.0, rate) * (time.monotonic() - self._ps_mono)
+            if abs(pos - expected) > 1.5 and not (other_name and do_seek):
+                self._leases.open(POSITION, pos, reason="local-seek", ttl_s=3.0)
+                local_seek = True
+                self._pending_state_change = True
+        return local_pause, local_seek
+
+    _LOCAL_INTENT_TRIGGERS = frozenset({("property", "pause"), ("event", "playback-restart")})
+    _WARMUP_TRIGGERS = frozenset({
+        ("property", "pause"), ("property", "speed"), ("property", "duration"),
+        ("event", "playback-restart"), ("event", "file-loaded"),
+    })
+
+    def _on_mpv_event(self, ev: MpvEvent) -> None:
+        """mpv client subscriber; runs on its dispatch thread, so nothing slow inline."""
+        if not self._owns_player:
+            return
+        key = (ev.kind, ev.name)
+        if key in self._LOCAL_INTENT_TRIGGERS:
+            self._push_local_change()
+        if key in self._WARMUP_TRIGGERS:
+            self._arm_warmup_timer()
+        elif key == ("property", "eof-reached"):
+            if not ev.value:
+                with self._mpv_state_lock:
+                    self._eof_handled = False
+            self._maybe_advance_on_eof()
+        elif ev.kind == "disconnected":
+            self._cancel_warmup_timer()
+
+    def _maybe_advance_on_eof(self) -> None:
+        """Start the playlist advance once per EOF, on its own thread.
+
+        Also called after every owned-player ping reply (under _mpv_state_lock),
+        so an EOF reached before mpv was aligned with the room advances once it is.
+        """
+        # The lock makes check-and-set atomic between the ping and dispatch threads.
+        with self._mpv_state_lock:
+            if not (self._owns_player and self._mpv_aligned) or self._eof_handled:
+                return
+            if not mpv_client.get_mpv_client().get("eof-reached"):
+                return
+            self._eof_handled = True
+        threading.Thread(
+            target=self._advance_after_eof, name="syncplay-eof", daemon=True
+        ).start()
+
+    # Floor for re-arming, so a position stuck just outside the window cannot spin the timer.
+    _WARMUP_REARM_MIN_S = 0.5
+
+    def _cancel_warmup_timer(self) -> None:
+        with self._warmup_lock:
+            self._warmup_generation += 1
+            timer, self._warmup_timer = self._warmup_timer, None
+        if timer is not None:
+            timer.cancel()
+
+    def _warmup_delay(self) -> tuple[float, float] | None:
+        """(wall-clock seconds until PREPARE_NEXT_S before the end, position), None while paused."""
+        client = mpv_client.get_mpv_client()
+        paused = client.get("pause")
+        duration = client.get("duration")
+        if paused is None or paused or not duration:
+            return None
+        position = client.position()
+        if position is None:
+            return None
+        speed = client.get("speed") or 1.0
+        delay = (float(duration) - position - media_warmup.PREPARE_NEXT_S) / max(float(speed), 0.01)
+        return delay, position
+
+    def _arm_warmup_timer(self) -> None:
+        """Prepare the next playlist item PREPARE_NEXT_S before the current one ends."""
+        self._cancel_warmup_timer()
+        with self._warmup_lock:
+            generation = self._warmup_generation
+        timing = self._warmup_delay()
+        if timing is None:
+            return
+        delay, position = timing
+        if delay <= 0:
+            # maybe_prepare_next may walk the media directories: keep it off the dispatch thread.
+            threading.Thread(
+                target=self._prepare_next_item,
+                kwargs={"position": position},
+                name="syncplay-warmup",
+                daemon=True,
+            ).start()
+            return
+        self._start_warmup_timer(delay, generation)
+
+    def _start_warmup_timer(self, delay: float, generation: int) -> None:
+        with self._warmup_lock:
+            # A cancel since `generation` was read (stop(), disconnect, a newer arm) wins.
+            if generation != self._warmup_generation:
+                return
+            timer = threading.Timer(delay, functools.partial(self._on_warmup_timer, generation))
+            timer.daemon = True
+            self._warmup_timer = timer
+            timer.start()
+
+    def _on_warmup_timer(self, generation: int) -> None:
+        """Timer thread. The delay was wall-clock time, and playback may lag it
+        (cache stall, audio-clock drift), so re-check against the fresh position."""
+        timing = self._warmup_delay()
+        if timing is None:
+            # Paused or mpv gone: the next pause or playback-restart event re-arms.
+            return
+        delay, position = timing
+        if delay > 0:
+            self._start_warmup_timer(max(delay, self._WARMUP_REARM_MIN_S), generation)
+            return
+        self._prepare_next_item(position)
+
+    def _prepare_next_item(self, position: float) -> None:
+        """Runs on a Timer or short-lived thread; mpv may be gone by then."""
+        try:
+            client = mpv_client.get_mpv_client()
+            with self.lock:
+                playlist = list(self.playlist or [])
+                index = self.playlist_index
+            media_warmup.maybe_prepare_next(
+                playlist=playlist,
+                index=index if isinstance(index, int) else None,
+                position=position,
+                duration=float(client.get("duration") or 0) or None,
+                paused=bool(client.get("pause", True)),
+            )
+        except Exception as e:
+            logger.debug("next-item warmup failed: %s", e)
+
+    def _push_local_change(self) -> None:
+        """Send a State right after a local pause or seek, as vanilla Syncplay does."""
+        if not self.connected:
+            return
+        client = mpv_client.get_mpv_client()
+        with self._mpv_state_lock:
+            paused = client.get("pause")
+            pos = client.position()
+            if paused is None or pos is None:
+                return
+            paused = bool(paused)
+            if not self._can_send_modifications(pos, paused):
+                return
+            if time.monotonic() < float(self._suppress_local_seek_until or 0):
+                return
+            local_pause, local_seek = self._detect_local_intent(
+                pos, paused, other_name=None, do_seek=False
+            )
+            if not (local_pause or local_seek):
+                return
+            out_ps = self._owned_state_out(pos, paused, force_do_seek=local_seek)
+            message = self._build_state_message(
+                out_ps,
+                latency_calculation=None,
+                client_rtt=self._last_client_rtt,
+                state_data=None,
+            )
+            conn = self.connection
+            if conn is None:
+                return
+            try:
+                conn.send(message)
+            except (OSError, ConnectionError) as e:
+                logger.warning("Failed to push local State: %s", e)
+                self._teardown_connection()
+                return
+        what = "seek" if local_seek else ("pause" if paused else "unpause")
+        logger.info("local %s pushed pos=%.2f", what, pos)
+        self._log_line(
+            f"{self.name} seeked to {pos:.1f}s" if local_seek
+            else f"{self.name} {'paused' if paused else 'unpaused'}"
+        )
+
+    def _handle_ping_owned_player(self, playstate: dict) -> dict:
+        """
+        Local mpv is authority. Room updates pass through LocalChangeGate.
+
+        Leases stay open until TTL or forced remote update — not until the next
+        local sample matches (that closed seeks in the same tick).
+
+        Caller holds _mpv_state_lock and has run _ingest_room_playstate first.
+        """
+        self._leases.expire()
+        srv_paused, aged = self._room_head(playstate)
 
         do_seek = playstate.get("doSeek") is True
         set_by = playstate.get("setBy")
@@ -1320,20 +1499,9 @@ class SyncplayConnection:
         if can_send and time.monotonic() >= float(
             getattr(self, "_suppress_local_seek_until", 0) or 0
         ):
-            if self._last_reported_paused is not None and paused != self._last_reported_paused:
-                self._leases.open(PAUSE, paused, reason="local-pause")
-                local_pause = True
-                self._pending_state_change = True
-            if self._last_reported_pos is not None:
-                rate = float(getattr(self, "_ps_rate", 1.0) or 1.0)
-                if self._last_reported_paused:
-                    expected = self._last_reported_pos
-                else:
-                    expected = self._last_reported_pos + max(0.0, rate) * 1.2
-                if abs(pos - expected) > 1.5 and not (other_name and do_seek):
-                    self._leases.open(POSITION, pos, reason="local-seek", ttl_s=3.0)
-                    local_seek = True
-                    self._pending_state_change = True
+            local_pause, local_seek = self._detect_local_intent(
+                pos, paused, other_name=other_name, do_seek=do_seek
+            )
 
         # Close position lease only when *room* has caught up (inbound), not local echo
         if aged is not None and self._leases.is_open(POSITION):
@@ -1381,29 +1549,32 @@ class SyncplayConnection:
                 )
 
         # Remote pause/unpause: peer setBy or server-forced IoTF.
-        # After apply, resample and update last_reported so we don't echo as local.
+        # The baseline is set before the write and not from a resample: the
+        # cached pause lags behind the write, and its property-change arrives
+        # later still, so neither may read as a local pause.
         pause_forced = bool(getattr(self, "_iotf_forced", False))
         if (
             (other_name or pause_forced)
             and srv_paused != paused
             and self._leases.should_apply_inbound(PAUSE, forced=pause_forced)
         ):
+            from playerctl_web import mpv_ipc
+            self._last_reported_paused = self._ps_paused = bool(srv_paused)
             try:
-                from playerctl_web import mpv_ipc
-                mpv_ipc.set_pause(bool(srv_paused))
+                mpv_ipc.set_pause(bool(srv_paused), autostart=False)
+            except Exception as e:
+                # mpv kept its state; report that instead of the room's
+                self._last_reported_paused = self._ps_paused = paused
+                logger.warning("apply room pause failed: %s", e)
+            else:
+                paused = bool(srv_paused)
                 sampled2 = self._sample_mpv()
                 if sampled2 is not None:
-                    pos, paused = sampled2
-                else:
-                    paused = bool(srv_paused)
-                self._last_reported_paused = paused
-                self._ps_paused = paused
+                    pos = sampled2[0]
                 logger.info("room pause=%s from %s", paused, who)
                 self._log_line(
                     f"{who} {'paused' if paused else 'unpaused'}"
                 )
-            except Exception as e:
-                logger.warning("apply room pause failed: %s", e)
 
         # Apply inbound room → mpv only through the gate
         if (
@@ -1418,16 +1589,9 @@ class SyncplayConnection:
                 aged,
             )
             self._log_line(f"jump due to time difference with {who}")
-            try:
-                from playerctl_web import mpv_ipc
-                mpv_ipc.seek_absolute(aged)
-            except Exception as e:
-                logger.warning("remote seek apply failed: %s", e)
+            pos = self._seek_mpv_to_room(aged, pos, what="remote seek apply")
             self._mpv_set_rate(1.0)
             self._leases.close(POSITION, why="applied-remote-seek")
-            sampled = self._sample_mpv()
-            if sampled is not None:
-                pos, paused = sampled
         elif (
             other_name
             and not paused
@@ -1451,15 +1615,8 @@ class SyncplayConnection:
                     aged,
                 )
                 self._log_line(f"jump due to time difference with {who}")
-                try:
-                    from playerctl_web import mpv_ipc
-                    mpv_ipc.seek_absolute(aged)
-                except Exception as e:
-                    logger.warning("drift jump failed: %s", e)
+                pos = self._seek_mpv_to_room(aged, pos, what="drift jump")
                 self._mpv_set_rate(1.0)
-                sampled = self._sample_mpv()
-                if sampled is not None:
-                    pos, paused = sampled
             elif diff >= self._OWNED_SLOWDOWN_S:
                 if self._owned_nudge_dir != 1:
                     self._owned_nudge_dir = 1
@@ -1512,11 +1669,30 @@ class SyncplayConnection:
                 except Exception:
                     pass
 
+        self._maybe_advance_on_eof()
         return self._owned_state_out(
             pos,
             paused,
             force_do_seek=local_seek,
         )
+
+    def _seek_mpv_to_room(self, target: float, pos: float, *, what: str) -> float:
+        """Seek mpv to the room head; return the position to report.
+
+        The baseline is set before the write and the target is reported instead
+        of a resample, which may still show the position before the seek.
+        """
+        from playerctl_web import mpv_ipc
+        with self._mpv_state_lock:
+            self._last_reported_pos = float(target)
+            self._ps_mono = time.monotonic()
+            try:
+                mpv_ipc.seek_absolute(target, autostart=False)
+            except Exception as e:
+                logger.warning("%s failed: %s", what, e)
+                self._last_reported_pos = pos
+                return pos
+            return float(target)
 
     def _owned_state_out(
         self,
@@ -1563,20 +1739,7 @@ class SyncplayConnection:
         With pretend_playing on: polite virtual playhead — always ≥ room global,
         silent adjustment jumps, never doSeek true (we never lead seeks).
         """
-        # Parse ignoringOnTheFly before applying room→player
-        self._iotf_forced = False
-        if "ignoringOnTheFly" in (state_data or {}):
-            ignore = state_data.get("ignoringOnTheFly") or {}
-            if "server" in ignore:
-                self.server_ignoring_on_the_fly = ignore["server"]
-                self.client_ignoring_on_the_fly = 0
-                self._iotf_forced = True
-            elif "client" in ignore:
-                if ignore.get("client") == self.client_ignoring_on_the_fly:
-                    self.client_ignoring_on_the_fly = 0
-        current_time = time.time()
         server_ping = state_data.get("ping") or {}
-        server_latency = server_ping.get("latencyCalculation")
         playstate = state_data.get("playstate") or {}
 
         # clientRtt / forward-delay estimate (needed before adopt so messageAge is right).
@@ -1588,93 +1751,114 @@ class SyncplayConnection:
         client_rtt = max(0.0, min(client_rtt, 2.0))
         if self.pretend_playing or getattr(self, "_owns_player", False):
             self._update_fwd_delay(server_rtt)
-
         if getattr(self, "_owns_player", False):
-            # Real player: report mpv truth; only follow explicit remote seeks /
-            # pause changes from other users. Never use polite-lead virtual playhead
-            # (that caused 1s stutter and play→pause-at-0 loops).
-            out_ps = self._handle_ping_owned_player(playstate)
-        elif self.pretend_playing:
-            # messageAge ≈ one-way delay; official clients add this to unpaused pos.
-            self._adopt_server_playstate(playstate, message_age=self._fwd_delay)
-            pos, paused = self._current_playhead()
-            # Floor against live global again so a race can't report behind.
-            gpos, gpaused = self._current_global()
-            if not paused and not gpaused:
-                floor = gpos + self._LEAD_S
-                if pos < floor:
-                    pos = floor
-            # Freeze integration baseline after sampling.
-            self._ps_pos = pos
-            self._ps_paused = paused
-            self._ps_mono = time.monotonic()
-            out_ps = {
-                "position": pos,
-                "paused": paused,
-                "doSeek": False,
-            }
-        else:
-            out_ps = {
-                "position": playstate.get("position", 0),
-                "paused": playstate.get("paused", True),
-            }
-            if "doSeek" in playstate:
-                out_ps["doSeek"] = False
+            self._ingest_room_playstate(playstate)
 
-        ping_response = {
-            "State": {
-                "playstate": out_ps,
-                "ping": {
-                    "latencyCalculation": server_latency,
-                    "clientLatencyCalculation": current_time,
-                    "clientRtt": client_rtt,
-                },
-            }
-        }
-        # ignoringOnTheFly handshake (vanilla protocols.py handleState/sendState)
-        self._iotf_forced = False
-        if "ignoringOnTheFly" in state_data:
-            ignore = state_data["ignoringOnTheFly"] or {}
-            if "server" in ignore:
-                self.server_ignoring_on_the_fly = ignore["server"]
-                self.client_ignoring_on_the_fly = 0
-                self._iotf_forced = True
-            elif "client" in ignore:
-                if ignore.get("client") == self.client_ignoring_on_the_fly:
-                    self.client_ignoring_on_the_fly = 0
-            # Bounce back as vanilla does when still pending
-            iotf = {}
-            if self.server_ignoring_on_the_fly:
-                iotf["server"] = self.server_ignoring_on_the_fly
-                self.server_ignoring_on_the_fly = 0
-            if self.client_ignoring_on_the_fly:
-                iotf["client"] = self.client_ignoring_on_the_fly
-            if iotf:
-                ping_response["State"]["ignoringOnTheFly"] = iotf
-        elif self.client_ignoring_on_the_fly:
-            ping_response["State"]["ignoringOnTheFly"] = {
-                "client": self.client_ignoring_on_the_fly
-            }
+        # Held through the send: a push between building and sending this reply
+        # would otherwise be overtaken by the older playstate.
+        with self._mpv_state_lock:
+            self._last_client_rtt = client_rtt
+            # Parse ignoringOnTheFly before applying room→player
+            self._parse_ignoring_on_the_fly(state_data)
 
-        conn = self.connection
-        if conn is None:
-            logger.debug("State reply skipped — no connection")
-            return
-        try:
-            out_ps = ping_response["State"]["playstate"]
-            logger.debug(
-                "State reply pos=%.3f paused=%s doSeek=%s",
-                float(out_ps.get("position") or 0),
-                out_ps.get("paused"),
-                out_ps.get("doSeek"),
+            if getattr(self, "_owns_player", False):
+                # Real player: report mpv truth; only follow explicit remote seeks /
+                # pause changes from other users. Never use polite-lead virtual playhead
+                # (that caused 1s stutter and play→pause-at-0 loops).
+                out_ps = self._handle_ping_owned_player(playstate)
+            elif self.pretend_playing:
+                # messageAge ≈ one-way delay; official clients add this to unpaused pos.
+                self._adopt_server_playstate(playstate, message_age=self._fwd_delay)
+                pos, paused = self._current_playhead()
+                # Floor against live global again so a race can't report behind.
+                gpos, gpaused = self._current_global()
+                if not paused and not gpaused:
+                    floor = gpos + self._LEAD_S
+                    if pos < floor:
+                        pos = floor
+                # Freeze integration baseline after sampling.
+                self._ps_pos = pos
+                self._ps_paused = paused
+                self._ps_mono = time.monotonic()
+                out_ps = {
+                    "position": pos,
+                    "paused": paused,
+                    "doSeek": False,
+                }
+            else:
+                out_ps = {
+                    "position": playstate.get("position", 0),
+                    "paused": playstate.get("paused", True),
+                }
+                if "doSeek" in playstate:
+                    out_ps["doSeek"] = False
+
+            ping_response = self._build_state_message(
+                out_ps,
+                latency_calculation=server_ping.get("latencyCalculation"),
+                client_rtt=client_rtt,
+                state_data=state_data,
             )
-            conn.send(ping_response)
-        except (OSError, ConnectionError) as e:
-            logger.warning("Failed to send State reply: %s", e)
-            logger.debug("State send failure", exc_info=True)
-            self._teardown_connection()
 
+            conn = self.connection
+            if conn is None:
+                logger.debug("State reply skipped — no connection")
+                return
+            try:
+                logger.debug(
+                    "State reply pos=%.3f paused=%s doSeek=%s",
+                    float(out_ps.get("position") or 0),
+                    out_ps.get("paused"),
+                    out_ps.get("doSeek"),
+                )
+                conn.send(ping_response)
+            except (OSError, ConnectionError) as e:
+                logger.warning("Failed to send State reply: %s", e)
+                logger.debug("State send failure", exc_info=True)
+                self._teardown_connection()
 
+    def _parse_ignoring_on_the_fly(self, state_data: dict) -> None:
+        """Apply the server's ignoringOnTheFly (vanilla protocols.py handleState)."""
+        self._iotf_forced = False
+        ignore = state_data.get("ignoringOnTheFly") or {}
+        if "server" in ignore:
+            self.server_ignoring_on_the_fly = ignore["server"]
+            self.client_ignoring_on_the_fly = 0
+            self._iotf_forced = True
+        elif "client" in ignore:
+            if ignore.get("client") == self.client_ignoring_on_the_fly:
+                self.client_ignoring_on_the_fly = 0
+
+    def _build_state_message(
+        self,
+        out_ps: dict,
+        *,
+        latency_calculation: float | None,
+        client_rtt: float,
+        state_data: dict | None,
+    ) -> dict:
+        """State message for a ping reply (state_data given) or a push (None).
+
+        Like vanilla sendState, it bounces a pending server ignoringOnTheFly
+        once and repeats the client one until the server acknowledges it.
+        """
+        ping = {"clientLatencyCalculation": time.time(), "clientRtt": client_rtt}
+        if latency_calculation is not None:
+            ping["latencyCalculation"] = latency_calculation
+        state = {"playstate": out_ps, "ping": ping}
+        if state_data is not None:
+            # Parsed a second time after building the playstate, as the reply
+            # always did: a server reset also drops a change counted meanwhile.
+            self._parse_ignoring_on_the_fly(state_data)
+        iotf = {}
+        if self.server_ignoring_on_the_fly:
+            iotf["server"] = self.server_ignoring_on_the_fly
+            self.server_ignoring_on_the_fly = 0
+        if self.client_ignoring_on_the_fly:
+            iotf["client"] = self.client_ignoring_on_the_fly
+        if iotf:
+            state["ignoringOnTheFly"] = iotf
+        return {"State": state}
 
     def _log_line(self, msg: str) -> None:
         import time as _time
@@ -1755,6 +1939,10 @@ class SyncplayConnection:
         pos = self._room_pos
         if pos is None:
             return False
+        with self._mpv_state_lock:
+            return self._seek_to_room_locked(float(pos), reason=reason)
+
+    def _seek_to_room_locked(self, target: float, *, reason: str) -> bool:
         try:
             from playerctl_web import mpv_ipc
             st = mpv_ipc.get_playback_state()
@@ -1763,12 +1951,18 @@ class SyncplayConnection:
             path = st.get("path") or st.get("media_title")
             if not path and not st.get("duration"):
                 return False
-            target = float(pos)
             paused = bool(self._room_paused)
-            mpv_ipc.set_pause(True)
+            self._last_reported_pos = target
+            self._last_reported_paused = paused
+            self._ps_pos = target
+            self._ps_mono = time.monotonic()
+            self._suppress_local_seek_until = max(
+                self._suppress_local_seek_until, time.monotonic() + 2.0
+            )
+            mpv_ipc.set_pause(True, autostart=False)
             if target > 0.05:
-                mpv_ipc.seek_absolute(target)
-            mpv_ipc.set_pause(paused)
+                mpv_ipc.seek_absolute(target, autostart=False)
+            mpv_ipc.set_pause(paused, autostart=False)
             # Verify — cold HD seeks can take a long time; do not claim success early
             st2 = mpv_ipc.get_playback_state()
             cur = float(st2.get("position") or 0.0)
@@ -1777,13 +1971,10 @@ class SyncplayConnection:
                 self._join_synced = True
                 if abs(cur - target) <= 2.0:
                     self._mpv_aligned = True
-                self._ps_pos = cur if ok else target
-                self._ps_paused = bool(st2.get("paused", paused))
-                self._ps_mono = time.monotonic()
+                # _ps_pos/_ps_mono keep the pre-write reference (target at that
+                # time), consistent with _last_reported_pos.
+                self._ps_paused = paused
                 self._ps_initialized = True
-                self._last_reported_pos = target
-                self._last_reported_paused = paused
-                self._suppress_local_seek_until = time.monotonic() + 2.0
                 msg = (
                     f"Seeking to room position {target:.1f}s "
                     f"(mpv={cur:.1f}s {'paused' if paused else 'playing'})"
@@ -1843,6 +2034,10 @@ class SyncplayConnection:
             from playerctl_web.mpv_manager import ensure_mpv_running
             from playerctl_web import mpv_ipc
             ensure_mpv_running()
+            # The locked writes below make one attempt and never rediscover the socket,
+            # whose cached miss may predate an mpv just started; refresh and connect here.
+            mpv_ipc.discover_mpv_socket(force=True)
+            mpv_client.get_mpv_client().ensure_connected()
             # Drop stale meta so we never advertise the previous episode's length/size.
             self._ps_duration = None
             self._ps_duration_source = None
@@ -1856,52 +2051,58 @@ class SyncplayConnection:
             want_paused = True if start_zero else (
                 bool(self._room_paused) if self._room_pos is not None else True
             )
-            self._join_synced = False
-            self._mpv_aligned = False
-            self._load_generation = int(getattr(self, "_load_generation", 0)) + 1
-            # Suppress false "local seek to 0" while demuxer opens
-            self._suppress_local_seek_until = time.monotonic() + 3.0
-            mpv_ipc.load_file(
-                path,
-                replace=True,
-                start=start if start is not None and start > 0.05 else None,
-                pause=True,
-            )
-            logger.info(
-                "mpv loadfile %s start=%s pause=True start_at_zero=%s",
-                path,
-                f"{start:.1f}" if start is not None else "-",
-                start_zero,
-            )
-            logger.debug("mpv loadfile issued path=%s item=%r", path, item)
-            try:
-                mpv_ipc.set_pause(True)
-            except Exception:
-                pass
-            if start_zero:
+            # Only the writes hold the lock: path resolution and mpv autostart above
+            # and the meta wait below must not delay ping replies.
+            with self._mpv_state_lock:
+                self._join_synced = False
+                self._mpv_aligned = False
+                self._load_generation = int(getattr(self, "_load_generation", 0)) + 1
+                # Suppress false "local seek to 0" while demuxer opens
+                self._suppress_local_seek_until = time.monotonic() + 3.0
+                if start_zero:
+                    self._last_reported_pos = 0.0
+                    self._last_reported_paused = True
+                    self._ps_mono = time.monotonic()
+                mpv_ipc.load_file(
+                    path,
+                    replace=True,
+                    start=start if start is not None and start > 0.05 else None,
+                    pause=True,
+                    autostart=False,
+                )
+                logger.info(
+                    "mpv loadfile %s start=%s pause=True start_at_zero=%s",
+                    path,
+                    f"{start:.1f}" if start is not None else "-",
+                    start_zero,
+                )
+                logger.debug("mpv loadfile issued path=%s item=%r", path, item)
                 try:
-                    mpv_ipc.seek_absolute(0.0)
+                    mpv_ipc.set_pause(True, autostart=False)
                 except Exception:
                     pass
-                self._room_pos = 0.0
-                self._room_paused = True
-                self._join_synced = True
-                self._mpv_aligned = True
-                self._last_reported_pos = 0.0
-                self._last_reported_paused = True
-                self._pending_state_change = True  # announce doSeek 0 to room
-                self._start_at_zero = False
-                self._ps_pos = 0.0
-                self._ps_paused = True
-                self._ps_initialized = True
-            else:
-                if not self._maybe_seek_to_room(reason="post-load", force=True):
-                    pass
-                if not want_paused and self._join_synced:
+                if start_zero:
                     try:
-                        mpv_ipc.set_pause(False)
+                        mpv_ipc.seek_absolute(0.0, autostart=False)
                     except Exception:
                         pass
+                    self._room_pos = 0.0
+                    self._room_paused = True
+                    self._join_synced = True
+                    self._mpv_aligned = True
+                    self._pending_state_change = True  # announce doSeek 0 to room
+                    self._start_at_zero = False
+                    self._ps_pos = 0.0
+                    self._ps_paused = True
+                    self._ps_initialized = True
+                else:
+                    if not self._maybe_seek_to_room(reason="post-load", force=True):
+                        pass
+                    if not want_paused and self._join_synced:
+                        try:
+                            mpv_ipc.set_pause(False, autostart=False)
+                        except Exception:
+                            pass
         except Exception as e:
             logger.warning("mpv loadfile failed: %s (path=%r)", e, path)
             return
@@ -1910,7 +2111,7 @@ class SyncplayConnection:
             try:
                 deadline = time.monotonic() + 5.0
                 while time.monotonic() < deadline:
-                    self._try_mpv_file_meta()
+                    self._try_mpv_file_meta(expected_path=path)
                     if (
                         self._ps_duration
                         and self._ps_duration > 1
@@ -1978,13 +2179,18 @@ class SyncplayConnection:
     def _apply_room_to_mpv(self, position: float, paused: bool, *, seek: bool) -> None:
         if not getattr(self, "_owns_player", False):
             return
-        try:
-            from playerctl_web import mpv_ipc
-            mpv_ipc.set_pause(paused)
+        from playerctl_web import mpv_ipc
+        with self._mpv_state_lock:
+            self._last_reported_paused = bool(paused)
             if seek:
-                mpv_ipc.seek_absolute(position)
-        except Exception as e:
-            logger.debug("apply room→mpv failed: %s", e)
+                self._last_reported_pos = float(position)
+                self._ps_mono = time.monotonic()
+            try:
+                mpv_ipc.set_pause(paused, autostart=False)
+                if seek:
+                    mpv_ipc.seek_absolute(position, autostart=False)
+            except Exception as e:
+                logger.debug("apply room→mpv failed: %s", e)
 
 
     def switch_room(self, room: str | None) -> dict:
