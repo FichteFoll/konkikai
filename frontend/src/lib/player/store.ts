@@ -362,6 +362,17 @@ function grantLocalTrust(ms = LOCAL_TRUST_MS) {
 }
 
 /**
+ * Ignore sampled volume and mute until this time (ms since epoch) after a
+ * local change, kept apart from `localTrustUntil` so that moving the volume
+ * slider does not also freeze the seek bar.
+ */
+let volumeTrustUntil = 0;
+
+function grantVolumeTrust() {
+  volumeTrustUntil = Date.now() + LOCAL_TRUST_MS;
+}
+
+/**
  * Ignore server playlist current_item until confirmed or this deadline.
  * Syncplay index changes can lag well past the 3s status poll / 12s playlist poll.
  */
@@ -748,19 +759,22 @@ function applyStatusPayload(id: string, snap: PlayerStatus): void {
   const status = normalizeStatus(snap.result);
   const serverPosition = Number(snap.position) || 0;
   const duration = Number(snap.length) || 0;
-  const volume =
-    typeof snap.volume === "number"
-      ? clamp(snap.volume, 0, 1)
-      : (usePlayerStore.getState().players[id]?.volume ?? 0.7);
   const nativeMute = typeof snap.muted === "boolean";
   const thumb = playerctlApi.thumbUrl(snap.thumbnail) ?? undefined;
   const trusting = Date.now() < localTrustUntil;
+  const trustingVolume = Date.now() < volumeTrustUntil;
   let durationChanged = false;
 
   usePlayerStore.setState((s) => {
     const players = ensureRuntime(s.players, id);
     const prev = players[id]!;
     const nextThumb = thumb ?? prev.thumbnail ?? playerctlApi.pendingThumb(id);
+    const volume =
+      !trustingVolume && typeof snap.volume === "number"
+        ? clamp(snap.volume, 0, 1)
+        : prev.volume;
+    const muted =
+      !trustingVolume && nativeMute ? snap.muted === true : prev.muted;
     const predicted =
       prev.status === "Playing" && prev.startedAt != null
         ? prev.basePosition + (Date.now() - prev.startedAt) / 1000
@@ -853,7 +867,7 @@ function applyStatusPayload(id: string, snap: PlayerStatus): void {
       Math.abs(prev.duration - nextDuration) < 0.5 &&
       Math.abs(prev.volume - volume) < 0.01 &&
       prev.nativeMute === nativeMute &&
-      (!nativeMute || prev.muted === snap.muted) &&
+      prev.muted === muted &&
       prev.thumbnail === nextThumb &&
       prev.title === nextTitle &&
       prev.artist === nextArtist &&
@@ -874,7 +888,7 @@ function applyStatusPayload(id: string, snap: PlayerStatus): void {
           startedAt,
           duration: nextDuration,
           volume,
-          muted: nativeMute ? snap.muted === true : prev.muted,
+          muted,
           nativeMute,
           title: nextTitle,
           artist: nextArtist,
@@ -1399,6 +1413,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     const before = get().players[id] ?? emptyRuntime();
     // Moving the slider of a natively muted player unmutes it, as in mpv's own OSC.
     const unmute = before.nativeMute && before.muted && level > 0;
+    grantVolumeTrust();
     set((s) => {
       const players = ensureRuntime(s.players, id);
       const runtime = players[id]!;
@@ -1424,6 +1439,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     const runtime = state.players[id] ?? emptyRuntime();
     if (runtime.nativeMute) {
       const muted = !runtime.muted;
+      grantVolumeTrust();
       set((s) => {
         const players = ensureRuntime(s.players, id);
         return { players: { ...players, [id]: { ...players[id]!, muted } } };
@@ -1438,6 +1454,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
       const restore = runtime.volumeBeforeMute > 0 ? runtime.volumeBeforeMute : 0.7;
       get().setVolume(restore);
     } else {
+      grantVolumeTrust();
       set((s) => {
         const players = ensureRuntime(s.players, id);
         const r = players[id]!;
