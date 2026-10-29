@@ -20,6 +20,9 @@ Design notes:
   discrete mpv events, each of which should reach the clients. For the same
   reason a new subscription triggers a fresh ``status`` instead of replaying
   the last one, which would start the tab from an old position.
+- Producers do not run while there is no subscription; dirty topics stay
+  dirty until one arrives. Its snapshot may then replay an outdated value,
+  which the pending producer run replaces right away.
 - Each subscription has a bounded queue. A subscriber that falls behind is
   closed instead of blocking the publisher; ``EventSource`` reconnects and
   receives a fresh snapshot.
@@ -159,7 +162,7 @@ class EventHub:
     def _run(self) -> None:
         while True:
             with self._lock:
-                while not self._dirty:
+                while not (self._dirty and self._subscriptions):
                     self._dirty_cond.wait()
                 dirty, self._dirty = list(self._dirty), {}
                 topics = {name: self._topics[name] for name in dirty}

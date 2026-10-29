@@ -93,6 +93,29 @@ def test_new_subscription_gets_snapshot_and_fresh_status(hub):
     assert second.get(timeout=1) == ("status", '{"n":1}')
 
 
+def test_producers_wait_for_a_subscription(hub):
+    calls = []
+
+    def playlist():
+        calls.append(None)
+        return {"n": len(calls)}
+
+    hub.register("playlist", playlist)
+    hub.notify("playlist")
+    time.sleep(0.2)
+
+    assert calls == []
+
+    sub = hub.subscribe(local=True)
+
+    assert _next_event(sub, "playlist") == {"n": 1}
+    hub.unsubscribe(sub)
+    hub.notify("playlist")
+    time.sleep(0.2)
+
+    assert len(calls) == 1
+
+
 def test_local_only_topic_is_hidden_from_and_closable_for_lan_subscriptions(hub):
     hub.register("status", lambda: {})
     hub.register("room", lambda: {"users": []}, local_only=True)
