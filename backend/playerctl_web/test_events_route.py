@@ -141,6 +141,26 @@ def test_syncplay_topics_match_their_routes(monkeypatch):
     assert len(room["log"]) == 80
 
 
+def test_setting_the_room_before_syncplay_is_initialized_notifies(monkeypatch):
+    import playerctl_web as pctl
+    from playerctl_web import syncplay_ini
+    from playerctl_web.syncplay_client import SyncplayConnection
+
+    monkeypatch.setenv("SIMULPLAY_OWN_MPV", "0")
+    registering = _RegisteringHub()
+    monkeypatch.setattr(events, "get_hub", lambda: registering)
+    monkeypatch.setattr(syncplay_ini, "write_client_setting", lambda key, value: None)
+    monkeypatch.setattr(pctl, "syncplay_connection", None)
+    sp = SyncplayConnection("127.0.0.1:1", "", "me")
+    monkeypatch.setattr(pctl, "init_syncplay", lambda: sp)
+
+    response = server.app.test_client().post("/api/syncplay_room", json={"room": "anime"})
+
+    assert response.get_json() == {"ok": True, "room": "anime", "connected": True}
+    assert sp.room == "anime"
+    assert {"playlist", "room"} <= set(registering.notified)
+
+
 class _FakeMpvClient:
     def __init__(self) -> None:
         self.callbacks: list[Callable[[MpvEvent], None]] = []

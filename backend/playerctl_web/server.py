@@ -523,6 +523,8 @@ def set_syncplay_room():
             sp = init_syncplay()
             if sp:
                 sp.room = room
+                # start() returns early without a configured room, so nothing else notifies.
+                sp._notify_ui("playlist", "room")
         return jsonify({"ok": True, "room": room, "connected": bool(room)})
     result = sp.switch_room(room)
     return jsonify(result)
