@@ -771,10 +771,12 @@ def set_syncplay_index():
         if index is None:
             return jsonify({"error": "Index is required"}), 400
 
-        if not isinstance(index, int):
+        if not isinstance(index, int) or isinstance(index, bool):
             return jsonify({"error": "Index must be an integer"}), 400
 
         if _sp():
+            if not 0 <= index < len(_sp().playlist):
+                return jsonify({"error": "Index out of range"}), 400
             _sp().set_playlist_index(index)
             logger.info("playlist index → %s", index)
             return jsonify({"message": "Playlist index changed successfully"}), 200
