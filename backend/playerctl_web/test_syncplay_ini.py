@@ -4,11 +4,18 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
+from playerctl_web import server
 from playerctl_web.syncplay_ini import (
     format_media_search_directories,
     parse_media_search_directories,
+    read_client_settings,
     read_media_directories,
+    read_simulplay_settings,
+    write_client_setting,
     write_media_directories,
+    write_simulplay_settings,
 )
 
 
@@ -83,3 +90,57 @@ def test_insert_when_missing(tmp_path: Path):
     write_media_directories(["/media"], ini)
     assert read_media_directories(ini) == ["/media"]
     assert "name = X" in ini.read_text(encoding="utf-8")
+
+
+LINE_BREAKS = ["a\nb", "a\r\n[server_data]", "a\rb", "a\u2028b"]
+
+
+@pytest.mark.parametrize("value", LINE_BREAKS)
+@pytest.mark.parametrize("key", ["room", "name"])
+def test_client_setting_rejects_line_breaks(tmp_path: Path, key: str, value: str):
+    ini = tmp_path / "syncplay.ini"
+    ini.write_text("[client_settings]\nname = X\nroom = Y\n", encoding="utf-8")
+    with pytest.raises(ValueError):
+        write_client_setting(key, value, ini)
+    assert read_client_settings(ini) == {"name": "X", "room": "Y"}
+
+
+@pytest.mark.parametrize("value", LINE_BREAKS)
+def test_simulplay_settings_reject_line_breaks(tmp_path: Path, value: str):
+    ini = tmp_path / "syncplay.ini"
+    write_simulplay_settings({"searchScript": "/bin/search"}, ini)
+    before = ini.read_text(encoding="utf-8")
+    with pytest.raises(ValueError):
+        write_simulplay_settings({"searchScript": value}, ini)
+    assert ini.read_text(encoding="utf-8") == before
+    assert read_simulplay_settings(ini)["searchScript"] == "/bin/search"
+
+
+def test_surrounding_whitespace_is_still_stripped(tmp_path: Path):
+    ini = tmp_path / "syncplay.ini"
+    write_client_setting("room", " lobby\n", ini)
+    assert read_client_settings(ini)["room"] == "lobby"
+
+
+@pytest.fixture
+def ini_client(tmp_path: Path, monkeypatch):
+    ini = tmp_path / "syncplay.ini"
+    ini.write_text("[client_settings]\nroom = lobby\n", encoding="utf-8")
+    monkeypatch.setenv("SYNCPLAY_CONFIG_PATH", str(ini))
+    return server.app.test_client(), ini
+
+
+def test_room_route_rejects_line_breaks(ini_client):
+    client, ini = ini_client
+    before = ini.read_text(encoding="utf-8")
+    response = client.post("/api/syncplay_room", json={"room": "a\n[server_data]"})
+    assert response.status_code == 400
+    assert ini.read_text(encoding="utf-8") == before
+
+
+def test_simulplay_route_rejects_line_breaks(ini_client):
+    client, ini = ini_client
+    before = ini.read_text(encoding="utf-8")
+    response = client.post("/api/simulplay_settings", json={"searchScript": "a\nb"})
+    assert response.status_code == 400
+    assert ini.read_text(encoding="utf-8") == before

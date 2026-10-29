@@ -190,13 +190,24 @@ def read_client_settings(path: Path | None = None) -> dict[str, str]:
     return out
 
 
+def _require_single_line(key: str, value: str) -> None:
+    """Reject values that would add lines or sections to the ini.
+
+    Checks every boundary `str.splitlines` knows, not only CR and LF,
+    because the readers here split the file with it.
+    """
+    if len(value.splitlines()) > 1:
+        raise ValueError(f"{key} must not contain line breaks")
+
+
 def write_client_setting(key: str, value: str, path: Path | None = None) -> dict:
     """Surgical write of client_settings name or room."""
     if key not in ("room", "name"):
         raise ValueError("only room/name supported")
+    value = (value or "").strip()
+    _require_single_line(key, value)
     path = path or config_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    value = (value or "").strip()
     cre = _CLIENT_KEY_RE[key]
 
     if path.is_file():
@@ -476,6 +487,7 @@ def write_simulplay_settings(updates: dict[str, str], path: Path | None = None) 
     for k, v in updates.items():
         if k in SIMULPLAY_KEYS:
             current[k] = str(v or "").strip()
+            _require_single_line(k, current[k])
     if path.is_file():
         lines = path.read_text(encoding="utf-8", errors="surrogateescape").splitlines(keepends=True)
     else:

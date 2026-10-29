@@ -520,6 +520,8 @@ def set_syncplay_room():
     room = str(data.get("room") or "").strip()
     try:
         syncplay_ini.write_client_setting("room", room)
+    except ValueError as e:
+        return jsonify({"ok": False, "error": str(e)}), 400
     except OSError as e:
         logger.warning("could not persist room to ini: %s", e)
     sp = _sp()
@@ -919,5 +921,8 @@ def api_simulplay_settings_set():
         for k in SIMULPLAY_KEYS
         if k in body
     }
-    write_simulplay_settings(updates)
+    try:
+        write_simulplay_settings(updates)
+    except ValueError as e:
+        return jsonify({"ok": False, "error": str(e)}), 400
     return jsonify({"ok": True, **read_simulplay_settings()})
