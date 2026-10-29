@@ -23,6 +23,15 @@ def _run(cmd, *, timeout=TIMEOUT):
     )
 
 
+def _run_fallback(cmd):
+    """Run one fallback step; a timeout fails only this step, not the remaining ones."""
+    try:
+        return _run(cmd)
+    except subprocess.TimeoutExpired:
+        logger.warning("thumbnail step timed out after %ss", TIMEOUT)
+        return None
+
+
 def get_ffprobe(infile):
     cmd = ["ffprobe", "-v", "quiet", "-show_streams", "-print_format", "json", infile]
     proc = _run(cmd)
@@ -64,7 +73,10 @@ def thumbnail_from_videostream(infile, idx, skip_nonkey=True, first_frame_only=F
         "-frames:v", "1",
         "-"
     ]
-    proc = _run(cmd)
+    proc = _run_fallback(cmd)
+    if proc is None:
+        # Decoding every frame instead of keyframes only would be slower still
+        return None
     if proc.returncode == 0 and proc.stdout:
         return proc.stdout
     # skipping nonkey frames does not work on all videos
@@ -80,8 +92,8 @@ def thumbnail_from_attachment(infile, idx):
             "ffmpeg", "-hide_banner", "-loglevel", "error",
             f"-dump_attachment:{idx}", tmpfile, "-i", infile, "-f", "ffmetadata", "-",
         ]
-        proc = _run(cmd)
-        if proc.returncode != 0 or not os.path.exists(tmpfile):
+        proc = _run_fallback(cmd)
+        if proc is None or proc.returncode != 0 or not os.path.exists(tmpfile):
             return None
         return thumbnail_from_videostream(tmpfile, "v:0", first_frame_only=True)
 
