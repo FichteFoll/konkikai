@@ -25,6 +25,11 @@ cd <this-repo>
 npm install
 ```
 
+With [mise](https://mise.jdx.dev/), `mise install` provides Node and mkcert,
+and `mise tasks` lists `install`, `certs`, `dev` and `build`.
+Cloned next to **PlayerCTL-Web**,
+`mise run dev` in the backend repo starts Flask and this dev server together.
+
 ### Environment
 
 Create `.env.local` (or export in the shell):
@@ -59,9 +64,8 @@ Browsers treat plain `http://192.168.x.x` as **insecure**. Without HTTPS you los
 ### Generate certs for *every current IP*
 
 ```bash
-chmod +x scripts/certs.sh
 npm run certs
-# or: ./scripts/certs.sh
+# or: ./certs.sh
 ```
 
 This writes:
@@ -117,28 +121,17 @@ Accept any certificate warning if you skipped phone CA install.
 
 ---
 
-## 5. npm scripts to add
+## 5. Static build
 
-In `package.json`:
-
-```json
-{
-  "scripts": {
-    "dev": "vite dev --port 8080",
-    "certs": "bash scripts/certs.sh",
-    "build": "vite build",
-    "typecheck": "tsc --noEmit"
-  }
-}
-```
-
-Place `scripts/certs.sh` from this repo at `scripts/certs.sh` (executable).
+`npm run build:static` (or `mise run build`) writes a client-only SPA to `dist-spa/`.
+PlayerCTL-Web serves it when `PLAYERCTL_WEB_WWW` points there;
+`mise run serve` in the backend repo does both.
 
 ---
 
 ## 6. Everyday use
 
-1. Start **PlayerCTL-Web** (`python run.py`)  
+1. Start **PlayerCTL-Web** on :5000 (`python run.py --port 5000`; without `--port` it picks a random loopback port)  
 2. Start **this app** (`npm run dev`)  
 3. Open the HTTPS URL on your phone  
 4. Pick a player, use transport + Syncplay playlist  
