@@ -109,6 +109,7 @@ class SyncplayConnection:
         self._conn_lock = threading.Lock()  # protects self.connection swap
         self._recv_thread = None
         self._proc_thread = None
+        self._list_refresh_thread = None
         # Syncplay autoplay: claim current file loaded + ready so the room can
         # start with a single real viewer. Runtime toggle: /api/syncplay_autoplay
         # (UI "Autoplay"); env PLAYERCTL_SYNCPLAY_PRETEND_PLAYING sets process default.
@@ -222,28 +223,36 @@ class SyncplayConnection:
                 pass
 
     def start(self):
+        """Start whichever worker threads are not alive; safe to call repeatedly.
+
+        Threads that saw ``running`` cleared but have not exited yet
+        keep running once it is set again, so they are not started twice.
+        """
         if not (self.room or "").strip():
             logger.info("Syncplay start skipped — no room configured")
             self.running = False
             return
-        if self.running:
-            return
         self.running = True
-        self._recv_thread = threading.Thread(
-            target=self._receive_loop, name="syncplay-recv", daemon=True
-        )
-        self._proc_thread = threading.Thread(
-            target=self._process_loop, name="syncplay-proc", daemon=True
-        )
         if self._owns_player and self._mpv_unsubscribe is None:
             self._mpv_unsubscribe = mpv_client.get_mpv_client().subscribe(self._on_mpv_event)
-        self._recv_thread.start()
-        self._proc_thread.start()
         self._list_refresh_stop.clear()
-        self._list_refresh_thread = threading.Thread(
-            target=self._list_refresh_loop, name="syncplay-list", daemon=True
+        self._recv_thread = self._ensure_thread(
+            self._recv_thread, self._receive_loop, "syncplay-recv"
         )
-        self._list_refresh_thread.start()
+        self._proc_thread = self._ensure_thread(
+            self._proc_thread, self._process_loop, "syncplay-proc"
+        )
+        self._list_refresh_thread = self._ensure_thread(
+            self._list_refresh_thread, self._list_refresh_loop, "syncplay-list"
+        )
+
+    @staticmethod
+    def _ensure_thread(thread, target, name):
+        if thread is not None and thread.is_alive():
+            return thread
+        thread = threading.Thread(target=target, name=name, daemon=True)
+        thread.start()
+        return thread
 
     def stop(self):
         self.running = False
@@ -2248,15 +2257,12 @@ class SyncplayConnection:
             self._connected = False
             self._log_line("Disconnected (no room)")
             return {"ok": True, "room": "", "connected": False, "previous": old}
-        # Ensure receive loop will reconnect into the new room
-        self.running = True
         self._log_line(f"Switching room {old!r} → {room!r}")
         try:
             self._teardown_connection()
         except Exception as e:
             logger.warning("switch_room teardown: %s", e)
-        if not self._recv_thread or not self._recv_thread.is_alive():
-            self.start()
+        self.start()
         return {"ok": True, "room": room, "connected": True, "previous": old}
 
     def get_playlist(self):

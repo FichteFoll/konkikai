@@ -366,3 +366,55 @@ def test_set_user_and_ready_update_only_our_room(conn):
 
     conn._process_message({"Set": {"user": {"bob": {"room": {"name": "room"}, "event": {"left": True}}}}})
     assert [u["name"] for u in conn.get_room_users()] == ["me", "amy"]
+
+
+class IdleThread:
+    """Replaces ``threading.Thread``: records ``start()`` and stays alive until ``exit()``."""
+
+    started: list["IdleThread"] = []
+
+    def __init__(self, target=None, name=None, daemon=None, **kwargs) -> None:
+        self.name = name
+        self.alive = False
+
+    def start(self) -> None:
+        self.alive = True
+        IdleThread.started.append(self)
+
+    def is_alive(self) -> bool:
+        return self.alive
+
+    def exit(self) -> None:
+        self.alive = False
+
+
+def test_switch_room_restarts_threads_and_subscribes(monkeypatch, stub):
+    monkeypatch.setenv("SIMULPLAY_OWN_MPV", "1")
+    monkeypatch.setattr(syncplay_client.threading, "Thread", IdleThread)
+    monkeypatch.setattr(IdleThread, "started", [])
+    subscriptions: list[object] = []
+    monkeypatch.setattr(stub, "subscribe", lambda cb: subscriptions.append(cb) or (lambda: None))
+    c = SyncplayConnection("127.0.0.1:1", "", "me")
+    # The event hub would start its worker through the patched Thread.
+    monkeypatch.setattr(c, "_notify_ui", lambda *topics: None)
+
+    c.start()
+    assert IdleThread.started == [] and subscriptions == []
+
+    c.switch_room("room")
+    assert c.running
+    assert sorted(t.name for t in IdleThread.started) == ["syncplay-list", "syncplay-proc", "syncplay-recv"]
+    assert subscriptions == [c._on_mpv_event]
+
+    c.switch_room("other")
+    assert len(IdleThread.started) == 3
+
+    c.switch_room("")
+    assert not c.running
+    for thread in IdleThread.started:
+        thread.exit()
+
+    c.switch_room("room")
+    assert c.running
+    assert len([t for t in IdleThread.started if t.alive]) == 3
+    assert len(subscriptions) == 1
