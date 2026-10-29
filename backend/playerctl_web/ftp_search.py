@@ -98,12 +98,11 @@ def _download_dir() -> Path:
 
 
 def _rclone_rc() -> str:
-    ini = _ini()
-    return (
-        os.environ.get("RCLONE_RC_ADDR")
-        or ini.get("rcloneRcAddr")
-        or ""
-    ).strip()
+    """rclone rc address; an empty `RCLONE_RC_ADDR` disables the refresh."""
+    env = os.environ.get("RCLONE_RC_ADDR")
+    if env is not None:
+        return env.strip()
+    return (_ini().get("rcloneRcAddr") or "127.0.0.1:5572").strip()
 
 
 def _search_script() -> str:
@@ -568,7 +567,7 @@ def _rclone_vfs_refresh_download(local_path: Path | None = None) -> None:
     VFS dir is derived from FTP_DOWNLOAD_DIR relative to RCLONE_MOUNT_ROOT.
     Failures are soft — non-rclone mounts and a down rc are fine.
     """
-    rc_addr = (os.environ.get("RCLONE_RC_ADDR") or "127.0.0.1:5572").strip()
+    rc_addr = _rclone_rc()
     if not rc_addr:
         return
     remote_dir = _rclone_vfs_dir_for_download()
