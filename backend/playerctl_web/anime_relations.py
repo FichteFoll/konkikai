@@ -29,6 +29,10 @@ _lock = threading.RLock()
 _rules: list[tuple[int, int, int, int, int, int]] = []
 _loaded_at = 0.0
 _version = ""
+# After a failed load without any rules, wait before downloading again:
+# every `redirect` would otherwise block on the 30s download under `_lock`.
+_RETRY_AFTER_FAILURE_S = 300.0
+_retry_at = 0.0
 
 _RULE_RE = re.compile(
     r"""
@@ -126,10 +130,12 @@ def _download() -> str | None:
 
 
 def ensure_loaded(*, force: bool = False) -> None:
-    global _rules, _loaded_at, _version
+    global _rules, _loaded_at, _version, _retry_at
     with _lock:
         now = time.time()
         if not force and _rules and (now - _loaded_at) < CACHE_TTL:
+            return
+        if not force and now < _retry_at:
             return
         path = _cache_path()
         text: str | None = None
@@ -157,6 +163,7 @@ def ensure_loaded(*, force: bool = False) -> None:
         if not text:
             if not _rules:
                 logger.warning("anime-relations unavailable")
+            _retry_at = now + _RETRY_AFTER_FAILURE_S
             return
         _rules = _parse_rules(text)
         _loaded_at = now
