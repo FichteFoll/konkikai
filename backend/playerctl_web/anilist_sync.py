@@ -160,14 +160,16 @@ def _ui_score_to_api(score_in: float, score_format: str | None) -> float:
             # Caller accidentally passed 0–100; convert down
             s = s / 10.0
         return max(0.0, min(10.0, s))
+    # Always scale the 1–10 UI value: passing small values through as native
+    # made the mapping non-monotonic (6/10 → 3 stars, but 5/10 → 5 stars).
+    # Both formats are whole stars/smileys; 0 means "no score", so a positive
+    # score stays at least 1.
     if fmt == "POINT_5":
-        if s > 5.0:
-            s = s / 2.0 if s <= 10.0 else s / 20.0
-        return max(0.0, min(5.0, s))
+        s = s / 2.0 if s <= 10.0 else s / 20.0
+        return max(1.0, min(5.0, float(round(s)))) if s > 0 else 0.0
     if fmt == "POINT_3":
-        if s > 3.0:
-            s = round(s / 10.0 * 3.0) if s <= 10.0 else round(s / 100.0 * 3.0)
-        return max(0.0, min(3.0, s))
+        s = s / 10.0 * 3.0 if s <= 10.0 else s / 100.0 * 3.0
+        return max(1.0, min(3.0, float(round(s)))) if s > 0 else 0.0
     # POINT_100 / POINT_100_DECIMAL: API uses 0–100
     if 0 < s <= 10:
         return max(0.0, min(100.0, s * 10.0))
