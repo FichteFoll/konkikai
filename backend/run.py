@@ -54,6 +54,7 @@ def main() -> None:
     from playerctl_web import server as server_mod
     from playerctl_web.server import app
     from playerctl_web.dual_server import DualServer
+    from playerctl_web.mpv_ipc import legacy_attach_mode
     from playerctl_web.mpv_manager import ensure_mpv_running, get_mpv_manager
     from playerctl_web import init_syncplay
 
@@ -69,20 +70,22 @@ def main() -> None:
         logging.getLogger("playerctl_web").info(
             "Legacy single listener on %s:%s", host, port
         )
-        try:
-            ensure_mpv_running()
-        except FileNotFoundError:
-            pass
+        if not legacy_attach_mode():
+            try:
+                ensure_mpv_running()
+            except FileNotFoundError:
+                pass
         init_syncplay()
         app.run(host=host, port=port)
         return
 
-    try:
-        ensure_mpv_running()
-    except FileNotFoundError:
-        logging.getLogger("playerctl_web").error(
-            "mpv not found on PATH — install mpv; continuing without player"
-        )
+    if not legacy_attach_mode():
+        try:
+            ensure_mpv_running()
+        except FileNotFoundError:
+            logging.getLogger("playerctl_web").error(
+                "mpv not found on PATH — install mpv; continuing without player"
+            )
 
     # Syncplay after mpv + SIMULPLAY_OWN_MPV so we are a real client (no suffix).
     init_syncplay()
