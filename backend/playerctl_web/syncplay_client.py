@@ -1,6 +1,7 @@
+import functools
 import json
 import logging
-from playerctl_web import mpv_client
+from playerctl_web import media_warmup, mpv_client
 from playerctl_web.local_leases import LocalChangeGate, POSITION, PAUSE, SPEED
 from playerctl_web.mpv_client import MpvEvent
 import os
@@ -87,6 +88,9 @@ class SyncplayConnection:
         self._mpv_state_lock = threading.RLock()
         self._last_client_rtt = 0.05
         self._mpv_unsubscribe = None
+        self._warmup_timer: threading.Timer | None = None
+        self._warmup_lock = threading.Lock()
+        self._warmup_generation = 0
         self._list_refresh_stop = threading.Event()
         self.connection = None
         self.playlist = []
@@ -162,44 +166,6 @@ class SyncplayConnection:
     @property
     def connected(self):
         return self._connected and self.connection is not None
-
-    def _eof_watch_loop(self) -> None:
-        """Advance playlist on true EOF (mpv keep-open), not near-end pause heuristics."""
-        while self.running and not self._list_refresh_stop.wait(0.4):
-            try:
-                if not getattr(self, "_owns_player", False):
-                    continue
-                if not self._mpv_aligned:
-                    continue
-                from playerctl_web import mpv_ipc
-                st = mpv_ipc.get_playback_state()
-                if not st.get("available"):
-                    continue
-                # Approaching end → warm next file or rescan if missing
-                try:
-                    from playerctl_web.media_warmup import maybe_prepare_next
-                    with self.lock:
-                        pl = list(self.playlist or [])
-                        idx = self.playlist_index
-                    maybe_prepare_next(
-                        playlist=pl,
-                        index=idx if isinstance(idx, int) else None,
-                        position=float(st.get("position") or 0),
-                        duration=float(st.get("duration") or 0) or None,
-                        paused=bool(st.get("paused", True)),
-                    )
-                except Exception:
-                    pass
-                at_eof = bool(st.get("eof"))
-                if not at_eof:
-                    self._eof_handled = False
-                    continue
-                if self._eof_handled:
-                    continue
-                self._eof_handled = True
-                self._advance_after_eof()
-            except Exception as e:
-                logger.debug("eof watch: %s", e)
 
     def _advance_after_eof(self) -> None:
         """Idempotent next-item: only if room index still matches the index we finished."""
@@ -278,16 +244,13 @@ class SyncplayConnection:
             target=self._list_refresh_loop, name="syncplay-list", daemon=True
         )
         self._list_refresh_thread.start()
-        self._eof_thread = threading.Thread(
-            target=self._eof_watch_loop, name="syncplay-eof", daemon=True
-        )
-        self._eof_thread.start()
 
     def stop(self):
         self.running = False
         unsubscribe, self._mpv_unsubscribe = self._mpv_unsubscribe, None
         if unsubscribe is not None:
             unsubscribe()
+        self._cancel_warmup_timer()
         try:
             self._list_refresh_stop.set()
         except Exception:
@@ -745,38 +708,36 @@ class SyncplayConnection:
     _FALLBACK_DURATION = 0.0
     _FALLBACK_SIZE = 0
 
-    def _try_mpv_file_meta(self) -> None:
-        """Pull duration + size from local mpv when peers have not reported yet."""
-        try:
-            from playerctl_web import mpv_ipc
-        except Exception:
+    def _try_mpv_file_meta(self, expected_path: str | None = None) -> None:
+        """Pull duration + size from local mpv when peers have not reported yet.
+
+        With expected_path, learn nothing until mpv reports that path: right after
+        loadfile the cache still holds the previous file's duration and size.
+        """
+        client = mpv_client.get_mpv_client()
+        if expected_path is not None and client.get("path") != expected_path:
             return
         try:
             if self._ps_duration is None or self._ps_duration <= 0:
-                reply = mpv_ipc._command(["get_property", "duration"])
-                if reply.get("error") in (None, "success"):
-                    d = reply.get("data")
-                    if d is not None:
-                        df = float(d)
-                        if df > 1:
-                            self._ps_duration = df
-                            self._ps_duration_source = "mpv"
-                            self._meta_dirty = True
-                            logger.info("file meta: learned duration=%.3fs from mpv", df)
+                d = client.get("duration")
+                if d is not None:
+                    df = float(d)
+                    if df > 1:
+                        self._ps_duration = df
+                        self._ps_duration_source = "mpv"
+                        self._meta_dirty = True
+                        logger.info("file meta: learned duration=%.3fs from mpv", df)
         except Exception as e:
             logger.debug("file meta: mpv duration unavailable: %s", e)
         try:
             if self._ps_size is None or self._ps_size <= 0:
-                # file-size is bytes; falls back to stream path via path + os.stat if needed
-                reply = mpv_ipc._command(["get_property", "file-size"])
-                if reply.get("error") in (None, "success"):
-                    s = reply.get("data")
-                    if s is not None:
-                        si = int(s)
-                        if si > 1:
-                            self._ps_size = si
-                            self._meta_dirty = True
-                            logger.info("file meta: learned size=%d from mpv", si)
+                s = client.get("file-size")
+                if s is not None:
+                    si = int(s)
+                    if si > 1:
+                        self._ps_size = si
+                        self._meta_dirty = True
+                        logger.info("file meta: learned size=%d from mpv", si)
         except Exception as e:
             logger.debug("file meta: mpv file-size unavailable: %s", e)
 
@@ -1335,13 +1296,128 @@ class SyncplayConnection:
         return local_pause, local_seek
 
     _LOCAL_INTENT_TRIGGERS = frozenset({("property", "pause"), ("event", "playback-restart")})
+    _WARMUP_TRIGGERS = frozenset({
+        ("property", "pause"), ("property", "speed"), ("property", "duration"),
+        ("event", "playback-restart"), ("event", "file-loaded"),
+    })
 
     def _on_mpv_event(self, ev: MpvEvent) -> None:
         """mpv client subscriber; runs on its dispatch thread, so nothing slow inline."""
         if not self._owns_player:
             return
-        if (ev.kind, ev.name) in self._LOCAL_INTENT_TRIGGERS:
+        key = (ev.kind, ev.name)
+        if key in self._LOCAL_INTENT_TRIGGERS:
             self._push_local_change()
+        if key in self._WARMUP_TRIGGERS:
+            self._arm_warmup_timer()
+        elif key == ("property", "eof-reached"):
+            if not ev.value:
+                with self._mpv_state_lock:
+                    self._eof_handled = False
+            self._maybe_advance_on_eof()
+        elif ev.kind == "disconnected":
+            self._cancel_warmup_timer()
+
+    def _maybe_advance_on_eof(self) -> None:
+        """Start the playlist advance once per EOF, on its own thread.
+
+        Also called after every owned-player ping reply (under _mpv_state_lock),
+        so an EOF reached before mpv was aligned with the room advances once it is.
+        """
+        # The lock makes check-and-set atomic between the ping and dispatch threads.
+        with self._mpv_state_lock:
+            if not (self._owns_player and self._mpv_aligned) or self._eof_handled:
+                return
+            if not mpv_client.get_mpv_client().get("eof-reached"):
+                return
+            self._eof_handled = True
+        threading.Thread(
+            target=self._advance_after_eof, name="syncplay-eof", daemon=True
+        ).start()
+
+    # Floor for re-arming, so a position stuck just outside the window cannot spin the timer.
+    _WARMUP_REARM_MIN_S = 0.5
+
+    def _cancel_warmup_timer(self) -> None:
+        with self._warmup_lock:
+            self._warmup_generation += 1
+            timer, self._warmup_timer = self._warmup_timer, None
+        if timer is not None:
+            timer.cancel()
+
+    def _warmup_delay(self) -> tuple[float, float] | None:
+        """(wall-clock seconds until PREPARE_NEXT_S before the end, position), None while paused."""
+        client = mpv_client.get_mpv_client()
+        paused = client.get("pause")
+        duration = client.get("duration")
+        if paused is None or paused or not duration:
+            return None
+        position = client.position()
+        if position is None:
+            return None
+        speed = client.get("speed") or 1.0
+        delay = (float(duration) - position - media_warmup.PREPARE_NEXT_S) / max(float(speed), 0.01)
+        return delay, position
+
+    def _arm_warmup_timer(self) -> None:
+        """Prepare the next playlist item PREPARE_NEXT_S before the current one ends."""
+        self._cancel_warmup_timer()
+        with self._warmup_lock:
+            generation = self._warmup_generation
+        timing = self._warmup_delay()
+        if timing is None:
+            return
+        delay, position = timing
+        if delay <= 0:
+            # maybe_prepare_next may walk the media directories: keep it off the dispatch thread.
+            threading.Thread(
+                target=self._prepare_next_item,
+                kwargs={"position": position},
+                name="syncplay-warmup",
+                daemon=True,
+            ).start()
+            return
+        self._start_warmup_timer(delay, generation)
+
+    def _start_warmup_timer(self, delay: float, generation: int) -> None:
+        with self._warmup_lock:
+            # A cancel since `generation` was read (stop(), disconnect, a newer arm) wins.
+            if generation != self._warmup_generation:
+                return
+            timer = threading.Timer(delay, functools.partial(self._on_warmup_timer, generation))
+            timer.daemon = True
+            self._warmup_timer = timer
+            timer.start()
+
+    def _on_warmup_timer(self, generation: int) -> None:
+        """Timer thread. The delay was wall-clock time, and playback may lag it
+        (cache stall, audio-clock drift), so re-check against the fresh position."""
+        timing = self._warmup_delay()
+        if timing is None:
+            # Paused or mpv gone: the next pause or playback-restart event re-arms.
+            return
+        delay, position = timing
+        if delay > 0:
+            self._start_warmup_timer(max(delay, self._WARMUP_REARM_MIN_S), generation)
+            return
+        self._prepare_next_item(position)
+
+    def _prepare_next_item(self, position: float) -> None:
+        """Runs on a Timer or short-lived thread; mpv may be gone by then."""
+        try:
+            client = mpv_client.get_mpv_client()
+            with self.lock:
+                playlist = list(self.playlist or [])
+                index = self.playlist_index
+            media_warmup.maybe_prepare_next(
+                playlist=playlist,
+                index=index if isinstance(index, int) else None,
+                position=position,
+                duration=float(client.get("duration") or 0) or None,
+                paused=bool(client.get("pause", True)),
+            )
+        except Exception as e:
+            logger.debug("next-item warmup failed: %s", e)
 
     def _push_local_change(self) -> None:
         """Send a State right after a local pause or seek, as vanilla Syncplay does."""
@@ -1593,6 +1669,7 @@ class SyncplayConnection:
                 except Exception:
                     pass
 
+        self._maybe_advance_on_eof()
         return self._owned_state_out(
             pos,
             paused,
@@ -2029,7 +2106,7 @@ class SyncplayConnection:
             try:
                 deadline = time.monotonic() + 5.0
                 while time.monotonic() < deadline:
-                    self._try_mpv_file_meta()
+                    self._try_mpv_file_meta(expected_path=path)
                     if (
                         self._ps_duration
                         and self._ps_duration > 1

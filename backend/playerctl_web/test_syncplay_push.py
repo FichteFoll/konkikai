@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from playerctl_web import mpv_client, mpv_ipc, syncplay_client
+from playerctl_web import media_warmup, mpv_client, mpv_ipc, syncplay_client
 from playerctl_web.mpv_client import MpvEvent
 from playerctl_web.syncplay_client import SyncplayConnection
 
@@ -156,3 +156,156 @@ def test_ping_reply_content(conn, monkeypatch):
             "ignoringOnTheFly": {"server": 3},
         }
     ]
+
+
+class InlineThread:
+    """Replaces ``threading.Thread``: runs the target synchronously on ``start()``."""
+
+    def __init__(self, target=None, name=None, args=(), kwargs=None, daemon=None) -> None:
+        self._target = target
+        self._args = args
+        self._kwargs = kwargs or {}
+        self.name = name
+        self.daemon = daemon
+
+    def start(self) -> None:
+        self._target(*self._args, **self._kwargs)
+
+
+@pytest.fixture
+def inline_threads(monkeypatch) -> None:
+    monkeypatch.setattr(syncplay_client.threading, "Thread", InlineThread)
+
+
+def test_eof_advances_once_per_eof_and_after_alignment(conn, stub, monkeypatch, inline_threads):
+    advances: list[int] = []
+    monkeypatch.setattr(conn, "_advance_after_eof", lambda: advances.append(1))
+
+    def eof(value: bool) -> None:
+        stub.set("eof-reached", value)
+        conn._on_mpv_event(MpvEvent("property", "eof-reached", value))
+
+    eof(True)
+    assert len(advances) == 1
+    eof(True)
+    assert len(advances) == 1
+    eof(False)
+    eof(True)
+    assert len(advances) == 2
+
+    conn._mpv_aligned = False
+    eof(False)
+    eof(True)
+    assert len(advances) == 2
+
+    conn._mpv_aligned = True
+    conn._handle_ping_owned_player({"position": 100.0, "paused": False, "doSeek": False})
+    assert len(advances) == 3
+
+
+class RecordingTimer:
+    def __init__(self, interval: float, function) -> None:
+        self.interval = interval
+        self.function = function
+        self.daemon = False
+        self.started = False
+        self.cancelled = False
+
+    def start(self) -> None:
+        self.started = True
+
+    def cancel(self) -> None:
+        self.cancelled = True
+
+
+def test_warmup_fires_near_end_or_arms_timer(conn, stub, monkeypatch, inline_threads):
+    prepared: list[dict[str, Any]] = []
+    monkeypatch.setattr(media_warmup, "maybe_prepare_next", lambda **kw: prepared.append(kw))
+    timers: list[RecordingTimer] = []
+    monkeypatch.setattr(
+        syncplay_client.threading, "Timer",
+        lambda interval, function: timers.append(RecordingTimer(interval, function)) or timers[-1],
+    )
+    conn.playlist = ["a.mkv", "b.mkv"]
+    conn.playlist_index = 0
+    stub.set("duration", 1000.0)
+    stub.set("time-pos", 990.0)
+
+    conn._on_mpv_event(MpvEvent("property", "pause", False))
+
+    assert prepared == [
+        {"playlist": ["a.mkv", "b.mkv"], "index": 0, "position": 990.0, "duration": 1000.0, "paused": False}
+    ]
+    assert timers == []
+
+    stub.set("time-pos", 900.0)
+    conn._on_mpv_event(MpvEvent("property", "pause", False))
+
+    assert len(prepared) == 1
+    assert len(timers) == 1
+    assert timers[0].started and timers[0].daemon
+    assert timers[0].interval == pytest.approx(1000 - 900 - media_warmup.PREPARE_NEXT_S)
+
+    stub.set("time-pos", 976.0)
+    timers[0].function()
+    assert prepared[-1]["position"] == 976.0
+
+    conn._on_mpv_event(MpvEvent("disconnected", None))
+    assert timers[0].cancelled
+
+
+def test_warmup_timer_rearms_when_media_clock_lags(conn, stub, monkeypatch, inline_threads):
+    prepared: list[dict[str, Any]] = []
+    monkeypatch.setattr(media_warmup, "maybe_prepare_next", lambda **kw: prepared.append(kw))
+    timers: list[RecordingTimer] = []
+    monkeypatch.setattr(
+        syncplay_client.threading, "Timer",
+        lambda interval, function: timers.append(RecordingTimer(interval, function)) or timers[-1],
+    )
+    conn.playlist = ["a.mkv", "b.mkv"]
+    conn.playlist_index = 0
+    stub.set("duration", 1000.0)
+    stub.set("time-pos", 900.0)
+    conn._on_mpv_event(MpvEvent("property", "pause", False))
+    assert len(timers) == 1
+
+    # A cache stall: wall-clock time elapsed, but playback only advanced to 950.
+    stub.set("time-pos", 950.0)
+    timers[0].function()
+
+    assert prepared == []
+    assert len(timers) == 2
+    assert timers[1].started
+    assert timers[1].interval == pytest.approx(1000 - 950 - media_warmup.PREPARE_NEXT_S)
+
+    # Just outside the window: the re-arm still uses a positive floor delay.
+    stub.set("time-pos", 1000 - media_warmup.PREPARE_NEXT_S - 0.01)
+    timers[1].function()
+    assert prepared == []
+    assert timers[2].interval == pytest.approx(0.5)
+
+    # Paused when the timer fires: nothing prepared, nothing re-armed.
+    stub.set("pause", True)
+    stub.set("time-pos", 950.0)
+    timers[2].function()
+    assert prepared == [] and len(timers) == 3
+
+    # A timer cancelled by stop() does not re-arm when its callback still runs.
+    stub.set("pause", False)
+    conn._on_mpv_event(MpvEvent("property", "pause", False))
+    assert len(timers) == 4
+    conn.stop()
+    timers[3].function()
+    assert timers[3].cancelled and len(timers) == 4 and prepared == []
+
+
+def test_file_meta_waits_for_the_loaded_path(conn, stub):
+    stub.set("path", "/a.mkv")
+    stub.set("duration", 1400.0)
+
+    conn._try_mpv_file_meta(expected_path="/b.mkv")
+    assert conn._ps_duration is None
+
+    stub.set("path", "/b.mkv")
+    conn._try_mpv_file_meta(expected_path="/b.mkv")
+    assert conn._ps_duration == 1400.0
