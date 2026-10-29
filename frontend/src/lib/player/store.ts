@@ -38,7 +38,9 @@ export interface PlayerRuntime {
   position: number;
   volume: number;
   muted: boolean;
-  /** Volume before mute, for unmute. */
+  /** The player reports and sets mute itself; otherwise mute is emulated with volume 0. */
+  nativeMute: boolean;
+  /** Volume before an emulated mute, for unmute. */
   volumeBeforeMute: number;
   title: string;
   artist: string;
@@ -148,6 +150,7 @@ function emptyRuntime(): PlayerRuntime {
     position: 0,
     volume: 0.7,
     muted: false,
+    nativeMute: false,
     volumeBeforeMute: 0.7,
     title: "",
     artist: "",
@@ -749,6 +752,7 @@ function applyStatusPayload(id: string, snap: PlayerStatus): void {
     typeof snap.volume === "number"
       ? clamp(snap.volume, 0, 1)
       : (usePlayerStore.getState().players[id]?.volume ?? 0.7);
+  const nativeMute = typeof snap.muted === "boolean";
   const thumb = playerctlApi.thumbUrl(snap.thumbnail) ?? undefined;
   const trusting = Date.now() < localTrustUntil;
   let durationChanged = false;
@@ -848,6 +852,8 @@ function applyStatusPayload(id: string, snap: PlayerStatus): void {
       posDrift < 1.25 &&
       Math.abs(prev.duration - nextDuration) < 0.5 &&
       Math.abs(prev.volume - volume) < 0.01 &&
+      prev.nativeMute === nativeMute &&
+      (!nativeMute || prev.muted === snap.muted) &&
       prev.thumbnail === nextThumb &&
       prev.title === nextTitle &&
       prev.artist === nextArtist &&
@@ -868,7 +874,8 @@ function applyStatusPayload(id: string, snap: PlayerStatus): void {
           startedAt,
           duration: nextDuration,
           volume,
-          muted: prev.muted,
+          muted: nativeMute ? snap.muted === true : prev.muted,
+          nativeMute,
           title: nextTitle,
           artist: nextArtist,
           thumbnail: nextThumb,
@@ -1389,6 +1396,9 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
   setVolume: (value) => {
     const id = get().selectedPlayer;
     const level = clamp(value, 0, 1);
+    const before = get().players[id] ?? emptyRuntime();
+    // Moving the slider of a natively muted player unmutes it, as in mpv's own OSC.
+    const unmute = before.nativeMute && before.muted && level > 0;
     set((s) => {
       const players = ensureRuntime(s.players, id);
       const runtime = players[id]!;
@@ -1398,19 +1408,32 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
           [id]: {
             ...runtime,
             volume: level,
-            muted: level <= 0,
+            muted: runtime.nativeMute ? runtime.muted && !unmute : level <= 0,
             volumeBeforeMute: level > 0 ? level : runtime.volumeBeforeMute,
           },
         },
       };
     });
     void playerctlApi.setVolume(id, level);
+    if (unmute) void playerctlApi.setMute(id, false);
   },
 
   toggleMute: () => {
     const state = get();
     const id = state.selectedPlayer;
     const runtime = state.players[id] ?? emptyRuntime();
+    if (runtime.nativeMute) {
+      const muted = !runtime.muted;
+      set((s) => {
+        const players = ensureRuntime(s.players, id);
+        return { players: { ...players, [id]: { ...players[id]!, muted } } };
+      });
+      void playerctlApi
+        .setMute(id, muted)
+        .catch(() => undefined)
+        .finally(() => void get().refreshSelected());
+      return;
+    }
     if (runtime.muted || runtime.volume <= 0) {
       const restore = runtime.volumeBeforeMute > 0 ? runtime.volumeBeforeMute : 0.7;
       get().setVolume(restore);

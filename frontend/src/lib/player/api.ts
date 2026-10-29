@@ -255,6 +255,8 @@ export type PlayerStatus = {
   length?: number;
   position?: number;
   volume?: number | null;
+  /** Only players with a native mute (the owned mpv) report it. */
+  muted?: boolean | null;
   thumbnail?: string | null;
   error?: string;
 };
@@ -358,6 +360,9 @@ export const playerctlApi = {
     getJson<{ result: string }>(`/api/volume/${Math.min(1, Math.max(0, level)).toFixed(2)}`, {
       player,
     }),
+
+  setMute: (player: string, muted: boolean) =>
+    getJson<{ result: string; muted: boolean }>(`/api/mute/${muted ? 1 : 0}`, { player }),
 
   play: (player: string) => getJson<{ result: unknown }>("/api/play", { player }),
   pause: (player: string) => getJson<{ result: unknown }>("/api/pause", { player }),
