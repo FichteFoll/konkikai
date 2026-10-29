@@ -453,9 +453,18 @@ def invalidate_user_media_list(user_id: int, media_id: int) -> None:
         _list_cache.pop((user_id, media_id), None)
 
 
+class ListFetchError(Exception):
+    """The MediaList lookup failed (transport error, rate limit), as opposed to
+    the show not being on the user's list."""
+
+
 def get_user_media_list(
     user_id: int, media_id: int, token: str, *, bypass_cache: bool = False
 ) -> dict[str, Any] | None:
+    """The user's list entry for a media id, or None when it is not on the list.
+
+    Raises `ListFetchError` when AniList could not be asked.
+    """
     key = (user_id, media_id)
     if not bypass_cache:
         with _list_lock:
@@ -469,7 +478,7 @@ def get_user_media_list(
     data = _graphql(MEDIA_LIST_QUERY, {"userId": user_id, "mediaId": media_id}, token=token)
     if data is None:
         # Transport / hard GraphQL failure — do not cache as "not on list"
-        return None
+        raise ListFetchError(f"MediaList lookup failed for media {media_id}")
     entry = None
     if isinstance(data.get("MediaList"), dict):
         entry = data["MediaList"]
@@ -572,6 +581,19 @@ def _viewer_from_token(token: str) -> dict[str, Any] | None:
     return v if isinstance(v, dict) and v.get("id") and v.get("name") else None
 
 
+def _list_unavailable_skip(media_id: int, episode: int) -> dict[str, Any]:
+    """Skip without marking the episode as reported, so the watch tracker retries."""
+    rate_limited = anilist_resolve.is_rate_limited()
+    return {
+        "ok": True,
+        "skipped": "list_unavailable",
+        "mode": "rate_limited" if rate_limited else "unavailable",
+        "rateLimited": rate_limited,
+        "episode": episode,
+        "mediaId": media_id,
+    }
+
+
 def try_update_progress(
     *,
     client_key: str,
@@ -624,10 +646,13 @@ def try_update_progress(
     token = str(auth["access_token"])
 
     # Prefer cache — only force-refresh when we are about to mutate
-    entry = get_user_media_list(user_id, media_id, token, bypass_cache=False)
-    if entry is None:
-        # One live lookup (handles first sight + GraphQL 404 → empty)
-        entry = get_user_media_list(user_id, media_id, token, bypass_cache=True)
+    try:
+        entry = get_user_media_list(user_id, media_id, token, bypass_cache=False)
+        if entry is None:
+            # One live lookup (handles first sight + GraphQL 404 → empty)
+            entry = get_user_media_list(user_id, media_id, token, bypass_cache=True)
+    except ListFetchError:
+        return _list_unavailable_skip(media_id, episode)
 
     current_progress = 0
     if entry and isinstance(entry.get("progress"), int):
@@ -724,7 +749,10 @@ def try_update_progress(
     # Fresh list check right before write
     entry2: dict[str, Any] | None = None
     invalidate_user_media_list(user_id, media_id)
-    entry2 = get_user_media_list(user_id, media_id, token, bypass_cache=True)
+    try:
+        entry2 = get_user_media_list(user_id, media_id, token, bypass_cache=True)
+    except ListFetchError:
+        return _list_unavailable_skip(media_id, episode)
     if entry2 and isinstance(entry2.get("progress"), int):
         current_progress = int(entry2["progress"])
         if current_progress >= episode:
@@ -1328,16 +1356,12 @@ def fetch_list_status_batch(
         if anilist_resolve.is_rate_limited():
             # Do not invent not-on-list; leave unfilled so UI keeps prior state
             break
-        # get_user_media_list writes the cache only on a completed GraphQL round-trip
-        entry = get_user_media_list(user_id, mid, token, bypass_cache=True)
+        try:
+            entry = get_user_media_list(user_id, mid, token, bypass_cache=True)
+        except ListFetchError:
+            # Do not mark as not-on-list
+            continue
         if entry is None:
-            # Distinguish "empty MediaList" (cached null by get_user_media_list)
-            # from hard failure: if cache was not updated, skip writing out.
-            with _list_lock:
-                hit = _list_cache.get((user_id, mid))
-            if hit is None or time.monotonic() >= hit[0]:
-                # Failed request — do not mark as not-on-list
-                continue
             out[mid] = {
                 "inList": False,
                 "progress": None,

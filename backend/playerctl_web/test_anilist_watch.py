@@ -198,3 +198,80 @@ def test_simulplay_settings_roundtrip_anilist_keys(monkeypatch, tmp_path):
     settings = client.get("/api/simulplay_settings", environ_base=env).json
 
     assert settings["anilistSync"] == "0"
+
+
+@pytest.fixture
+def progress(monkeypatch):
+    """Drive ``try_update_progress`` against a scripted MediaList GraphQL answer."""
+    state = SimpleNamespace(media_list=None, rate_limited=False, saves=[])
+
+    def graphql(query, variables=None, token=None):
+        if query is anilist_sync.MEDIA_LIST_QUERY:
+            return state.media_list
+        state.saves.append(variables)
+        return {"SaveMediaListEntry": {"progress": variables["progress"], "media": {}}}
+
+    monkeypatch.setattr(
+        anilist_sync, "_get_session", lambda key=None: {"user_id": 1, "access_token": "t"}
+    )
+    monkeypatch.setattr(
+        anilist_sync.anilist_resolve, "_resolve", lambda title: {"id": 42, "title": title}
+    )
+    monkeypatch.setattr(
+        anilist_sync.anilist_resolve, "is_rate_limited", lambda: state.rate_limited
+    )
+    monkeypatch.setattr(anilist_sync.anime_relations, "redirect", lambda mid, ep: (mid, ep))
+    monkeypatch.setattr(anilist_sync, "_graphql", graphql)
+    monkeypatch.setattr(anilist_sync, "_list_cache", {})
+    monkeypatch.setattr(anilist_sync, "_reported", {})
+    monkeypatch.setattr(anilist_sync, "_pending_toasts", {})
+    return state
+
+
+def _update(episode: int) -> dict:
+    return anilist_sync.try_update_progress(
+        client_key="k", title="Show", episode=episode, source="show-ep.mkv"
+    )
+
+
+@pytest.mark.parametrize("rate_limited", [False, True])
+def test_failed_list_fetch_defers_progress_update(progress, rate_limited):
+    progress.rate_limited = rate_limited
+
+    result = _update(3)
+
+    assert result["skipped"] == "list_unavailable"
+    assert result["rateLimited"] is rate_limited
+    assert result["mode"] == ("rate_limited" if rate_limited else "unavailable")
+    assert anilist_sync._reported == {}
+    assert anilist_sync._list_cache == {}
+
+    progress.rate_limited = False
+    progress.media_list = {"MediaList": {"progress": 2, "status": "CURRENT", "media": {}}}
+
+    assert _update(3).get("updated") is True
+    assert progress.saves == [{"mediaId": 42, "progress": 3, "status": "CURRENT"}]
+
+
+def test_missing_list_entry_is_not_next_episode(progress):
+    progress.media_list = {"MediaList": None}
+
+    result = _update(3)
+
+    assert result["skipped"] == "not_next_episode"
+    assert anilist_sync._reported == {(1, "show-ep.mkv"): 3}
+
+
+def test_list_status_batch_skips_failed_fetches(progress, monkeypatch):
+    monkeypatch.setattr(anilist_sync, "_cover_for_media_id", lambda mid, entry=None: None)
+    monkeypatch.setattr(
+        anilist_sync, "time", SimpleNamespace(monotonic=time.monotonic, sleep=lambda s: None)
+    )
+
+    assert anilist_sync.fetch_list_status_batch(1, "t", [42]) == {}
+
+    progress.media_list = {"MediaList": None}
+
+    assert anilist_sync.fetch_list_status_batch(1, "t", [42]) == {
+        42: {"inList": False, "progress": None, "status": None, "coverImage": None}
+    }
