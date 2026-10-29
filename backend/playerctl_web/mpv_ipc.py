@@ -352,34 +352,35 @@ def step_chapter(delta: int) -> dict[str, Any]:
     return out
 
 
+# Bodies of the track and chapter routes (and event topics) without a socket.
+TRACKS_UNAVAILABLE = {
+    "available": False,
+    "audio": [],
+    "sub": [],
+    "aid": None,
+    "sid": None,
+    "error": "mpv IPC socket not found",
+}
+CHAPTERS_UNAVAILABLE = {
+    "available": False,
+    "path": None,
+    "chapters": [],
+    "chapter": None,
+    "count": 0,
+    "error": "mpv IPC socket not found",
+}
+
+
 def register_mpv_ipc(app: Flask) -> None:
     @app.get("/api/mpv/tracks")
     def mpv_tracks():
         try:
             return jsonify(list_tracks())
         except FileNotFoundError:
-            return jsonify(
-                {
-                    "available": False,
-                    "audio": [],
-                    "sub": [],
-                    "aid": None,
-                    "sid": None,
-                    "error": "mpv IPC socket not found",
-                }
-            )
+            return jsonify(TRACKS_UNAVAILABLE)
         except Exception as e:
             logger.debug("mpv tracks failed: %s", e)
-            return jsonify(
-                {
-                    "available": False,
-                    "audio": [],
-                    "sub": [],
-                    "aid": None,
-                    "sid": None,
-                    "error": str(e),
-                }
-            ), 503
+            return jsonify({**TRACKS_UNAVAILABLE, "error": str(e)}), 503
 
     @app.post("/api/mpv/track")
     def mpv_set_track():
@@ -427,28 +428,10 @@ def register_mpv_ipc(app: Flask) -> None:
         try:
             return jsonify(list_chapters())
         except FileNotFoundError:
-            return jsonify(
-                {
-                    "available": False,
-                    "path": None,
-                    "chapters": [],
-                    "chapter": None,
-                    "count": 0,
-                    "error": "mpv IPC socket not found",
-                }
-            )
+            return jsonify(CHAPTERS_UNAVAILABLE)
         except Exception as e:
             logger.debug("mpv chapters failed: %s", e)
-            return jsonify(
-                {
-                    "available": False,
-                    "path": None,
-                    "chapters": [],
-                    "chapter": None,
-                    "count": 0,
-                    "error": str(e),
-                }
-            ), 503
+            return jsonify({**CHAPTERS_UNAVAILABLE, "error": str(e)}), 503
 
     @app.post("/api/mpv/chapter")
     def mpv_set_chapter():

@@ -97,24 +97,6 @@ audio_devices.register_audio_devices(app)
 anilist_sync.register_anilist_sync(app)
 
 
-_MPV_TRACKS_UNAVAILABLE = {
-    "available": False,
-    "audio": [],
-    "sub": [],
-    "aid": None,
-    "sid": None,
-    "error": "mpv IPC socket not found",
-}
-_MPV_CHAPTERS_UNAVAILABLE = {
-    "available": False,
-    "path": None,
-    "chapters": [],
-    "chapter": None,
-    "count": 0,
-    "error": "mpv IPC socket not found",
-}
-
-
 def _status_event() -> dict:
     try:
         return _mpv_snapshot()
@@ -126,14 +108,14 @@ def _tracks_event() -> dict:
     try:
         return mpv_ipc.list_tracks()
     except FileNotFoundError:
-        return _MPV_TRACKS_UNAVAILABLE
+        return mpv_ipc.TRACKS_UNAVAILABLE
 
 
 def _chapters_event() -> dict:
     try:
         return mpv_ipc.list_chapters()
     except FileNotFoundError:
-        return _MPV_CHAPTERS_UNAVAILABLE
+        return mpv_ipc.CHAPTERS_UNAVAILABLE
 
 
 def _playlist_event() -> dict:
