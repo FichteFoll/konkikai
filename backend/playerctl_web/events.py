@@ -45,7 +45,7 @@ _QUEUE_SIZE = 64
 MPV_TOPICS = ("status", "tracks", "chapters")
 _STATUS_PROPERTIES = frozenset({
     "pause", "speed", "duration", "path", "media-title", "volume", "mute",
-    "eof-reached", "paused-for-cache", "seeking",
+    "eof-reached", "paused-for-cache", "seeking", "idle-active",
 })
 _STATUS_EVENTS = frozenset({"playback-restart", "file-loaded"})
 _CHAPTER_PROPERTIES = frozenset({"chapter-list", "chapter", "path"})

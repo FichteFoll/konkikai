@@ -131,6 +131,7 @@ def test_producer_may_notify_without_deadlock(hub):
         (events.MpvEvent("property", "track-list", []), {"tracks"}),
         (events.MpvEvent("property", "path", "/a.mkv"), {"status", "chapters"}),
         (events.MpvEvent("property", "chapter", 2), {"chapters"}),
+        (events.MpvEvent("property", "idle-active", True), {"status"}),
         (events.MpvEvent("property", "file-size", 1), set()),
         (events.MpvEvent("event", "playback-restart", {}), {"status"}),
         (events.MpvEvent("event", "end-file", {}), set()),

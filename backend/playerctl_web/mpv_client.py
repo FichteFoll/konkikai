@@ -42,7 +42,7 @@ logger = logging.getLogger(__name__)
 OBSERVED_PROPERTIES = (
     "pause", "speed", "duration", "path", "media-title", "filename",
     "eof-reached", "volume", "mute", "track-list", "chapter-list",
-    "chapter", "file-size", "paused-for-cache", "seeking",
+    "chapter", "file-size", "paused-for-cache", "seeking", "idle-active",
 )
 
 _RECONNECT_INTERVAL_S = 0.5

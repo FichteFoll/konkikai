@@ -51,7 +51,8 @@ def _mpv_snapshot() -> dict:
         raise ValueError("mpv unavailable")
     paused = bool(st.get("paused", True))
     status = "Paused" if paused else "Playing"
-    if st.get("eof"):
+    # An idle mpv (--idle=yes without a file) is not paused.
+    if st.get("eof") or st.get("idle"):
         status = "Stopped"
     title = st.get("media_title") or st.get("path") or "mpv"
     if isinstance(title, str) and "/" in title:

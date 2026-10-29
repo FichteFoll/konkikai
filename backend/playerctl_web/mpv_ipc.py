@@ -479,7 +479,7 @@ def register_mpv_ipc(app: Flask) -> None:
 # ---------------------------------------------------------------------------
 
 def get_playback_state() -> dict[str, Any]:
-    """Return pause, time-pos, duration, volume, mute, path/media-title."""
+    """Return pause, time-pos, duration, volume, mute, path/media-title, eof and idle."""
     if not discover_mpv_socket():
         return {"available": False}
     client = mpv_client.get_mpv_client()
@@ -500,6 +500,7 @@ def get_playback_state() -> dict[str, Any]:
     out["path"] = client.get("path")
     out["media_title"] = client.get("media-title") or client.get("filename")
     out["eof"] = bool(client.get("eof-reached", False))
+    out["idle"] = bool(client.get("idle-active", False))
     return out
 
 

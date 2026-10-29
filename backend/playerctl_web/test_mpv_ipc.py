@@ -61,6 +61,7 @@ def test_playback_state_shape_over_one_connection(fake):
         "path": "/a.mkv",
         "media_title": "Episode 1",
         "eof": False,
+        "idle": False,
     }
     assert fake.connections == 1
 
@@ -214,6 +215,18 @@ def test_playback_state_without_socket(monkeypatch):
     monkeypatch.setattr(mpv_ipc, "discover_mpv_socket", lambda *a, **k: None)
 
     assert mpv_ipc.get_playback_state() == {"available": False}
+
+
+def test_idle_mpv_is_reported_stopped(fake):
+    from playerctl_web import server
+
+    assert server._mpv_snapshot()["result"] == "Playing"
+
+    fake.set_prop("idle-active", True)
+    # The fake answers in order, so the idle-active change is cached by now.
+    mpv_client.get_mpv_client().command(["get_property", "pause"])
+
+    assert server._mpv_snapshot()["result"] == "Stopped"
 
 
 def test_anilist_snapshot_reads_the_client_cache(fake, monkeypatch):
