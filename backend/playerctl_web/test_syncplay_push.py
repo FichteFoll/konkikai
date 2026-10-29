@@ -528,3 +528,26 @@ def test_restarted_mpv_does_not_seek_the_room_to_zero(conn, stub, monkeypatch):
     assert reply["playstate"]["position"] == pytest.approx(100.0, abs=0.5)
     assert reply["playstate"]["doSeek"] is False
     assert stub.position() == pytest.approx(100.0, abs=0.5)
+
+
+def test_room_switch_during_hello_drops_the_new_connection(conn, scripted_sockets, monkeypatch):
+    monkeypatch.setattr(conn, "_notify_ui", lambda *topics: None)
+    conn.connection = None
+
+    class SwitchingSocket(ScriptedSocket):
+        def recv(self) -> Any:
+            # switch_room while the Hello reply is awaited: no connection to tear down yet.
+            conn.switch_room("other")
+            return super().recv()
+
+    monkeypatch.setattr(syncplay_client, "JsonProtocolConnection", SwitchingSocket)
+    monkeypatch.setattr(conn, "start", lambda: None)
+    scripted_sockets.replies = [{"Hello": {"username": "me"}}]
+
+    with pytest.raises(ConnectionError):
+        conn._connect_and_hello()
+
+    (sock,) = scripted_sockets.instances
+    assert sock.sent[0]["Hello"]["room"] == {"name": "room"}
+    assert sock.closed
+    assert conn.connection is None

@@ -299,7 +299,8 @@ class SyncplayConnection:
         If the username is taken, retry once with a trailing '_' (Syncplay-style).
         Empty room → do not connect.
         """
-        if not (self.room or "").strip():
+        room = self.room
+        if not (room or "").strip():
             raise ConnectionError("no room configured")
         candidates = [self.name]
         if not self.name.endswith("_"):
@@ -308,7 +309,7 @@ class SyncplayConnection:
         for uname in candidates:
             hello = {
                 "username": uname,
-                "room": {"name": self.room},
+                "room": {"name": room},
                 "version": "1.2.255",
                 "realversion": "1.7.4",
                 "features": dict(_CLIENT_FEATURES),
@@ -339,6 +340,11 @@ class SyncplayConnection:
         with self._conn_lock:
             self.connection = conn
             self._connected = True
+        # A switch_room during the Hello found no connection to tear down;
+        # one after this check sets the room first and tears this connection down.
+        if self.room != room:
+            self._teardown_connection()
+            raise ConnectionError(f"room changed to {self.room!r} during the Hello")
         self._notify_ui("playlist", "room")
         if first_msg is not None:
             logger.debug("post-Hello first message keys=%s", list(first_msg.keys()))
@@ -368,7 +374,7 @@ class SyncplayConnection:
         self._fwd_delay = 0.05
         self._cancel_ready_hold_timer()
         self._ready_hold_until = 0.0
-        self._log_line(f"Connected to {self.server} room={self.room} as {self.name}")
+        self._log_line(f"Connected to {self.server} room={room} as {self.name}")
         self._join_synced = False
         self._room_state_seen = False
         self._mpv_aligned = False
