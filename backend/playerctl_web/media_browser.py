@@ -269,11 +269,10 @@ def request_rescan(*, reason: str = "", force: bool = False) -> bool:
     _BASENAME_SCANNING = True
     _BASENAME_LAST_RESCAN_AT = now
     def _run():
-        global _BASENAME_INDEX, _BASENAME_INDEX_AT, _BASENAME_SCANNING
+        global _BASENAME_SCANNING
         try:
             log.info("media rescan started (%s)", reason or "-")
-            _BASENAME_INDEX = None
-            _BASENAME_INDEX_AT = 0.0
+            # Keep serving the previous index while the walk runs.
             index = _basename_index(max_age_s=0.0)
             try:
                 from playerctl_web.media_warmup import on_rescan_finished
