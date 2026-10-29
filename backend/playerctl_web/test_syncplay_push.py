@@ -353,3 +353,16 @@ def test_load_after_autostart_sees_the_new_socket(conn, fake_mpv, monkeypatch):
         client.stop()
 
     assert ["loadfile", "/b.mkv", "replace"] in fake_mpv.commands
+
+
+def test_set_user_and_ready_update_only_our_room(conn):
+    conn.room_users = {"me": {}, "bob": {"isReady": False}}
+    conn._process_message({"Set": {"ready": {"username": "bob", "isReady": True, "manuallyInitiated": True}}})
+    conn._process_message({"Set": {"user": {
+        "eve": {"room": {"name": "other"}, "event": {"joined": True}},
+        "amy": {"room": {"name": "room"}, "event": {"joined": True}},
+    }}})
+    assert {u["name"]: u["ready"] for u in conn.get_room_users()} == {"me": None, "bob": True, "amy": None}
+
+    conn._process_message({"Set": {"user": {"bob": {"room": {"name": "room"}, "event": {"left": True}}}}})
+    assert [u["name"] for u in conn.get_room_users()] == ["me", "amy"]

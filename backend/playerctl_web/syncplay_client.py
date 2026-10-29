@@ -96,7 +96,6 @@ class SyncplayConnection:
         self.playlist = []
         self.current_item = None
         self.playlist_index = None
-        self.ready_states = {}
         # Last List/Set snapshot of room members: name -> {file, position, paused, ready, ...}
         self.room_users: dict[str, dict] = {}
         # Ring buffer of human-readable log lines for the local UI
@@ -509,17 +508,17 @@ class SyncplayConnection:
                         if who:
                             self._log_line(f"{who} changed the playlist selection")
                         self._set_current_from_playlist(idx)
-                if "ready" in set_data:
-                    self.ready_states = set_data["ready"]
+                ready = set_data.get("ready")
+                if isinstance(ready, dict) and ready.get("username") in self.room_users:
+                    # One user per message: {"username", "isReady", "manuallyInitiated"}
+                    self.room_users[ready["username"]] = {
+                        **self.room_users[ready["username"]],
+                        "isReady": ready.get("isReady"),
+                    }
                 if "user" in set_data:
                     users = set_data["user"]
                     if isinstance(users, dict):
-                        for uname, entry in users.items():
-                            if isinstance(entry, dict):
-                                prev = self.room_users.get(uname) or {}
-                                merged = dict(prev)
-                                merged.update(entry)
-                                self.room_users[uname] = merged
+                        users = self._merge_user_updates(users)
                         if self.pretend_playing or getattr(self, "_owns_player", False):
                             self._ingest_peer_durations(users)
 
@@ -762,6 +761,30 @@ class SyncplayConnection:
         if self._ps_size is not None and self._ps_size > 0:
             return int(self._ps_size)
         return 0
+
+    def _merge_user_updates(self, users: dict) -> dict:
+        """Apply Set.user updates to `room_users`; return those for our room.
+
+        Without `isolateRooms` the server broadcasts joins, leaves and file
+        changes of every room to every client.
+        """
+        ours = {}
+        for uname, entry in users.items():
+            if not isinstance(entry, dict):
+                continue
+            room = entry.get("room")
+            room_name = room.get("name") if isinstance(room, dict) else None
+            event = entry.get("event")
+            left = isinstance(event, dict) and event.get("left")
+            if left or (room_name is not None and room_name != self.room):
+                if self.room_users.pop(uname, None) is not None and uname != self.name:
+                    self._log_line(f"{uname} left")
+                continue
+            if uname not in self.room_users and uname != self.name:
+                self._log_line(f"{uname} is in the room")
+            self.room_users[uname] = {**(self.room_users.get(uname) or {}), **entry}
+            ours[uname] = entry
+        return ours
 
     def _ingest_peer_durations(self, users: dict) -> None:
         """Learn duration + size from other room members (prefer same basename)."""
@@ -1892,7 +1915,6 @@ class SyncplayConnection:
         """Snapshot of users in the room for the local UI."""
         with self.lock:
             users = dict(self.room_users)
-            ready = dict(self.ready_states) if isinstance(self.ready_states, dict) else {}
         out = []
         for name, entry in users.items():
             if not isinstance(entry, dict):
@@ -1917,7 +1939,7 @@ class SyncplayConnection:
                     "file": file_name if isinstance(file_name, str) else None,
                     "position": pos_f,
                     "paused": entry.get("paused"),
-                    "ready": ready.get(name, entry.get("isReady")),
+                    "ready": entry.get("isReady"),
                     "is_self": name == self.name,
                 }
             )
