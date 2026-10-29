@@ -535,7 +535,10 @@ def _cover_for_media_id(
     if anilist_resolve.is_rate_limited():
         return None
     data = _graphql(MEDIA_BY_ID, {"id": int(media_id)})
-    media = (data or {}).get("Media") if isinstance(data, dict) else None
+    if data is None:
+        # Failed request: do not remember "no cover" until restart
+        return None
+    media = data.get("Media") if isinstance(data, dict) else None
     c = _cover(media if isinstance(media, dict) else None)
     _cover_cache[media_id] = c
     if c and isinstance(media, dict):
