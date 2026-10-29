@@ -622,27 +622,6 @@ export const playerctlApi = {
       error?: string;
     }>("/api/anilist/score", { mediaId, score }),
 
-  anilistProgress: (body: {
-    title: string;
-    episode: number;
-    source: string;
-    playedSeconds: number;
-    duration?: number;
-  }) =>
-    postJson<{
-      ok?: boolean;
-      updated?: boolean;
-      skipped?: string;
-      error?: string;
-      toast?: {
-        message?: string;
-        title?: string;
-        episode?: number;
-        coverImage?: string | null;
-      };
-      message?: string;
-    }>("/api/anilist/progress", body),
-
   anilistToasts: () =>
     getJson<{
       ok?: boolean;
