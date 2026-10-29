@@ -189,23 +189,33 @@ _BASENAME_LAST_RESCAN_AT = 0.0
 
 
 
-def find_basename_path(base: str) -> str | None:
-    """Live search under mediaSearchDirectories (same rules as mpv resolve)."""
-    base = (base or "").replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
-    if not base:
-        return None
+def find_basename_paths(bases: set[str]) -> dict[str, str]:
+    """Live search under mediaSearchDirectories (same rules as mpv resolve).
+
+    Walks the roots once for all names, since a walk of a large or
+    rclone-mounted library is expensive. Returns {lowercased basename: path}.
+    """
+    wanted = {
+        b.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1].lower() for b in bases
+    }
+    wanted.discard("")
+    found: dict[str, str] = {}
+    if not wanted:
+        return found
     for root in _load_roots():
-        try:
-            root_p = Path(root)
-            if not root_p.is_dir():
-                continue
-            for dirpath, _dns, fnames in os.walk(root_p):
-                for fn in fnames:
-                    if fn == base or fn.lower() == base.lower():
-                        return str(Path(dirpath) / fn)
-        except OSError:
-            continue
-    return None
+        for dirpath, _dns, fnames in os.walk(root):
+            for fn in fnames:
+                key = fn.lower()
+                if key in wanted and key not in found:
+                    found[key] = str(Path(dirpath) / fn)
+                    if len(found) == len(wanted):
+                        return found
+    return found
+
+
+def find_basename_path(base: str) -> str | None:
+    """Live search for a single basename, see `find_basename_paths`."""
+    return next(iter(find_basename_paths({base or ""}).values()), None)
 
 
 def mark_basename_present(name_or_path: str) -> None:
@@ -479,8 +489,10 @@ def register_media_browser(app: Flask) -> None:
         """Body: {"names": ["file.mkv", ...]}.
 
         Returns {"available": {<basename>: bool, ...}, "index_size": N}.
-        Keys are always basenames (never display titles). Uses the same
-        find_basename_path() walk as mpv loadfile resolve.
+        Keys are the requested names plus their basenames (never display
+        titles). Follows the same rules as mpv loadfile resolve
+        (`SyncplayConnection._resolve_media_path`): an existing absolute path,
+        or a basename found under the media roots.
         """
         from flask import request, jsonify
         import logging
@@ -491,6 +503,7 @@ def register_media_browser(app: Flask) -> None:
             return jsonify({"error": "names must be a list"}), 400
         index = _basename_index()
         out: dict[str, bool] = {}
+        unresolved: dict[str, str] = {}  # raw name -> basename
         for n in names:
             if not isinstance(n, str) or not n.strip():
                 continue
@@ -503,21 +516,25 @@ def register_media_browser(app: Flask) -> None:
                 out[base] = True
                 out[raw] = True
                 continue
-            key = base.lower()
-            ok = key in index
-            if not ok:
-                hit = find_basename_path(base)
-                if hit:
-                    ok = True
-                    mark_basename_present(base)
-            out[base] = ok
-            out[raw] = ok
-            if not ok:
+            if base.lower() in index or (raw.startswith("/") and os.path.isfile(raw)):
+                out[base] = True
+                out[raw] = True
+                continue
+            unresolved[raw] = base
+        # The cached index may predate a download; check the misses live.
+        hits = find_basename_paths(set(unresolved.values()))
+        for raw, base in unresolved.items():
+            ok = base.lower() in hits
+            if ok:
+                mark_basename_present(base)
+            else:
                 log.debug(
                     "media available=False base=%r index_size=%s",
                     base,
                     len(index) if index else 0,
                 )
+            out[base] = ok
+            out[raw] = ok
         missing = sum(1 for v in out.values() if not v)
         if missing:
             log.info(
