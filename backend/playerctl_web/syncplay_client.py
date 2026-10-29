@@ -187,6 +187,11 @@ class SyncplayConnection:
             nxt = files[next_idx]
             self.playlist_index = next_idx
             self.current_item = nxt
+            # Like set_playlist_index: open the next file at 0:00 paused and doSeek the room,
+            # instead of at the position the previous one ended at.
+            self._start_at_zero = True
+            self._room_pos = 0.0
+            self._room_paused = True
             self._join_synced = False
             self._mpv_aligned = False
             self._eof_handled = False

@@ -418,3 +418,22 @@ def test_switch_room_restarts_threads_and_subscribes(monkeypatch, stub):
     assert c.running
     assert len([t for t in IdleThread.started if t.alive]) == 3
     assert len(subscriptions) == 1
+
+
+def test_eof_advance_opens_the_next_file_at_zero(conn, monkeypatch):
+    loads: list[tuple[str, bool, float | None, bool]] = []
+    monkeypatch.setattr(
+        conn, "_mpv_load_current",
+        lambda: loads.append((conn.current_item, conn._start_at_zero, conn._room_pos, conn._room_paused)),
+    )
+    monkeypatch.setattr(conn, "_notify_ui", lambda *topics: None)
+    conn.playlist = ["a.mkv", "b.mkv"]
+    conn.playlist_index = 0
+    conn.current_item = "a.mkv"
+    conn._room_pos = 1420.0
+    conn._room_paused = False
+
+    conn._advance_after_eof()
+
+    assert loads == [("b.mkv", True, 0.0, True)]
+    assert {"Set": {"playlistIndex": {"index": 1}}} in conn.connection.sent
