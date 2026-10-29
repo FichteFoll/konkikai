@@ -66,6 +66,7 @@ def _mpv_snapshot() -> dict:
         "length": length_i,
         "position": pos,
         "volume": float(vol) if vol is not None else None,
+        "muted": bool(st.get("muted", False)),
         "thumbnail": None,  # no MPRIS art for owned mpv
         "player": "mpv",
     }
@@ -670,6 +671,15 @@ def set_volume(level):
     result = run_playerctl("volume", [f"{level:.2f}"], player=player)
     return jsonify({"result": "Volume set" if result is not None else "Error setting volume"})
 
+@app.route('/api/mute/<int:muted>')
+def set_mute(muted):
+    # MPRIS (and thus playerctl) has no mute; clients fall back to volume 0.
+    if not _owns_mpv():
+        return jsonify({"error": "Mute not supported"}), 501
+    from playerctl_web import mpv_ipc
+    mpv_ipc.set_mute(bool(muted))
+    return jsonify({"result": "Mute set", "muted": bool(muted)})
+
 @app.route('/api/volume')
 def get_volume():
     player = request.args.get('player')
@@ -678,7 +688,7 @@ def get_volume():
         st = mpv_ipc.get_playback_state()
         if not st.get("available"):
             return jsonify({"error": "Unable to get volume"}), 400
-        return jsonify({"volume": st["volume"]})
+        return jsonify({"volume": st["volume"], "muted": st["muted"]})
     result = run_playerctl_cached("volume", player=player)
     if result:
         return jsonify({"volume": float(result)})

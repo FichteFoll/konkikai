@@ -536,6 +536,14 @@ def seek_relative(delta: float) -> dict[str, Any]:
     return {"ok": True, "delta": float(delta)}
 
 
+def set_mute(muted: bool) -> dict[str, Any]:
+    reply = _command(["set_property", "mute", bool(muted)])
+    err = reply.get("error")
+    if err not in (None, "success"):
+        raise RuntimeError(err or "mpv error")
+    return {"ok": True, "muted": bool(muted)}
+
+
 def set_volume_fraction(level: float) -> dict[str, Any]:
     """level in 0.0–1.0 (playerctl-compatible)."""
     pct = max(0.0, min(1.0, float(level))) * 100.0

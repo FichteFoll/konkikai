@@ -194,3 +194,9 @@ def test_anilist_snapshot_reads_the_client_cache(fake, monkeypatch):
     assert anilist_sync._playback_snapshot() == ("/a.mkv", True, 1400.0)
     assert fake.connections == 1
     assert fake.commands[commands_before:] == []
+
+
+def test_mute_uses_mpv_mute_and_keeps_volume(fake):
+    assert mpv_ipc.set_mute(True) == {"ok": True, "muted": True}
+    assert fake.props["mute"] is True
+    assert fake.props["volume"] == 80.0
