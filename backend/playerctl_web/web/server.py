@@ -410,9 +410,10 @@ def lan_control():
     Start or stop the LAN HTTPS listener.
 
     Body: { "enabled": true|false }
-    Only meaningful from a client that can reach the server; no extra auth
-    (LAN is trusted; internet exposure is not planned).
+    Only the host (loopback listener) may toggle it.
     """
+    if not is_local_request():
+        return jsonify({"ok": False, "error": "only the host can toggle the LAN listener"}), 403
     ds = get_dual_server()
     if not ds:
         return jsonify({"ok": False, "error": "dual_server_not_started"}), 503

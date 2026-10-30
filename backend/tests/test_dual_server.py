@@ -110,3 +110,17 @@ def test_loopback_listener_on_given_port():
         assert dual.loopback_url == f"http://127.0.0.1:{free_port}"
     finally:
         dual.shutdown()
+
+
+def test_lan_toggle_is_rejected_from_lan_clients(monkeypatch):
+    from playerctl_web.web import server
+
+    dual = DualServer(app=server.app)
+    monkeypatch.setattr(server, "dual_server", dual)
+    monkeypatch.setattr(dual, "start_lan", lambda: pytest.fail("LAN client started the LAN listener"))
+    monkeypatch.setattr(dual, "stop_lan", lambda: pytest.fail("LAN client stopped the LAN listener"))
+    client = server.app.test_client()
+
+    for enabled in (True, False):
+        response = client.post("/api/lan", json={"enabled": enabled}, environ_base={ENV_KEY: "lan"})
+        assert response.status_code == 403
