@@ -1,0 +1,573 @@
+
+"""Long-lived AniList media catalog + high-confidence title→id map.
+
+Populated from every user's MediaListCollection and from successful GraphQL
+resolves. Matching prefers this catalog (rapidfuzz) so playlist colors, links,
+and progress updates agree on the same media id.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+import threading
+import time
+import unicodedata
+from pathlib import Path
+from typing import Any
+
+from playerctl_web.anilist import relations as anime_relations
+
+logger = logging.getLogger(__name__)
+
+try:
+    from rapidfuzz import fuzz, process
+
+    _HAS_FUZZ = True
+except ImportError:  # pragma: no cover
+    fuzz = None  # type: ignore
+    process = None  # type: ignore
+    _HAS_FUZZ = False
+
+try:
+    from playerctl_web.media import parse as _parse_media
+except Exception:  # pragma: no cover
+    _parse_media = None  # type: ignore
+
+# High confidence — prefer miss over wrong show (S1 vs S2 is especially costly)
+FUZZ_MIN = 88
+FUZZ_STRONG = 94
+_TITLE_MAP_TTL = 30 * 24 * 3600  # 30 days
+_CATALOG_VERSION = 1
+
+_lock = threading.RLock()
+_catalog: dict[str, dict[str, Any]] = {}  # media_id str → entry
+_title_map: dict[str, dict[str, Any]] = {}  # folded query → {id, score, at}
+_loaded = False
+
+_SEASON_RE = re.compile(r"\s+S(\d+)\s*$", re.I)
+_COLON_MAP = str.maketrans(
+    {
+        "\u13d3": ":",  # ᎓ Cherokee (Re᎓Creators / Re᎓Stage)
+        "\uff1a": ":",  # fullwidth colon
+        "\u2236": ":",  # ratio
+        "\u02d0": ":",  # modifier letter triangular colon
+        "\u05c3": ":",  # hebrew punctuation sof pasuq
+        "\ufe55": ":",  # small colon
+        "\u2044": "/",  # fraction slash sometimes used
+    }
+)
+_NON_ALNUM = re.compile(r"[^\w\s]", re.UNICODE)
+
+
+def _config_dir() -> Path:
+    import os
+
+    base = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+    d = base / "playerctl-web"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _catalog_path() -> Path:
+    return _config_dir() / "anilist_catalog.json"
+
+
+def _fold(s: str) -> str:
+    s = (s or "").translate(_COLON_MAP)
+    s = unicodedata.normalize("NFKC", s)
+    s = unicodedata.normalize("NFKD", s)
+    s = "".join(c for c in s if not unicodedata.combining(c))
+    s = s.casefold()
+    s = _NON_ALNUM.sub(" ", s)
+    return " ".join(s.split())
+
+
+def _parse_season(title: str) -> tuple[str, int | None]:
+    m = _SEASON_RE.search(title or "")
+    if not m:
+        return (title or "").strip(), None
+    return title[: m.start()].strip(), int(m.group(1))
+
+
+def _season_from_media_titles(titles: list[str]) -> int | None:
+    for t in titles:
+        fl = _fold(t)
+        m = re.search(r"\b(\d+)(?:st|nd|rd|th)?\s+season\b", fl)
+        if m:
+            return int(m.group(1))
+        m = re.search(r"\bseason\s+(\d+)\b", fl)
+        if m:
+            return int(m.group(1))
+        m = re.search(r"\bs(\d+)\b", fl)
+        if m:
+            return int(m.group(1))
+    return 1
+
+
+def _strip_release_noise(name: str) -> str:
+    """Drop fansub tags, resolution, hashes — keep series words + season markers."""
+    s = name.replace("\\", "/").split("/")[-1]
+    s = re.sub(r"\.[^.]+$", "", s)  # extension
+    s = s.translate(_COLON_MAP)
+    # [Group] tags
+    s = re.sub(r"\[[^\]]*\]", " ", s)
+    s = re.sub(r"\([^)]*\)", " ", s)
+    s = s.replace("_", " ").replace(".", " ")
+    # S02E05 / S2E5 → keep season
+    m = re.search(r"\bS(\d{1,2})E(\d{1,4})\b", s, re.I)
+    season = None
+    if m:
+        season = int(m.group(1))
+        s = re.sub(r"\bS\d{1,2}E\d{1,4}\b", f" S{season} ", s, flags=re.I)
+    # trailing S2
+    m2 = re.search(r"\bS(\d{1,2})\b", s, re.I)
+    if m2 and season is None:
+        season = int(m2.group(1))
+    # Episode markers
+    s = re.sub(r"\b(?:E|EP|Episode)\s*\d{1,4}\b", " ", s, flags=re.I)
+    s = re.sub(r"\b\d{2,3}\s*v\d\b", " ", s, flags=re.I)
+    # Bare episode at end " - 09 -" or " 09 "
+    s = re.sub(r"\s+-\s*\d{1,3}\s+-\s*", " ", s)
+    s = re.sub(r"(?:^|\s)\d{2,3}(?=\s|$)", " ", s)
+    # Codec / res noise words
+    s = re.sub(
+        r"\b(?:\d{3,4}p|flac|aac|e-?ac-?3|hevc|avc|x264|x265|web-?dl|bluray|blu-ray|bd|hi10|hi444pp|10bit|8bit|gerjapdub|japdub|gerengsub|engsub|gersub)\b",
+        " ",
+        s,
+        flags=re.I,
+    )
+    s = " ".join(s.split())
+    return s, season
+
+
+def _aniparse_title(raw: str) -> tuple[str, int | None]:
+    """Best-effort series title + season from aniparse when available."""
+    cleaned, season_from_name = _strip_release_noise(raw)
+    try:
+        if _parse_media is not None and getattr(_parse_media, "ANIPARSE_AVAILABLE", False):
+            base = _parse_media._basename(raw)
+            parsed = _parse_media._parse_cached(base)
+            if parsed:
+                series = None
+                for key in ("anime_title", "title", "series", "anime"):
+                    v = parsed.get(key)
+                    if isinstance(v, str) and v.strip():
+                        series = v.strip()
+                        break
+                if series is None and isinstance(parsed.get("series"), list):
+                    s0 = parsed["series"][0] if parsed["series"] else None
+                    if isinstance(s0, dict) and isinstance(s0.get("title"), str):
+                        series = s0["title"].strip()
+                season = season_from_name
+                if isinstance(parsed.get("series"), list) and parsed["series"]:
+                    s0 = parsed["series"][0]
+                    if isinstance(s0, dict):
+                        seasons = s0.get("season")
+                        if isinstance(seasons, list) and seasons:
+                            n = seasons[0].get("number") if isinstance(seasons[0], dict) else None
+                            if isinstance(n, int) and n >= 1:
+                                season = n
+                if series:
+                    if season and season >= 2:
+                        return f"{series} S{season}", season
+                    return series, season or season_from_name
+    except Exception:
+        pass
+    base, season = _parse_season(cleaned)
+    season = season or season_from_name
+    if season and season >= 2 and base and not re.search(r"\bS\d+\b", base, re.I):
+        return f"{base} S{season}", season
+    return (base or cleaned or raw), season
+
+
+def _load() -> None:
+    global _catalog, _title_map, _loaded
+    with _lock:
+        if _loaded:
+            return
+        path = _catalog_path()
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                media = data.get("media") or {}
+                if isinstance(media, dict):
+                    _catalog = {str(k): v for k, v in media.items() if isinstance(v, dict)}
+                tm = data.get("title_map") or {}
+                if isinstance(tm, dict):
+                    _title_map = {str(k): v for k, v in tm.items() if isinstance(v, dict)}
+        except (OSError, json.JSONDecodeError, TypeError):
+            _catalog = {}
+            _title_map = {}
+        _loaded = True
+        logger.info(
+            "AniList catalog loaded media=%s title_map=%s path=%s",
+            len(_catalog),
+            len(_title_map),
+            path,
+        )
+
+
+def _save() -> None:
+    path = _catalog_path()
+    tmp = path.with_suffix(".tmp")
+    payload = {
+        "version": _CATALOG_VERSION,
+        "media": _catalog,
+        "title_map": _title_map,
+        "saved_at": time.time(),
+    }
+    tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp.replace(path)
+
+
+def remember_media(
+    media: dict[str, Any],
+    *,
+    query: str | None = None,
+    score: float | None = None,
+    save: bool = True,
+) -> None:
+    """Upsert a media entry; optionally bind a query string as high-confidence map.
+
+    Pass `save=False` when merging many entries and call `_save` once afterwards.
+    """
+    _load()
+    mid = media.get("id")
+    if not isinstance(mid, int):
+        return
+    titles = []
+    t = media.get("title") or {}
+    for key in ("romaji", "english", "native", "userPreferred"):
+        v = t.get(key)
+        if isinstance(v, str) and v.strip():
+            titles.append(v.strip())
+    synonyms = media.get("synonyms") or []
+    if not isinstance(synonyms, list):
+        synonyms = []
+    syn_clean = [s.strip() for s in synonyms if isinstance(s, str) and s.strip()]
+    cover = None
+    img = media.get("coverImage") or {}
+    if isinstance(img, dict):
+        cover = img.get("large") or img.get("medium")
+    if isinstance(media.get("coverImage"), str):
+        cover = media["coverImage"]
+    # success_result shape uses coverImage as URL string
+    if isinstance(media.get("coverImage"), str):
+        cover = media.get("coverImage")
+
+    key = str(mid)
+    with _lock:
+        prev = _catalog.get(key) or {}
+        merged_titles = list(dict.fromkeys((prev.get("titles") or []) + titles))
+        merged_syn = list(dict.fromkeys((prev.get("synonyms") or []) + syn_clean))
+        entry = {
+            "id": mid,
+            "titles": merged_titles,
+            "synonyms": merged_syn,
+            "coverImage": cover or prev.get("coverImage"),
+            "siteUrl": media.get("siteUrl") or prev.get("siteUrl"),
+            "episodes": media.get("episodes")
+            if isinstance(media.get("episodes"), int)
+            else prev.get("episodes"),
+            "updated_at": time.time(),
+        }
+        _catalog[key] = entry
+        if query:
+            fq = _fold(query)
+            if fq and (score is None or score >= FUZZ_MIN):
+                _title_map[fq] = {
+                    "id": mid,
+                    "score": float(score if score is not None else 100),
+                    "at": time.time(),
+                    "query": query[:200],
+                }
+        if not save:
+            return
+        try:
+            _save()
+        except OSError as e:
+            logger.warning("AniList catalog save failed: %s", e)
+
+
+def _episode_from_query(raw: str) -> int | None:
+    """Best-effort episode number from a filename or label."""
+    s = (raw or "").replace("\\", "/").split("/")[-1]
+    m = re.search(r"\bS\d{1,2}E(\d{1,4})\b", s, re.I)
+    if m:
+        return int(m.group(1))
+    m = re.search(r"\b(?:E|EP|Episode)\s*0*(\d{1,4})\b", s, re.I)
+    if m:
+        return int(m.group(1))
+    m = re.search(r"(?:^|[\s._-])(\d{1,4})v\d+\b", s, re.I)
+    if m:
+        n = int(m.group(1))
+        if n not in (480, 720, 1080, 2160):
+            return n
+    return None
+
+
+def _apply_relations(result: dict[str, Any], query: str) -> dict[str, Any]:
+    mid = result.get("id")
+    if not isinstance(mid, int):
+        return result
+    ep = _episode_from_query(query)
+    if not ep:
+        return result
+    new_id, new_ep = anime_relations.redirect(mid, ep)
+    if new_id == mid:
+        result = dict(result)
+        result["episode"] = new_ep
+        return result
+    # Prefer catalog entry for the redirected id
+    _load()
+    entry = _catalog.get(str(new_id))
+    if entry:
+        out = _entry_to_result(entry, mode=(result.get("mode") or "catalog") + "+rel")
+        out["episode"] = new_ep
+        out["redirectedFrom"] = mid
+        return out
+    out = dict(result)
+    out["id"] = new_id
+    out["url"] = f"https://anilist.co/anime/{new_id}"
+    out["episode"] = new_ep
+    out["redirectedFrom"] = mid
+    out["mode"] = (result.get("mode") or "catalog") + "+rel"
+    return out
+
+
+def _entry_to_result(entry: dict[str, Any], mode: str = "catalog") -> dict[str, Any]:
+    titles = entry.get("titles") or []
+    title = titles[0] if titles else None
+    return {
+        "url": entry.get("siteUrl")
+        or (f"https://anilist.co/anime/{entry['id']}" if entry.get("id") else None),
+        "mode": mode,
+        "id": entry.get("id"),
+        "title": title,
+        "coverImage": entry.get("coverImage"),
+        "episodes": entry.get("episodes"),
+    }
+
+
+def try_match(query: str) -> dict[str, Any] | None:
+    """High-confidence local match. Returns resolve-shaped dict or None."""
+    _load()
+    if not query or not query.strip():
+        return None
+
+    display, season = _aniparse_title(query)
+    # Also try raw seriesTitleForAnilist-style string
+    candidates_q = [query, display]
+    base, s2 = _parse_season(display)
+    if s2 is not None:
+        season = season or s2
+    if base and base not in candidates_q:
+        candidates_q.append(base)
+    if season and season >= 2 and base:
+        candidates_q.append(f"{base} S{season}")
+        candidates_q.append(f"{base} Season {season}")
+
+    # 1) exact title_map hits
+    with _lock:
+        for q in candidates_q:
+            fq = _fold(q)
+            hit = _title_map.get(fq)
+            if not hit:
+                continue
+            if time.time() - float(hit.get("at") or 0) > _TITLE_MAP_TTL:
+                continue
+            mid = hit.get("id")
+            entry = _catalog.get(str(mid))
+            if entry:
+                # Season guard: if query wants S2+, reject S1-only entry
+                if season and season >= 2:
+                    ms = _season_from_media_titles(entry.get("titles") or [])
+                    if ms is not None and ms != season and ms == 1:
+                        continue
+                return _apply_relations(_entry_to_result(entry, mode="catalog_map"), query)
+
+    if not _HAS_FUZZ or not _catalog:
+        return None
+
+    # 2) rapidfuzz against all titles + synonyms
+    choices: list[tuple[str, int]] = []  # (folded_title, media_id)
+    with _lock:
+        for entry in _catalog.values():
+            mid = entry.get("id")
+            if not isinstance(mid, int):
+                continue
+            for t in list(entry.get("titles") or []) + list(entry.get("synonyms") or []):
+                ft = _fold(t)
+                if ft:
+                    choices.append((ft, mid))
+
+    if not choices:
+        return None
+
+    # Deduplicate choice strings keeping first media id
+    choice_map: dict[str, int] = {}
+    for ft, mid in choices:
+        choice_map.setdefault(ft, mid)
+    choice_list = list(choice_map.keys())
+
+    best_mid: int | None = None
+    best_score = 0.0
+    best_q = ""
+    for q in candidates_q:
+        fq = _fold(q)
+        if not fq or len(fq) < 2:
+            continue
+        match = process.extractOne(
+            fq,
+            choice_list,
+            scorer=fuzz.WRatio,
+            score_cutoff=FUZZ_MIN,
+        )
+        if not match:
+            continue
+        matched_str, score, _ = match
+        mid = choice_map[matched_str]
+        # Season preference
+        if season and season >= 2:
+            entry = _catalog.get(str(mid)) or {}
+            ms = _season_from_media_titles(entry.get("titles") or [])
+            if ms != season:
+                top = process.extract(fq, choice_list, scorer=fuzz.WRatio, limit=12)
+                found = False
+                for mstr, sc, _ in top:
+                    if sc < FUZZ_MIN - 3:
+                        continue
+                    cand_id = choice_map[mstr]
+                    ent = _catalog.get(str(cand_id)) or {}
+                    if _season_from_media_titles(ent.get("titles") or []) == season:
+                        mid = cand_id
+                        score = sc
+                        matched_str = mstr
+                        found = True
+                        break
+                # Also try explicit "Season N" query against catalog
+                if not found and base:
+                    for phrase in (f"season {season}", f"{season}th season", f"{season}nd season", f"{season}rd season"):
+                        fq2 = _fold(f"{base} {phrase}")
+                        top2 = process.extract(fq2, choice_list, scorer=fuzz.WRatio, limit=6)
+                        for mstr, sc, _ in top2:
+                            if sc < FUZZ_MIN - 5:
+                                continue
+                            cand_id = choice_map[mstr]
+                            ent = _catalog.get(str(cand_id)) or {}
+                            if _season_from_media_titles(ent.get("titles") or []) == season:
+                                mid = cand_id
+                                score = max(sc, FUZZ_MIN)
+                                found = True
+                                break
+                        if found:
+                            break
+                if not found:
+                    continue
+        if score > best_score:
+            best_score = float(score)
+            best_mid = mid
+            best_q = q
+
+    if best_mid is None or best_score < FUZZ_MIN:
+        return None
+
+    entry = _catalog.get(str(best_mid))
+    if not entry:
+        return None
+
+    # Record title_map for strong hits
+    if best_score >= FUZZ_STRONG:
+        remember_media(
+            {
+                "id": best_mid,
+                "title": {"userPreferred": (entry.get("titles") or [None])[0]},
+                "coverImage": entry.get("coverImage"),
+                "siteUrl": entry.get("siteUrl"),
+                "episodes": entry.get("episodes"),
+                "synonyms": entry.get("synonyms") or [],
+            },
+            query=best_q,
+            score=best_score,
+        )
+
+    return _apply_relations(_entry_to_result(entry, mode="catalog_fuzz"), query)
+
+
+MEDIA_LIST_COLLECTION = """
+query ($userId: Int!) {
+  MediaListCollection(userId: $userId, type: ANIME) {
+    lists {
+      entries {
+        status
+        progress
+        media {
+          id
+          episodes
+          siteUrl
+          synonyms
+          title { romaji english native userPreferred }
+          coverImage { large medium }
+        }
+      }
+    }
+  }
+}
+""".strip()
+
+
+def ingest_user_lists(user_id: int, token: str, graphql_fn) -> dict[str, Any]:
+    """Pull MediaListCollection and merge media into the shared catalog.
+
+    graphql_fn(query, variables, token) → data dict | None
+    Returns stats + per-media list rows for the caller's progress cache.
+    """
+    _load()
+    data = graphql_fn(MEDIA_LIST_COLLECTION, {"userId": int(user_id)}, token)
+    lists = ((data or {}).get("MediaListCollection") or {}).get("lists") or []
+    n_media = 0
+    n_entries = 0
+    list_rows: dict[int, dict[str, Any]] = {}
+    for lst in lists:
+        if not isinstance(lst, dict):
+            continue
+        for ent in lst.get("entries") or []:
+            if not isinstance(ent, dict):
+                continue
+            media = ent.get("media")
+            if not isinstance(media, dict) or not isinstance(media.get("id"), int):
+                continue
+            n_entries += 1
+            mid = int(media["id"])
+            remember_media(media, save=False)
+            n_media += 1
+            # Keep a usable MediaList-shaped row for progress cache
+            list_rows[mid] = {
+                "status": ent.get("status"),
+                "progress": ent.get("progress")
+                if isinstance(ent.get("progress"), int)
+                else 0,
+                "media": media,
+            }
+    if n_entries:
+        with _lock:
+            try:
+                _save()
+            except OSError as e:
+                logger.warning("AniList catalog save failed: %s", e)
+    logger.info(
+        "AniList catalog ingest user=%s entries=%s unique_media≈%s catalog_size=%s",
+        user_id,
+        n_entries,
+        len(list_rows),
+        len(_catalog),
+    )
+    return {"entries": n_entries, "media": len(list_rows), "list_rows": list_rows}
+
+
+def catalog_stats() -> dict[str, int]:
+    _load()
+    with _lock:
+        return {"media": len(_catalog), "titleMap": len(_title_map)}

@@ -1,0 +1,205 @@
+"""Shared pytest fixtures for the backend tests."""
+
+from __future__ import annotations
+
+import json
+import socket
+import threading
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from playerctl_web.anilist import sync as anilist_sync
+from playerctl_web.mpv.client import MpvClient, MpvEvent
+
+# Importing ``server`` runs ``register_anilist_sync``, which would start the
+# real tracker thread against the host's mpv and AniList sessions and race
+# the tests that call ``_watch_tick`` directly.
+anilist_sync._watch_thread_started = True
+
+
+class _FakeConnection:
+    def __init__(self, sock: socket.socket) -> None:
+        self.sock = sock
+        self.send_lock = threading.Lock()
+        self.observers: dict[int, str] = {}
+
+    def send(self, msg: dict[str, Any]) -> None:
+        line = (json.dumps(msg) + "\n").encode()
+        with self.send_lock:
+            try:
+                self.sock.sendall(line)
+            except OSError:
+                pass
+
+
+class FakeMpv:
+    """Minimal mpv JSON IPC server on a Unix socket, answering from ``props``.
+
+    Like mpv, a request without ``request_id`` gets a reply with
+    ``"request_id": 0``, and the ``property-change`` caused by a
+    ``set_property`` is sent after the reply to it.
+    """
+
+    def __init__(self, path: Path, props: dict[str, Any] | None = None) -> None:
+        self.path = str(path)
+        self.props: dict[str, Any] = dict(props or {})
+        self.commands: list[list[Any]] = []
+        self.connections = 0
+        # Delay before the property-change that follows a set_property reply,
+        # so tests can tell the client's write-through from mpv's own event.
+        self.set_property_echo_delay = 0.0
+        self._prefaces: dict[str, list[dict[str, Any]]] = {}
+        self._lock = threading.Lock()
+        self._clients: list[_FakeConnection] = []
+        self._server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self._server.bind(self.path)
+        self._server.listen(8)
+        self._running = True
+        threading.Thread(target=self._accept_loop, name="fake-mpv", daemon=True).start()
+
+    def preface(self, command_name: str, *messages: dict[str, Any]) -> None:
+        """Send ``messages`` right before the reply to the next ``command_name``."""
+        with self._lock:
+            self._prefaces.setdefault(command_name, []).extend(messages)
+
+    def push_event(self, msg: dict[str, Any]) -> None:
+        for conn in self._live_clients():
+            conn.send(msg)
+
+    def set_prop(self, name: str, value: Any) -> None:
+        with self._lock:
+            self.props[name] = value
+        self._notify(name)
+
+    def close_clients(self) -> None:
+        for conn in self._live_clients():
+            try:
+                conn.sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+            conn.sock.close()
+        with self._lock:
+            self._clients.clear()
+
+    def close(self) -> None:
+        self._running = False
+        self.close_clients()
+        self._server.close()
+
+    def _live_clients(self) -> list[_FakeConnection]:
+        with self._lock:
+            return list(self._clients)
+
+    def _notify(self, name: str) -> None:
+        with self._lock:
+            value = self.props.get(name)
+        for conn in self._live_clients():
+            for obs_id, obs_name in list(conn.observers.items()):
+                if obs_name == name:
+                    conn.send(_property_change(obs_id, name, value))
+
+    def _accept_loop(self) -> None:
+        while self._running:
+            try:
+                sock, _ = self._server.accept()
+            except OSError:
+                return
+            conn = _FakeConnection(sock)
+            with self._lock:
+                self._clients.append(conn)
+                self.connections += 1
+            threading.Thread(target=self._serve, args=(conn,), daemon=True).start()
+
+    def _serve(self, conn: _FakeConnection) -> None:
+        buf = b""
+        while True:
+            try:
+                chunk = conn.sock.recv(65536)
+            except OSError:
+                return
+            if not chunk:
+                return
+            buf += chunk
+            while b"\n" in buf:
+                line, buf = buf.split(b"\n", 1)
+                if line.strip():
+                    self._handle(conn, json.loads(line))
+
+    def _handle(self, conn: _FakeConnection, msg: dict[str, Any]) -> None:
+        command = msg.get("command") or []
+        name = command[0] if command else None
+        with self._lock:
+            self.commands.append(command)
+            prefaces = self._prefaces.pop(name, [])
+        for preface in prefaces:
+            conn.send(preface)
+
+        reply: dict[str, Any] = {"request_id": msg.get("request_id", 0), "error": "success"}
+        if name == "get_property":
+            with self._lock:
+                known = command[1] in self.props
+                value = self.props.get(command[1])
+            if known:
+                reply["data"] = value
+            else:
+                reply["error"] = "property unavailable"
+            conn.send(reply)
+        elif name == "set_property":
+            prop, value = command[1], command[2]
+            with self._lock:
+                self.props[prop] = value
+            conn.send(reply)
+            if self.set_property_echo_delay > 0:
+                threading.Timer(self.set_property_echo_delay, self._notify, (prop,)).start()
+            else:
+                self._notify(prop)
+        elif name == "observe_property":
+            obs_id, prop = command[1], command[2]
+            conn.observers[obs_id] = prop
+            conn.send(reply)
+            with self._lock:
+                value = self.props.get(prop)
+            conn.send(_property_change(obs_id, prop, value))
+        else:
+            conn.send(reply)
+
+
+def _property_change(obs_id: int, name: str, value: Any) -> dict[str, Any]:
+    msg: dict[str, Any] = {"event": "property-change", "id": obs_id, "name": name}
+    if value is not None:
+        msg["data"] = value
+    return msg
+
+
+@pytest.fixture
+def fake_mpv(tmp_path):
+    fake = FakeMpv(tmp_path / "mpv.sock")
+    yield fake
+    fake.close()
+
+
+@pytest.fixture
+def fake_mpv_client(fake_mpv):
+    """An ``MpvClient`` bound to ``fake_mpv``, connected and with a primed cache.
+
+    ``client.events`` records every dispatched ``MpvEvent``.
+    Clearing ``client.reachable`` makes the socket provider return ``None``,
+    as when mpv is down.
+    """
+    for name, value in {"pause": False, "volume": 80.0, "path": "/a.mkv"}.items():
+        fake_mpv.props.setdefault(name, value)
+    reachable = threading.Event()
+    reachable.set()
+    client = MpvClient(lambda: fake_mpv.path if reachable.is_set() else None)
+    client.reachable = reachable
+    events: list[MpvEvent] = []
+    client.subscribe(events.append)
+    client.events = events
+    client.start()
+    # The fake answers in order, so once this reply is in,
+    # the initial property-change of every observer has been cached.
+    client.command(["get_property", "path"])
+    yield client
+    client.stop()

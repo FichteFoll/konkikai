@@ -1,0 +1,235 @@
+"""Integration test of the `/api/events` stream on the real Flask app."""
+
+from __future__ import annotations
+
+import json
+import time
+from collections.abc import Callable
+from typing import Any
+
+import pytest
+
+from playerctl_web import logutil
+from playerctl_web.mpv import client as mpv_client
+from playerctl_web.mpv import ipc as mpv_ipc
+from playerctl_web.mpv.client import MpvEvent
+from playerctl_web.web import events, server
+from playerctl_web.web.dual_server import ENV_KEY
+
+
+@pytest.fixture
+def hub(monkeypatch):
+    hub = events.EventHub()
+    hub.register("status", lambda: {"result": "Playing"}, dedupe=False)
+    hub.register("room", lambda: {"users": []}, local_only=True)
+    hub.start()
+    monkeypatch.setattr(events, "get_hub", lambda: hub)
+    monkeypatch.setattr(events, "KEEPALIVE_S", 0.1)
+    return hub
+
+
+def _read_stream(response, wanted: set[str], timeout: float = 3.0) -> str:
+    """Read chunks until every topic in ``wanted`` and one keepalive have arrived."""
+    text = ""
+    deadline = time.monotonic() + timeout
+    for chunk in response.response:
+        text += chunk.decode() if isinstance(chunk, bytes) else chunk
+        if ": keepalive\n\n" in text and all(f"event: {t}\n" in text for t in wanted):
+            return text
+        if time.monotonic() > deadline:
+            break
+    pytest.fail(f"stream did not deliver {sorted(wanted)} and a keepalive: {text!r}")
+
+
+def _events(text: str) -> dict[str, object]:
+    out: dict[str, object] = {}
+    for block in text.split("\n\n"):
+        lines = dict(line.split(": ", 1) for line in block.splitlines() if ": " in line)
+        if "event" in lines:
+            out[lines["event"]] = json.loads(lines["data"])
+    return out
+
+
+@pytest.mark.parametrize(
+    ("environ", "expected_topics"),
+    [
+        ({}, ["status"]),
+        ({ENV_KEY: "local"}, ["status", "room"]),
+    ],
+    ids=["lan", "local"],
+)
+def test_event_stream_sends_topics_and_values(hub, environ, expected_topics):
+    client = server.app.test_client()
+    response = client.get("/api/events", buffered=False, environ_base=environ)
+    try:
+        assert response.status_code == 200
+        assert response.mimetype == "text/event-stream"
+        text = _read_stream(response, {"topics", *expected_topics})
+    finally:
+        response.close()
+
+    assert text.startswith("retry: 2000\n\n")
+    received = _events(text)
+    assert received["topics"] == {"topics": expected_topics}
+    assert received["status"] == {"result": "Playing"}
+    assert ("room" in received) == ("room" in expected_topics)
+    assert hub._subscriptions == []
+
+
+class _RecordingSessions:
+    def __init__(self) -> None:
+        self.touches = 0
+
+    def touch(self, **session_args) -> None:
+        self.touches += 1
+
+
+def test_event_stream_touches_its_session_without_keepalives(hub, monkeypatch):
+    sessions = _RecordingSessions()
+    monkeypatch.setattr(logutil, "sessions", sessions)
+    monkeypatch.setattr(events, "KEEPALIVE_S", 30.0)
+    client = server.app.test_client()
+    response = client.get("/api/events", buffered=False)
+    try:
+        text = ""
+        chunks = iter(response.response)
+        while "event: status\n" not in text:
+            chunk = next(chunks)
+            text += chunk.decode() if isinstance(chunk, bytes) else chunk
+    finally:
+        response.close()
+
+    # One touch by the request hook, then one per delivered event.
+    assert sessions.touches >= 3
+
+
+class _RegisteringHub:
+    def __init__(self) -> None:
+        self.producers: dict[str, Callable[[], Any]] = {}
+        self.options: dict[str, dict] = {}
+        self.notified: list[str] = []
+
+    def register(self, topic: str, producer: Callable[[], Any], **options) -> None:
+        self.producers[topic] = producer
+        self.options[topic] = options
+
+    def notify(self, *topics: str) -> None:
+        self.notified.extend(topics)
+
+
+def test_syncplay_topics_match_their_routes(monkeypatch):
+    import playerctl_web as pctl
+    from playerctl_web.syncplay.client import SyncplayConnection
+
+    monkeypatch.setenv("SIMULPLAY_OWN_MPV", "0")
+    registering = _RegisteringHub()
+    monkeypatch.setattr(events, "get_hub", lambda: registering)
+    sp = SyncplayConnection("127.0.0.1:1", "room", "me")
+    sp._process_message({"Set": {"playlistChange": {"files": ["a.mkv", "b.mkv"]}}})
+    for i in range(100):
+        sp._log_line(f"line {i}")
+    monkeypatch.setattr(pctl, "syncplay_connection", sp)
+
+    server._register_event_topics()
+
+    assert list(registering.producers) == ["playlist", "room"]
+    assert registering.options["room"] == {"local_only": True}
+    client = server.app.test_client()
+    playlist = client.get("/api/syncplay_playlist").get_json()
+    current = client.get("/api/syncplay_current").get_json()
+    room = client.get("/api/room?log_limit=80").get_json()
+    assert registering.producers["playlist"]() == {**playlist, **current}
+    assert registering.producers["playlist"]()["playlist"] == ["a.mkv", "b.mkv"]
+    assert registering.producers["room"]() == room
+    assert len(room["log"]) == 80
+
+
+def test_setting_the_room_before_syncplay_is_initialized_notifies(monkeypatch):
+    import playerctl_web as pctl
+    from playerctl_web.syncplay import ini as syncplay_ini
+    from playerctl_web.syncplay.client import SyncplayConnection
+
+    monkeypatch.setenv("SIMULPLAY_OWN_MPV", "0")
+    registering = _RegisteringHub()
+    monkeypatch.setattr(events, "get_hub", lambda: registering)
+    monkeypatch.setattr(syncplay_ini, "write_client_setting", lambda key, value: None)
+    monkeypatch.setattr(pctl, "syncplay_connection", None)
+    sp = SyncplayConnection("127.0.0.1:1", "", "me")
+    monkeypatch.setattr(pctl, "init_syncplay", lambda: sp)
+
+    response = server.app.test_client().post("/api/syncplay_room", json={"room": "anime"})
+
+    assert response.get_json() == {"ok": True, "room": "anime", "connected": True}
+    assert sp.room == "anime"
+    assert {"playlist", "room"} <= set(registering.notified)
+
+
+class _FakeMpvClient:
+    def __init__(self) -> None:
+        self.callbacks: list[Callable[[MpvEvent], None]] = []
+
+    def subscribe(self, callback: Callable[[MpvEvent], None]) -> None:
+        self.callbacks.append(callback)
+
+
+def _patch_mpv_available(monkeypatch) -> None:
+    playback = {"available": True, "paused": True, "position": 12.5, "duration": 60.0,
+                "media_title": "ep01.mkv", "volume": 80.0}
+    tracks = {"available": True, "audio": [{"id": 1, "lang": "jpn"}], "sub": [], "aid": 1, "sid": None}
+    chapters = {"available": True, "path": "/m/ep01.mkv", "chapters": [{"title": "OP", "time": 0.0}],
+                "chapter": 0, "count": 1}
+    monkeypatch.setattr(mpv_ipc, "get_playback_state", lambda: dict(playback))
+    monkeypatch.setattr(mpv_ipc, "list_tracks", lambda fresh=False: dict(tracks))
+    monkeypatch.setattr(mpv_ipc, "list_chapters", lambda fresh=False: dict(chapters))
+
+
+def _patch_mpv_unavailable(monkeypatch) -> None:
+    def no_socket(fresh: bool = False):
+        raise FileNotFoundError("no mpv IPC socket")
+
+    monkeypatch.setattr(mpv_ipc, "get_playback_state", lambda: {"available": False})
+    monkeypatch.setattr(mpv_ipc, "list_tracks", no_socket)
+    monkeypatch.setattr(mpv_ipc, "list_chapters", no_socket)
+
+
+def _patch_mpv_failing(monkeypatch) -> None:
+    def mpv_error(fresh: bool = False):
+        raise RuntimeError("property unavailable")
+
+    # A non-numeric duration makes the status snapshot raise TypeError.
+    monkeypatch.setattr(mpv_ipc, "get_playback_state", lambda: {"available": True, "duration": []})
+    monkeypatch.setattr(mpv_ipc, "list_tracks", mpv_error)
+    monkeypatch.setattr(mpv_ipc, "list_chapters", mpv_error)
+
+
+@pytest.mark.parametrize("state", ["available", "unavailable", "failing"])
+def test_mpv_topics_match_their_routes(monkeypatch, state):
+    monkeypatch.setenv("SIMULPLAY_OWN_MPV", "1")
+    registering = _RegisteringHub()
+    monkeypatch.setattr(events, "get_hub", lambda: registering)
+    fake_client = _FakeMpvClient()
+    monkeypatch.setattr(mpv_client, "get_mpv_client", lambda: fake_client)
+    available = state == "available"
+    {
+        "available": _patch_mpv_available,
+        "unavailable": _patch_mpv_unavailable,
+        "failing": _patch_mpv_failing,
+    }[state](monkeypatch)
+
+    server._register_event_topics()
+
+    assert list(registering.producers) == ["playlist", "room", "status", "tracks", "chapters"]
+    assert registering.options["status"] == {"dedupe": False}
+    client = server.app.test_client()
+    status = client.get("/api/status")
+    if available:
+        assert registering.producers["status"]() == status.get_json()
+    else:
+        assert status.status_code == 400
+        assert registering.producers["status"]() == {"available": False}
+    assert registering.producers["tracks"]() == client.get("/api/mpv/tracks").get_json()
+    assert registering.producers["chapters"]() == client.get("/api/mpv/chapters").get_json()
+
+    [callback] = fake_client.callbacks
+    callback(MpvEvent("property", "pause", True))
+    assert registering.notified == ["status"]
