@@ -196,3 +196,20 @@ def test_mute_uses_mpv_mute_and_keeps_volume(fake):
     assert mpv_ipc.set_mute(True) == {"ok": True, "muted": True}
     assert fake.props["mute"] is True
     assert fake.props["volume"] == 80.0
+
+
+def test_socket_lookup_before_mpv_start_does_not_hide_it(tmp_path, monkeypatch):
+    import socket
+
+    from playerctl_web import mpv_manager
+
+    monkeypatch.setenv("SIMULPLAY_OWN_MPV", "1")
+    monkeypatch.setattr(mpv_ipc, "_socket_cache", (None, 0.0))
+    manager = mpv_manager.MpvManager(socket_path=tmp_path / "mpv.sock")
+    monkeypatch.setattr(mpv_manager, "get_mpv_manager", lambda: manager)
+
+    assert mpv_ipc.discover_mpv_socket() is None
+
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
+        listener.bind(manager.ipc_socket)
+        assert mpv_ipc.discover_mpv_socket() == manager.ipc_socket

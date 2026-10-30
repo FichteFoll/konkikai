@@ -107,7 +107,8 @@ def discover_mpv_socket(*, force: bool = False) -> str | None:
             if _is_socket(str(mgr.socket_path)):
                 _socket_cache = (str(mgr.socket_path), now + _SOCKET_CACHE_TTL)
                 return str(mgr.socket_path)
-            _socket_cache = (None, now + 1.0)
+            # Not cached: the path is known, and a miss cached before mpv started
+            # would fail the first commands after it did.
             return None
     except Exception:
         pass
