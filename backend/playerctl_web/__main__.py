@@ -22,8 +22,8 @@ def main() -> int:
     parser.add_argument(
         "--port",
         type=int,
-        default=0,
-        help="Loopback port (default: a free one)",
+        default=5000,
+        help="Loopback port (default: 5000, 0: a free one)",
     )
     parser.add_argument(
         "--lan",

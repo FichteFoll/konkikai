@@ -19,14 +19,16 @@ run = "pytest"
 [tasks."dev:backend"]
 description = "Start Flask on 127.0.0.1:5000 (the loopback port expected by the Vite proxy)"
 depends = ["install"]
+# LAN clients get the last SPA build, since Vite only listens on loopback.
+env = { PLAYERCTL_WEB_WWW = "{{env.FRONTEND_DIR}}/dist-spa" }
 run = "playerctl-web -v --port 5000"
 
 [tasks."dev:frontend"]
-description = "Start the Vite dev server of the frontend checkout"
+description = "Start the Vite dev server of the frontend checkout on 127.0.0.1:5173"
 run = "mise -C \"$FRONTEND_DIR\" run dev"
 
 [tasks.dev]
-description = "Start backend and Vite dev server with live reload (UI on :8080)"
+description = "Start backend and Vite dev server with live reload (host UI on http://127.0.0.1:5173)"
 depends = ["dev:backend", "dev:frontend"]
 
 [tasks.build]
@@ -34,7 +36,7 @@ description = "Build the frontend SPA"
 run = "mise -C \"$FRONTEND_DIR\" run build"
 
 [tasks.serve]
-description = "Build the frontend and serve it from Flask (random loopback port + LAN HTTPS on :8080)"
+description = "Build the frontend and serve the host UI from Flask on http://127.0.0.1:5000"
 depends = ["install", "build"]
 env = { PLAYERCTL_WEB_WWW = "{{env.FRONTEND_DIR}}/dist-spa" }
-run = "playerctl-web --lan"
+run = "playerctl-web"
