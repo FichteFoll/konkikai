@@ -37,4 +37,4 @@ run = "mise -C \"$FRONTEND_DIR\" run build"
 description = "Build the frontend and serve it from Flask (random loopback port + LAN HTTPS on :8080)"
 depends = ["install", "build"]
 env = { PLAYERCTL_WEB_WWW = "{{env.FRONTEND_DIR}}/dist-spa" }
-run = "python run.py -v --lan"
+run = "python run.py --lan"
