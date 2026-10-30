@@ -141,16 +141,16 @@ def device_label(ua: str) -> str:
         if m:
             model = re.sub(r"\s+", " ", m.group(2)).strip()
             if model and model not in ("K", "wv", "Linux", "Mobile"):
-                device = f"{model} · Android {m.group(1)}"
+                device = f"{model} - Android {m.group(1)}"
             else:
                 device = f"Android {m.group(1)}"
 
     if device is None and "iphone" in u:
         m = re.search(r"iPhone OS (\d+)[._](\d+)", raw, re.I)
-        device = f"iPhone · iOS {m.group(1)}.{m.group(2)}" if m else "iPhone"
+        device = f"iPhone - iOS {m.group(1)}.{m.group(2)}" if m else "iPhone"
     elif device is None and "ipad" in u:
         m = re.search(r"CPU OS (\d+)[._](\d+)", raw, re.I)
-        device = f"iPad · iPadOS {m.group(1)}.{m.group(2)}" if m else "iPad"
+        device = f"iPad - iPadOS {m.group(1)}.{m.group(2)}" if m else "iPad"
     elif device is None and "windows" in u:
         device = "Windows"
     elif device is None and ("mac os x" in u or "macintosh" in u):
@@ -178,7 +178,7 @@ def device_label(ua: str) -> str:
 
     parts = [p for p in (device, browser) if p]
     if parts:
-        return " · ".join(parts)
+        return " - ".join(parts)
     if not raw:
         return "unknown client"
     return raw.split("/")[0][:32] or "unknown client"
@@ -189,9 +189,9 @@ def _weak_device_hint(hint: str) -> bool:
     h = (hint or "").strip().lower()
     if not h:
         return True
-    if "linux arm" in h or h.startswith("mobile · linux"):
+    if "linux arm" in h or h.startswith("mobile - linux"):
         return True
-    if h in ("mobile", "linux", "mobile · linux"):
+    if h in ("mobile", "linux", "mobile - linux"):
         return True
     return False
 
