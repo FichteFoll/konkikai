@@ -260,6 +260,9 @@ class SyncplayConnection:
         return thread
 
     def stop(self):
+        """Leave the room: stop the workers and close the server connection."""
+        if self.running:
+            logger.info("Disconnecting from Syncplay server")
         self.running = False
         unsubscribe, self._mpv_unsubscribe = self._mpv_unsubscribe, None
         if unsubscribe is not None:
@@ -434,6 +437,9 @@ class SyncplayConnection:
                 OSError,
                 json.JSONDecodeError,
             ) as e:
+                if not self.running:
+                    # stop() closed the socket under us.
+                    break
                 logger.warning(
                     "Syncplay connection error: %s — reconnecting (attempt=%s room=%r)",
                     e,
@@ -442,8 +448,6 @@ class SyncplayConnection:
                 )
                 logger.debug("connection error detail", exc_info=True)
                 self._teardown_connection()
-                if not self.running:
-                    break
                 delay = self._reconnect_delay(attempt)
                 attempt += 1
                 logger.info("reconnect in %.1fs (attempt %s)", delay, attempt)

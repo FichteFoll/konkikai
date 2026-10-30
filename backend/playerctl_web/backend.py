@@ -33,6 +33,7 @@ class Backend:
         self._shutdown_requested = threading.Event()
         self._mpv = get_mpv_manager()
         self._dual = DualServer(app=server_mod.app)
+        self._syncplay = None
 
     def start(self) -> str:
         """Start mpv, Syncplay and the listeners; return the loopback URL.
@@ -50,7 +51,7 @@ class Backend:
                 raise BackendStartError(f"mpv did not start: {e}") from e
 
         # Syncplay after mpv + SIMULPLAY_OWN_MPV so we are a real client (no suffix).
-        init_syncplay()
+        self._syncplay = init_syncplay()
 
         server_mod.dual_server = self._dual
         port = self._dual.start_loopback(self._port)
@@ -74,6 +75,9 @@ class Backend:
         self._shutdown_requested.wait()
 
     def stop(self) -> None:
+        # Leave the room first, so that mpv shutting down is not reported to it.
+        if self._syncplay is not None:
+            self._syncplay.stop()
         self._dual.shutdown()
         self._mpv.stop()
 
