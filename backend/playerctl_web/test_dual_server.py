@@ -93,3 +93,20 @@ def test_host_allowlist_concept():
         assert r.status == 200
     dual.shutdown()
     assert results and results[0] is True
+
+
+def test_loopback_listener_on_given_port():
+    import socket
+
+    from flask import Flask
+
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        free_port = s.getsockname()[1]
+
+    dual = DualServer(app=Flask("test_port"))
+    try:
+        assert dual.start_loopback(free_port) == free_port
+        assert dual.loopback_url == f"http://127.0.0.1:{free_port}"
+    finally:
+        dual.shutdown()

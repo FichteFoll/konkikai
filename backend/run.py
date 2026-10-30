@@ -21,25 +21,15 @@ def main() -> None:
         help="Verbose logs (-v = DEBUG for playerctl_web.*)",
     )
     parser.add_argument(
-        "--host",
-        default=None,
-        help="Legacy single-listener host (use with --port)",
-    )
-    parser.add_argument(
         "--port",
         type=int,
-        default=None,
-        help="Legacy single-listener port (omit for dual mode)",
+        default=0,
+        help="Loopback port (default: a free one)",
     )
     parser.add_argument(
         "--lan",
         action="store_true",
         help="Start LAN HTTPS listener on :8080 immediately",
-    )
-    parser.add_argument(
-        "--legacy",
-        action="store_true",
-        help="Use classic app.run() single listener (dev only)",
     )
     args, _unknown = parser.parse_known_args()
 
@@ -64,21 +54,6 @@ def main() -> None:
             logging.getLevelName(level),
         )
 
-    if args.legacy or (args.host is not None or args.port is not None):
-        host = args.host or "0.0.0.0"
-        port = args.port if args.port is not None else 5000
-        logging.getLogger("playerctl_web").info(
-            "Legacy single listener on %s:%s", host, port
-        )
-        if not legacy_attach_mode():
-            try:
-                ensure_mpv_running()
-            except FileNotFoundError:
-                pass
-        init_syncplay()
-        app.run(host=host, port=port)
-        return
-
     if not legacy_attach_mode():
         try:
             ensure_mpv_running()
@@ -92,7 +67,7 @@ def main() -> None:
 
     dual = DualServer(app=app)
     server_mod.dual_server = dual
-    port = dual.start_loopback()
+    port = dual.start_loopback(args.port)
     logging.getLogger("playerctl_web").info(
         "Loopback ready at http://127.0.0.1:%s  (capabilities: /api/capabilities)",
         port,

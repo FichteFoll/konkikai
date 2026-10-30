@@ -3,7 +3,7 @@ Dual-listener Flask host: loopback HTTP (always) + optional LAN HTTPS.
 
 One process, one app object, shared Syncplay/mpv state.
 
-Loopback: 127.0.0.1 on a free port. Requests are tagged local=True.
+Loopback: 127.0.0.1 on a free or given port. Requests are tagged local=True.
 LAN: 0.0.0.0:8080 with a persisted self-signed cert; start/stop via API.
 """
 
@@ -230,18 +230,17 @@ class DualServer:
     def lan_running(self) -> bool:
         return self._lan_server is not None
 
-    def start_loopback(self) -> int:
-        """Bind loopback on a free port; return the port. Idempotent if already up."""
+    def start_loopback(self, port: int = 0) -> int:
+        """Bind loopback on ``port`` (0: a free one); return the port. Idempotent if already up."""
         with self._lock:
             if self._loop_server is not None:
                 assert self._loop_port is not None
                 return self._loop_port
 
             tagged = _TaggingMiddleware(self.app, "local")
-            # port 0 → OS assigns free port
             server = make_server(
                 self.loopback_host,
-                0,
+                port,
                 tagged,
                 threaded=True,
             )

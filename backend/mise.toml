@@ -17,9 +17,9 @@ depends = ["install"]
 run = "pytest playerctl_web"
 
 [tasks."dev:backend"]
-description = "Start Flask on 127.0.0.1:5000 (legacy single listener, as expected by the Vite proxy)"
+description = "Start Flask on 127.0.0.1:5000 (the loopback port expected by the Vite proxy)"
 depends = ["install"]
-run = "python run.py -v --host 127.0.0.1 --port 5000"
+run = "python run.py -v --port 5000"
 
 [tasks."dev:frontend"]
 description = "Start the Vite dev server of the frontend checkout"
