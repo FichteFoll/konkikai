@@ -34,14 +34,14 @@ from typing import Any
 
 from flask import Flask, jsonify, request
 
-from playerctl_web import anilist_resolve
-from playerctl_web import anilist_catalog
-from playerctl_web import anime_relations
-from playerctl_web import parse_media as _parse_media
-from playerctl_web import syncplay_ini
-from playerctl_web.request_body import json_object
+from playerctl_web.anilist import resolve as anilist_resolve
+from playerctl_web.anilist import catalog as anilist_catalog
+from playerctl_web.anilist import relations as anime_relations
+from playerctl_web.media import parse as _parse_media
+from playerctl_web.syncplay import ini as syncplay_ini
+from playerctl_web.web.request_body import json_object
 
-logger = logging.getLogger("playerctl_web.anilist_sync")
+logger = logging.getLogger(__name__)
 
 ANILIST_GRAPHQL = "https://graphql.anilist.co"
 OAUTH_AUTHORIZE = "https://anilist.co/api/v2/oauth/authorize"
@@ -142,7 +142,7 @@ def _touch_session(client_key: str | None = None) -> None:
 def _set_session(client_key: str, sess: dict[str, Any]) -> None:
     # Tag loopback logins so idle timeout never discards the desktop token.
     try:
-        from playerctl_web.dual_server import is_local_request
+        from playerctl_web.web.dual_server import is_local_request
         if is_local_request():
             sess = dict(sess)
             sess["local"] = True
@@ -545,7 +545,7 @@ def _cover_for_media_id(
     if media_id in _cover_cache:
         return _cover_cache[media_id]
     try:
-        from playerctl_web import anilist_catalog
+        from playerctl_web.anilist import catalog as anilist_catalog
 
         anilist_catalog._load()
         with anilist_catalog._lock:
@@ -568,7 +568,7 @@ def _cover_for_media_id(
     _cover_cache[media_id] = c
     if c and isinstance(media, dict):
         try:
-            from playerctl_web import anilist_catalog
+            from playerctl_web.anilist import catalog as anilist_catalog
 
             anilist_catalog.remember_media(media)
         except Exception:
@@ -1022,7 +1022,7 @@ def _playback_snapshot() -> tuple[str | None, bool, float, float | None]:
 
     # 2) mpv IPC — authoritative pause/path/duration/position when available
     try:
-        from playerctl_web import mpv_client
+        from playerctl_web.mpv import client as mpv_client
 
         client = mpv_client.get_mpv_client()
         if client.connected:

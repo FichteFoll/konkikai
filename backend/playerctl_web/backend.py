@@ -12,10 +12,10 @@ import signal
 import threading
 
 from playerctl_web import init_syncplay
-from playerctl_web import server as server_mod
-from playerctl_web.dual_server import DualServer
-from playerctl_web.mpv_ipc import owns_mpv
-from playerctl_web.mpv_manager import MpvStartError, get_mpv_manager
+from playerctl_web.web import server as server_mod
+from playerctl_web.web.dual_server import DualServer
+from playerctl_web.mpv.ipc import owns_mpv
+from playerctl_web.mpv.manager import MpvStartError, get_mpv_manager
 
 logger = logging.getLogger(__name__)
 

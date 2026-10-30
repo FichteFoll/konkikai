@@ -7,9 +7,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from playerctl_web import anilist_resolve, anilist_sync, server
-from playerctl_web.anilist_sync import WatchSettings
-from playerctl_web.dual_server import ENV_KEY
+from playerctl_web.anilist import resolve as anilist_resolve
+from playerctl_web.anilist import sync as anilist_sync
+from playerctl_web.anilist.sync import WatchSettings
+from playerctl_web.web import server
+from playerctl_web.web.dual_server import ENV_KEY
 
 DEFAULTS = WatchSettings(enabled=True, position_percent=50.0, played_percent=25.0)
 
@@ -167,7 +169,7 @@ def test_unreadable_settings_warn_once_and_pause(watch, monkeypatch, caplog):
 
     monkeypatch.setattr(anilist_sync, "read_watch_settings", unreadable)
 
-    with caplog.at_level("WARNING", logger="playerctl_web.anilist_sync"):
+    with caplog.at_level("WARNING", logger="playerctl_web.anilist.sync"):
         for now, position in [(0.0, 0.0), (1.0, 4.0), (2.0, 3.9), (3.0, 4.0)]:
             _tick(watch, now, position)
 

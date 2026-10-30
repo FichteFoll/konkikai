@@ -11,7 +11,7 @@ Security:
 
 Usage in server.py:
 
-    from media_browser import register_media_browser
+    from playerctl_web.media.browser import register_media_browser
     register_media_browser(app)
 """
 
@@ -26,7 +26,7 @@ from pathlib import Path
 
 from flask import Flask, jsonify, request
 
-from playerctl_web.request_body import json_object
+from playerctl_web.web.request_body import json_object
 
 MAX_ENTRIES = 500
 # Cap returned hits only — walk every configured root fully (rclone-cached FS).
@@ -279,7 +279,7 @@ def request_rescan(*, reason: str = "", force: bool = False) -> bool:
             # Keep serving the previous index while the walk runs.
             index = _basename_index(max_age_s=0.0)
             try:
-                from playerctl_web.media_warmup import on_rescan_finished
+                from playerctl_web.media.warmup import on_rescan_finished
                 on_rescan_finished(index)
             except Exception as e:
                 log.debug("post-rescan warmup: %s", e)

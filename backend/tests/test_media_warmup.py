@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from playerctl_web import media_browser, media_warmup
+from playerctl_web.media import browser as media_browser
+from playerctl_web.media import warmup as media_warmup
 
 
 def test_missing_item_is_queued_before_the_forced_rescan_starts(monkeypatch):

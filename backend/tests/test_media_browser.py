@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from flask import Flask
 
-from playerctl_web import media_browser
+from playerctl_web.media import browser as media_browser
 
 
 @pytest.fixture

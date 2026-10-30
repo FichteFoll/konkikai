@@ -5,37 +5,35 @@ import subprocess
 import hashlib
 import base64
 import logging
-import playerctl_web.thumbnail as thumbnail
+from playerctl_web.mpv import thumbnail
 from urllib.parse import unquote
 from flask import Flask, Response, jsonify, request, redirect, make_response, url_for, abort, send_from_directory, stream_with_context
 import playerctl_web as _pctl
-from playerctl_web import (
-    media_browser,
-    resolve_title,
-    parse_media,
-    anilist_resolve,
-    imdb_resolve,
-    mpv_ipc,
-    mpv_client,
-    events,
-    ftp_search,
-    audio_devices,
-    anilist_sync,
-)
+from playerctl_web.anilist import resolve as anilist_resolve
+from playerctl_web.anilist import sync as anilist_sync
+from playerctl_web.media import browser as media_browser
+from playerctl_web.media import ftp as ftp_search
+from playerctl_web.media import imdb as imdb_resolve
+from playerctl_web.media import parse as parse_media
+from playerctl_web.media import resolve_title
+from playerctl_web.mpv import audio_devices
+from playerctl_web.mpv import client as mpv_client
+from playerctl_web.mpv import ipc as mpv_ipc
+from playerctl_web.web import events
 
 def _sp():
     """Live SyncplayConnection (init_syncplay may run after this module loads)."""
     return _pctl.syncplay_connection
 from flask_caching import Cache
 from playerctl_web import logutil
-from playerctl_web.dual_server import DualServer, is_local_request
-from playerctl_web.request_body import json_object
+from playerctl_web.web.dual_server import DualServer, is_local_request
+from playerctl_web.web.request_body import json_object
 
 IGNORE_LIST = ["kdeconnect"]
 
 app = Flask(__name__)
 logutil.configure_logging()
-logger = logging.getLogger("playerctl_web.server")
+logger = logging.getLogger(__name__)
 
 def _mpv_snapshot() -> dict:
     """Status payload for owned mpv (same shape as build_player_snapshot)."""
@@ -85,7 +83,7 @@ def _www_root() -> Path | None:
         Path(os.environ["PLAYERCTL_WEB_WWW"]) if os.environ.get("PLAYERCTL_WEB_WWW") else None,
         Path("/usr/share/simulplay/www"),
         Path("/usr/share/playerctl-web/www"),
-        Path(__file__).resolve().parent.parent / "www",
+        Path(__file__).resolve().parents[2] / "www",
     ]
     for p in candidates:
         if p and p.is_dir() and (p / "index.html").is_file():
@@ -435,7 +433,7 @@ def lan_control():
 @app.route("/api/mpv", methods=["GET"])
 def mpv_status():
     """Managed mpv process + IPC playback snapshot."""
-    from playerctl_web.mpv_manager import get_mpv_manager
+    from playerctl_web.mpv.manager import get_mpv_manager
 
     mgr = get_mpv_manager()
     snap = mgr.status_snapshot()
@@ -450,7 +448,7 @@ def mpv_status():
 
 @app.route("/api/media_directories", methods=["GET"])
 def get_media_directories():
-    from playerctl_web import syncplay_ini
+    from playerctl_web.syncplay import ini as syncplay_ini
     dirs = syncplay_ini.read_media_directories()
     return jsonify({"ok": True, "directories": dirs, "path": str(syncplay_ini.config_path())})
 
@@ -462,7 +460,7 @@ def set_media_directories():
 
     Body: { "directories": ["/path/a", "/path/b"] }
     """
-    from playerctl_web import syncplay_ini
+    from playerctl_web.syncplay import ini as syncplay_ini
     data = request.json if request.is_json else None
     if not isinstance(data, dict) or "directories" not in data:
         return jsonify({"ok": False, "error": "directories array required"}), 400
@@ -481,7 +479,7 @@ def set_media_directories():
 @app.route("/api/syncplay_room", methods=["GET"])
 def get_syncplay_room():
     """Current room + connection (empty room means not connected)."""
-    from playerctl_web import syncplay_ini
+    from playerctl_web.syncplay import ini as syncplay_ini
     sp = _sp()
     settings = syncplay_ini.read_client_settings()
     room = (getattr(sp, "room", None) if sp else None) or settings.get("room") or ""
@@ -506,7 +504,7 @@ def set_syncplay_room():
     Empty string disconnects and stays offline.
     Persists to syncplay.ini when possible.
     """
-    from playerctl_web import syncplay_ini
+    from playerctl_web.syncplay import ini as syncplay_ini
     data = request.json if request.is_json else None
     if not isinstance(data, dict) or "room" not in data:
         return jsonify({"ok": False, "error": "room string required"}), 400
@@ -546,7 +544,7 @@ def room_status():
 @app.route('/api/players')
 def get_players():
     if mpv_ipc.owns_mpv():
-        from playerctl_web.mpv_manager import get_mpv_manager
+        from playerctl_web.mpv.manager import get_mpv_manager
         mgr = get_mpv_manager()
         if mgr.running:
             return ["mpv"]
@@ -869,8 +867,8 @@ def set_syncplay_autoplay():
 
 @app.get("/api/syncplay_servers")
 def api_syncplay_servers():
-    from playerctl_web.syncplay_ini import read_public_servers
-    from playerctl_web.config import get_syncplay_config
+    from playerctl_web.syncplay.ini import read_public_servers
+    from playerctl_web.syncplay.config import get_syncplay_config
     cfg = get_syncplay_config()
     servers = read_public_servers()
     current = f"{cfg['host']}:{cfg['port']}"
@@ -881,7 +879,7 @@ def api_syncplay_servers():
 
 @app.post("/api/syncplay_servers")
 def api_syncplay_servers_set():
-    from playerctl_web.syncplay_ini import write_public_servers, read_public_servers
+    from playerctl_web.syncplay.ini import write_public_servers, read_public_servers
     body = json_object()
     servers = body.get("servers")
     if not isinstance(servers, list):
@@ -892,13 +890,13 @@ def api_syncplay_servers_set():
 
 @app.get("/api/syncplay_rooms")
 def api_syncplay_rooms():
-    from playerctl_web.syncplay_ini import read_room_list
+    from playerctl_web.syncplay.ini import read_room_list
     return jsonify({"ok": True, "rooms": read_room_list()})
 
 
 @app.post("/api/syncplay_rooms")
 def api_syncplay_rooms_set():
-    from playerctl_web.syncplay_ini import write_room_list, read_room_list
+    from playerctl_web.syncplay.ini import write_room_list, read_room_list
     body = json_object()
     rooms = body.get("rooms")
     if not isinstance(rooms, list):
@@ -909,13 +907,13 @@ def api_syncplay_rooms_set():
 
 @app.get("/api/simulplay_settings")
 def api_simulplay_settings_get():
-    from playerctl_web.syncplay_ini import read_simulplay_settings
+    from playerctl_web.syncplay.ini import read_simulplay_settings
     return jsonify({"ok": True, **read_simulplay_settings()})
 
 
 @app.post("/api/simulplay_settings")
 def api_simulplay_settings_set():
-    from playerctl_web.syncplay_ini import (
+    from playerctl_web.syncplay.ini import (
         SIMULPLAY_KEYS,
         read_simulplay_settings,
         write_simulplay_settings,

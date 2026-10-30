@@ -7,7 +7,7 @@ import subprocess
 
 import pytest
 
-from playerctl_web import ftp_search
+from playerctl_web.media import ftp as ftp_search
 
 
 def test_netrc_quote_round_trips_whitespace_quotes_and_backslashes(tmp_path):

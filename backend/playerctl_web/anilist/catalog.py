@@ -17,9 +17,9 @@ import unicodedata
 from pathlib import Path
 from typing import Any
 
-from playerctl_web import anime_relations
+from playerctl_web.anilist import relations as anime_relations
 
-logger = logging.getLogger("playerctl_web.anilist_catalog")
+logger = logging.getLogger(__name__)
 
 try:
     from rapidfuzz import fuzz, process
@@ -31,7 +31,7 @@ except ImportError:  # pragma: no cover
     _HAS_FUZZ = False
 
 try:
-    from playerctl_web import parse_media as _parse_media
+    from playerctl_web.media import parse as _parse_media
 except Exception:  # pragma: no cover
     _parse_media = None  # type: ignore
 

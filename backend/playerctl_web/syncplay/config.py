@@ -1,6 +1,6 @@
 from configparser import ConfigParser
 
-from playerctl_web.syncplay_ini import config_path
+from playerctl_web.syncplay.ini import config_path
 
 def get_syncplay_config():
     # No interpolation: values such as the room name may contain a literal `%`.

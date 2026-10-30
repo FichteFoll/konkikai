@@ -38,7 +38,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from playerctl_web.mpv_client import MpvEvent
+from playerctl_web.mpv.client import MpvEvent
 
 logger = logging.getLogger(__name__)
 

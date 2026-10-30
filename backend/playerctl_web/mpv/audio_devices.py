@@ -14,9 +14,9 @@ from typing import Any
 
 from flask import Flask, jsonify
 
-from playerctl_web.request_body import json_object
+from playerctl_web.web.request_body import json_object
 
-logger = logging.getLogger("playerctl_web.audio")
+logger = logging.getLogger(__name__)
 
 PACTL = shutil.which("pactl")
 

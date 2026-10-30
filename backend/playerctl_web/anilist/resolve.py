@@ -24,7 +24,7 @@ Matching notes:
 
 from __future__ import annotations
 
-from playerctl_web import anilist_catalog
+from playerctl_web.anilist import catalog as anilist_catalog
 
 import os
 from pathlib import Path
@@ -41,7 +41,7 @@ from urllib.parse import urlencode
 
 from flask import Flask, jsonify, request
 
-from playerctl_web.request_body import json_object
+from playerctl_web.web.request_body import json_object
 
 logger = logging.getLogger(__name__)
 try:
@@ -1083,7 +1083,7 @@ def _series_query_from_filename(name: str) -> str:
     """Series title for catalog/resolve — same idea as playlist aniparse path."""
     base = Path(name.replace("\\", "/")).name
     try:
-        from playerctl_web.parse_media import ANIPARSE_AVAILABLE, _parse_cached
+        from playerctl_web.media.parse import ANIPARSE_AVAILABLE, _parse_cached
         if ANIPARSE_AVAILABLE:
             parsed = _parse_cached(base)
             if isinstance(parsed, dict):
@@ -1115,7 +1115,7 @@ def _file_resolves_to_media(name: str, media_id: int) -> bool:
 
     for q in queries:
         try:
-            from playerctl_web import anilist_catalog
+            from playerctl_web.anilist import catalog as anilist_catalog
 
             hit = anilist_catalog.try_match(q)
             if isinstance(hit, dict) and hit.get("id") == media_id:
@@ -1147,10 +1147,7 @@ def _find_episode_file(
     the rest of the app would assign (catalog try_match / resolve). Never return
     a file for a different show just because the episode number matches.
     """
-    try:
-        from playerctl_web.media_browser import _is_video_filename, _load_roots
-    except ImportError:
-        from media_browser import _is_video_filename, _load_roots  # type: ignore
+    from playerctl_web.media.browser import _is_video_filename, _load_roots
 
     roots = _load_roots()
     if not roots:
@@ -1465,7 +1462,7 @@ def _watching_next_batch(
     ftp_mod = None
     if include_ftp:
         try:
-            from playerctl_web import ftp_search as ftp_mod
+            from playerctl_web.media import ftp as ftp_mod
         except Exception as e:
             logger.warning("FTP module unavailable for watching batch: %s", e)
 

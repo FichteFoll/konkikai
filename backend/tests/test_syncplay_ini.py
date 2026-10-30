@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from playerctl_web import server
-from playerctl_web.syncplay_ini import (
+from playerctl_web.web import server
+from playerctl_web.syncplay.ini import (
     format_media_search_directories,
     parse_media_search_directories,
     read_client_settings,

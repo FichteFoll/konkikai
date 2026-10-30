@@ -16,7 +16,7 @@ CACHE_SIZE = 5
 lock = threading.Lock()
 _cache_lock = threading.Lock()
 _cache: OrderedDict[str, bytes] = OrderedDict()
-logger = logging.getLogger("playerctl_web.thumbnail")
+logger = logging.getLogger(__name__)
 
 
 def _run(cmd, *, timeout=TIMEOUT):

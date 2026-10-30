@@ -9,7 +9,7 @@ import urllib.request
 
 import pytest
 
-from playerctl_web.dual_server import (
+from playerctl_web.web.dual_server import (
     DualServer,
     ENV_KEY,
     _TaggingMiddleware,
@@ -35,7 +35,7 @@ def test_tagging_middleware_sets_environ():
 
 def test_loopback_listener_and_capabilities():
     from flask import Flask, jsonify, request
-    from playerctl_web.dual_server import is_local_request as ilr
+    from playerctl_web.web.dual_server import is_local_request as ilr
 
     app = Flask("test_dual")
 

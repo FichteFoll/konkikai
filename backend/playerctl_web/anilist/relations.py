@@ -16,7 +16,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-logger = logging.getLogger("playerctl_web.anime_relations")
+logger = logging.getLogger(__name__)
 
 RELATIONS_URL = (
     "https://raw.githubusercontent.com/erengy/anime-relations/master/anime-relations.txt"

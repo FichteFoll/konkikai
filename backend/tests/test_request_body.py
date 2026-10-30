@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from playerctl_web import server
-from playerctl_web.request_body import json_object
+from playerctl_web.web import server
+from playerctl_web.web.request_body import json_object
 
 
 @pytest.mark.parametrize(

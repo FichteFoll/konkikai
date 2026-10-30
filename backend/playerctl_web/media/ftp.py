@@ -31,7 +31,7 @@ from typing import Any
 
 from flask import Flask, jsonify, request
 
-from playerctl_web.request_body import json_object
+from playerctl_web.web.request_body import json_object
 
 logger = logging.getLogger(__name__)
 
@@ -46,7 +46,7 @@ MAX_CONCURRENT_DOWNLOADS = 2
 
 def _ini() -> dict[str, str]:
     try:
-        from playerctl_web.syncplay_ini import read_simulplay_settings
+        from playerctl_web.syncplay.ini import read_simulplay_settings
         return read_simulplay_settings()
     except Exception:
         return {}
@@ -666,7 +666,7 @@ def start_download(remote_path: str) -> dict[str, Any]:
                 "name": name,
             }
             try:
-                from playerctl_web.media_browser import invalidate_basename_index
+                from playerctl_web.media.browser import invalidate_basename_index
                 invalidate_basename_index()
             except Exception:
                 pass

@@ -10,8 +10,8 @@ from typing import Any
 
 import pytest
 
-from playerctl_web import anilist_sync
-from playerctl_web.mpv_client import MpvClient, MpvEvent
+from playerctl_web.anilist import sync as anilist_sync
+from playerctl_web.mpv.client import MpvClient, MpvEvent
 
 # Importing ``server`` runs ``register_anilist_sync``, which would start the
 # real tracker thread against the host's mpv and AniList sessions and race

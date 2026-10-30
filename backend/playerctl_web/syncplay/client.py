@@ -1,9 +1,11 @@
 import functools
 import json
 import logging
-from playerctl_web import media_warmup, mpv_client, mpv_ipc
-from playerctl_web.local_leases import LocalChangeGate, POSITION, PAUSE, SPEED
-from playerctl_web.mpv_client import MpvEvent
+from playerctl_web.media import warmup as media_warmup
+from playerctl_web.mpv import client as mpv_client
+from playerctl_web.mpv import ipc as mpv_ipc
+from playerctl_web.syncplay.local_leases import LocalChangeGate, POSITION, PAUSE, SPEED
+from playerctl_web.mpv.client import MpvEvent
 import os
 import queue
 import socket
@@ -627,7 +629,7 @@ class SyncplayConnection:
                 self._pending_mpv_load = True
                 # Manual switch / room selection: rescan if missing, else warm
                 try:
-                    from playerctl_web.media_warmup import prepare_playlist_item
+                    from playerctl_web.media.warmup import prepare_playlist_item
                     prepare_playlist_item(new_item, reason="select")
                 except Exception:
                     pass
@@ -1238,7 +1240,7 @@ class SyncplayConnection:
     def _mpv_set_rate(self, rate: float) -> None:
         with self._mpv_state_lock:
             try:
-                from playerctl_web import mpv_ipc
+                from playerctl_web.mpv import ipc as mpv_ipc
                 mpv_ipc.set_rate(rate)
                 self._ps_rate = float(rate)
             except Exception as e:
@@ -1608,7 +1610,7 @@ class SyncplayConnection:
             and srv_paused != paused
             and self._leases.should_apply_inbound(PAUSE, forced=pause_forced)
         ):
-            from playerctl_web import mpv_ipc
+            from playerctl_web.mpv import ipc as mpv_ipc
             self._last_reported_paused = self._ps_paused = bool(srv_paused)
             try:
                 mpv_ipc.set_pause(bool(srv_paused))
@@ -1732,7 +1734,7 @@ class SyncplayConnection:
         The baseline is set before the write and the target is reported instead
         of a resample, which may still show the position before the seek.
         """
-        from playerctl_web import mpv_ipc
+        from playerctl_web.mpv import ipc as mpv_ipc
         with self._mpv_state_lock:
             self._last_reported_pos = float(target)
             self._ps_mono = time.monotonic()
@@ -1923,7 +1925,7 @@ class SyncplayConnection:
 
     def _notify_ui(self, *topics: str) -> None:
         """Mark event stream topics dirty; safe under any lock, never runs a producer."""
-        from playerctl_web import events
+        from playerctl_web.web import events
         events.get_hub().notify(*topics)
 
     def get_log(self, limit: int = 100) -> list[str]:
@@ -1980,7 +1982,7 @@ class SyncplayConnection:
 
     def _seek_to_room_locked(self, target: float, *, reason: str) -> bool:
         try:
-            from playerctl_web import mpv_ipc
+            from playerctl_web.mpv import ipc as mpv_ipc
             st = mpv_ipc.get_playback_state()
             if not st.get("available"):
                 return False
@@ -2049,7 +2051,7 @@ class SyncplayConnection:
         if not path:
             logger.warning("mpv load: could not resolve path for %r", item)
             try:
-                from playerctl_web.media_warmup import prepare_playlist_item
+                from playerctl_web.media.warmup import prepare_playlist_item
                 prepare_playlist_item(item, reason="load-miss")
             except Exception:
                 pass
@@ -2067,7 +2069,7 @@ class SyncplayConnection:
             self._pending_mpv_load = True
             return
         try:
-            from playerctl_web import mpv_ipc
+            from playerctl_web.mpv import ipc as mpv_ipc
             # Drop stale meta so we never advertise the previous episode's length/size.
             self._ps_duration = None
             self._ps_duration_source = None
@@ -2180,7 +2182,7 @@ class SyncplayConnection:
         if s.startswith("/") and os.path.isfile(s):
             return s
         try:
-            from playerctl_web.media_browser import find_basename_path, mark_basename_present
+            from playerctl_web.media.browser import find_basename_path, mark_basename_present
             hit = find_basename_path(self._basename(s))
             if hit:
                 mark_basename_present(self._basename(s))
@@ -2195,7 +2197,7 @@ class SyncplayConnection:
         if not getattr(self, "_owns_player", False):
             return None
         try:
-            from playerctl_web import mpv_ipc
+            from playerctl_web.mpv import ipc as mpv_ipc
             st = mpv_ipc.get_playback_state()
             # Without a file, mpv has no time-pos, which get_playback_state reports as 0.0.
             if not st.get("available") or not st.get("path"):

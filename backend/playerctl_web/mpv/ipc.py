@@ -24,8 +24,8 @@ from typing import Any
 
 from flask import Flask, jsonify
 
-from playerctl_web import mpv_client
-from playerctl_web.request_body import json_object
+from playerctl_web.mpv import client as mpv_client
+from playerctl_web.web.request_body import json_object
 
 logger = logging.getLogger(__name__)
 
@@ -97,7 +97,7 @@ def discover_mpv_socket(*, force: bool = False) -> str | None:
             return None
 
     try:
-        from playerctl_web.mpv_manager import get_mpv_manager
+        from playerctl_web.mpv.manager import get_mpv_manager
         mgr = get_mpv_manager()
         if mgr.running and _is_socket(mgr.ipc_socket):
             _socket_cache = (mgr.ipc_socket, now + _SOCKET_CACHE_TTL)

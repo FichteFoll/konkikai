@@ -326,7 +326,7 @@ def _observe_lines() -> bytes:
 
 def _discover_socket() -> str | None:
     # Imported lazily: mpv_ipc imports this module.
-    from playerctl_web import mpv_ipc
+    from playerctl_web.mpv import ipc as mpv_ipc
 
     return mpv_ipc.discover_mpv_socket()
 

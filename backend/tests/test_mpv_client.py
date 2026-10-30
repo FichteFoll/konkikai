@@ -7,7 +7,7 @@ import time
 
 import pytest
 
-from playerctl_web.mpv_client import OBSERVED_PROPERTIES, MpvClient, MpvEvent
+from playerctl_web.mpv.client import OBSERVED_PROPERTIES, MpvClient, MpvEvent
 
 
 def _wait_until(predicate, timeout: float = 2.0) -> bool:

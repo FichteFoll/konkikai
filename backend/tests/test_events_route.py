@@ -9,9 +9,12 @@ from typing import Any
 
 import pytest
 
-from playerctl_web import events, logutil, mpv_client, mpv_ipc, server
-from playerctl_web.dual_server import ENV_KEY
-from playerctl_web.mpv_client import MpvEvent
+from playerctl_web import logutil
+from playerctl_web.mpv import client as mpv_client
+from playerctl_web.mpv import ipc as mpv_ipc
+from playerctl_web.mpv.client import MpvEvent
+from playerctl_web.web import events, server
+from playerctl_web.web.dual_server import ENV_KEY
 
 
 @pytest.fixture
@@ -116,7 +119,7 @@ class _RegisteringHub:
 
 def test_syncplay_topics_match_their_routes(monkeypatch):
     import playerctl_web as pctl
-    from playerctl_web.syncplay_client import SyncplayConnection
+    from playerctl_web.syncplay.client import SyncplayConnection
 
     monkeypatch.setenv("SIMULPLAY_OWN_MPV", "0")
     registering = _RegisteringHub()
@@ -143,8 +146,8 @@ def test_syncplay_topics_match_their_routes(monkeypatch):
 
 def test_setting_the_room_before_syncplay_is_initialized_notifies(monkeypatch):
     import playerctl_web as pctl
-    from playerctl_web import syncplay_ini
-    from playerctl_web.syncplay_client import SyncplayConnection
+    from playerctl_web.syncplay import ini as syncplay_ini
+    from playerctl_web.syncplay.client import SyncplayConnection
 
     monkeypatch.setenv("SIMULPLAY_OWN_MPV", "0")
     registering = _RegisteringHub()

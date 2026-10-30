@@ -1,7 +1,7 @@
 """
 Optional aniparse integration for PlayerCTL-Web.
 
-    from parse_media import register_parse_media
+    from playerctl_web.media.parse import register_parse_media
     register_parse_media(app)
 
 GET  /api/parse_media?name=<basename>
@@ -23,7 +23,7 @@ from urllib.parse import unquote
 
 from flask import Flask, jsonify, request
 
-from playerctl_web.request_body import json_object
+from playerctl_web.web.request_body import json_object
 
 logger = logging.getLogger(__name__)
 

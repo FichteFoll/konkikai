@@ -44,7 +44,7 @@ def _basename(path_or_name: str) -> str:
 
 def resolve_local_path(name_or_path: str) -> Path | None:
     """Resolve a playlist entry to an existing local file under media roots."""
-    from playerctl_web import media_browser
+    from playerctl_web.media import browser as media_browser
 
     s = (name_or_path or "").strip()
     if not s or _is_separator(s) or "://" in s:
@@ -106,7 +106,7 @@ def request_rescan_for(name_or_path: str, *, reason: str = "", force: bool = Fal
     with _lock:
         _pending_after_scan.add(base.lower())
     try:
-        from playerctl_web import media_browser
+        from playerctl_web.media import browser as media_browser
         media_browser.request_rescan(reason=reason or f"missing:{base}", force=force)
     except Exception as e:
         logger.debug("rescan request failed: %s", e)
