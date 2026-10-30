@@ -79,7 +79,7 @@ function labelFromUserAgent(ua: string): string {
     if (m) {
       const model = m[2].replace(/\s+/g, " ").trim();
       if (model && !/^(K|wv|Linux|Mobile)$/i.test(model)) {
-        device = `${model} · Android ${m[1]}`;
+        device = `${model} - Android ${m[1]}`;
       } else {
         device = `Android ${m[1]}`;
       }
@@ -88,10 +88,10 @@ function labelFromUserAgent(ua: string): string {
 
   if (!device && /iphone/i.test(raw)) {
     m = raw.match(/iPhone OS (\d+)[._](\d+)/i);
-    device = m ? `iPhone · iOS ${m[1]}.${m[2]}` : "iPhone";
+    device = m ? `iPhone - iOS ${m[1]}.${m[2]}` : "iPhone";
   } else if (!device && /ipad/i.test(raw)) {
     m = raw.match(/CPU OS (\d+)[._](\d+)/i);
-    device = m ? `iPad · iPadOS ${m[1]}.${m[2]}` : "iPad";
+    device = m ? `iPad - iPadOS ${m[1]}.${m[2]}` : "iPad";
   } else if (!device && /windows/i.test(u)) {
     device = "Windows";
   } else if (!device && /mac os x|macintosh/i.test(u)) {
@@ -110,7 +110,7 @@ function labelFromUserAgent(ua: string): string {
   else if (/chromium/i.test(u)) browser = "Chromium";
   else if (/safari/i.test(u) && !/chrome|chromium/i.test(u)) browser = "Safari";
 
-  return [device, browser].filter(Boolean).join(" · ") || "unknown client";
+  return [device, browser].filter(Boolean).join(" - ") || "unknown client";
 }
 
 /** Best-effort device label for X-Client-Device (UA parse + optional Client Hints). */
@@ -159,7 +159,7 @@ export function refreshClientDeviceHint(): void {
           else if (u.includes("safari")) browser = "Safari";
           if (browser) parts.push(browser);
           if (parts.length) {
-            sessionStorage.setItem(CLIENT_DEVICE_KEY, parts.join(" · "));
+            sessionStorage.setItem(CLIENT_DEVICE_KEY, parts.join(" - "));
           }
         }
       })
