@@ -1,8 +1,7 @@
 """
-catalog search + SFTP browse/download for PlayerCTL-Web.
+Catalog search + SFTP browse/download for PlayerCTL-Web.
 
-Search never walks the remote tree — catalog queries use the catalog HTTP API
-(server + cloud v2), matching the search helper script.
+Search never walks the remote tree: it runs the configured ``searchScript``.
 
 Interactive browse lists one SFTP directory at a time (user navigation only).
 
@@ -21,18 +20,12 @@ sftp://host:port (as used by lftp).
 
 from __future__ import annotations
 
-import html as html_lib
 import logging
 import netrc
 import os
 import shutil
 import subprocess
-import re
-import ssl
 import threading
-import urllib.error
-import urllib.parse
-import urllib.request
 from pathlib import Path
 from typing import Any
 
@@ -41,17 +34,6 @@ from flask import Flask, jsonify, request
 from playerctl_web.request_body import json_object
 
 logger = logging.getLogger(__name__)
-
-MAX_RESULTS = 5000
-# Cached /api/server/files body — full catalog is ~1MB and slow to re-fetch.
-_server_catalog_cache: list[str] | None = None
-_server_catalog_cached_at = 0.0
-_server_catalog_refreshing = False
-_server_catalog_lock = threading.Lock()
-# Serve stale catalog freely; only force a blocking fetch when missing or >24h.
-_SERVER_CATALOG_HARD_TTL = 24 * 3600.0
-# After this age, kick a background refresh while still serving the old list.
-_SERVER_CATALOG_SOFT_TTL = 3600.0
 
 # path -> {status, error?, local_path?}
 _downloads: dict[str, dict[str, Any]] = {}
@@ -68,14 +50,6 @@ def _ini() -> dict[str, str]:
         return read_simulplay_settings()
     except Exception:
         return {}
-
-
-def _host() -> str:
-    raise RuntimeError("built-in catalog HTTP search removed; use searchScript")
-
-
-def _cookie() -> str:
-    return ""
 
 
 def _ftp_host() -> str:
@@ -112,210 +86,13 @@ def _search_script() -> str:
     return (os.environ.get("SIMULPLAY_SEARCH_SCRIPT") or ini.get("searchScript") or "").strip()
 
 
-def _ssl_ctx() -> ssl.SSLContext:
-    # Search host uses a self-signed / mismatched cert (same as the search helper script with --insecure).
-    ctx = ssl.create_default_context()
-    ctx.check_hostname = False
-    ctx.verify_mode = ssl.CERT_NONE
-    return ctx
-
-
-def _http_get(url: str, timeout: float = 45.0) -> tuple[int, bytes]:
-    headers = {
-        "User-Agent": "PlayerCTL-Web/1.0 (ftp_search)",
-        "Accept": "application/json, text/html, */*",
-    }
-    cookie = _cookie()
-    if cookie:
-        headers["Cookie"] = cookie
-    req = urllib.request.Request(url, headers=headers, method="GET")
-    try:
-        with urllib.request.urlopen(req, timeout=timeout, context=_ssl_ctx()) as resp:
-            return int(resp.status), resp.read()
-    except urllib.error.HTTPError as e:
-        body = e.read() if hasattr(e, "read") else b""
-        return int(e.code), body
-
-
-def _sftp_root_server() -> str:
-    return (os.environ.get("SFTP_ROOT_SERVER") or "").strip().strip("/")
-
-
-def _sftp_root_cloud() -> str:
-    return (os.environ.get("SFTP_ROOT_CLOUD") or "").strip().strip("/")
-
-
-def _with_sftp_root(path: str, source: str) -> str:
-    """catalog search paths are relative to Server/Cloud share roots — prepend for SFTP."""
-    path = (path or "").replace("\\", "/").strip().lstrip("/")
-    if not path:
-        return path
-    roots = (_sftp_root_server(), _sftp_root_cloud())
-    # Already absolute under a known root
-    low = path.casefold()
-    for root in roots:
-        if low == root.casefold() or low.startswith(root.casefold() + "/"):
-            return path
-    if source == "server":
-        return f"{_sftp_root_server()}/{path}"
-    if source == "cloud":
-        return f"{_sftp_root_cloud()}/{path}"
-    return path
-
-
 def _basename(path: str) -> str:
     p = path.replace("\\", "/").rstrip("/")
     return p.split("/")[-1] if p else path
 
 
-def _fetch_server_catalog() -> list[str]:
-    """Blocking HTTP fetch of /api/server/files (search API)."""
-    import json
-
-    status, body = _http_get(f"{_host()}/api/server/files", timeout=60.0)
-    if status != 200:
-        raise RuntimeError(f"server catalog HTTP {status}")
-    data = json.loads(body.decode("utf-8", errors="replace"))
-    files = data.get("files") if isinstance(data, dict) else None
-    if not isinstance(files, list):
-        files = []
-    return [f for f in files if isinstance(f, str)]
-
-
-def _store_server_catalog(files: list[str]) -> None:
-    global _server_catalog_cache, _server_catalog_cached_at
-    import time
-
-    with _server_catalog_lock:
-        _server_catalog_cache = files
-        _server_catalog_cached_at = time.monotonic()
-    logger.info("server catalog cached (%d files)", len(files))
-
-
-def _refresh_server_catalog_bg() -> None:
-    """Background refresh; single-flight."""
-    global _server_catalog_refreshing
-    try:
-        files = _fetch_server_catalog()
-        _store_server_catalog(files)
-    except Exception as e:
-        logger.info("server catalog background refresh failed: %s", e)
-    finally:
-        with _server_catalog_lock:
-            _server_catalog_refreshing = False
-
-
-def _load_server_catalog() -> list[str]:
-    """Return server file list — prefer cache; block only if missing or >24h old.
-
-    Soft-stale cache (older than 1h, younger than 24h) is served immediately and
-    a background refresh is started. Catalog changes rarely; a later search picks
-    up new files after the async refresh completes.
-    """
-    import time
-
-    global _server_catalog_refreshing
-
-    now = time.monotonic()
-    with _server_catalog_lock:
-        cache = _server_catalog_cache
-        cached_at = _server_catalog_cached_at
-        age = (now - cached_at) if cache is not None else None
-        refreshing = _server_catalog_refreshing
-
-    # Usable cache (< 24h): return immediately
-    if cache is not None and age is not None and age < _SERVER_CATALOG_HARD_TTL:
-        if age >= _SERVER_CATALOG_SOFT_TTL and not refreshing:
-            with _server_catalog_lock:
-                if not _server_catalog_refreshing:
-                    _server_catalog_refreshing = True
-                    threading.Thread(
-                        target=_refresh_server_catalog_bg,
-                        name="catalog-refresh",
-                        daemon=True,
-                    ).start()
-                    logger.info(
-                        "server catalog soft-stale (%.0fh) — background refresh",
-                        age / 3600.0,
-                    )
-        return cache
-
-    # No cache or hard-expired: must fetch before answering
-    files = _fetch_server_catalog()
-    _store_server_catalog(files)
-    return files
-
-
-def _search_server_files(q: str) -> list[dict[str, Any]]:
-    """Filter cached /api/server/files files by substring (no FTP walk)."""
-    files = _load_server_catalog()
-    needle = q.casefold()
-    out: list[dict[str, Any]] = []
-    for item in files:
-        if needle not in item.casefold():
-            continue
-        out.append(
-            {
-                "name": _basename(item),
-                "path": _with_sftp_root(item, "server"),
-                "source": "server",
-            }
-        )
-    return out
-
-
-def _parse_path_from_html(raw: bytes) -> str | None:
-    text = raw.decode("utf-8", errors="replace")
-    # hq 'input' attr value — first input value
-    m = re.search(r'<input[^>]*\svalue=["\']([^"\']+)["\']', text, re.I)
-    if m:
-        return html_lib.unescape(m.group(1)).strip() or None
-    m = re.search(r"value=([^\s>]+)", text, re.I)
-    if m:
-        return html_lib.unescape(m.group(1).strip("\"'")) or None
-    # plain text body
-    line = text.strip().splitlines()[0].strip() if text.strip() else ""
-    return line or None
-
-
-def _search_cloud_files(q: str) -> list[dict[str, Any]]:
-    """GET /api/search?src=cloud&type=files&q=… (search API)."""
-    import json
-
-    qs = urllib.parse.urlencode(
-        {"src": "cloud", "type": "files", "limit": "100000", "q": q}
-    )
-    url = f"{_host()}/api/search?{qs}"
-    status, body = _http_get(url, timeout=45.0)
-    if status != 200:
-        raise RuntimeError(f"cloud search HTTP {status}")
-    data = json.loads(body.decode("utf-8", errors="replace"))
-    if not isinstance(data, dict) or not isinstance(data.get("results"), list):
-        raise RuntimeError("cloud search: unexpected JSON shape")
-
-    out: list[dict[str, Any]] = []
-    for entry in data["results"]:
-        if not isinstance(entry, dict):
-            continue
-        path = entry.get("path")
-        name = entry.get("name")
-        if not isinstance(path, str) or not path.strip():
-            continue
-        path = path.strip()
-        display = name.strip() if isinstance(name, str) and name.strip() else _basename(path)
-        out.append(
-            {
-                "name": display,
-                "path": _with_sftp_root(path, "cloud"),
-                "source": "cloud",
-                "title": display,
-            }
-        )
-    return out
-
-
 def unified_search(q: str) -> dict[str, Any]:
-    """Search only via configured searchScript (no built-in catalog/HTTP catalog)."""
+    """Search via the configured searchScript."""
     q = " ".join((q or "").split())
     if len(q) < 2:
         return {"ok": False, "error": "query_too_short", "results": []}
