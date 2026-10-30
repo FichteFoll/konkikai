@@ -15,7 +15,6 @@ import os
 import socket
 import ssl
 import threading
-import time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -203,11 +202,6 @@ class DualServer:
     loopback_host: str = "127.0.0.1"
     lan_host: str = "0.0.0.0"
     lan_port: int = LAN_PORT
-    allowed_loopback_hosts: frozenset[str] = field(
-        default_factory=lambda: frozenset(
-            {"127.0.0.1", "localhost", "[::1]", "localhost:"}
-        )
-    )
 
     _loop_server: BaseWSGIServer | None = field(default=None, init=False, repr=False)
     _lan_server: BaseWSGIServer | None = field(default=None, init=False, repr=False)
@@ -392,18 +386,3 @@ def _port_free(host: str, port: int) -> bool:
             return True
     except OSError:
         return False
-
-
-def wait_ready(url: str, timeout_s: float = 5.0) -> bool:
-    """Poll until GET url returns, or timeout."""
-    import urllib.request
-
-    deadline = time.monotonic() + timeout_s
-    while time.monotonic() < deadline:
-        try:
-            with urllib.request.urlopen(url, timeout=0.5) as r:
-                if r.status < 500:
-                    return True
-        except Exception:
-            time.sleep(0.05)
-    return False

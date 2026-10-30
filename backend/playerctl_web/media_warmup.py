@@ -72,25 +72,6 @@ def resolve_local_path(name_or_path: str) -> Path | None:
     return None
 
 
-def is_local_missing(name_or_path: str) -> bool:
-    """True when entry looks local and is not found under media roots."""
-    s = (name_or_path or "").strip()
-    if not s or _is_separator(s) or "://" in s or "@" in s:
-        return False
-    if Path(s).is_file():
-        return False
-    from playerctl_web import media_browser
-
-    base = _basename(s).lower()
-    if not base:
-        return False
-    try:
-        index = media_browser._basename_index()
-        return base not in index
-    except Exception:
-        return resolve_local_path(s) is None
-
-
 def warm_file(path: Path) -> None:
     """Advise the kernel we will need the start of this file soon."""
     try:

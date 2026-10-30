@@ -291,24 +291,6 @@ def remember_media(
             logger.warning("AniList catalog save failed: %s", e)
 
 
-def remember_success_result(result: dict[str, Any], query: str, score: float = 100.0) -> None:
-    mid = result.get("id")
-    if not isinstance(mid, int):
-        return
-    media = {
-        "id": mid,
-        "title": {
-            "userPreferred": result.get("title"),
-            "romaji": result.get("title"),
-        },
-        "coverImage": result.get("coverImage"),
-        "siteUrl": result.get("url"),
-        "episodes": result.get("episodes"),
-        "synonyms": result.get("synonyms") or [],
-    }
-    remember_media(media, query=query, score=score)
-
-
 def _episode_from_query(raw: str) -> int | None:
     """Best-effort episode number from a filename or label."""
     s = (raw or "").replace("\\", "/").split("/")[-1]

@@ -1058,32 +1058,6 @@ def _media_search_titles(media: dict[str, Any]) -> list[str]:
     return out
 
 
-def _episode_patterns(ep: int) -> list[re.Pattern[str]]:
-    """Filename patterns that mean episode `ep` (not a wrong nearby number)."""
-    n = int(ep)
-    bare = str(n)
-    pad2 = f"{n:02d}"
-    pad3 = f"{n:03d}"
-    alts = {bare, pad2, pad3}
-    pats: list[re.Pattern[str]] = []
-    for a in alts:
-        pats.append(re.compile(rf"(?i)(?:^|[^0-9])(?:S\d{{1,2}}[\s._-]*)?(?:E|EP|Episode)[\s._-]*0*{n}(?:[^0-9]|$)"))
-        pats.append(re.compile(rf"(?i)(?:^|[^0-9])0*{n}x0*\d+(?:[^0-9]|$)"))  # weak
-        pats.append(re.compile(rf"(?i)[-–—_\[\(]\s*0*{n}\s*[-–—_\]\)]"))
-        pats.append(re.compile(rf"(?i)(?:^|[\s\[(_.-])0*{n}(?:[\s\])_.-]|$)"))
-    # Prefer explicit E/EP markers — compiled first above
-    # Deduplicate pattern strings
-    uniq: list[re.Pattern[str]] = []
-    seen: set[str] = set()
-    for p in pats:
-        s = p.pattern
-        if s in seen:
-            continue
-        seen.add(s)
-        uniq.append(p)
-    return uniq
-
-
 def _filename_matches_episode(name: str, ep: int) -> bool:
     stem = Path(name).stem
     # Strong markers first
@@ -1103,35 +1077,6 @@ def _filename_matches_episode(name: str, ep: int) -> bool:
     if m:
         return True
     return False
-
-
-def _season_hint_from_text(text: str) -> int | None:
-    """Extract S2 / Season 2 / trailing '2' style season from a title or filename."""
-    s = text or ""
-    m = re.search(r"\bS(\d{1,2})(?:E\d{1,4})?\b", s, re.I)
-    if m:
-        return int(m.group(1))
-    m = re.search(r"\bSeason\s*(\d{1,2})\b", s, re.I)
-    if m:
-        return int(m.group(1))
-    m = re.search(r"\b(\d{1,2})(?:st|nd|rd|th)\s+Season\b", s, re.I)
-    if m:
-        return int(m.group(1))
-    # "Mahou Shoujo Club 2" / "Title 2nd Season" already handled; trailing " 2"
-    m = re.search(r"(?:^|[\s\-_])(\d{1,2})$", s.strip())
-    if m:
-        n = int(m.group(1))
-        if 2 <= n <= 20:
-            return n
-    # Roman numerals II–X at end
-    romans = {
-        "II": 2, "III": 3, "IV": 4, "V": 5,
-        "VI": 6, "VII": 7, "VIII": 8, "IX": 9, "X": 10,
-    }
-    m = re.search(r"(?:^|[\s\-_])(II|III|IV|V|VI|VII|VIII|IX|X)\b", s.strip(), re.I)
-    if m:
-        return romans.get(m.group(1).upper())
-    return None
 
 
 def _series_query_from_filename(name: str) -> str:

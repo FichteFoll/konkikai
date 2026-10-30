@@ -159,17 +159,6 @@ def write_media_directories(paths: list[str], path: Path | None = None) -> dict[
     }
 
 
-def round_trip_unchanged(path: Path, paths: list[str] | None = None) -> bool:
-    """Test helper: writing the same dirs we read must not alter other content."""
-    if not path.is_file():
-        return True
-    before = path.read_text(encoding="utf-8", errors="replace")
-    current = read_media_directories(path)
-    write_media_directories(paths if paths is not None else current, path)
-    after = path.read_text(encoding="utf-8", errors="replace")
-    return before == after
-
-
 _CLIENT_KEY_RE = {
     "room": re.compile(r"^(\s*)room(\s*)=(\s*)(.*)$", re.IGNORECASE),
     "name": re.compile(r"^(\s*)name(\s*)=(\s*)(.*)$", re.IGNORECASE),
