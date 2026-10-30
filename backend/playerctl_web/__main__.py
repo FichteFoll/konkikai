@@ -1,5 +1,7 @@
-#!/usr/bin/env python3
-"""Start the PlayerCTL-Web Flask backend (dual listeners)."""
+"""Start the PlayerCTL-Web Flask backend (dual listeners).
+
+Installed as the `playerctl-web` command; also runs as `python -m playerctl_web`.
+"""
 
 from __future__ import annotations
 

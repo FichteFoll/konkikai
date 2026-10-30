@@ -1,5 +1,5 @@
 """
-Lifecycle of the backend process, shared by run.py and the Simulplay launcher.
+Lifecycle of the backend process, shared by `playerctl_web.__main__` and the Simulplay launcher.
 
 The managed mpv and the HTTP listeners share one lifetime:
 SIGINT, SIGTERM and the exit of mpv all end the backend.

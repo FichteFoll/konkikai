@@ -171,7 +171,7 @@ def _register_event_topics() -> None:
 
 _register_event_topics()
 
-# Shared dual-listener controller (started from run.py / launcher).
+# Shared dual-listener controller (started from playerctl_web.__main__ / launcher).
 dual_server: DualServer | None = None
 
 

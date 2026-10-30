@@ -24,4 +24,4 @@ def init_syncplay(*, force: bool = False):
     return syncplay_connection
 
 
-# Do NOT auto-start at import — run.py / simulplay set env and mpv first, then call init_syncplay().
+# Do NOT auto-start at import — playerctl_web.__main__ / simulplay set env and mpv first, then call init_syncplay().

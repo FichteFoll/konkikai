@@ -19,11 +19,12 @@ dev = [
     "pytest>=9.2",
 ]
 
-[tool.uv]
-# Run from the checkout via run.py; nothing to build or install.
-package = false
+[project.scripts]
+playerctl-web = "playerctl_web.__main__:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-# The project is not installed (`package = false`); import it from the checkout.
-pythonpath = ["."]

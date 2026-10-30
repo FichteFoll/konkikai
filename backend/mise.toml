@@ -19,7 +19,7 @@ run = "pytest"
 [tasks."dev:backend"]
 description = "Start Flask on 127.0.0.1:5000 (the loopback port expected by the Vite proxy)"
 depends = ["install"]
-run = "python run.py -v --port 5000"
+run = "playerctl-web -v --port 5000"
 
 [tasks."dev:frontend"]
 description = "Start the Vite dev server of the frontend checkout"
@@ -37,4 +37,4 @@ run = "mise -C \"$FRONTEND_DIR\" run build"
 description = "Build the frontend and serve it from Flask (random loopback port + LAN HTTPS on :8080)"
 depends = ["install", "build"]
 env = { PLAYERCTL_WEB_WWW = "{{env.FRONTEND_DIR}}/dist-spa" }
-run = "python run.py --lan"
+run = "playerctl-web --lan"
