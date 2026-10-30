@@ -8,6 +8,7 @@ SIGINT, SIGTERM and the exit of mpv all end the backend.
 from __future__ import annotations
 
 import logging
+import os
 import signal
 import threading
 
@@ -24,12 +25,18 @@ class BackendStartError(RuntimeError):
     pass
 
 
+def lan_enabled_by_env() -> bool:
+    """True when ``PLAYERCTL_WEB_LAN`` asks for the LAN listener at startup."""
+    return (os.environ.get("PLAYERCTL_WEB_LAN") or "").strip().lower() in ("1", "true", "yes", "on")
+
+
 class Backend:
     """Run with ``start()``, then ``wait()``, and always finish with ``stop()``."""
 
-    def __init__(self, *, port: int = 0, lan: bool = False) -> None:
+    def __init__(self, *, port: int = 0, lan: bool | None = None) -> None:
+        """``lan=None`` starts the LAN listener as ``PLAYERCTL_WEB_LAN`` says."""
         self._port = port
-        self._lan = lan
+        self._lan = lan_enabled_by_env() if lan is None else lan
         self._shutdown_requested = threading.Event()
         self._mpv = get_mpv_manager()
         self._dual = DualServer(app=server_mod.app)

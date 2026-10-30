@@ -28,7 +28,8 @@ def main() -> int:
     parser.add_argument(
         "--lan",
         action="store_true",
-        help="Start LAN HTTPS listener on :8080 immediately",
+        default=None,
+        help="Start LAN HTTPS listener on :8080 immediately (default: PLAYERCTL_WEB_LAN)",
     )
     args, _unknown = parser.parse_known_args()
 

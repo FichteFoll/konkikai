@@ -20,6 +20,8 @@ mise run test
 Both tasks open the host UI on loopback.
 The LAN button in the UI starts the client UI on `https://<lan-ip>:8080`,
 with a self-signed certificate stored under `$XDG_DATA_HOME/playerctl-web/certs`.
+Set `PLAYERCTL_WEB_LAN=1` (or pass `--lan`) to start it right away,
+for example in `mise.local.toml` under `[env]`.
 In `dev`, LAN clients get the last SPA build (`mise run build`) without live reload.
 The loopback is plain HTTP because browsers treat it as a secure context,
 while LAN addresses need HTTPS for Wake Lock, the clipboard and media controls.
