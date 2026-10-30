@@ -14,7 +14,7 @@ run = "uv sync"
 [tasks.test]
 description = "Run backend unit tests"
 depends = ["install"]
-run = "pytest playerctl_web"
+run = "pytest"
 
 [tasks."dev:backend"]
 description = "Start Flask on 127.0.0.1:5000 (the loopback port expected by the Vite proxy)"

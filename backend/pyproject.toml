@@ -22,3 +22,8 @@ dev = [
 [tool.uv]
 # Run from the checkout via run.py; nothing to build or install.
 package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# The project is not installed (`package = false`); import it from the checkout.
+pythonpath = ["."]
