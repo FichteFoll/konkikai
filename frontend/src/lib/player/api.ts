@@ -118,7 +118,7 @@ export function refreshClientDeviceHint(): void {
   if (typeof window === "undefined" || !window.sessionStorage) return;
   try {
     // Always start from UA — works on Firefox Android (no userAgentData).
-    let label = labelFromUserAgent(navigator.userAgent || "");
+    const label = labelFromUserAgent(navigator.userAgent || "");
     sessionStorage.setItem(CLIENT_DEVICE_KEY, label);
 
     const uaData = (

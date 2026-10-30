@@ -116,21 +116,21 @@ export function extractEpisode(name: string): string | undefined {
   }
 
   // Underscore/dot fansubs: _05_ or -05- not part of a long hex hash
-  m = s.match(/(?:^|[\s\[(])[_.,-]+(\d{2,3})[_.,-]+(?:[\s\])\-]|$)/);
+  m = s.match(/(?:^|[\s[(])[_.,-]+(\d{2,3})[_.,-]+(?:[\s\])-]|$)/);
   if (m) {
     const n = Number(m[1]);
     if (n >= 1 && n <= 999) return formatEpisodeLabel(n);
   }
 
   // "Show 07v2" / "Show_07v2" (versioned episode, not 1080p)
-  m = s.match(/(?:^|[\s._-])(\d{1,3})v\d{1,2}(?:[\s._\-\[]|$)/i);
+  m = s.match(/(?:^|[\s._-])(\d{1,3})v\d{1,2}(?:[\s._\-[]|$)/i);
   if (m) {
     const n = Number(m[1]);
     if (n >= 1 && n <= 999) return formatEpisodeLabel(n);
   }
 
   // "Show 05 (1280x720…)" or "Show 05 [480p]" — number before bracket tag
-  m = s.match(/(?:^|[\s._-])(\d{1,3})(?=\s*[\[(])/);
+  m = s.match(/(?:^|[\s._-])(\d{1,3})(?=\s*[[(])/);
   if (m) {
     const n = Number(m[1]);
     // reject typical resolutions mistaken as episode
@@ -140,7 +140,7 @@ export function extractEpisode(name: string): string | undefined {
   }
 
   // Coalgirls-style: _Phantom_-_…_05_(1280x720
-  m = s.match(/_(\d{2,3})_(?=[\[(])/);
+  m = s.match(/_(\d{2,3})_(?=[[(])/);
   if (m) {
     const n = Number(m[1]);
     if (n >= 1 && n <= 999) return formatEpisodeLabel(n);
@@ -151,7 +151,7 @@ export function extractEpisode(name: string): string | undefined {
 
 export function extractYear(name: string): string | undefined {
   // Prefer (2010) or [2010]; avoid matching resolution like 1080
-  const paren = name.match(/[(\[]((?:19|20)\d{2})[)\]]/);
+  const paren = name.match(/[([]((?:19|20)\d{2})[)\]]/);
   if (paren) return paren[1];
   // Bare year only if clearly bounded (not part of 1080p / 2160p)
   const bare = name.match(/(?:^|[^\d])((?:19|20)\d{2})(?=[^\d]|$)/);

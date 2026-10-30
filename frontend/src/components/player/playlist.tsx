@@ -1403,7 +1403,7 @@ export const Playlist = memo(function Playlist({
 
   const endDrag = useCallback(() => {
     const from = dragFromRef.current;
-    let indicator = insertRef.current;
+    const indicator = insertRef.current;
     const wasMulti = multiDragRef.current;
     const multiIds = wasMulti
       ? items.filter((i) => selectedIdsRef.current.has(i.id)).map((i) => i.id)
