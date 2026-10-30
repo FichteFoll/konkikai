@@ -1,7 +1,7 @@
 import functools
 import json
 import logging
-from playerctl_web import media_warmup, mpv_client
+from playerctl_web import media_warmup, mpv_client, mpv_ipc
 from playerctl_web.local_leases import LocalChangeGate, POSITION, PAUSE, SPEED
 from playerctl_web.mpv_client import MpvEvent
 import os
@@ -55,7 +55,7 @@ class SyncplayConnection:
         self.room = room
         self.original_name = name
         # Standalone (own mpv): real client name. Legacy attach: suffix to avoid collision.
-        self._owns_player = self._detect_owns_player()
+        self._owns_player = mpv_ipc.owns_mpv()
         self.name = name if self._owns_player else (name + "_pCTLweb")
         self._pending_mpv_load = False
         self._owned_nudge_dir = 0  # -1 speedup, +1 slowdown, 0 none
@@ -1965,25 +1965,6 @@ class SyncplayConnection:
             )
         out.sort(key=lambda u: (not u.get("is_self"), (u.get("name") or "").lower()))
         return out
-
-    @staticmethod
-    def _detect_owns_player() -> bool:
-        """True when MpvManager has (or will have) a process we own."""
-        try:
-            from playerctl_web.mpv_manager import get_mpv_manager
-            # Prefer explicit env so init order does not matter
-            if (os.environ.get("SIMULPLAY_OWN_MPV") or "").strip().lower() in (
-                "0", "false", "no", "off",
-            ):
-                return False
-            if (os.environ.get("SIMULPLAY_OWN_MPV") or "").strip().lower() in (
-                "1", "true", "yes", "on",
-            ):
-                return True
-            mgr = get_mpv_manager()
-            return bool(mgr.running) or True  # default standalone: own mpv
-        except Exception:
-            return True
 
     def _maybe_seek_to_room(self, *, reason: str = "", force: bool = False) -> bool:
         """Seek managed mpv to last known room position. True only if mpv is near target."""

@@ -74,9 +74,9 @@ def _sockets_from_proc() -> list[str]:
     return found
 
 
-def legacy_attach_mode() -> bool:
-    """True when ``SIMULPLAY_OWN_MPV`` is off: attach to an external mpv, never start one."""
-    return (os.environ.get("SIMULPLAY_OWN_MPV") or "").strip().lower() in (
+def owns_mpv() -> bool:
+    """True unless ``SIMULPLAY_OWN_MPV`` is off, which attaches to an external mpv instead."""
+    return (os.environ.get("SIMULPLAY_OWN_MPV") or "").strip().lower() not in (
         "0", "false", "no", "off",
     )
 
@@ -103,7 +103,7 @@ def discover_mpv_socket(*, force: bool = False) -> str | None:
             _socket_cache = (mgr.ipc_socket, now + _SOCKET_CACHE_TTL)
             return mgr.ipc_socket
         # Own-mpv mode: do not fall through to /proc (wrong player)
-        if getattr(mgr, "socket_path", None) and not legacy_attach_mode():
+        if getattr(mgr, "socket_path", None) and owns_mpv():
             if _is_socket(str(mgr.socket_path)):
                 _socket_cache = (str(mgr.socket_path), now + _SOCKET_CACHE_TTL)
                 return str(mgr.socket_path)
@@ -112,7 +112,7 @@ def discover_mpv_socket(*, force: bool = False) -> str | None:
     except Exception:
         pass
 
-    legacy_attach = legacy_attach_mode()
+    legacy_attach = not owns_mpv()
     env = (os.environ.get("MPV_IPC_SOCKET") or "").strip()
     if env and _is_socket(env):
         # In own-mpv mode only trust env if it is our simulplay socket name

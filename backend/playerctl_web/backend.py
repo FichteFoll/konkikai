@@ -14,7 +14,7 @@ import threading
 from playerctl_web import init_syncplay
 from playerctl_web import server as server_mod
 from playerctl_web.dual_server import DualServer
-from playerctl_web.mpv_ipc import legacy_attach_mode
+from playerctl_web.mpv_ipc import owns_mpv
 from playerctl_web.mpv_manager import MpvStartError, get_mpv_manager
 
 logger = logging.getLogger(__name__)
@@ -43,7 +43,7 @@ class Backend:
         signal.signal(signal.SIGINT, self._on_signal)
         signal.signal(signal.SIGTERM, self._on_signal)
 
-        if not legacy_attach_mode():
+        if owns_mpv():
             self._mpv.on_exit = self._on_mpv_exit
             try:
                 self._mpv.start()

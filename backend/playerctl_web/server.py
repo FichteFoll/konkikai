@@ -37,14 +37,8 @@ app = Flask(__name__)
 logutil.configure_logging()
 logger = logging.getLogger("playerctl_web.server")
 
-def _owns_mpv() -> bool:
-    v = (os.environ.get("SIMULPLAY_OWN_MPV") or "").strip().lower()
-    return v in ("1", "true", "yes", "on")
-
-
 def _mpv_snapshot() -> dict:
     """Status payload for owned mpv (same shape as build_player_snapshot)."""
-    from playerctl_web import mpv_ipc
     st = mpv_ipc.get_playback_state()
     if not st.get("available"):
         raise ValueError("mpv unavailable")
@@ -156,7 +150,7 @@ def _register_event_topics() -> None:
     hub = events.get_hub()
     hub.register("playlist", _playlist_event)
     hub.register("room", lambda: _room_payload(80), local_only=True)
-    if not _owns_mpv():
+    if not mpv_ipc.owns_mpv():
         return
     hub.register("status", _status_event, dedupe=False)
     hub.register("tracks", _tracks_event)
@@ -215,7 +209,7 @@ def run_playerctl_cached(command, args=[], player=None):
 
 def run_playerctl(command, args=[], player=None):
     # Owned mpv is not on MPRIS; never shell out to playerctl for it.
-    if _owns_mpv() and (not player or str(player).startswith("mpv")):
+    if mpv_ipc.owns_mpv() and (not player or str(player).startswith("mpv")):
         logger.debug("playerctl %s skipped for owned mpv", command)
         return None
     ignore_args = [f"--ignore-player={player}" for player in IGNORE_LIST]
@@ -540,7 +534,7 @@ def room_status():
 
 @app.route('/api/players')
 def get_players():
-    if _owns_mpv():
+    if mpv_ipc.owns_mpv():
         from playerctl_web.mpv_manager import get_mpv_manager
         mgr = get_mpv_manager()
         if mgr.running:
@@ -593,7 +587,7 @@ def get_status():
     """Playback status plus metadata and volume in one round-trip."""
     player = request.args.get('player')
     try:
-        if _owns_mpv() and (not player or player == "mpv" or str(player).startswith("mpv")):
+        if mpv_ipc.owns_mpv() and (not player or player == "mpv" or str(player).startswith("mpv")):
             return jsonify(_mpv_snapshot())
         return jsonify(build_player_snapshot(player))
     except (ValueError, TypeError, subprocess.CalledProcessError):
@@ -651,8 +645,7 @@ def api(command):
     valid_commands = ['play', 'pause', 'play-pause', 'next', 'previous']
     if command not in valid_commands:
         return jsonify({"error": "Invalid command"}), 400
-    if _owns_mpv():
-        from playerctl_web import mpv_ipc
+    if mpv_ipc.owns_mpv():
         if command == "play":
             mpv_ipc.set_pause(False)
             return jsonify({"result": "Playing"})
@@ -672,8 +665,7 @@ def api(command):
 @_mpv_errors_as_503
 def set_volume(level):
     player = request.args.get('player')
-    if _owns_mpv():
-        from playerctl_web import mpv_ipc
+    if mpv_ipc.owns_mpv():
         mpv_ipc.set_volume_fraction(level)
         return jsonify({"result": "Volume set"})
     # playerctl volume <N> prints nothing on success; None means the command failed
@@ -684,17 +676,15 @@ def set_volume(level):
 @_mpv_errors_as_503
 def set_mute(muted):
     # MPRIS (and thus playerctl) has no mute; clients fall back to volume 0.
-    if not _owns_mpv():
+    if not mpv_ipc.owns_mpv():
         return jsonify({"error": "Mute not supported"}), 501
-    from playerctl_web import mpv_ipc
     mpv_ipc.set_mute(bool(muted))
     return jsonify({"result": "Mute set", "muted": bool(muted)})
 
 @app.route('/api/volume')
 def get_volume():
     player = request.args.get('player')
-    if _owns_mpv():
-        from playerctl_web import mpv_ipc
+    if mpv_ipc.owns_mpv():
         st = mpv_ipc.get_playback_state()
         if not st.get("available"):
             return jsonify({"error": "Unable to get volume"}), 400
@@ -710,8 +700,7 @@ def seek(seconds):
     player = request.args.get('player')
     try:
         seconds = int(seconds)
-        if _owns_mpv():
-            from playerctl_web import mpv_ipc
+        if mpv_ipc.owns_mpv():
             mpv_ipc.seek_relative(seconds)
             return jsonify({"result": "Position changed"})
         current_raw = run_playerctl("position", player=player)
@@ -730,8 +719,7 @@ def seek(seconds):
 @_mpv_errors_as_503
 def seek_absolute(position):
     player = request.args.get('player')
-    if _owns_mpv():
-        from playerctl_web import mpv_ipc
+    if mpv_ipc.owns_mpv():
         mpv_ipc.seek_absolute(float(max(0, int(position))))
         return jsonify({"result": "ok"})
     # playerctl position <N> returns no stdout on success; None means the command failed
@@ -744,7 +732,7 @@ def seek_absolute(position):
 def get_thumbnail(hash_):
     player = request.args.get('player')
     # Local owned-mpv has no MPRIS art URL — do not fetch placeholders
-    if _owns_mpv() and (not player or str(player).startswith("mpv")):
+    if mpv_ipc.owns_mpv() and (not player or str(player).startswith("mpv")):
         return ("", 204)
     url = get_thumbnail_url(player)
     if not url:
@@ -768,7 +756,7 @@ def get_metadata():
     """Legacy endpoint — prefer /api/status which includes the same fields."""
     player = request.args.get('player')
     try:
-        if _owns_mpv() and (not player or str(player).startswith("mpv")):
+        if mpv_ipc.owns_mpv() and (not player or str(player).startswith("mpv")):
             snap = _mpv_snapshot()
         else:
             snap = build_player_snapshot(player)

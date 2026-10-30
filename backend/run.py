@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import argparse
 import logging
-import os
 import sys
 
 
@@ -30,9 +29,6 @@ def main() -> int:
         help="Start LAN HTTPS listener on :8080 immediately",
     )
     args, _unknown = parser.parse_known_args()
-
-    # Must be set before SyncplayConnection is constructed.
-    os.environ.setdefault("SIMULPLAY_OWN_MPV", "1")
 
     from playerctl_web import logutil
 
