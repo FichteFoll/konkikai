@@ -13,13 +13,13 @@ description = "Generate trusted HTTPS dev certificates for all current IPs (need
 run = "bash certs.sh"
 
 [tasks.dev]
-description = "Start the Vite dev server on :8080 (proxies /api and /thumb to Flask on :5000)"
+description = "Start the Vite dev server on 127.0.0.1:5173 (proxies /api and /thumb to Flask on :5000)"
 depends = ["install"]
-run = "npm run dev"
+run = "npm run dev:static"
 
 [tasks.build]
 description = "Build the static SPA into dist-spa/ for Flask to serve"
 depends = ["install"]
 run = "npm run build:static"
-sources = ["src/**/*", "public/**/*", "index.spa.html", "vite.config.spa.ts", "package-lock.json"]
+sources = ["src/**/*", "public/**/*", "index.html", "vite.config.spa.ts", "package-lock.json"]
 outputs = ["dist-spa/index.html"]

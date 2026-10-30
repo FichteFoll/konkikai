@@ -254,6 +254,14 @@ export function AppShell() {
     };
   }, []);
 
+  useEffect(() => {
+    if (!isLocal) return;
+    void playerctlApi.lanStatus().then(
+      (s) => setLanRunning(!!s?.running),
+      () => {},
+    );
+  }, [isLocal]);
+
   // Local UI: room dropdown from syncplay.ini roomList
   useEffect(() => {
     if (!isLocal) return;
@@ -414,7 +422,12 @@ export function AppShell() {
                 </select>
                 <button
                   type="button"
-                  className="rounded-md border border-border bg-secondary px-2 py-1 text-xs font-medium"
+                  aria-pressed={lanRunning}
+                  className={
+                    lanRunning
+                      ? "inline-flex items-center gap-1.5 rounded-md border border-playing/60 bg-playing/15 px-2 py-1 text-xs font-semibold text-playing"
+                      : "inline-flex items-center gap-1.5 rounded-md border border-border bg-secondary px-2 py-1 text-xs font-medium"
+                  }
                   onClick={() => {
                     void playerctlApi.lanStatus().then((s) => {
                       const on = !!s?.running;
@@ -428,6 +441,9 @@ export function AppShell() {
                     });
                   }}
                 >
+                  {lanRunning ? (
+                    <span className="size-1.5 animate-pulse rounded-full bg-playing" aria-hidden />
+                  ) : null}
                   {lanRunning ? "LAN :8080 on" : "LAN :8080 off"}
                 </button>
               </div>

@@ -23,12 +23,13 @@ export default defineConfig({
     emptyOutDir: true,
     sourcemap: false,
     rollupOptions: {
-      input: path.join(root, "index.spa.html"),
+      input: path.join(root, "index.html"),
     },
   },
   server: {
     host: "127.0.0.1",
     port: 5173,
+    strictPort: true,
     proxy: {
       "/api": { target: "http://127.0.0.1:5000", changeOrigin: true },
       "/thumb": { target: "http://127.0.0.1:5000", changeOrigin: true },
