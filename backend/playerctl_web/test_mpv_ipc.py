@@ -213,3 +213,17 @@ def test_socket_lookup_before_mpv_start_does_not_hide_it(tmp_path, monkeypatch):
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
         listener.bind(manager.ipc_socket)
         assert mpv_ipc.discover_mpv_socket() == manager.ipc_socket
+
+
+def test_snapshot_links_the_thumbnail_of_the_playing_file(fake, monkeypatch):
+    from playerctl_web import server, thumbnail
+
+    monkeypatch.setenv("SIMULPLAY_OWN_MPV", "1")
+    monkeypatch.setattr(thumbnail, "generate", lambda url: b"webp:" + url.encode())
+
+    link = server._mpv_snapshot()["thumbnail"]
+    response = server.app.test_client().get(link)
+
+    assert link == f"/thumb/{server.generate_thumbnail_hash('/a.mkv')}.webp?player=mpv"
+    assert response.status_code == 200
+    assert response.data == b"webp:/a.mkv"

@@ -62,9 +62,20 @@ def _mpv_snapshot() -> dict:
         "position": pos,
         "volume": float(vol) if vol is not None else None,
         "muted": bool(st.get("muted", False)),
-        "thumbnail": None,  # no MPRIS art for owned mpv
+        "thumbnail": _mpv_thumbnail_route(st.get("path")),
         "player": "mpv",
     }
+
+
+def _mpv_thumbnail_route(path: str | None) -> str | None:
+    if not path:
+        return None
+    # Built from the URL map instead of url_for: the SSE status producer runs outside a request
+    return app.url_map.bind("").build(
+        "get_thumbnail", {"hash_": generate_thumbnail_hash(path), "player": "mpv"}
+    )
+
+
 cache = Cache(app, config={'CACHE_TYPE': 'SimpleCache'})
 
 # Optional static frontend (PKGBUILD installs dist/ here).
@@ -544,6 +555,8 @@ def get_players():
     return players.split('\n') if players else []
 
 def get_thumbnail_url(player):
+    if mpv_ipc.owns_mpv() and (not player or str(player).startswith("mpv")):
+        return mpv_ipc.get_playback_state().get("path")
     for field in ["mpris:artUrl", "xesam:url"]:
         if url := run_playerctl_cached("metadata", [field], player=player):
             return url
@@ -731,9 +744,6 @@ def seek_absolute(position):
 @app.route('/thumb/<string:hash_>.webp')
 def get_thumbnail(hash_):
     player = request.args.get('player')
-    # Local owned-mpv has no MPRIS art URL — do not fetch placeholders
-    if mpv_ipc.owns_mpv() and (not player or str(player).startswith("mpv")):
-        return ("", 204)
     url = get_thumbnail_url(player)
     if not url:
         return ("", 204)
