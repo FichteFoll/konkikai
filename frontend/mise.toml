@@ -1,6 +1,5 @@
 [tools]
 node = "24"
-mkcert = "latest"
 
 [tasks.install]
 description = "Install npm dependencies"
@@ -8,18 +7,14 @@ run = "npm ci"
 sources = ["package.json", "package-lock.json"]
 outputs = ["node_modules/.package-lock.json"]
 
-[tasks.certs]
-description = "Generate trusted HTTPS dev certificates for all current IPs (needs re-run when the IP changes)"
-run = "bash certs.sh"
-
 [tasks.dev]
 description = "Start the Vite dev server on 127.0.0.1:5173 (proxies /api and /thumb to Flask on :5000)"
 depends = ["install"]
-run = "npm run dev:static"
+run = "npm run dev"
 
 [tasks.build]
 description = "Build the static SPA into dist-spa/ for Flask to serve"
 depends = ["install"]
-run = "npm run build:static"
-sources = ["src/**/*", "public/**/*", "index.html", "vite.config.spa.ts", "package-lock.json"]
+run = "npm run build"
+sources = ["src/**/*", "public/**/*", "index.html", "vite.config.ts", "package-lock.json"]
 outputs = ["dist-spa/index.html"]

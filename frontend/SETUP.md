@@ -41,7 +41,7 @@ and Flask serves the built SPA itself.
 `mise run dev` in the backend repo starts:
 
 - Flask on `http://127.0.0.1:5000`
-- Vite with live reload on `http://127.0.0.1:5173` (`npm run dev:static`)
+- Vite with live reload on `http://127.0.0.1:5173` (`npm run dev`)
 
 Open `http://127.0.0.1:5173/` for the host UI.
 Plain HTTP is fine there,
@@ -54,7 +54,7 @@ The LAN listener serves the last static build (`mise run build`) without live re
 
 ## 3. Static build
 
-`npm run build:static` (or `mise run build`) writes a client-only SPA to `dist-spa/`.
+`npm run build` (or `mise run build`) writes a client-only SPA to `dist-spa/`.
 PlayerCTL-Web serves it when `PLAYERCTL_WEB_WWW` points there;
 `mise run serve` in the backend repo does both
 and opens the host UI on `http://127.0.0.1:5000`.
