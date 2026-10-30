@@ -820,16 +820,10 @@ export const Playlist = memo(function Playlist({
     inList?: boolean;
     progress?: number | null;
     status?: string | null;
+    /** Episode after anime-relations (continuous → cour-local). */
+    effectiveEpisode?: number;
   };
-  const [anilistInfo, setAnilistInfo] = useState<
-    Record<
-      string,
-      AnilistRowInfo & {
-        /** Episode after anime-relations (continuous → cour-local). */
-        effectiveEpisode?: number;
-      }
-    >
-  >({});
+  const [anilistInfo, setAnilistInfo] = useState<Record<string, AnilistRowInfo>>({});
   /** Bumped when user flushes AniList list cache from settings. */
   const [anilistRefreshTick, setAnilistRefreshTick] = useState(0);
   const anilistForceFreshRef = useRef(false);

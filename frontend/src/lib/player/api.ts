@@ -931,3 +931,18 @@ export type MediaListEntry = {
   name: string;
   type: "dir" | "file";
 };
+
+export type MediaSearchHit = {
+  name: string;
+  type: "file";
+  /** Index into the configured media roots. */
+  root: number;
+  /** Path relative to the media root, with `/` separators. */
+  rel: string;
+};
+
+export type FtpSearchHit = {
+  name: string;
+  path: string;
+  source: string;
+};

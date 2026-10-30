@@ -1647,7 +1647,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     );
     set({ playlistPaths: paths, playlist, currentIndex });
     void playerctlApi.applySyncplayPlaylistOps([
-      { op: "move_paths", paths: moving.map((m) => m.path), to: rest.length },
+      { op: "move_paths", paths: moving.map((m) => m.path), to: kept.length },
     ]);
   },
 

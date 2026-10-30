@@ -1122,7 +1122,7 @@ export function AddSheet({
                   const name = watchingExtraInput.trim();
                   if (!name) return;
                   setWatchingExtras((prev) => {
-                    if (prev.some((x) => x.casefold() === name.casefold())) return prev;
+                    if (prev.some((x) => x.toLowerCase() === name.toLowerCase())) return prev;
                     const next = [...prev, name];
                     try {
                       localStorage.setItem(

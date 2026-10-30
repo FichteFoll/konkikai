@@ -657,10 +657,13 @@ export function AppShell() {
           onRemoveMany={removeMany}
           onReorderMany={reorderMany}
           selectionClearEpoch={selectionClearEpoch}
-          onSelectionChange={useCallback(({ selecting, selectedIds }) => {
-            setPlaylistSelecting(selecting);
-            setPlaylistSelectedIds(selectedIds);
-          }, [])}
+          onSelectionChange={useCallback(
+            ({ selecting, selectedIds }: { selecting: boolean; selectedIds: string[] }) => {
+              setPlaylistSelecting(selecting);
+              setPlaylistSelectedIds(selectedIds);
+            },
+            [],
+          )}
           onUpdateItem={(id, next) => {
             updatePlaylistItem(id, next);
             toast("Updated");

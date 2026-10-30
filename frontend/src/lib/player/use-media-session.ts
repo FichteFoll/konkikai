@@ -183,7 +183,8 @@ export function useMediaSession() {
     }
 
     audio.loop = true;
-    audio.playsInline = true;
+    // iOS reads the attribute; HTMLAudioElement has no typed property for it.
+    audio.setAttribute("playsinline", "");
     try {
       audio.volume = 0.001;
     } catch {
