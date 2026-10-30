@@ -23,6 +23,10 @@ from typing import Any, Callable
 logger = logging.getLogger(__name__)
 
 
+class MpvStartError(RuntimeError):
+    pass
+
+
 def xdg_runtime_dir() -> Path:
     raw = (os.environ.get("XDG_RUNTIME_DIR") or "").strip()
     if raw:
@@ -111,7 +115,7 @@ class MpvManager:
         return False
 
     def start(self, *, load_file: str | None = None) -> None:
-        """Spawn mpv if not already running."""
+        """Spawn mpv if not already running; raise ``MpvStartError`` when its IPC socket does not come up."""
         with self._lock:
             if self._proc is not None and self._proc.poll() is None:
                 if load_file:
@@ -153,10 +157,9 @@ class MpvManager:
                 stderr=subprocess.DEVNULL,
                 start_new_session=True,  # own process group for clean kill
             )
-        except FileNotFoundError:
-            logger.error("mpv binary not found on PATH")
+        except FileNotFoundError as e:
             self._proc = None
-            raise
+            raise MpvStartError("mpv binary not found on PATH") from e
 
         self._watch_thread = threading.Thread(
             target=self._watch_loop,
@@ -176,10 +179,9 @@ class MpvManager:
                 )
                 return
             if self._proc and self._proc.poll() is not None:
-                logger.error("mpv exited early code=%s", self._proc.returncode)
-                break
+                raise MpvStartError(f"mpv exited during startup (code={self._proc.returncode})")
             time.sleep(0.05)
-        logger.warning("mpv IPC socket not ready within timeout (%s)", self.socket_path)
+        raise MpvStartError(f"mpv IPC socket {self.socket_path} not ready within 8s")
 
     def _watch_loop(self) -> None:
         proc = self._proc
