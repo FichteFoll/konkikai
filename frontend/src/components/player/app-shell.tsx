@@ -35,6 +35,11 @@ import {
 
 type RoomPayload = Awaited<ReturnType<typeof playerctlApi.room>>;
 
+function isTextEntry(target: HTMLElement | null): boolean {
+  if (!target) return false;
+  return target.isContentEditable || !!target.closest("input, textarea, select");
+}
+
 export function AppShell() {
   const [mounted, setMounted] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
@@ -168,6 +173,14 @@ export function AppShell() {
     return startPlayerBackendSync();
   }, []);
 
+  const deleteSelected = useCallback(() => {
+    const n = playlistSelectedIds.length;
+    if (n === 0) return;
+    removeMany(playlistSelectedIds);
+    toast(n === 1 ? "Removed from playlist" : `Removed ${n} items`);
+    setSelectionClearEpoch((e) => e + 1);
+  }, [playlistSelectedIds, removeMany]);
+
   useEffect(() => {
     let lastSpaceAt = 0;
     const onKey = (event: KeyboardEvent) => {
@@ -175,6 +188,12 @@ export function AppShell() {
       // otherwise Space both activates a focused <button> *and* playPause().
       if (event.repeat) return;
       const target = event.target as HTMLElement | null;
+      // Delete only conflicts with text entry, not with a focused row or button.
+      if (event.key === "Delete" && playlistSelecting && !isTextEntry(target)) {
+        event.preventDefault();
+        deleteSelected();
+        return;
+      }
       if (target) {
         const tag = target.tagName;
         if (
@@ -224,7 +243,17 @@ export function AppShell() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [playPause, seekRelative, skipSeconds, setVolume, next, previous, toggleMute]);
+  }, [
+    playPause,
+    seekRelative,
+    skipSeconds,
+    setVolume,
+    next,
+    previous,
+    toggleMute,
+    playlistSelecting,
+    deleteSelected,
+  ]);
 
   const statuses = useMemo(() => {
     const out: Record<string, string> = {};
@@ -618,12 +647,8 @@ export function AppShell() {
                 size="sm"
                 className="text-destructive hover:text-destructive"
                 disabled={playlistSelectedIds.length === 0}
-                onClick={() => {
-                  const n = playlistSelectedIds.length;
-                  removeMany(playlistSelectedIds);
-                  toast(n === 1 ? "Removed from playlist" : `Removed ${n} items`);
-                  setSelectionClearEpoch((e) => e + 1);
-                }}
+                onClick={deleteSelected}
+                title="Delete selected (Del)"
               >
                 <Trash2 className="size-4" />
                 Delete
