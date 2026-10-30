@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ListPlus, Plus, Settings, Trash2, X } from "lucide-react";
+import { Group, ListPlus, Plus, Settings, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import {
   useAnilistSync,
@@ -10,6 +10,7 @@ import { NowPlaying } from "@/components/player/now-playing";
 import { Transport } from "@/components/player/transport";
 import { PlayerSwitcher } from "@/components/player/player-switcher";
 import { Playlist } from "@/components/player/playlist";
+import { MarkerDialog } from "@/components/player/marker-dialog";
 import { AddSheet } from "@/components/player/add-sheet";
 import { SettingsSheet } from "@/components/player/settings-sheet";
 import { Button } from "@/components/ui/button";
@@ -37,6 +38,7 @@ type RoomPayload = Awaited<ReturnType<typeof playerctlApi.room>>;
 export function AppShell() {
   const [mounted, setMounted] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
+  const [groupOpen, setGroupOpen] = useState(false);
   const [roomUsers, setRoomUsers] = useState<
     Array<{
       name: string;
@@ -124,6 +126,7 @@ export function AppShell() {
   const playNextMany = usePlayerStore((s) => s.playNextMany);
   const moveToEndMany = usePlayerStore((s) => s.moveToEndMany);
   const removeMany = usePlayerStore((s) => s.removeMany);
+  const insertSection = usePlayerStore((s) => s.insertSection);
   const reorderMany = usePlayerStore((s) => s.reorderMany);
   const [playlistSelecting, setPlaylistSelecting] = useState(false);
   const [playlistSelectedIds, setPlaylistSelectedIds] = useState<string[]>([]);
@@ -587,6 +590,16 @@ export function AppShell() {
                 type="button"
                 variant="secondary"
                 size="sm"
+                disabled={playlistSelectedIds.length === 0}
+                onClick={() => setGroupOpen(true)}
+              >
+                <Group className="size-4" />
+                Group
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
                 className="text-destructive hover:text-destructive"
                 disabled={playlistSelectedIds.length === 0}
                 onClick={() => {
@@ -623,6 +636,21 @@ export function AppShell() {
             </Button>
           )}
         </div>
+        {groupOpen ? (
+          <MarkerDialog
+            title="Group selection"
+            description="Moves the selected rows together into a new section with this name."
+            allowSeparator={false}
+            onClose={() => setGroupOpen(false)}
+            onSave={(name) => {
+              if (!insertSection(name, playlistSelectedIds)) {
+                toast.error("Only separators and markers are selected");
+                return;
+              }
+              setSelectionClearEpoch((e) => e + 1);
+            }}
+          />
+        ) : null}
         <Playlist
           items={playlist}
           currentId={currentId}

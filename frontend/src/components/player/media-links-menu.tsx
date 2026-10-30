@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Download, ListPlus, MoreVertical, Pencil, Trash2 } from "lucide-react";
+import { Download, ListPlus, MoreVertical, Pencil, SeparatorHorizontal, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import {
   DropdownMenu,
@@ -63,10 +63,12 @@ function MediaLinksMenuInner({
   /** When set (playlist row), add the episode after this number — not AniList progress. */
   afterEpisode,
   onAddPath,
+  onAddMarker,
   onEdit,
   onRemove,
   onResetSwipe,
   triggerClassName,
+  showLookups = true,
   missingLocal = false,
   sourceName = "",
 }: {
@@ -76,10 +78,13 @@ function MediaLinksMenuInner({
   anilistUsername?: string;
   afterEpisode?: number | null;
   onAddPath?: (path: string) => boolean;
+  onAddMarker?: () => void;
   onEdit?: () => void;
   onRemove?: () => void;
   onResetSwipe?: () => void;
   triggerClassName?: string;
+  /** AniList, IMDb, next episode and Download; off for playlist marker rows. */
+  showLookups?: boolean;
   /** Show Download when file is missing under media dirs */
   missingLocal?: boolean;
   /** Playlist source (filename) used for parse + search */
@@ -92,7 +97,7 @@ function MediaLinksMenuInner({
   const [downloadBusy, setDownloadBusy] = useState(false);
   // Parent missingLocal is the same flag as underline-red (basename under media dirs).
   // Never gate on display title — that produced false "missing" for every white row.
-  const showDownload = Boolean(missingLocal);
+  const showDownload = showLookups && Boolean(missingLocal);
 
   const downloadMissing = async () => {
     if (!showDownload || downloadBusy) return;
@@ -278,7 +283,7 @@ function MediaLinksMenuInner({
     }
   };
 
-  const showNext = Boolean((anilistUsername || "").trim() && onAddPath);
+  const showNext = showLookups && Boolean((anilistUsername || "").trim() && onAddPath);
 
   return (
     <DropdownMenu open={open} onOpenChange={setOpen} modal={false}>
@@ -301,28 +306,32 @@ function MediaLinksMenuInner({
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-48">
-          <DropdownMenuItem
-            disabled={anilistBusy}
-            onSelect={(e) => {
-              e.preventDefault();
-              void openAniList();
-            }}
-            className="gap-2"
-          >
-            <AniListIcon className="size-3.5 shrink-0" />
-            {anilistBusy ? "AniList…" : "AniList"}
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            disabled={imdbBusy}
-            onSelect={(e) => {
-              e.preventDefault();
-              void openImdb();
-            }}
-            className="gap-2"
-          >
-            <ImdbIcon className="size-3.5 shrink-0" />
-            {imdbBusy ? "IMDb…" : "IMDb"}
-          </DropdownMenuItem>
+          {showLookups ? (
+            <>
+            <DropdownMenuItem
+              disabled={anilistBusy}
+              onSelect={(e) => {
+                e.preventDefault();
+                void openAniList();
+              }}
+              className="gap-2"
+            >
+              <AniListIcon className="size-3.5 shrink-0" />
+              {anilistBusy ? "AniList…" : "AniList"}
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              disabled={imdbBusy}
+              onSelect={(e) => {
+                e.preventDefault();
+                void openImdb();
+              }}
+              className="gap-2"
+            >
+              <ImdbIcon className="size-3.5 shrink-0" />
+              {imdbBusy ? "IMDb…" : "IMDb"}
+            </DropdownMenuItem>
+            </>
+          ) : null}
           {showNext ? (
             <DropdownMenuItem
               disabled={nextBusy}
@@ -347,6 +356,12 @@ function MediaLinksMenuInner({
             >
               <Download className="size-3.5 shrink-0" />
               {downloadBusy ? "Download…" : "Download"}
+            </DropdownMenuItem>
+          ) : null}
+          {onAddMarker ? (
+            <DropdownMenuItem onSelect={onAddMarker} className="gap-2">
+              <SeparatorHorizontal className="size-3.5" />
+              Add marker below
             </DropdownMenuItem>
           ) : null}
           {onEdit ? (

@@ -7,7 +7,7 @@ import {
   type CSSProperties,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import { Check, GripVertical, ListPlus } from "lucide-react";
+import { Check, ChevronDown, GripVertical, ListPlus } from "lucide-react";
 import {
   isPlaylistSeparator,
   isQueueAboveSeparatorAction,
@@ -16,9 +16,18 @@ import {
 } from "@/lib/player/store";
 import { toast } from "sonner";
 import { MediaLinksMenu } from "@/components/player/media-links-menu";
+import { MarkerDialog } from "@/components/player/marker-dialog";
+import { ConfirmDialog } from "@/components/player/confirm-dialog";
 import { cn } from "@/lib/utils";
 import { formatTime, isNetworkMediaPath, isResolvableVideoUrl } from "@/lib/player/format";
 import type { MediaItem } from "@/lib/player/types";
+import {
+  formatPlaylistMarker,
+  parsePlaylistMarker,
+  playlistSections,
+  sectionEnds as findSectionEnds,
+  type PlaylistMarker,
+} from "@/lib/player/playlist-markers";
 import { playerctlApi } from "@/lib/player/api";
 import { seriesTitleForAnilist } from "@/lib/player/use-anilist-sync";
 
@@ -189,6 +198,8 @@ const RowMenu = memo(function RowMenu({
   onRemove,
   onResetSwipe,
   onAddPath,
+  onAddMarker,
+  isMarker,
   missingLocal,
   sourceName,
 }: {
@@ -200,6 +211,8 @@ const RowMenu = memo(function RowMenu({
   onRemove: () => void;
   onResetSwipe: () => void;
   onAddPath?: (path: string) => boolean;
+  onAddMarker: () => void;
+  isMarker: boolean;
   missingLocal: boolean;
   sourceName: string;
 }) {
@@ -210,9 +223,16 @@ const RowMenu = memo(function RowMenu({
       anilistUsername={anilistUsername}
       afterEpisode={afterEpisode}
       onAddPath={onAddPath}
+      onAddMarker={onAddMarker}
       onEdit={onEdit}
       onRemove={onRemove}
       onResetSwipe={onResetSwipe}
+      showLookups={!isMarker}
+      triggerClassName={
+        isMarker
+          ? "inline-flex h-7 w-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground opacity-80 transition-opacity hover:bg-secondary hover:text-foreground"
+          : undefined
+      }
       missingLocal={missingLocal}
       sourceName={sourceName}
     />
@@ -251,6 +271,12 @@ const PlaylistRow = memo(function PlaylistRow({
   episodeOrderWarning = false,
   missingLocal = false,
   onAddPath,
+  onAddMarker,
+  inSection = false,
+  hidden = false,
+  collapsed = false,
+  sectionSize = 0,
+  onToggleSection,
 }: {
   item: MediaItem;
   index: number;
@@ -287,6 +313,17 @@ const PlaylistRow = memo(function PlaylistRow({
   /** True when basename is not under mediaSearchDirectories (local only). */
   missingLocal?: boolean;
   onAddPath?: (path: string) => boolean;
+  /** Open the add-marker dialog for the slot below `index`. */
+  onAddMarker: (index: number) => void;
+  /** Row sits inside a named playlist section. */
+  inSection?: boolean;
+  /** Row belongs to a collapsed section. */
+  hidden?: boolean;
+  /** Section marker rows: whether their section is collapsed. */
+  collapsed?: boolean;
+  /** Section marker rows: number of rows in their section. */
+  sectionSize?: number;
+  onToggleSection?: (index: number) => void;
 }) {
   const [offsetX, setOffsetX] = useState(0);
   const [swiping, setSwiping] = useState(false);
@@ -321,6 +358,12 @@ const PlaylistRow = memo(function PlaylistRow({
 
   const handleEdit = useCallback(() => onEdit(item), [onEdit, item]);
   const handleRemove = useCallback(() => onRemove(item.id), [onRemove, item.id]);
+  const handleAddMarker = useCallback(() => onAddMarker(index), [onAddMarker, index]);
+  const marker = parsePlaylistMarker(item.source);
+  const handleToggleSection = useCallback(
+    () => onToggleSection?.(index),
+    [onToggleSection, index],
+  );
 
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
@@ -461,7 +504,7 @@ const PlaylistRow = memo(function PlaylistRow({
         const prev = lastTapRef.current;
         if (prev && prev.id === item.id && now - prev.t < 380) {
           lastTapRef.current = null;
-          onPlay(index);
+          if (!marker) onPlay(index);
         } else {
           lastTapRef.current = { id: item.id, t: now };
         }
@@ -494,7 +537,7 @@ const PlaylistRow = memo(function PlaylistRow({
       return;
     }
     lastTapRef.current = null;
-    onPlay(index);
+    if (!marker) onPlay(index);
   };
 
   // Active swiper: local offsetX. Other selected rows follow shared offset only for left (Next).
@@ -521,6 +564,7 @@ const PlaylistRow = memo(function PlaylistRow({
       data-playlist-index={index}
       className={cn(
         "group relative overflow-hidden rounded-xl bg-background select-none",
+        hidden && "hidden",
         dimmed && "opacity-40",
         selecting && selected && "ring-1 ring-inset ring-playing/50",
       )}
@@ -558,7 +602,9 @@ const PlaylistRow = memo(function PlaylistRow({
       <div
         style={sheetStyle}
         className={cn(
-          "relative z-10 flex items-center gap-1 overflow-hidden px-1 py-1.5",
+          "relative z-10 flex items-center gap-1 overflow-hidden pr-1",
+          inSection ? "pl-4" : "pl-1",
+          marker ? "py-0.5" : "py-1.5",
           selecting && selected
             ? "bg-playing/10"
             : active && !dimmed
@@ -566,6 +612,12 @@ const PlaylistRow = memo(function PlaylistRow({
               : "bg-background",
         )}
       >
+        {inSection ? (
+          <span
+            aria-hidden
+            className="pointer-events-none absolute inset-y-1.5 left-1.5 z-[1] w-0.5 rounded-full bg-playing/50"
+          />
+        ) : null}
         {anilistCoverUrl ? (
           <span
             aria-hidden
@@ -586,7 +638,8 @@ const PlaylistRow = memo(function PlaylistRow({
         <button
           type="button"
           className={cn(
-            "relative z-[1] inline-flex size-11 shrink-0 touch-none items-center justify-center rounded-lg text-muted-foreground active:bg-secondary/80",
+            "relative z-[1] inline-flex w-11 shrink-0 touch-none items-center justify-center rounded-lg text-muted-foreground active:bg-secondary/80",
+            marker ? "h-7" : "h-11",
             selecting && selected && "text-playing",
           )}
           aria-label={
@@ -597,7 +650,7 @@ const PlaylistRow = memo(function PlaylistRow({
           style={{ touchAction: "none" }}
           onPointerDown={(e) => onGripPointerDown(index, e)}
         >
-          <GripVertical className="size-5" />
+          <GripVertical className={marker ? "size-4" : "size-5"} />
         </button>
 
         <div
@@ -611,70 +664,81 @@ const PlaylistRow = memo(function PlaylistRow({
           }}
           onDoubleClick={onDoubleClick}
           title={
-            selecting
-              ? `Tap row to toggle · Long-press for range select · Swipe left for ${leftActionLabel} · Clear exits multi-select`
-              : `Double-click to play · Swipe right to select · Swipe left for ${leftActionLabel} · Long-press to copy title · Shift+click to multi-select`
+            marker
+              ? item.source
+              : selecting
+                ? `Tap row to toggle · Long-press for range select · Swipe left for ${leftActionLabel} · Clear exits multi-select`
+                : `Double-click to play · Swipe right to select · Swipe left for ${leftActionLabel} · Long-press to copy title · Shift+click to multi-select`
           }
         >
-          <div className="min-w-0 flex-1 py-1.5 text-left">
-            <div className="flex min-w-0 items-baseline gap-1.5 overflow-hidden">
-              <span
-                className={cn(
-                  "min-w-0 truncate text-sm font-medium",
-                  // Priority: missing local (red) > network purple > anilist > default
-                  missingLocal
-                    ? "text-red-500 underline decoration-red-500/60 decoration-2 underline-offset-2 dark:text-red-400"
-                    : isNetworkMediaPath(item.source) &&
-                        !isResolvableVideoUrl(item.source)
-                      ? "text-purple-400"
-                      : anilistTitleToneClass
-                        ? ANILIST_TONE_CLASS[anilistTitleToneClass]
-                        : active
-                          ? "text-foreground"
-                          : "text-foreground/90",
-                )}
-                title={
-                  missingLocal
-                    ? `${item.title} — not found under media directories (⋯ → Download)`
-                    : item.title
-                }
-              >
-                {item.title}
-              </span>
-              {item.episodeLabel ? (
+          {marker ? (
+            <MarkerLine
+              marker={marker}
+              collapsed={collapsed}
+              sectionSize={sectionSize}
+              onToggle={handleToggleSection}
+            />
+          ) : (
+            <div className="min-w-0 flex-1 py-1.5 text-left">
+              <div className="flex min-w-0 items-baseline gap-1.5 overflow-hidden">
                 <span
                   className={cn(
-                    "shrink-0 font-mono text-xs font-semibold tabular-nums",
-                    anilistEpisodeToneClass
-                      ? ANILIST_TONE_CLASS[anilistEpisodeToneClass]
-                      : "text-muted-foreground",
+                    "min-w-0 truncate text-sm font-medium",
+                    // Priority: missing local (red) > network purple > anilist > default
+                    missingLocal
+                      ? "text-red-500 underline decoration-red-500/60 decoration-2 underline-offset-2 dark:text-red-400"
+                      : isNetworkMediaPath(item.source) &&
+                          !isResolvableVideoUrl(item.source)
+                        ? "text-purple-400"
+                        : anilistTitleToneClass
+                          ? ANILIST_TONE_CLASS[anilistTitleToneClass]
+                          : active
+                            ? "text-foreground"
+                            : "text-foreground/90",
                   )}
                   title={
-                    episodeOrderWarning
-                      ? "Episode order for this show looks wrong in the playlist"
-                      : undefined
+                    missingLocal
+                      ? `${item.title} — not found under media directories (⋯ → Download)`
+                      : item.title
                   }
                 >
-                  {item.episodeLabel}
-                  {episodeOrderWarning ? (
-                    <span className="ml-0.5 font-sans" aria-label="out of order">
-                      ⚠️
-                    </span>
-                  ) : null}
+                  {item.title}
                 </span>
-              ) : null}
-              {playing && active ? (
-                <span className="shrink-0 text-[10px] font-medium tracking-widest text-playing uppercase">
-                  Now
-                </span>
+                {item.episodeLabel ? (
+                  <span
+                    className={cn(
+                      "shrink-0 font-mono text-xs font-semibold tabular-nums",
+                      anilistEpisodeToneClass
+                        ? ANILIST_TONE_CLASS[anilistEpisodeToneClass]
+                        : "text-muted-foreground",
+                    )}
+                    title={
+                      episodeOrderWarning
+                        ? "Episode order for this show looks wrong in the playlist"
+                        : undefined
+                    }
+                  >
+                    {item.episodeLabel}
+                    {episodeOrderWarning ? (
+                      <span className="ml-0.5 font-sans" aria-label="out of order">
+                        ⚠️
+                      </span>
+                    ) : null}
+                  </span>
+                ) : null}
+                {playing && active ? (
+                  <span className="shrink-0 text-[10px] font-medium tracking-widest text-playing uppercase">
+                    Now
+                  </span>
+                ) : null}
+              </div>
+              {sub ? (
+                <p className="truncate text-xs text-muted-foreground" title={item.source}>
+                  {sub}
+                </p>
               ) : null}
             </div>
-            {sub ? (
-              <p className="truncate text-xs text-muted-foreground" title={item.source}>
-                {sub}
-              </p>
-            ) : null}
-          </div>
+          )}
 
           {!selecting ? (
             <RowMenu
@@ -687,6 +751,8 @@ const PlaylistRow = memo(function PlaylistRow({
               onResetSwipe={resetSwipe}
               anilistUsername={anilistUsername}
               onAddPath={onAddPath}
+              onAddMarker={handleAddMarker}
+              isMarker={marker != null}
               missingLocal={missingLocal}
               sourceName={item.source}
             />
@@ -696,6 +762,80 @@ const PlaylistRow = memo(function PlaylistRow({
     </li>
   );
 });
+
+/**
+ * Marker row body: a rule, labelled with a collapse toggle for section starts.
+ * Section ends look like plain separators, since every marker closes a section.
+ */
+function MarkerLine({
+  marker,
+  collapsed,
+  sectionSize,
+  onToggle,
+}: {
+  marker: PlaylistMarker;
+  collapsed: boolean;
+  sectionSize: number;
+  onToggle: () => void;
+}) {
+  if (marker.kind !== "section") {
+    return (
+      <div className="flex min-w-0 flex-1 items-center">
+        <span className="h-px flex-1 bg-border" />
+      </div>
+    );
+  }
+  return (
+    <div className="flex min-w-0 flex-1 items-center gap-2">
+      <button
+        type="button"
+        className="flex min-w-0 items-center gap-1 rounded-md py-0.5 pr-1.5 text-playing hover:bg-secondary"
+        aria-expanded={!collapsed}
+        onClick={onToggle}
+      >
+        <ChevronDown
+          className={cn("size-4 shrink-0 transition-transform", collapsed && "-rotate-90")}
+        />
+        <span className="min-w-0 truncate text-xs font-semibold tracking-widest uppercase">
+          {marker.name}
+        </span>
+        <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+          {sectionSize}
+        </span>
+      </button>
+      <span className="h-px flex-1 bg-playing/60" />
+    </div>
+  );
+}
+
+/**
+ * Closing marker of a section: a small tick ending the section's accent bar
+ * instead of a full row. It stays a list row, so drops above it land at the
+ * end of an expanded section; it is removed together with the section start.
+ */
+function SectionEndRow({
+  index,
+  title,
+  hidden,
+}: {
+  index: number;
+  title: string;
+  /** The section is collapsed. */
+  hidden: boolean;
+}) {
+  return (
+    <li
+      data-playlist-index={index}
+      className={cn("relative h-2 select-none", hidden && "hidden")}
+      title={title}
+    >
+      <span
+        aria-hidden
+        className="absolute top-0 left-1.5 h-1.5 w-3 rounded-bl border-b-2 border-l-2 border-playing/50"
+      />
+    </li>
+  );
+}
 
 function EditPathDialog({
   item,
@@ -764,6 +904,25 @@ function EditPathDialog({
   );
 }
 
+const COLLAPSED_SECTIONS_KEY = "pctl-collapsed-sections";
+
+function loadCollapsedSections(): Set<string> {
+  try {
+    const raw = JSON.parse(localStorage.getItem(COLLAPSED_SECTIONS_KEY) ?? "[]");
+    return new Set(Array.isArray(raw) ? raw.filter((v) => typeof v === "string") : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function saveCollapsedSections(lines: Set<string>) {
+  try {
+    localStorage.setItem(COLLAPSED_SECTIONS_KEY, JSON.stringify([...lines]));
+  } catch {
+    /* private mode / quota: collapse state just is not remembered */
+  }
+}
+
 /**
  * Pointer-driven reorder (no dnd-kit).
  * Overlay position updates via DOM (no React per-frame); insert index only
@@ -812,6 +971,47 @@ export const Playlist = memo(function Playlist({
   onAddPath?: (path: string) => boolean;
 }) {
   const [editing, setEditing] = useState<MediaItem | null>(null);
+  /** Row index the new marker goes below, while the add-marker dialog is open. */
+  const [markerAfter, setMarkerAfter] = useState<number | null>(null);
+  /** Marker lines of collapsed sections, remembered across reloads. */
+  const [collapsedSections, setCollapsedSections] = useState(loadCollapsedSections);
+  const toggleSection = useCallback(
+    (index: number) => {
+      const line = items[index]?.source;
+      if (!line) return;
+      setCollapsedSections((prev) => {
+        const next = new Set(prev);
+        if (!next.delete(line)) next.add(line);
+        saveCollapsedSections(next);
+        return next;
+      });
+    },
+    [items],
+  );
+  /** Non-empty section whose removal awaits a choice: with or without its rows. */
+  const [sectionRemoval, setSectionRemoval] = useState<{
+    id: string;
+    name: string;
+    memberIds: string[];
+  } | null>(null);
+  const removeRow = useCallback(
+    (id: string) => {
+      const index = items.findIndex((it) => it.id === id);
+      const marker = parsePlaylistMarker(items[index]?.source ?? "");
+      if (marker?.kind !== "section") {
+        onRemove(id);
+        return;
+      }
+      const sections = playlistSections(items.map((it) => it.source));
+      const members = items.filter((_, i) => sections[i] === index).map((it) => it.id);
+      if (members.length === 0) {
+        onRemove(id);
+        return;
+      }
+      setSectionRemoval({ id, name: marker.name, memberIds: members });
+    },
+    [items, onRemove],
+  );
   /** source → AniList match + list status (logged in only) */
   type AnilistRowInfo = {
     mediaId?: number;
@@ -969,6 +1169,7 @@ export const Playlist = memo(function Playlist({
     () => new Set(),
   );
   const insertIntoPlaylist = usePlayerStore((s) => s.insertIntoPlaylist);
+  const insertSection = usePlayerStore((s) => s.insertSection);
 
   // Red text for local files not found under mediaSearchDirectories
   useEffect(() => {
@@ -1090,7 +1291,9 @@ export const Playlist = memo(function Playlist({
   const overlayRef = useRef<HTMLDivElement>(null);
   const dragFromRef = useRef<number | null>(null);
   const insertRef = useRef<number | null>(null);
-  const rowTopsRef = useRef<number[]>([]);
+  /** Vertical mids of the visible rows; collapsed rows cannot be drop targets. */
+  const rowTopsRef = useRef<{ index: number; mid: number }[]>([]);
+  /** Height of the gap the dragged row leaves behind. */
   const rowHeightRef = useRef(52);
   const longPressTimerRef = useRef<number | null>(null);
   const longPressFiredRef = useRef(false);
@@ -1237,24 +1440,25 @@ export const Playlist = memo(function Playlist({
     const root = listRef.current;
     if (!root) return;
     const rows = root.querySelectorAll<HTMLElement>("[data-playlist-index]");
-    const tops: number[] = [];
-    let heightSum = 0;
+    const tops: { index: number; mid: number }[] = [];
     rows.forEach((el) => {
       const r = el.getBoundingClientRect();
-      tops.push(r.top + r.height / 2);
-      heightSum += r.height;
+      if (r.height === 0) return;
+      const index = Number(el.dataset.playlistIndex);
+      tops.push({ index, mid: r.top + r.height / 2 });
+      // Marker rows are shorter than media rows, so no average height fits.
+      if (index === dragFromRef.current) {
+        rowHeightRef.current = r.height + (parseFloat(getComputedStyle(root).rowGap) || 0);
+      }
     });
     rowTopsRef.current = tops;
-    if (rows.length) rowHeightRef.current = heightSum / rows.length;
   };
 
   const insertIndexFromY = (clientY: number) => {
-    const tops = rowTopsRef.current;
-    if (tops.length === 0) return 0;
-    for (let i = 0; i < tops.length; i++) {
-      if (clientY < tops[i]!) return i;
+    for (const { index, mid } of rowTopsRef.current) {
+      if (clientY < mid) return index;
     }
-    return tops.length;
+    return items.length;
   };
 
   /**
@@ -1433,7 +1637,8 @@ export const Playlist = memo(function Playlist({
    * Multi-drag hit-testing mids for unselected rows only.
    * Measured with transforms cleared so the open gap does not skew targets.
    */
-  const multiUnselectedMidsRef = useRef<number[]>([]);
+  const multiUnselectedMidsRef = useRef<{ rank: number; mid: number }[]>([]);
+  const multiUnselectedCountRef = useRef(0);
 
   /**
    * Pixel height freed in the list when the selection is taken out of flow.
@@ -1460,25 +1665,28 @@ export const Playlist = memo(function Playlist({
   const cacheUnselectedMids = (selected: Set<string>) => {
     const root = listRef.current;
     if (!root) return;
-    const mids: number[] = [];
+    const mids: { rank: number; mid: number }[] = [];
+    // Rank counts collapsed rows too, as it is an index among all unselected rows.
+    let rank = 0;
     root.querySelectorAll<HTMLElement>("[data-playlist-index]").forEach((el) => {
       const i = Number(el.dataset.playlistIndex);
       if (selected.has(items[i]?.id ?? "")) return;
       const prevT = el.style.transform;
       el.style.transform = "";
       const r = el.getBoundingClientRect();
-      if (r.height > 0) mids.push(r.top + r.height / 2);
+      if (r.height > 0) mids.push({ rank, mid: r.top + r.height / 2 });
       el.style.transform = prevT;
+      rank += 1;
     });
     multiUnselectedMidsRef.current = mids;
+    multiUnselectedCountRef.current = rank;
   };
 
   const insertAmongUnselectedFromY = (clientY: number) => {
-    const mids = multiUnselectedMidsRef.current;
-    for (let i = 0; i < mids.length; i++) {
-      if (clientY < mids[i]!) return i;
+    for (const { rank, mid } of multiUnselectedMidsRef.current) {
+      if (clientY < mid) return rank;
     }
-    return mids.length;
+    return multiUnselectedCountRef.current;
   };
 
   /**
@@ -1749,6 +1957,15 @@ export const Playlist = memo(function Playlist({
   }
 
   const orderWarningIds = episodeOrderWarningIds(items);
+  const lines = items.map((it) => it.source);
+  const sections = playlistSections(lines);
+  const sectionEnds = findSectionEnds(lines);
+  const isCollapsed = (start: number | null | undefined) =>
+    start != null && collapsedSections.has(lines[start]!);
+  const sectionSizes = new Map<number, number>();
+  for (const start of sections) {
+    if (start != null) sectionSizes.set(start, (sectionSizes.get(start) ?? 0) + 1);
+  }
 
   // Episode positions per AniList mediaId (order-aware gap detection).
   const epPositionsByMedia = new Map<
@@ -1803,6 +2020,16 @@ export const Playlist = memo(function Playlist({
             info != null
               ? anilistTitleTone(info.inList, info.status, info.matched)
               : null;
+          if (sectionEnds.has(index)) {
+            return (
+              <SectionEndRow
+                key={item.id}
+                index={index}
+                title={item.source}
+                hidden={isCollapsed(sectionEnds.get(index))}
+              />
+            );
+          }
           return (
           <PlaylistRow
             key={item.id}
@@ -1814,7 +2041,7 @@ export const Playlist = memo(function Playlist({
             selecting={selecting}
             selected={selectedIds.has(item.id)}
             onPlay={onPlay}
-            onRemove={onRemove}
+            onRemove={removeRow}
             onEdit={setEditing}
             onPlayNext={onPlayNext}
             onMoveToEnd={onMoveToEnd}
@@ -1843,6 +2070,13 @@ export const Playlist = memo(function Playlist({
               );
             })()}
             onAddPath={onAddPath}
+            onAddMarker={setMarkerAfter}
+            inSection={sections[index] != null}
+            // The playing row stays visible, so the current position is never hidden
+            hidden={isCollapsed(sections[index]) && item.id !== currentId}
+            collapsed={collapsedSections.has(item.source)}
+            sectionSize={sectionSizes.get(index) ?? 0}
+            onToggleSection={toggleSection}
             onGripPointerDown={onGripPointerDown}
             onToggleSelect={toggleSelect}
             onShiftSelect={shiftSelect}
@@ -1914,6 +2148,43 @@ export const Playlist = memo(function Playlist({
           />
         </div>
       </div>
+
+      {markerAfter != null ? (
+        <MarkerDialog
+          title="Add marker"
+          description="Adds an empty section with this name, or a plain separator when left empty."
+          allowSeparator
+          onClose={() => setMarkerAfter(null)}
+          onSave={(name) => {
+            const added = name.trim()
+              ? insertSection(name, [], markerAfter + 1)
+              : insertIntoPlaylist(
+                  markerAfter + 1,
+                  formatPlaylistMarker("", items.map((it) => it.source)),
+                );
+            if (!added) toast.error("Could not add marker");
+          }}
+        />
+      ) : null}
+
+      {sectionRemoval ? (
+        <ConfirmDialog
+          title={`Remove section ${sectionRemoval.name}?`}
+          message={
+            sectionRemoval.memberIds.length === 1
+              ? "It contains 1 playlist item, which is removed as well unless you keep it."
+              : `It contains ${sectionRemoval.memberIds.length} playlist items, which are removed as well unless you keep them.`
+          }
+          confirmLabel="Remove all"
+          onConfirm={() => {
+            onRemoveMany([sectionRemoval.id, ...sectionRemoval.memberIds]);
+            toast(`Removed section ${sectionRemoval.name}`);
+          }}
+          alternativeLabel="Markers only"
+          onAlternative={() => onRemove(sectionRemoval.id)}
+          onClose={() => setSectionRemoval(null)}
+        />
+      ) : null}
 
       {editing ? (
         <EditPathDialog

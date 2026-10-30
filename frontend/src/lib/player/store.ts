@@ -23,6 +23,7 @@ import {
   joinSubParts,
   type AniparsePayload,
 } from "./aniparse-display";
+import { sectionEnds, wrapInSection } from "./playlist-markers";
 import { confirmsBackwardSample, type BackwardSample } from "./backward-sample";
 
 import { PLAYERS, PREFERRED_PLAYERS, newItemId } from "./library";
@@ -124,6 +125,12 @@ export interface PlayerStoreState {
    * removed (0 = before first remaining item).
    */
   reorderMany: (ids: string[], to: number) => void;
+  /**
+   * Wrap the selected rows in a new section named `name`, moved to the first
+   * selected row, or insert an empty section in front of index `at`.
+   * Returns false when nothing was changed.
+   */
+  insertSection: (name: string, ids: string[], at?: number) => boolean;
   addToPlaylist: (input: string) => MediaItem | null;
   /** Insert path at index (clamped). Basename-only for local files is caller's job. */
   insertIntoPlaylist: (index: number, input: string) => MediaItem | null;
@@ -1687,10 +1694,38 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     ]);
   },
 
+  insertSection: (name, ids, at) => {
+    const state = get();
+    if (!name.trim()) return false;
+    const idSet = new Set(ids);
+    const selected = new Set<number>();
+    state.playlist.forEach((item, index) => {
+      if (idSet.has(item.id)) selected.add(index);
+    });
+    const order = wrapInSection(state.playlistPaths, selected, name, at);
+    if (!order) return false;
+    const currentId = state.playlist[state.currentIndex]?.id;
+    const paths = order.map((e) => (typeof e === "number" ? state.playlistPaths[e]! : e));
+    const playlist = order.map((e) =>
+      typeof e === "number" ? state.playlist[e]! : pathToMediaItem(e),
+    );
+    const currentIndex = Math.max(
+      0,
+      playlist.findIndex((item) => item.id === currentId),
+    );
+    set({ playlistPaths: paths, playlist, currentIndex });
+    void playerctlApi.setSyncplayPlaylist(paths);
+    return true;
+  },
+
   removeMany: (ids) => {
     const state = get();
     if (ids.length === 0) return;
     const idSet = new Set(ids);
+    // A removed section start takes its closing marker along.
+    for (const [end, start] of sectionEnds(state.playlistPaths)) {
+      if (idSet.has(state.playlist[start]!.id)) idSet.add(state.playlist[end]!.id);
+    }
     const keptPaths: string[] = [];
     const keptItems: MediaItem[] = [];
     let removedBeforeCurrent = 0;
@@ -1826,6 +1861,10 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     const state = get();
     const index = state.playlist.findIndex((item) => item.id === id);
     if (index < 0) return;
+    if ([...sectionEnds(state.playlistPaths).values()].includes(index)) {
+      get().removeMany([id]);
+      return;
+    }
     const removed = state.playlist[index];
     const paths = state.playlistPaths.filter((_, i) => i !== index);
     // Keep remaining MediaItems as-is (do not rebuild via pathToMediaItem)
