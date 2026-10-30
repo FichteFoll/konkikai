@@ -8,10 +8,10 @@ import logging
 import os
 import signal
 import sys
-import time
+import threading
 
 
-def main() -> None:
+def main() -> int:
     parser = argparse.ArgumentParser(description="PlayerCTL-Web backend")
     parser.add_argument(
         "-v",
@@ -48,63 +48,56 @@ def main() -> None:
     from playerctl_web.mpv_manager import ensure_mpv_running, get_mpv_manager
     from playerctl_web import init_syncplay
 
+    log = logging.getLogger("playerctl_web")
     if args.verbose:
-        logging.getLogger("playerctl_web").info(
-            "verbose logging on (level=%s)",
-            logging.getLevelName(level),
-        )
+        log.info("verbose logging on (level=%s)", logging.getLevelName(level))
 
-    if not legacy_attach_mode():
-        try:
-            ensure_mpv_running()
-        except FileNotFoundError:
-            logging.getLogger("playerctl_web").error(
-                "mpv not found on PATH — install mpv; continuing without player"
-            )
+    shutdown_requested = threading.Event()
 
-    # Syncplay after mpv + SIMULPLAY_OWN_MPV so we are a real client (no suffix).
-    init_syncplay()
+    def _on_signal(signum, _frame):
+        log.info("Signal %s - shutting down", signum)
+        shutdown_requested.set()
 
+    def _on_mpv_exit(code: int | None) -> None:
+        # Runs on the mpv watch thread, also when we stop mpv ourselves.
+        if not shutdown_requested.is_set():
+            log.info("mpv exited (code=%s) - shutting down", code)
+            shutdown_requested.set()
+
+    signal.signal(signal.SIGINT, _on_signal)
+    signal.signal(signal.SIGTERM, _on_signal)
+
+    mpv = get_mpv_manager()
     dual = DualServer(app=app)
-    server_mod.dual_server = dual
-    port = dual.start_loopback(args.port)
-    logging.getLogger("playerctl_web").info(
-        "Loopback ready at http://127.0.0.1:%s  (capabilities: /api/capabilities)",
-        port,
-    )
-    if args.lan:
-        result = dual.start_lan()
-        if not result.get("ok"):
-            logging.getLogger("playerctl_web").error(
-                "Failed to start LAN listener: %s", result.get("error")
-            )
-            dual.shutdown()
-            sys.exit(1)
-
-    def _shutdown(signum, _frame):
-        logging.getLogger("playerctl_web").info(
-            "Signal %s — shutting down listeners and mpv", signum
-        )
-        dual.shutdown()
-        try:
-            get_mpv_manager().stop()
-        except Exception:
-            pass
-        sys.exit(0)
-
-    signal.signal(signal.SIGINT, _shutdown)
-    signal.signal(signal.SIGTERM, _shutdown)
-
     try:
-        while True:
-            time.sleep(3600)
-    except KeyboardInterrupt:
+        if not legacy_attach_mode():
+            mpv.on_exit = _on_mpv_exit
+            try:
+                ensure_mpv_running()
+            except FileNotFoundError:
+                log.error("mpv not found on PATH - install mpv; continuing without player")
+
+        # Syncplay after mpv + SIMULPLAY_OWN_MPV so we are a real client (no suffix).
+        init_syncplay()
+
+        server_mod.dual_server = dual
+        port = dual.start_loopback(args.port)
+        log.info(
+            "Loopback ready at http://127.0.0.1:%s  (capabilities: /api/capabilities)",
+            port,
+        )
+        if args.lan:
+            result = dual.start_lan()
+            if not result.get("ok"):
+                log.error("Failed to start LAN listener: %s", result.get("error"))
+                return 1
+
+        shutdown_requested.wait()
+        return 0
+    finally:
         dual.shutdown()
-        try:
-            get_mpv_manager().stop()
-        except Exception:
-            pass
+        mpv.stop()
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
