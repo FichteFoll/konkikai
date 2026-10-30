@@ -5,7 +5,7 @@ Spawns mpv with --input-ipc-server on an XDG runtime socket, reuses the
 existing JSON IPC client in mpv_ipc, and defines lifecycle:
 
   - App quit → SIGTERM mpv (then SIGKILL after grace).
-  - mpv crash / user close / EOF → optional restart (idle by default).
+  - mpv crash / user close → on_exit callback (the backend shuts down).
   - Coexists with user mpv.conf and scripts; only passes flags we need.
 """
 
@@ -60,17 +60,14 @@ class MpvManager:
         *,
         socket_path: Path | None = None,
         extra_args: list[str] | None = None,
-        restart_on_exit: bool = False,
         on_exit: Callable[[int | None], None] | None = None,
     ):
         self.socket_path = Path(socket_path) if socket_path else default_ipc_socket_path()
         self.extra_args = list(extra_args or [])
-        self.restart_on_exit = restart_on_exit
         self.on_exit = on_exit
         self._proc: subprocess.Popen | None = None
         self._lock = threading.Lock()
         self._watch_thread: threading.Thread | None = None
-        self._stopping = False
         self._last_file: str | None = None
 
     @property
@@ -96,24 +93,6 @@ class MpvManager:
         except OSError:
             return False
 
-    def wait_until_ready(self, timeout_s: float = 5.0) -> bool:
-        """Block until IPC socket accepts connections (or timeout)."""
-        deadline = time.monotonic() + timeout_s
-        while time.monotonic() < deadline:
-            if self.running and self._socket_ready():
-                os.environ["MPV_IPC_SOCKET"] = str(self.socket_path)
-                # Probe connect
-                try:
-                    import socket as _socket
-                    with _socket.socket(_socket.AF_UNIX, _socket.SOCK_STREAM) as s:
-                        s.settimeout(0.3)
-                        s.connect(str(self.socket_path))
-                    return True
-                except OSError:
-                    pass
-            time.sleep(0.05)
-        return False
-
     def start(self, *, load_file: str | None = None) -> None:
         """Spawn mpv if not already running; raise ``MpvStartError`` when its IPC socket does not come up."""
         with self._lock:
@@ -122,7 +101,6 @@ class MpvManager:
                     self._last_file = load_file
                     # loadfile via IPC when already up — caller can also use mpv_ipc
                 return
-            self._stopping = False
             self._spawn_locked(load_file=load_file)
 
     def _spawn_locked(self, *, load_file: str | None = None) -> None:
@@ -194,23 +172,10 @@ class MpvManager:
                 self.on_exit(code)
             except Exception:
                 logger.exception("on_exit callback failed")
-        if self._stopping:
-            return
-        if self.restart_on_exit:
-            logger.info("Restarting mpv (restart_on_exit=True)")
-            time.sleep(0.3)
-            with self._lock:
-                if self._stopping:
-                    return
-                try:
-                    self._spawn_locked(load_file=self._last_file)
-                except Exception:
-                    logger.exception("mpv restart failed")
 
     def stop(self, *, grace_s: float = 2.0) -> None:
         """Terminate mpv and clean socket. Safe to call multiple times."""
         with self._lock:
-            self._stopping = True
             proc = self._proc
             self._proc = None
         if proc is None:
@@ -272,12 +237,5 @@ def get_mpv_manager() -> MpvManager:
     global _manager
     with _manager_lock:
         if _manager is None:
-            _manager = MpvManager(restart_on_exit=False)
+            _manager = MpvManager()
         return _manager
-
-
-def ensure_mpv_running() -> MpvManager:
-    m = get_mpv_manager()
-    if not m.running:
-        m.start()
-    return m

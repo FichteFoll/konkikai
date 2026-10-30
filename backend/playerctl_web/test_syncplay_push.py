@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from playerctl_web import media_warmup, mpv_client, mpv_ipc, mpv_manager, syncplay_client
+from playerctl_web import media_warmup, mpv_client, mpv_ipc, syncplay_client
 from playerctl_web.mpv_client import MpvEvent
 from playerctl_web.syncplay_client import SyncplayConnection
 
@@ -129,8 +129,7 @@ def test_remote_pause_is_not_echoed_as_local_intent(conn, stub, mpv_writes):
         {"position": 100.0, "paused": True, "setBy": "other", "doSeek": False}
     )
 
-    # Issued under _mpv_state_lock: one bounded attempt, no mpv autostart.
-    assert mpv_writes == [("set_pause", True, {"autostart": False})]
+    assert mpv_writes == [("set_pause", True, {})]
     assert stub.get("pause") is False  # property-change not delivered yet
     assert out_ps["paused"] is True
 
@@ -313,46 +312,6 @@ def test_file_meta_waits_for_the_loaded_path(conn, stub):
     stub.set("path", "/b.mkv")
     conn._try_mpv_file_meta(expected_path="/b.mkv")
     assert conn._ps_duration == 1400.0
-
-
-class RunningManager:
-    """``MpvManager`` stand-in whose mpv is up and listening on ``ipc_socket``."""
-
-    running = True
-
-    def __init__(self, ipc_socket: str) -> None:
-        self.ipc_socket = ipc_socket
-
-
-def test_load_after_autostart_sees_the_new_socket(conn, fake_mpv, monkeypatch):
-    # mpv was just started: the manager reports its socket,
-    # but the discovery cache still holds the miss from before the start.
-    manager = RunningManager(fake_mpv.path)
-    monkeypatch.setattr(mpv_manager, "get_mpv_manager", lambda: manager)
-    monkeypatch.setattr(mpv_manager, "ensure_mpv_running", lambda: manager)
-    monkeypatch.setattr(mpv_ipc, "_socket_cache", (None, time.monotonic() + 60.0))
-    client = mpv_client.MpvClient(mpv_client._discover_socket)
-    monkeypatch.setattr(mpv_client, "get_mpv_client", lambda: client)
-    client.start()
-    monkeypatch.setattr(conn, "_resolve_media_path", lambda item: "/b.mkv")
-    real_thread = syncplay_client.threading.Thread
-
-    def thread(*args, name=None, **kwargs):
-        # Skip the post-load meta wait; the mpv client and fake still need real threads.
-        if name == "mpv-load-meta":
-            return InlineThread(target=lambda: None)
-        return real_thread(*args, name=name, **kwargs)
-
-    monkeypatch.setattr(syncplay_client.threading, "Thread", thread)
-    conn.current_item = "b.mkv"
-    conn._start_at_zero = True
-
-    try:
-        conn._mpv_load_current()
-    finally:
-        client.stop()
-
-    assert ["loadfile", "/b.mkv", "replace"] in fake_mpv.commands
 
 
 def test_set_user_and_ready_update_only_our_room(conn):

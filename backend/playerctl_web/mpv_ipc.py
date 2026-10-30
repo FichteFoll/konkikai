@@ -131,49 +131,13 @@ def discover_mpv_socket(*, force: bool = False) -> str | None:
     return None
 
 
-def _command(command: list[Any], *, retries: int = 5, autostart: bool = True) -> dict[str, Any]:
-    """Send ``command`` to mpv, rediscovering the socket and, in own-mpv mode,
-    starting the managed mpv if needed.
-
-    ``autostart=False`` makes a single attempt over the persistent connection,
-    bounded by its command timeout, and never starts mpv. Callers holding
-    ``SyncplayConnection._mpv_state_lock`` use it: retries and autostart can take
-    seconds, and the ping reply waiting for that lock must not be delayed.
+def _command(command: list[Any]) -> dict[str, Any]:
+    """Send ``command`` to mpv over the persistent connection: one attempt, bounded by
+    the command timeout. A resend could repeat a non-idempotent command such as a
+    relative seek, and callers holding ``SyncplayConnection._mpv_state_lock``
+    must not delay the ping reply waiting for that lock.
     """
-    if not autostart:
-        return mpv_client.get_mpv_client().command(command)
-    last: Exception | None = None
-    for attempt in range(max(1, retries)):
-        path = discover_mpv_socket(force=(attempt > 0))
-        if not path and not legacy_attach_mode():
-            # Managed instance may still be binding the socket
-            try:
-                from playerctl_web.mpv_manager import get_mpv_manager
-                mgr = get_mpv_manager()
-                if not mgr.running:
-                    mgr.start()
-                if mgr.wait_until_ready(timeout_s=1.5):
-                    # Refresh the discovery cache the client's socket provider reads.
-                    path = discover_mpv_socket(force=True) or mgr.ipc_socket
-            except Exception as e:
-                last = e
-        if not path:
-            last = FileNotFoundError("no mpv IPC socket")
-            time.sleep(0.1 * (attempt + 1))
-            continue
-        try:
-            return mpv_client.get_mpv_client().command(command)
-        except TimeoutError:
-            # The command was sent and mpv may have applied it; resending could
-            # repeat a non-idempotent command such as a relative seek.
-            raise
-        except OSError as e:
-            last = e
-            time.sleep(0.1 * (attempt + 1))
-            continue
-    if isinstance(last, Exception):
-        raise last
-    raise FileNotFoundError("no mpv IPC socket")
+    return mpv_client.get_mpv_client().command(command)
 
 
 def _normalize_track(raw: dict[str, Any]) -> dict[str, Any] | None:
@@ -504,16 +468,16 @@ def get_playback_state() -> dict[str, Any]:
     return out
 
 
-def set_pause(paused: bool, *, autostart: bool = True) -> dict[str, Any]:
-    reply = _command(["set_property", "pause", bool(paused)], autostart=autostart)
+def set_pause(paused: bool) -> dict[str, Any]:
+    reply = _command(["set_property", "pause", bool(paused)])
     err = reply.get("error")
     if err not in (None, "success"):
         raise RuntimeError(err or "mpv error")
     return {"ok": True, "paused": bool(paused)}
 
 
-def seek_absolute(seconds: float, *, autostart: bool = True) -> dict[str, Any]:
-    reply = _command(["set_property", "time-pos", float(max(0.0, seconds))], autostart=autostart)
+def seek_absolute(seconds: float) -> dict[str, Any]:
+    reply = _command(["set_property", "time-pos", float(max(0.0, seconds))])
     err = reply.get("error")
     if err not in (None, "success"):
         raise RuntimeError(err or "mpv error")
@@ -546,10 +510,10 @@ def set_volume_fraction(level: float) -> dict[str, Any]:
     return {"ok": True, "volume": pct / 100.0}
 
 
-def set_rate(rate: float, *, autostart: bool = True) -> dict[str, Any]:
+def set_rate(rate: float) -> dict[str, Any]:
     """Playback speed (1.0 = normal). Clamped to a sensible range."""
     r = max(0.25, min(4.0, float(rate)))
-    reply = _command(["set_property", "speed", r], autostart=autostart)
+    reply = _command(["set_property", "speed", r])
     err = reply.get("error")
     if err not in (None, "success"):
         raise RuntimeError(err or "mpv error")
@@ -562,26 +526,25 @@ def load_file(
     replace: bool = True,
     start: float | None = None,
     pause: bool | None = None,
-    autostart: bool = True,
 ) -> dict[str, Any]:
     """Load a file; apply start/pause via properties (loadfile 4th arg is fragile)."""
     mode = "replace" if replace else "append"
-    reply = _command(["loadfile", path, mode], autostart=autostart)
+    reply = _command(["loadfile", path, mode])
     err = reply.get("error")
     if err not in (None, "success"):
         raise RuntimeError(err or "mpv error")
     want_pause = True if pause is None else bool(pause)
     try:
-        set_pause(True, autostart=autostart)
+        set_pause(True)
     except Exception:
         pass
     if start is not None and float(start) > 0.05:
         try:
-            seek_absolute(float(start), autostart=autostart)
+            seek_absolute(float(start))
         except Exception as e:
             logger.debug("post-load seek to %.1f failed: %s", float(start), e)
     try:
-        set_pause(want_pause, autostart=autostart)
+        set_pause(want_pause)
     except Exception:
         pass
     return {"ok": True, "path": path, "mode": mode, "start": start, "pause": want_pause}

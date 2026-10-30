@@ -45,8 +45,6 @@ def _owns_mpv() -> bool:
 def _mpv_snapshot() -> dict:
     """Status payload for owned mpv (same shape as build_player_snapshot)."""
     from playerctl_web import mpv_ipc
-    # Do NOT ensure_mpv_running() here — a closed mpv window must not respawn
-    # on every /api/status poll (including LAN).
     st = mpv_ipc.get_playback_state()
     if not st.get("available"):
         raise ValueError("mpv unavailable")

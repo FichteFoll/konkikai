@@ -1235,7 +1235,7 @@ class SyncplayConnection:
         with self._mpv_state_lock:
             try:
                 from playerctl_web import mpv_ipc
-                mpv_ipc.set_rate(rate, autostart=False)
+                mpv_ipc.set_rate(rate)
                 self._ps_rate = float(rate)
             except Exception as e:
                 logger.debug("mpv set rate failed: %s", e)
@@ -1607,7 +1607,7 @@ class SyncplayConnection:
             from playerctl_web import mpv_ipc
             self._last_reported_paused = self._ps_paused = bool(srv_paused)
             try:
-                mpv_ipc.set_pause(bool(srv_paused), autostart=False)
+                mpv_ipc.set_pause(bool(srv_paused))
             except Exception as e:
                 # mpv kept its state; report that instead of the room's
                 self._last_reported_paused = self._ps_paused = paused
@@ -1733,7 +1733,7 @@ class SyncplayConnection:
             self._last_reported_pos = float(target)
             self._ps_mono = time.monotonic()
             try:
-                mpv_ipc.seek_absolute(target, autostart=False)
+                mpv_ipc.seek_absolute(target)
             except Exception as e:
                 logger.warning("%s failed: %s", what, e)
                 self._last_reported_pos = pos
@@ -2010,10 +2010,10 @@ class SyncplayConnection:
             self._suppress_local_seek_until = max(
                 self._suppress_local_seek_until, time.monotonic() + 2.0
             )
-            mpv_ipc.set_pause(True, autostart=False)
+            mpv_ipc.set_pause(True)
             if target > 0.05:
-                mpv_ipc.seek_absolute(target, autostart=False)
-            mpv_ipc.set_pause(paused, autostart=False)
+                mpv_ipc.seek_absolute(target)
+            mpv_ipc.set_pause(paused)
             # Verify — cold HD seeks can take a long time; do not claim success early
             st2 = mpv_ipc.get_playback_state()
             cur = float(st2.get("position") or 0.0)
@@ -2082,13 +2082,7 @@ class SyncplayConnection:
             self._pending_mpv_load = True
             return
         try:
-            from playerctl_web.mpv_manager import ensure_mpv_running
             from playerctl_web import mpv_ipc
-            ensure_mpv_running()
-            # The locked writes below make one attempt and never rediscover the socket,
-            # whose cached miss may predate an mpv just started; refresh and connect here.
-            mpv_ipc.discover_mpv_socket(force=True)
-            mpv_client.get_mpv_client().ensure_connected()
             # Drop stale meta so we never advertise the previous episode's length/size.
             self._ps_duration = None
             self._ps_duration_source = None
@@ -2102,7 +2096,7 @@ class SyncplayConnection:
             want_paused = True if start_zero else (
                 bool(self._room_paused) if self._room_pos is not None else True
             )
-            # Only the writes hold the lock: path resolution and mpv autostart above
+            # Only the writes hold the lock: path resolution above
             # and the meta wait below must not delay ping replies.
             with self._mpv_state_lock:
                 self._join_synced = False
@@ -2119,7 +2113,6 @@ class SyncplayConnection:
                     replace=True,
                     start=start if start is not None and start > 0.05 else None,
                     pause=True,
-                    autostart=False,
                 )
                 logger.info(
                     "mpv loadfile %s start=%s pause=True start_at_zero=%s",
@@ -2129,12 +2122,12 @@ class SyncplayConnection:
                 )
                 logger.debug("mpv loadfile issued path=%s item=%r", path, item)
                 try:
-                    mpv_ipc.set_pause(True, autostart=False)
+                    mpv_ipc.set_pause(True)
                 except Exception:
                     pass
                 if start_zero:
                     try:
-                        mpv_ipc.seek_absolute(0.0, autostart=False)
+                        mpv_ipc.seek_absolute(0.0)
                     except Exception:
                         pass
                     self._room_pos = 0.0
@@ -2151,7 +2144,7 @@ class SyncplayConnection:
                         pass
                     if not want_paused and self._join_synced:
                         try:
-                            mpv_ipc.set_pause(False, autostart=False)
+                            mpv_ipc.set_pause(False)
                         except Exception:
                             pass
         except Exception as e:
