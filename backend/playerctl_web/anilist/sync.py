@@ -1296,6 +1296,14 @@ def fetch_list_status_batch(
 
 
 
+def _host_only():
+    return jsonify({"ok": False, "error": "host_only"}), 403
+
+
+def _unknown_account():
+    return jsonify({"ok": False, "error": "unknown_account"}), 404
+
+
 def register_anilist_sync(app: Flask) -> None:
     @app.get("/api/anilist/auth/status")
     def anilist_auth_status():
@@ -1520,6 +1528,32 @@ def register_anilist_sync(app: Flask) -> None:
         tab = (request.args.get("tab_id") or "").strip()
         if browser and tab:
             sessions.release(browser, tab, local=is_local_request())
+        return jsonify({"ok": True})
+
+    @app.get("/api/anilist/accounts")
+    def anilist_accounts():
+        if not is_local_request():
+            return _host_only()
+        return jsonify({"ok": True, "accounts": sessions.accounts_overview()})
+
+    @app.post("/api/anilist/accounts/<int:user_id>/sync")
+    def anilist_account_sync(user_id: int):
+        if not is_local_request():
+            return _host_only()
+        enabled = json_object().get("enabled")
+        if not isinstance(enabled, bool):
+            return jsonify({"ok": False, "error": "enabled boolean required"}), 400
+        if not sessions.browsers_of(user_id):
+            return _unknown_account()
+        sessions.set_enabled(user_id, enabled)
+        return jsonify({"ok": True, "sync": sessions.sync_state(user_id)})
+
+    @app.post("/api/anilist/accounts/<int:user_id>/remove")
+    def anilist_account_remove(user_id: int):
+        if not is_local_request():
+            return _host_only()
+        if not sessions.remove_account(user_id, "removed"):
+            return _unknown_account()
         return jsonify({"ok": True})
 
     @app.get("/api/anilist/toasts")

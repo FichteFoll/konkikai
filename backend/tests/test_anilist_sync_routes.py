@@ -126,3 +126,62 @@ def test_host_login_is_forced_and_survives_release(client):
     status = _status(client)
     assert status["sync"]["enabled"] is True
     assert status["sync"]["heldHere"] is False
+
+
+def _host(client, method, path, **kwargs):
+    return getattr(client, method)(path, environ_base=LOCAL, **kwargs)
+
+
+def test_host_accounts_routes(client):
+    _login(client)
+
+    accounts = _host(client, "get", "/api/anilist/accounts")
+    assert accounts.status_code == 200
+    [account] = accounts.get_json()["accounts"]
+    assert account["userId"] == 1
+    assert account["username"] == "fichte"
+    assert account["devices"] == [{"label": "Pixel 8 - Chrome", "local": False, "holding": True}]
+    assert "secret-token" not in str(accounts.get_json())
+
+    off = _host(client, "post", "/api/anilist/accounts/1/sync", json={"enabled": False})
+    assert off.status_code == 200
+    assert off.get_json()["sync"]["enabled"] is False
+    assert _status(client)["sync"]["enabled"] is False
+
+    bad = _host(client, "post", "/api/anilist/accounts/1/sync", json={"enabled": "yes"})
+    assert bad.status_code == 400
+    assert bad.get_json() == {"ok": False, "error": "enabled boolean required"}
+
+    unknown_sync = _host(client, "post", "/api/anilist/accounts/99/sync", json={"enabled": True})
+    assert unknown_sync.status_code == 404
+    assert unknown_sync.get_json() == {"ok": False, "error": "unknown_account"}
+
+    removed = _host(client, "post", "/api/anilist/accounts/1/remove")
+    assert removed.status_code == 200
+    assert removed.get_json() == {"ok": True}
+    status = _status(client)
+    assert status["loggedIn"] is False
+    assert status["notice"] == {"reason": "removed", "username": "fichte"}
+
+    unknown = _host(client, "post", "/api/anilist/accounts/99/remove")
+    assert unknown.status_code == 404
+    assert unknown.get_json() == {"ok": False, "error": "unknown_account"}
+
+
+def test_host_routes_reject_lan(client):
+    _login(client)
+    before = _status(client)
+
+    responses = [
+        client.get("/api/anilist/accounts", environ_base=REMOTE_ENV),
+        client.post(
+            "/api/anilist/accounts/1/sync", json={"enabled": False}, environ_base=REMOTE_ENV
+        ),
+        client.post("/api/anilist/accounts/1/remove", environ_base=REMOTE_ENV),
+    ]
+
+    for response in responses:
+        assert response.status_code == 403
+        assert response.get_json() == {"ok": False, "error": "host_only"}
+    assert _status(client) == before
+    assert _host(client, "get", "/api/anilist/accounts").get_json()["accounts"][0]["enabled"] is True
