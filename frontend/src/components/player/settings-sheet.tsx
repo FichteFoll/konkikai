@@ -12,7 +12,8 @@ import { isWakeLockSupported } from "@/lib/player/use-wake-lock";
 import type { SkipSeconds, ThemePreference } from "@/lib/player/types";
 import { cn } from "@/lib/utils";
 import { AudioSettingsPanel } from "@/components/player/audio-settings";
-import { playerctlApi } from "@/lib/player/api";
+import { playerctlApi, type AnilistNotice } from "@/lib/player/api";
+import { describeNoticeReason } from "@/lib/player/anilist-hold";
 import { toast } from "sonner";
 
 export function SettingsSheet({
@@ -26,6 +27,7 @@ export function SettingsSheet({
   autoplay,
   anilistUsername,
   anilistLoggedIn = false,
+  anilistNotice = null,
   onTheme,
   onSkip,
   onKeepAwake,
@@ -50,6 +52,8 @@ export function SettingsSheet({
   onAutoplay: (value: boolean) => void;
   anilistUsername: string;
   anilistLoggedIn?: boolean;
+  /** Why this browser's AniList login was dropped by the server. */
+  anilistNotice?: AnilistNotice | null;
   onAnilistUsername: (value: string) => void;
   /** Notify parent when this device's AniList session changes. */
   onAnilistAuthChange?: (state: { loggedIn: boolean; username?: string }) => void;
@@ -191,7 +195,8 @@ export function SettingsSheet({
     }
   };
 
-  const logoutAnilist = async () => {
+  /** Also clears a notice on the server, which is all a dismissal needs. */
+  const logoutAnilist = async ({ quiet = false } = {}) => {
     setAnilistBusy(true);
     try {
       await playerctlApi.anilistLogout();
@@ -201,7 +206,7 @@ export function SettingsSheet({
       setAnilistBusy(false);
       onAnilistAuthChange?.({ loggedIn: false });
       setAnilistPinMode(false);
-      toast("AniList: logged out");
+      if (!quiet) toast("AniList: logged out");
     }
   };
   const secure =
@@ -632,6 +637,23 @@ export function SettingsSheet({
           <p className="text-xs font-medium tracking-widest text-muted-foreground uppercase">
             AniList
           </p>
+          {anilistNotice && !anilistLoggedIn ? (
+            <div className="flex items-center gap-2 rounded-lg border border-destructive/60 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+              <p className="min-w-0 flex-1">
+                Your AniList login {describeNoticeReason(anilistNotice.reason)}. Log in again.
+              </p>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="shrink-0"
+                disabled={anilistBusy}
+                onClick={() => void logoutAnilist({ quiet: true })}
+              >
+                Dismiss
+              </Button>
+            </div>
+          ) : null}
           <div className="flex gap-2">
             <Input
               value={anilistUsername}
