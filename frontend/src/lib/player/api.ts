@@ -38,26 +38,40 @@ function resolveBase(): string {
 }
 
 
-const CLIENT_ID_KEY = "pctl-client-id";
+const BROWSER_ID_KEY = "pctl-browser-id";
+const LEGACY_CLIENT_ID_KEY = "pctl-client-id";
 const CLIENT_DEVICE_KEY = "pctl-client-device";
 
+function generateId(): string {
+  return typeof crypto !== "undefined" && "randomUUID" in crypto
+    ? crypto.randomUUID()
+    : `c-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
 function getOrCreateClientId(): string {
-  if (typeof window === "undefined" || !window.sessionStorage) {
+  if (typeof window === "undefined" || !window.localStorage) {
     return "ssr";
   }
   try {
-    let id = sessionStorage.getItem(CLIENT_ID_KEY);
+    let id = localStorage.getItem(BROWSER_ID_KEY);
     if (!id) {
-      id =
-        typeof crypto !== "undefined" && "randomUUID" in crypto
-          ? crypto.randomUUID()
-          : `c-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-      sessionStorage.setItem(CLIENT_ID_KEY, id);
+      // One-time adoption keeps the login of the tab that is open during the upgrade.
+      id = sessionStorage.getItem(LEGACY_CLIENT_ID_KEY) || generateId();
+      localStorage.setItem(BROWSER_ID_KEY, id);
+      sessionStorage.removeItem(LEGACY_CLIENT_ID_KEY);
     }
     return id;
   } catch {
     return "anon";
   }
+}
+
+// Per page load and not in `sessionStorage`: a reload must get a new ID,
+// and "Duplicate tab" copies `sessionStorage`.
+const tabId = generateId();
+
+export function getTabId(): string {
+  return tabId;
 }
 
 /**
@@ -171,11 +185,19 @@ export function refreshClientDeviceHint(): void {
   }
 }
 
-type ClientIdentity = { clientId?: string; device?: string; pageHost?: string };
+type ClientIdentity = {
+  clientId?: string;
+  tabId?: string;
+  device?: string;
+  pageHost?: string;
+};
 
 function clientIdentity(): ClientIdentity {
   if (typeof window === "undefined") return {};
-  const identity: ClientIdentity = { clientId: getOrCreateClientId() };
+  const identity: ClientIdentity = {
+    clientId: getOrCreateClientId(),
+    tabId: getTabId(),
+  };
   try {
     identity.device = sessionStorage.getItem(CLIENT_DEVICE_KEY) || undefined;
   } catch {
@@ -191,13 +213,37 @@ function clientIdentity(): ClientIdentity {
 }
 
 function clientIdentityHeaders(): Record<string, string> {
-  const { clientId, device, pageHost } = clientIdentity();
+  const { clientId, tabId, device, pageHost } = clientIdentity();
   const headers: Record<string, string> = {};
   if (clientId) headers["X-Client-Id"] = clientId;
+  if (tabId) headers["X-Tab-Id"] = tabId;
   if (device) headers["X-Client-Device"] = device;
   if (pageHost) headers["X-Client-Page-Host"] = pageHost;
   return headers;
 }
+
+export type AnilistSyncState = {
+  enabled: boolean;
+  forced: boolean;
+  heldHere: boolean;
+  offEpoch: number;
+  holders: string[];
+};
+
+export type AnilistNotice = {
+  reason: "expired" | "revoked" | "removed";
+  username: string;
+};
+
+export type AnilistAccount = {
+  userId: number;
+  username: string;
+  avatar?: string | null;
+  host: boolean;
+  enabled: boolean;
+  forced: boolean;
+  devices: { label: string; local: boolean; holding: boolean }[];
+};
 
 function url(path: string, query?: Record<string, string | number | undefined>): string {
   const base = resolveBase();
@@ -208,6 +254,12 @@ function url(path: string, query?: Record<string, string | number | undefined>):
     }
   }
   return u.toString();
+}
+
+/** For `navigator.sendBeacon` on page unload, which cannot send headers. */
+export function anilistReleaseUrl(): string {
+  const { clientId, tabId } = clientIdentity();
+  return url("/api/anilist/sync/release", { client_id: clientId, tab_id: tabId });
 }
 
 /** `EventSource` cannot send headers, so the identity goes into the query. */
@@ -572,6 +624,8 @@ export const playerctlApi = {
       username?: string | null;
       userId?: number | null;
       avatar?: string | null;
+      sync: AnilistSyncState | null;
+      notice: AnilistNotice | null;
     }>("/api/anilist/auth/status"),
 
   anilistAuthorizeUrl: (clientId: string) =>
@@ -612,6 +666,27 @@ export const playerctlApi = {
       avatar?: string | null;
       error?: string;
     }>("/api/anilist/auth/login", { accessToken }),
+
+  anilistSetSync: (enabled: boolean) =>
+    postJson<{ ok?: boolean; sync?: AnilistSyncState; error?: string }>(
+      "/api/anilist/sync",
+      { enabled },
+    ),
+
+  anilistAccounts: () =>
+    getJson<{ ok?: boolean; accounts?: AnilistAccount[] }>("/api/anilist/accounts"),
+
+  anilistAccountSync: (userId: number, enabled: boolean) =>
+    postJson<{ ok?: boolean; sync?: AnilistSyncState; error?: string }>(
+      `/api/anilist/accounts/${userId}/sync`,
+      { enabled },
+    ),
+
+  anilistAccountRemove: (userId: number) =>
+    postJson<{ ok?: boolean; error?: string }>(
+      `/api/anilist/accounts/${userId}/remove`,
+      {},
+    ),
 
   anilistLogout: () => postJson<{ ok?: boolean }>("/api/anilist/auth/logout", {}),
 
