@@ -13,6 +13,7 @@ import {
   shouldAddHold,
   writeHoldMemory,
 } from "@/lib/player/anilist-hold";
+import { AnilistAccounts } from "@/components/player/anilist-accounts";
 import { AnilistPill } from "@/components/player/anilist-pill";
 import { NowPlaying } from "@/components/player/now-playing";
 import { Transport } from "@/components/player/transport";
@@ -697,6 +698,7 @@ export function AppShell() {
                 </ul>
               )}
             </div>
+            <AnilistAccounts />
             <div className="flex min-h-0 flex-1 flex-col rounded-xl border border-border bg-secondary/40 p-4">
               <h3 className="mb-2 shrink-0 text-sm font-medium">Log</h3>
               <pre className="min-h-0 flex-1 overflow-y-auto whitespace-pre-wrap font-mono text-[11px] leading-relaxed text-muted-foreground">
