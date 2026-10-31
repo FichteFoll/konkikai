@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 
 from playerctl_web import logutil
+from playerctl_web.anilist import sessions as anilist_sessions
 from playerctl_web.mpv import client as mpv_client
 from playerctl_web.mpv import ipc as mpv_ipc
 from playerctl_web.mpv.client import MpvEvent
@@ -132,8 +133,10 @@ def test_syncplay_topics_match_their_routes(monkeypatch):
 
     server._register_event_topics()
 
-    assert list(registering.producers) == ["playlist", "room"]
+    assert list(registering.producers) == ["playlist", "anilist", "room"]
     assert registering.options["room"] == {"local_only": True}
+    assert registering.options["anilist"] == {}
+    assert registering.producers["anilist"]() == {"rev": anilist_sessions.revision()}
     client = server.app.test_client()
     playlist = client.get("/api/syncplay_playlist").get_json()
     current = client.get("/api/syncplay_current").get_json()
@@ -218,7 +221,7 @@ def test_mpv_topics_match_their_routes(monkeypatch, state):
 
     server._register_event_topics()
 
-    assert list(registering.producers) == ["playlist", "room", "status", "tracks", "chapters"]
+    assert list(registering.producers) == ["playlist", "anilist", "room", "status", "tracks", "chapters"]
     assert registering.options["status"] == {"dedupe": False}
     client = server.app.test_client()
     status = client.get("/api/status")

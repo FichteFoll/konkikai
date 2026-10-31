@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from playerctl_web.anilist import resolve as anilist_resolve
+from playerctl_web.anilist import sessions
 from playerctl_web.anilist import sync as anilist_sync
 from playerctl_web.anilist.sync import WatchSettings
 from playerctl_web.web import server
@@ -120,7 +121,7 @@ def watch(monkeypatch):
         SimpleNamespace(monotonic=lambda: state.now, time=time.time, sleep=time.sleep),
     )
     monkeypatch.setattr(anilist_sync, "_playback_snapshot", snapshot)
-    monkeypatch.setattr(anilist_sync, "_all_session_keys", lambda **_: ["k"])
+    monkeypatch.setattr(anilist_sync, "_sync_session_keys", lambda: ["k"])
     monkeypatch.setattr(anilist_sync, "_get_session", lambda key=None: {"user_id": 1})
     monkeypatch.setattr(anilist_sync, "try_update_progress", record)
     monkeypatch.setattr(anilist_sync, "read_watch_settings", lambda: state.settings)
@@ -177,6 +178,25 @@ def test_unreadable_settings_warn_once_and_pause(watch, monkeypatch, caplog):
     assert watch.snapshots == 0
     assert len(caplog.records) == 1
     assert "cannot read settings" in caplog.records[0].getMessage()
+
+
+def _browser(user_id: int, *, saved_at: float = 0) -> dict:
+    return {
+        "access_token": f"token-{user_id}",
+        "user_id": user_id,
+        "username": f"user{user_id}",
+        "saved_at": saved_at,
+        "local": False,
+        "device": f"device {user_id}",
+    }
+
+
+def test_watch_tick_updates_enabled_accounts_only():
+    sessions.set_browser("b1", _browser(1))
+    sessions.set_browser("b2", _browser(2))
+    sessions.hold(1, "b1", "t1")
+
+    assert anilist_sync._sync_session_keys() == ["b1"]
 
 
 def test_simulplay_settings_roundtrip_anilist_keys(monkeypatch, tmp_path):
@@ -253,6 +273,15 @@ def test_failed_list_fetch_defers_progress_update(progress, rate_limited):
 
     assert _update(3).get("updated") is True
     assert progress.saves == [{"mediaId": 42, "progress": 3, "status": "CURRENT"}]
+
+
+def test_progress_toast_reaches_every_browser_of_the_account(progress, monkeypatch):
+    monkeypatch.setattr(anilist_sync.sessions, "browsers_of", lambda uid: ["k", "k2"])
+    progress.media_list = {"MediaList": {"progress": 2, "status": "CURRENT", "media": {}}}
+
+    assert _update(3).get("updated") is True
+    assert len(anilist_sync._pending_toasts["k"]) == 1
+    assert len(anilist_sync._pending_toasts["k2"]) == 1
 
 
 def test_missing_list_entry_is_not_next_episode(progress):

@@ -1,0 +1,128 @@
+"""Tests of the AniList login, status and sync switch routes."""
+
+from __future__ import annotations
+
+import pytest
+
+from playerctl_web.anilist import sync as anilist_sync
+from playerctl_web.web import server
+from playerctl_web.web.dual_server import ENV_KEY
+
+REMOTE = {"X-Client-Id": "b1", "X-Tab-Id": "t1", "X-Client-Device": "Pixel 8 - Chrome"}
+LOCAL = {ENV_KEY: "local"}
+REMOTE_ENV = {ENV_KEY: "lan"}
+
+
+@pytest.fixture(autouse=True)
+def viewer(monkeypatch):
+    monkeypatch.setattr(
+        anilist_sync,
+        "_viewer_from_token",
+        lambda token: {
+            "id": 1,
+            "name": "fichte",
+            "avatar": {"medium": None},
+            "mediaListOptions": {"scoreFormat": "POINT_10"},
+        },
+    )
+
+
+@pytest.fixture
+def client():
+    return server.app.test_client()
+
+
+def _login(client, headers=REMOTE, environ_base=REMOTE_ENV):
+    response = client.post(
+        "/api/anilist/auth/login",
+        json={"accessToken": "secret-token"},
+        headers=headers,
+        environ_base=environ_base,
+    )
+    assert response.status_code == 200
+    return response.get_json()
+
+
+def _status(client, headers=REMOTE, environ_base=REMOTE_ENV):
+    return client.get("/api/anilist/auth/status", headers=headers, environ_base=environ_base).get_json()
+
+
+def _set_sync(client, enabled, headers=REMOTE):
+    return client.post(
+        "/api/anilist/sync", json={"enabled": enabled}, headers=headers, environ_base=REMOTE_ENV
+    )
+
+
+def test_status_reports_sync_state(client):
+    assert _status(client)["sync"] is None
+
+    login = _login(client)
+    status = _status(client)
+
+    assert "secret-token" not in str(login)
+    assert status["loggedIn"] is True
+    assert status["sync"] == {
+        "enabled": True,
+        "forced": False,
+        "heldHere": True,
+        "offEpoch": 0,
+        "holders": ["Pixel 8 - Chrome"],
+    }
+    assert status["notice"] is None
+
+
+def test_sync_route_toggles_and_release_disables(client):
+    _login(client)
+
+    off = _set_sync(client, False)
+    assert off.status_code == 200
+    assert off.get_json()["sync"]["enabled"] is False
+    assert _status(client)["sync"]["enabled"] is False
+
+    on = _set_sync(client, True)
+    assert on.status_code == 200
+    assert on.get_json()["sync"]["heldHere"] is True
+    assert _status(client)["sync"]["enabled"] is True
+
+    release = client.post(
+        "/api/anilist/sync/release?client_id=b1&tab_id=t1", environ_base=REMOTE_ENV
+    )
+    assert release.get_json() == {"ok": True}
+    assert _status(client)["sync"]["enabled"] is False
+
+    bad = _set_sync(client, "yes")
+    assert bad.status_code == 400
+    assert bad.get_json() == {"ok": False, "error": "enabled boolean required"}
+
+    no_tab = _set_sync(client, True, headers={"X-Client-Id": "b1"})
+    assert no_tab.status_code == 400
+    assert no_tab.get_json() == {"ok": False, "error": "tab_id_required"}
+    assert _status(client)["sync"]["enabled"] is False
+
+
+def test_sync_route_requires_login(client):
+    response = _set_sync(client, True)
+
+    assert response.status_code == 401
+    assert response.get_json() == {"ok": False, "error": "not_logged_in"}
+
+
+def test_host_login_is_forced_and_survives_release(client):
+    login = _login(client, headers={"X-Client-Id": "h1"}, environ_base=LOCAL)
+    _login(client)
+
+    assert login["sync"]["forced"] is True
+
+    release = "/api/anilist/sync/release?client_id=b1&tab_id=t1"
+    client.post(release, environ_base=LOCAL)
+
+    status = _status(client)
+    assert status["sync"]["enabled"] is True
+    assert status["sync"]["forced"] is True
+    assert status["sync"]["heldHere"] is True
+
+    client.post(release, environ_base=REMOTE_ENV)
+
+    status = _status(client)
+    assert status["sync"]["enabled"] is True
+    assert status["sync"]["heldHere"] is False
