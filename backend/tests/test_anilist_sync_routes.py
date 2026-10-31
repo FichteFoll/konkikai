@@ -185,3 +185,22 @@ def test_host_routes_reject_lan(client):
         assert response.get_json() == {"ok": False, "error": "host_only"}
     assert _status(client) == before
     assert _host(client, "get", "/api/anilist/accounts").get_json()["accounts"][0]["enabled"] is True
+
+
+def test_rejected_token_in_route_drops_session_and_sets_notice(client, monkeypatch):
+    _login(client)
+
+    def rejected(user_id, token, media_ids):
+        raise anilist_sync.TokenRejected(token)
+
+    monkeypatch.setattr(anilist_sync, "fetch_list_status_batch", rejected)
+
+    response = client.post(
+        "/api/anilist/list_status", json={"mediaIds": [1]}, headers=REMOTE, environ_base=REMOTE_ENV
+    )
+
+    assert response.status_code == 401
+    assert response.get_json() == {"ok": False, "error": "login_expired"}
+    status = _status(client)
+    assert status["loggedIn"] is False
+    assert status["notice"] == {"reason": "revoked", "username": "fichte"}

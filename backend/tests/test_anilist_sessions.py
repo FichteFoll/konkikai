@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import base64
 import json
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -319,3 +321,21 @@ def test_accounts_overview(notified):
             ],
         },
     ]
+
+
+def _jwt(payload: dict) -> str:
+    segment = base64.urlsafe_b64encode(json.dumps(payload).encode()).rstrip(b"=").decode()
+    return f"header.{segment}.sig"
+
+
+def test_expired_jwt_is_dropped_with_notice(notified):
+    sessions.set_browser("expired", _entry(1, access_token=_jwt({"exp": 1})))
+    sessions.set_browser("valid", _entry(2, access_token=_jwt({"exp": time.time() + 3600})))
+    sessions.set_browser("opaque", _entry(3, access_token="not-a-jwt"))
+
+    assert sessions.get_browser("expired") is None
+    assert sessions.notice("expired") == {"reason": "expired", "username": "user1"}
+    assert "1" not in sessions._load()["accounts"]
+    assert sessions.get_browser("valid") is not None
+    assert sessions.get_browser("opaque") is not None
+    assert sessions.notice("valid") is None

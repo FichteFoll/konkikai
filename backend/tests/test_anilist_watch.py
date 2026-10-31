@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
+import json
 import time
+import urllib.error
 from types import SimpleNamespace
 
 import pytest
@@ -178,6 +182,56 @@ def test_unreadable_settings_warn_once_and_pause(watch, monkeypatch, caplog):
     assert watch.snapshots == 0
     assert len(caplog.records) == 1
     assert "cannot read settings" in caplog.records[0].getMessage()
+
+
+def test_watch_tick_drops_rejected_token(watch, monkeypatch):
+    dropped = []
+
+    def rejected(**kwargs):
+        raise anilist_sync.TokenRejected("t")
+
+    monkeypatch.setattr(anilist_sync, "try_update_progress", rejected)
+    monkeypatch.setattr(
+        sessions, "drop_token", lambda token, reason: dropped.append((token, reason)) or []
+    )
+
+    for now, position in [(0.0, 0.0), (1.0, 4.0), (3.0, 4.0)]:
+        _tick(watch, now, position)
+
+    assert dropped == [("t", "revoked")]
+
+
+def test_graphql_raises_token_rejected(monkeypatch):
+    monkeypatch.setattr(anilist_resolve, "is_rate_limited", lambda: False)
+    monkeypatch.setattr(anilist_resolve, "_wait_turn", lambda: True)
+    answer = SimpleNamespace(code=401, body=b"")
+
+    def urlopen(req, timeout=None):
+        if answer.code == 200:
+            return contextlib.nullcontext(io.BytesIO(answer.body))
+        raise urllib.error.HTTPError(req.full_url, answer.code, "error", {}, io.BytesIO(answer.body))
+
+    monkeypatch.setattr(anilist_sync.urllib.request, "urlopen", urlopen)
+
+    with pytest.raises(anilist_sync.TokenRejected) as unauthorized:
+        anilist_sync._graphql(anilist_sync.VIEWER_QUERY, token="tok")
+    assert unauthorized.value.token == "tok"
+    assert anilist_sync._graphql(anilist_sync.VIEWER_QUERY) is None
+
+    answer.code = 400
+    answer.body = json.dumps({"errors": [{"message": "Invalid token", "status": 400}]}).encode()
+    with pytest.raises(anilist_sync.TokenRejected) as invalid:
+        anilist_sync._graphql(anilist_sync.VIEWER_QUERY, token="tok")
+    assert invalid.value.token == "tok"
+
+    answer.body = json.dumps({"errors": [{"message": "Validation error", "status": 400}]}).encode()
+    assert anilist_sync._graphql(anilist_sync.VIEWER_QUERY, token="tok") is None
+
+    answer.code = 200
+    answer.body = json.dumps({"errors": [{"message": "Unauthorized", "status": 401}], "data": None}).encode()
+    with pytest.raises(anilist_sync.TokenRejected) as in_body:
+        anilist_sync._graphql(anilist_sync.VIEWER_QUERY, token="tok")
+    assert in_body.value.token == "tok"
 
 
 def _browser(user_id: int, *, saved_at: float = 0) -> dict:

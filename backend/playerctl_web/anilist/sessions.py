@@ -17,13 +17,19 @@ browsers logged into it:
   from a remote tab, it also clears ``forced``, unless the account is a *host
   account* (one of its browsers logged in over loopback). A release from the
   host UI changes nothing.
-- Every "off" (``set_enabled(False)``, ``remove_account``) advances a persisted
-  counter, ``epoch``, and stamps the account with it as ``off_epoch``. A tab
-  that remembers holding re-adds its hold after a reload or a restart only
-  while the ``off_epoch`` it saw is unchanged, so an explicit "off" is never
-  undone. New accounts start at the current ``epoch``.
-- Removing an account leaves a *notice* ``{reason, username}`` for each of its
-  browsers that has a ``device`` label, until that browser logs in or out.
+- Every "off" (``set_enabled(False)``) advances a persisted counter, ``epoch``,
+  and stamps the account with it as ``off_epoch``. A tab that remembers holding
+  re-adds its hold after a reload or a restart only while the ``off_epoch`` it
+  saw is unchanged, so an explicit "off" is never undone. New accounts start at
+  the current ``epoch``; removing an account or dropping a token advances it
+  too, so no remembered ``off_epoch`` matches an account logged in again later.
+- Browsers are logged out without asking them when the host removes their
+  account (``remove_account``), when AniList rejects their token
+  (``drop_token``, reason ``revoked``), and when the ``exp`` claim of their
+  token has passed (reason ``expired``, checked on every load). Each of them
+  that has a ``device`` label gets a *notice* ``{reason, username}``, with
+  ``reason`` one of ``removed``, ``revoked`` and ``expired``, until that
+  browser logs in or out.
 
 Session file version 2 (``anilist_sessions.json``)::
 
@@ -40,6 +46,7 @@ accounts with a loopback browser start forced, the others off.
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import tempfile
@@ -111,6 +118,40 @@ def _migrate_clients(clients: dict[str, Any]) -> dict[str, Any]:
     return data
 
 
+def _load_locked() -> dict[str, Any]:
+    """Load the store, logging out the browsers whose token has expired."""
+    data = _load()
+    if _prune_expired_locked(data):
+        _save(data)
+        _changed()
+    return data
+
+
+def _token_expired(token: str) -> bool:
+    """Whether the ``exp`` claim of an AniList JWT has passed; unknown means no."""
+    try:
+        segment = token.split(".")[1]
+        payload = json.loads(base64.urlsafe_b64decode(segment + "=" * (-len(segment) % 4)))
+    except (IndexError, ValueError):
+        return False
+    exp = payload.get("exp") if isinstance(payload, dict) else None
+    if isinstance(exp, bool) or not isinstance(exp, (int, float)):
+        return False
+    return exp <= time.time()
+
+
+def _prune_expired_locked(data: dict[str, Any]) -> bool:
+    expired = [
+        bid
+        for bid, entry in data["browsers"].items()
+        if _token_expired(str(entry.get("access_token") or ""))
+    ]
+    if not expired:
+        return False
+    _drop_browsers_locked(data, expired, "expired")
+    return True
+
+
 def _save(data: dict[str, Any]) -> None:
     # Atomic and private from the start: the file holds access tokens, and a
     # torn write would make `_load` drop every login.
@@ -172,6 +213,24 @@ def _forget_account_if_empty_locked(data: dict[str, Any], user_id: Any) -> None:
     _holds.pop(user_id, None)
 
 
+def _drop_browsers_locked(data: dict[str, Any], browser_ids: list[str], reason: str) -> None:
+    """Log browsers out, leaving each with a ``device`` a notice of ``reason``."""
+    # Advance the global epoch so that no remembered off_epoch of a tab
+    # matches the state of an account logged in again later.
+    data["epoch"] += 1
+    now = time.time()
+    for browser_id in browser_ids:
+        entry = data["browsers"].pop(browser_id)
+        _drop_browser_holds_locked(browser_id)
+        if entry.get("device"):
+            data["notices"][browser_id] = {
+                "reason": reason,
+                "username": entry.get("username"),
+                "at": now,
+            }
+        _forget_account_if_empty_locked(data, entry.get("user_id"))
+
+
 def _device_label(entry: dict[str, Any]) -> str:
     return entry.get("device") or UNKNOWN_DEVICE
 
@@ -182,14 +241,14 @@ def revision() -> int:
 
 def get_browser(browser_id: str) -> dict[str, Any] | None:
     with _lock:
-        entry = _load()["browsers"].get(browser_id)
+        entry = _load_locked()["browsers"].get(browser_id)
     return dict(entry) if entry is not None else None
 
 
 def set_browser(browser_id: str, entry: dict[str, Any]) -> None:
     """Log ``browser_id`` in; a host (``local``) login switches its account on."""
     with _lock:
-        data = _load()
+        data = _load_locked()
         previous = data["browsers"].get(browser_id)
         user_id = entry.get("user_id")
         if previous is not None and previous.get("user_id") != user_id:
@@ -207,7 +266,7 @@ def set_browser(browser_id: str, entry: dict[str, Any]) -> None:
 
 def update_browser(browser_id: str, **fields: Any) -> None:
     with _lock:
-        data = _load()
+        data = _load_locked()
         entry = data["browsers"].get(browser_id)
         if entry is None or all(entry.get(k) == v for k, v in fields.items()):
             return
@@ -219,7 +278,7 @@ def update_browser(browser_id: str, **fields: Any) -> None:
 def remove_browser(browser_id: str) -> None:
     """Log ``browser_id`` out, dropping its holds and its notice."""
     with _lock:
-        data = _load()
+        data = _load_locked()
         entry = data["browsers"].pop(browser_id, None)
         had_notice = data["notices"].pop(browser_id, None) is not None
         if entry is None and not had_notice:
@@ -233,12 +292,12 @@ def remove_browser(browser_id: str) -> None:
 
 def browsers_of(user_id: int) -> list[str]:
     with _lock:
-        return _browsers_of_locked(_load(), user_id)
+        return _browsers_of_locked(_load_locked(), user_id)
 
 
 def is_host_account(user_id: int) -> bool:
     with _lock:
-        return _is_host_account_locked(_load(), user_id)
+        return _is_host_account_locked(_load_locked(), user_id)
 
 
 def hold(user_id: int, browser_id: str, tab_id: str) -> None:
@@ -266,7 +325,7 @@ def release(browser_id: str, tab_id: str, *, local: bool) -> None:
             del _holds[user_id][tab_id]
             if not _holds[user_id]:
                 del _holds[user_id]
-        data = _load()
+        data = _load_locked()
         unforced = False
         for user_id in released:
             account = data["accounts"].get(str(user_id))
@@ -280,7 +339,7 @@ def release(browser_id: str, tab_id: str, *, local: bool) -> None:
 
 def set_enabled(user_id: int, enabled: bool) -> None:
     with _lock:
-        data = _load()
+        data = _load_locked()
         account = data["accounts"].get(str(user_id))
         if account is None:
             return
@@ -298,7 +357,7 @@ def set_enabled(user_id: int, enabled: bool) -> None:
 
 def sync_state(user_id: int, *, tab_id: str | None = None) -> dict[str, Any]:
     with _lock:
-        data = _load()
+        data = _load_locked()
         account = data["accounts"].get(str(user_id)) or {}
         tabs = _holds.get(user_id, {})
         forced = bool(account.get("forced"))
@@ -318,7 +377,7 @@ def sync_state(user_id: int, *, tab_id: str | None = None) -> dict[str, Any]:
 
 def enabled_accounts() -> list[int]:
     with _lock:
-        accounts = _load()["accounts"]
+        accounts = _load_locked()["accounts"]
         return sorted(
             int(uid)
             for uid, account in accounts.items()
@@ -329,7 +388,7 @@ def enabled_accounts() -> list[int]:
 def pick_browser(user_id: int) -> str | None:
     """The browser whose token updates ``user_id``: loopback first, then the newest login."""
     with _lock:
-        browsers = _load()["browsers"]
+        browsers = _load_locked()["browsers"]
         candidates = [bid for bid, e in browsers.items() if e.get("user_id") == user_id]
         if not candidates:
             return None
@@ -342,22 +401,11 @@ def pick_browser(user_id: int) -> str | None:
 def remove_account(user_id: int, reason: str) -> bool:
     """Log every browser of ``user_id`` out, leaving each a notice of ``reason``."""
     with _lock:
-        data = _load()
+        data = _load_locked()
         browser_ids = _browsers_of_locked(data, user_id)
         if not browser_ids and str(user_id) not in data["accounts"]:
             return False
-        # Advance the global epoch so that no remembered off_epoch of a tab
-        # matches the state of an account logged in again later.
-        _bump_off_epoch_locked(data, user_id)
-        now = time.time()
-        for browser_id in browser_ids:
-            entry = data["browsers"].pop(browser_id)
-            if entry.get("device"):
-                data["notices"][browser_id] = {
-                    "reason": reason,
-                    "username": entry.get("username"),
-                    "at": now,
-                }
+        _drop_browsers_locked(data, browser_ids, reason)
         data["accounts"].pop(str(user_id), None)
         _holds.pop(user_id, None)
         _save(data)
@@ -365,9 +413,24 @@ def remove_account(user_id: int, reason: str) -> bool:
         return True
 
 
+def drop_token(token: str, reason: str) -> list[str]:
+    """Log out every browser using ``token``, leaving each a notice of ``reason``."""
+    with _lock:
+        data = _load_locked()
+        browser_ids = [
+            bid for bid, entry in data["browsers"].items() if entry.get("access_token") == token
+        ]
+        if not browser_ids:
+            return []
+        _drop_browsers_locked(data, browser_ids, reason)
+        _save(data)
+        _changed()
+        return browser_ids
+
+
 def notice(browser_id: str) -> dict[str, Any] | None:
     with _lock:
-        entry = _load()["notices"].get(browser_id)
+        entry = _load_locked()["notices"].get(browser_id)
     if entry is None:
         return None
     return {"reason": entry.get("reason"), "username": entry.get("username")}
@@ -376,7 +439,7 @@ def notice(browser_id: str) -> dict[str, Any] | None:
 def accounts_overview() -> list[dict[str, Any]]:
     """Connected accounts with their devices, for the host UI."""
     with _lock:
-        data = _load()
+        data = _load_locked()
         by_user: dict[int, list[str]] = {}
         for bid, entry in data["browsers"].items():
             if isinstance(entry.get("user_id"), int):
