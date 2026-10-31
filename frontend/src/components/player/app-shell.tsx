@@ -11,6 +11,7 @@ import { Transport } from "@/components/player/transport";
 import { PlayerSwitcher } from "@/components/player/player-switcher";
 import { Playlist } from "@/components/player/playlist";
 import { MarkerDialog } from "@/components/player/marker-dialog";
+import { ConfirmDialog } from "@/components/player/confirm-dialog";
 import { AddSheet } from "@/components/player/add-sheet";
 import { SettingsSheet } from "@/components/player/settings-sheet";
 import { Button } from "@/components/ui/button";
@@ -44,6 +45,8 @@ export function AppShell() {
   const [mounted, setMounted] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [groupOpen, setGroupOpen] = useState(false);
+  /** Selection awaiting confirmation of its removal. */
+  const [pendingDeleteIds, setPendingDeleteIds] = useState<string[] | null>(null);
   const [roomUsers, setRoomUsers] = useState<
     Array<{
       name: string;
@@ -173,13 +176,23 @@ export function AppShell() {
     return startPlayerBackendSync();
   }, []);
 
+  const removeItems = useCallback(
+    (ids: string[]) => {
+      removeMany(ids);
+      toast(ids.length === 1 ? "Removed from playlist" : `Removed ${ids.length} items`);
+      setSelectionClearEpoch((e) => e + 1);
+    },
+    [removeMany],
+  );
+
   const deleteSelected = useCallback(() => {
-    const n = playlistSelectedIds.length;
-    if (n === 0) return;
-    removeMany(playlistSelectedIds);
-    toast(n === 1 ? "Removed from playlist" : `Removed ${n} items`);
-    setSelectionClearEpoch((e) => e + 1);
-  }, [playlistSelectedIds, removeMany]);
+    if (playlistSelectedIds.length === 0) return;
+    if (playlistSelectedIds.length === 1) {
+      removeItems(playlistSelectedIds);
+      return;
+    }
+    setPendingDeleteIds(playlistSelectedIds);
+  }, [playlistSelectedIds, removeItems]);
 
   useEffect(() => {
     let lastSpaceAt = 0;
@@ -677,6 +690,15 @@ export function AppShell() {
             </Button>
           )}
         </div>
+        {pendingDeleteIds ? (
+          <ConfirmDialog
+            title={`Remove ${pendingDeleteIds.length} items?`}
+            message="The selected items are removed from the playlist."
+            confirmLabel="Remove"
+            onConfirm={() => removeItems(pendingDeleteIds)}
+            onClose={() => setPendingDeleteIds(null)}
+          />
+        ) : null}
         {groupOpen ? (
           <MarkerDialog
             title="Group selection"
