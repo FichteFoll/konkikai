@@ -1012,7 +1012,7 @@ export const Playlist = memo(function Playlist({
     },
     [items, onRemove],
   );
-  /** source → AniList match + list status (logged in only) */
+  /** source → AniList match (server-side, cached there) + list status (logged in only) */
   type AnilistRowInfo = {
     mediaId?: number;
     coverImage?: string;
@@ -1043,12 +1043,8 @@ export const Playlist = memo(function Playlist({
   const [bulkSwipeOffset, setBulkSwipeOffset] = useState(0);
   const [bulkSwiping, setBulkSwiping] = useState(false);
 
-  // When logged in: match titles → covers + MediaList progress/status for color hints.
+  // Match titles → covers; when logged in also MediaList progress/status for color hints.
   useEffect(() => {
-    if (!anilistLoggedIn) {
-      setAnilistInfo({});
-      return;
-    }
     let cancelled = false;
     const run = async () => {
       const pending = items.filter((it) => !/^\s*-{10,}/.test(it.source));
@@ -1093,7 +1089,7 @@ export const Playlist = memo(function Playlist({
           }
         }
 
-        if (mediaIds.length > 0) {
+        if (anilistLoggedIn && mediaIds.length > 0) {
           try {
             const fresh = anilistForceFreshRef.current;
             anilistForceFreshRef.current = false;
@@ -1997,7 +1993,7 @@ export const Playlist = memo(function Playlist({
         onDrop={onFileDrop}
       >
         {items.map((item, index) => {
-          const info = anilistLoggedIn ? anilistInfo[item.source] : undefined;
+          const info = anilistInfo[item.source];
           const currentIndex = items.findIndex((it) => it.id === currentId);
           const fileEp = episodeNumberFromLabel(item.episodeLabel);
           const epNum = info?.effectiveEpisode ?? fileEp;
@@ -2054,9 +2050,7 @@ export const Playlist = memo(function Playlist({
                 : "Next"
             }
             anilistUsername={anilistUsername}
-            anilistCoverUrl={
-              anilistLoggedIn ? info?.coverImage ?? null : null
-            }
+            anilistCoverUrl={info?.coverImage ?? null}
             anilistTitleToneClass={anilistLoggedIn ? titleTone : null}
             anilistEpisodeToneClass={anilistLoggedIn ? epTone : null}
             episodeOrderWarning={orderWarningIds.has(item.id)}
