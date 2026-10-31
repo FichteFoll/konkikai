@@ -1,0 +1,126 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Trash2 } from "lucide-react";
+import { toast } from "sonner";
+import { ConfirmDialog } from "@/components/player/confirm-dialog";
+import { playerctlApi, type AnilistAccount } from "@/lib/player/api";
+import { subscribeTopic } from "@/lib/player/event-stream";
+
+function deviceSummary(account: AnilistAccount): string {
+  return account.devices
+    .map((d) => (d.holding ? `● ${d.label}` : d.label))
+    .join(", ");
+}
+
+export function AnilistAccounts() {
+  const [accounts, setAccounts] = useState<AnilistAccount[]>([]);
+  const [removing, setRemoving] = useState<AnilistAccount | null>(null);
+  const requestId = useRef(0);
+  const mounted = useRef(true);
+
+  const load = useCallback(() => {
+    const id = ++requestId.current;
+    void playerctlApi
+      .anilistAccounts()
+      .then((r) => {
+        if (!mounted.current || id !== requestId.current) return;
+        if (r?.ok && Array.isArray(r.accounts)) setAccounts(r.accounts);
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    mounted.current = true;
+    load();
+    const unsubscribe = subscribeTopic("anilist", load);
+    return () => {
+      mounted.current = false;
+      unsubscribe();
+    };
+  }, [load]);
+
+  const toggle = (account: AnilistAccount) => {
+    playerctlApi
+      .anilistAccountSync(account.userId, !account.enabled)
+      .then(load)
+      .catch(() => toast.error("Could not change AniList updates"));
+  };
+
+  const remove = (account: AnilistAccount) => {
+    playerctlApi
+      .anilistAccountRemove(account.userId)
+      .then(load)
+      .catch(() => toast.error("Could not remove the AniList account"));
+  };
+
+  return (
+    <div className="shrink-0 rounded-xl border border-border bg-secondary/40 p-4">
+      <h3 className="mb-2 text-sm font-medium">
+        AniList accounts
+        <span className="ml-2 font-mono text-xs font-normal opacity-70">
+          {accounts.length}
+        </span>
+      </h3>
+      {accounts.length === 0 ? (
+        <p className="text-xs text-muted-foreground">No AniList accounts connected.</p>
+      ) : (
+        <ul className="space-y-2">
+          {accounts.map((a) => (
+            <li
+              key={a.userId}
+              className="flex flex-col gap-0.5 rounded-lg bg-background/60 px-2.5 py-1.5 text-sm"
+            >
+              <div className="flex items-center gap-2">
+                {a.avatar ? (
+                  <img src={a.avatar} alt="" className="size-5 shrink-0 rounded-full" />
+                ) : null}
+                <span className="min-w-0 flex-1 truncate font-medium">
+                  {a.username}
+                  {a.host ? (
+                    <span className="ml-1 text-xs font-normal text-muted-foreground">
+                      (host)
+                    </span>
+                  ) : null}
+                </span>
+                <button
+                  type="button"
+                  aria-pressed={a.enabled}
+                  className={
+                    a.enabled
+                      ? "inline-flex items-center gap-1.5 rounded-md border border-playing/60 bg-playing/15 px-2 py-1 text-xs font-semibold text-playing"
+                      : "inline-flex items-center gap-1.5 rounded-md border border-border bg-secondary px-2 py-1 text-xs font-medium"
+                  }
+                  onClick={() => toggle(a)}
+                >
+                  {a.enabled ? (
+                    <span className="size-1.5 animate-pulse rounded-full bg-playing" aria-hidden />
+                  ) : null}
+                  {a.enabled ? "on" : "off"}
+                </button>
+                <button
+                  type="button"
+                  aria-label="Remove AniList account"
+                  className="rounded-md p-1.5 text-muted-foreground hover:bg-secondary"
+                  onClick={() => setRemoving(a)}
+                >
+                  <Trash2 className="size-4" />
+                </button>
+              </div>
+              {a.devices.length > 0 ? (
+                <span className="text-xs text-muted-foreground">{deviceSummary(a)}</span>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      )}
+      {removing ? (
+        <ConfirmDialog
+          title={`Remove ${removing.username}?`}
+          message="Deletes the stored AniList tokens of all its devices. They have to log in again."
+          confirmLabel="Remove"
+          onConfirm={() => remove(removing)}
+          onClose={() => setRemoving(null)}
+        />
+      ) : null}
+    </div>
+  );
+}

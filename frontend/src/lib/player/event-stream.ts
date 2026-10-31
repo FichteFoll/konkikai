@@ -6,7 +6,7 @@
  * Kept free of `@/` imports so that it runs under `node --experimental-strip-types`.
  */
 export type StreamTopic =
-  "status" | "playlist" | "chapters" | "tracks" | "room";
+  "status" | "playlist" | "chapters" | "tracks" | "room" | "anilist";
 
 const STREAM_TOPICS: readonly StreamTopic[] = [
   "status",
@@ -14,6 +14,7 @@ const STREAM_TOPICS: readonly StreamTopic[] = [
   "chapters",
   "tracks",
   "room",
+  "anilist",
 ];
 
 // EventSource retries network errors by itself, but gives up for good on an

@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 
+from playerctl_web.anilist import sessions as anilist_sessions
 from playerctl_web.anilist import sync as anilist_sync
 from playerctl_web.mpv.client import MpvClient, MpvEvent
 
@@ -17,6 +18,13 @@ from playerctl_web.mpv.client import MpvClient, MpvEvent
 # real tracker thread against the host's mpv and AniList sessions and race
 # the tests that call ``_watch_tick`` directly.
 anilist_sync._watch_thread_started = True
+
+
+@pytest.fixture(autouse=True)
+def _isolated_anilist_store(monkeypatch, tmp_path):
+    """Keep every test away from the user's real AniList session file."""
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setattr(anilist_sessions, "_holds", {})
 
 
 class _FakeConnection:

@@ -1,9 +1,17 @@
 """
 AniList OAuth + watch-progress sync (experimental).
 
-No server env configuration. Each frontend client (X-Client-Id) logs in on its
-own; the backend stores that client's access token (enough for GraphQL mutations)
-and uses it for progress writes.
+No server env configuration. Each browser (``X-Client-Id``) logs in on its own;
+the backend stores that browser's access token (enough for GraphQL mutations)
+and uses it for progress writes. Sessions have no idle timeout.
+
+Progress is written only for AniList accounts whose updates are enabled; the
+per-account switch, its holds per tab (``X-Tab-Id``) and the session file live
+in :mod:`playerctl_web.anilist.sessions`.
+
+A token that AniList rejects raises ``TokenRejected`` from ``_graphql``; the route
+error handler and the watch tracker drop it, which logs its browsers out with a
+notice. Broad ``except Exception`` handlers on the way must re-raise it.
 
 A background watch tracker is the only reporter of watching progress: it follows
 host playerctl/mpv playback, independent of any connected client, and reports an
@@ -20,25 +28,25 @@ from __future__ import annotations
 import http.client
 import json
 import logging
-import os
 import re
-import tempfile
 import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 
 from flask import Flask, jsonify, request
 
+from playerctl_web import logutil
 from playerctl_web.anilist import resolve as anilist_resolve
 from playerctl_web.anilist import catalog as anilist_catalog
 from playerctl_web.anilist import relations as anime_relations
+from playerctl_web.anilist import sessions
 from playerctl_web.media import parse as _parse_media
 from playerctl_web.syncplay import ini as syncplay_ini
+from playerctl_web.web.dual_server import is_local_request
 from playerctl_web.web.request_body import json_object
 
 logger = logging.getLogger(__name__)
@@ -63,47 +71,6 @@ _TOAST_MAX = 200
 _reported: dict[tuple[int, str], int] = {}
 _reported_lock = threading.Lock()
 
-_auth_lock = threading.Lock()
-
-
-def _sessions_path() -> Path:
-    base = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
-    d = base / "playerctl-web"
-    d.mkdir(parents=True, exist_ok=True)
-    return d / "anilist_sessions.json"
-
-
-def _load_sessions() -> dict[str, dict[str, Any]]:
-    path = _sessions_path()
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-        if isinstance(data, dict) and isinstance(data.get("clients"), dict):
-            return {str(k): v for k, v in data["clients"].items() if isinstance(v, dict)}
-        # migrate legacy single-auth file shape
-        if isinstance(data, dict) and data.get("access_token"):
-            return {"_legacy": data}
-    except (OSError, json.JSONDecodeError, TypeError):
-        pass
-    return {}
-
-
-def _save_sessions(clients: dict[str, dict[str, Any]]) -> None:
-    # Atomic and private from the start: the file holds access tokens, and a
-    # torn write would make `_load_sessions` drop every login.
-    path = _sessions_path()
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            json.dump({"clients": clients}, fh, indent=2)
-        os.replace(tmp, path)
-    except BaseException:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        raise
-
-
 def _client_key() -> str:
     cid = (request.headers.get("X-Client-Id") or "").strip()
     if cid:
@@ -115,50 +82,34 @@ def _client_key() -> str:
     return f"anon:{remote}"
 
 
+def _tab_id() -> str | None:
+    tab = (request.headers.get("X-Tab-Id") or request.args.get("tab_id") or "").strip()
+    return tab or None
+
+
+def _request_device_label() -> str:
+    hint = (request.headers.get("X-Client-Device") or "").strip()
+    if hint and not logutil._weak_device_hint(hint):
+        return hint
+    return logutil.device_label(request.headers.get("User-Agent", ""))
+
+
 def _get_session(client_key: str | None = None) -> dict[str, Any] | None:
-    key = client_key or _client_key()
-    with _auth_lock:
-        clients = _load_sessions()
-        sess = clients.get(key)
-        if sess and sess.get("access_token"):
-            return dict(sess)
-    return None
+    sess = sessions.get_browser(client_key or _client_key())
+    return sess if sess and sess.get("access_token") else None
 
 
-def _touch_session(client_key: str | None = None) -> None:
-    """Mark a client as recently active (for 12h background-update eligibility)."""
-    key = client_key or _client_key()
-    with _auth_lock:
-        clients = _load_sessions()
-        sess = clients.get(key)
-        if not isinstance(sess, dict) or not sess.get("access_token"):
-            return
-        sess = dict(sess)
-        sess["last_seen"] = time.time()
-        clients[key] = sess
-        _save_sessions(clients)
-
-
-def _set_session(client_key: str, sess: dict[str, Any]) -> None:
-    # Tag loopback logins so idle timeout never discards the desktop token.
-    try:
-        from playerctl_web.web.dual_server import is_local_request
-        if is_local_request():
-            sess = dict(sess)
-            sess["local"] = True
-    except Exception:
-        pass
-    with _auth_lock:
-        clients = _load_sessions()
-        clients[client_key] = sess
-        _save_sessions(clients)
-
-
-def _clear_session(client_key: str) -> None:
-    with _auth_lock:
-        clients = _load_sessions()
-        clients.pop(client_key, None)
-        _save_sessions(clients)
+def _store_login(sess: dict[str, Any]) -> dict[str, Any]:
+    """Store a fresh login of this browser; a remote login holds its account on."""
+    browser = _client_key()
+    local = is_local_request()
+    sessions.set_browser(
+        browser, {**sess, "local": local, "device": _request_device_label()}
+    )
+    tab = _tab_id()
+    if not local and tab:
+        sessions.hold(sess["user_id"], browser, tab)
+    return sessions.sync_state(sess["user_id"], tab_id=tab)
 
 
 def _ui_score_to_api(score_in: float, score_format: str | None) -> float:
@@ -205,6 +156,34 @@ def _api_score_to_ui(score: float, score_format: str | None) -> float:
         return max(0.0, min(10.0, (s / 3.0) * 10.0 if s <= 3.0 else s / 10.0))
     # 0–100 storage
     return max(0.0, min(10.0, s / 10.0 if s > 10.0 else s))
+
+
+class TokenRejected(Exception):
+    """AniList rejected an access token: it was revoked or has expired."""
+
+    def __init__(self, token: str) -> None:
+        super().__init__("AniList rejected the access token")
+        self.token = token
+
+
+# AniList does not document its answer to a revoked or expired token,
+# hence the broad match on the error messages.
+_TOKEN_REJECTED_MESSAGE = re.compile(r"invalid token|unauthorized", re.IGNORECASE)
+
+
+def _rejects_token(errors: Any) -> bool:
+    return isinstance(errors, list) and any(
+        isinstance(e, dict) and _TOKEN_REJECTED_MESSAGE.search(str(e.get("message") or ""))
+        for e in errors
+    )
+
+
+def _body_errors(body_raw: str) -> Any:
+    try:
+        payload = json.loads(body_raw)
+    except json.JSONDecodeError:
+        return None
+    return payload.get("errors") if isinstance(payload, dict) else None
 
 
 def _gql_lookup_label(query: str, variables: dict[str, Any] | None) -> str:
@@ -267,6 +246,9 @@ def _graphql(
         data = json.loads(raw)
         if data.get("errors"):
             errs = data["errors"]
+            if token and _rejects_token(errs):
+                logger.warning("AniList rejected the access token during %s", lookup)
+                raise TokenRejected(token)
             msg = str(errs)
             if "Too Many Requests" in msg or any(
                 isinstance(e, dict) and e.get("status") == 429 for e in errs
@@ -315,6 +297,11 @@ def _graphql(
                 f" retry_after={retry_after}" if retry_after else "",
             )
             return None
+        if token and (
+            e.code == 401 or (e.code == 400 and _rejects_token(_body_errors(body_raw)))
+        ):
+            logger.warning("AniList rejected the access token during %s (HTTP %s)", lookup, e.code)
+            raise TokenRejected(token) from None
         # 404: AniList often returns this for MediaList misses with
         # {"data":{"MediaList":null}}. Treat as a successful empty entry so
         # "not on list" paints red instead of staying white (inList undefined).
@@ -582,6 +569,14 @@ def _viewer_from_token(token: str) -> dict[str, Any] | None:
     return v if isinstance(v, dict) and v.get("id") and v.get("name") else None
 
 
+def _login_viewer(token: str) -> dict[str, Any] | None:
+    """The viewer of a token being logged in; a rejected one is merely invalid."""
+    try:
+        return _viewer_from_token(token)
+    except TokenRejected:
+        return None
+
+
 def _list_unavailable_skip(media_id: int, episode: int) -> dict[str, Any]:
     """Skip without marking the episode as reported, so the watch tracker retries."""
     rate_limited = anilist_resolve.is_rate_limited()
@@ -834,7 +829,8 @@ def try_update_progress(
         "completed": really_completed,
         "needsScore": bool(really_completed and not already_scored),
     }
-    _push_toast(client_key, toast)
+    for browser in sessions.browsers_of(user_id):
+        _push_toast(browser, toast)
     if toast.get("needsScore"):
         logger.debug(
             "AniList score toast queued media=%s ep=%s title=%r client=%s "
@@ -1114,38 +1110,10 @@ def _playback_snapshot() -> tuple[str | None, bool, float, float | None]:
     return source, is_playing, duration, position
 
 
-def _all_session_keys(*, for_background: bool = False) -> list[str]:
-    """Session keys with tokens. Background updates skip clients idle >12h (token kept).
-
-    Local (loopback) sessions are never treated as idle — token is permanent for the
-    desktop user. Networked clients still age out of background updates after 12h.
-    """
-    with _auth_lock:
-        clients = _load_sessions()
-        if not for_background:
-            return [k for k, s in clients.items() if isinstance(s, dict) and s.get("access_token")]
-        now = time.time()
-        max_idle = 12 * 3600
-        out: list[str] = []
-        for k, s in clients.items():
-            if not isinstance(s, dict) or not s.get("access_token"):
-                continue
-            # Desktop / loopback login — never idle-timeout
-            if s.get("local"):
-                out.append(k)
-                continue
-            last = s.get("last_seen") or s.get("saved_at") or 0
-            try:
-                last_f = float(last)
-            except (TypeError, ValueError):
-                last_f = 0.0
-            # Never seen since this feature → allow once, then require visits
-            if last_f <= 0:
-                out.append(k)
-                continue
-            if now - last_f <= max_idle:
-                out.append(k)
-        return out
+def _sync_session_keys() -> list[str]:
+    """One browser per account with enabled updates, whose token writes progress."""
+    keys = (sessions.pick_browser(uid) for uid in sessions.enabled_accounts())
+    return [key for key in keys if key is not None]
 
 
 def _watch_tick() -> None:
@@ -1211,14 +1179,14 @@ def _watch_tick() -> None:
     if not title:
         return
 
-    keys = _all_session_keys(for_background=True)
+    keys = _sync_session_keys()
     th_key = f"{source}::{episode}"
     first_threshold = th_key not in _watch_logged_threshold
     if first_threshold:
         _watch_logged_threshold.add(th_key)
         if not keys:
             logger.info(
-                "AniList watch: threshold met ep=%s title=%r but no logged-in sessions",
+                "AniList watch: threshold met ep=%s title=%r but no enabled sessions",
                 episode,
                 title,
             )
@@ -1291,6 +1259,9 @@ def _watch_tick() -> None:
                     result.get("progress"),
                     result.get("title") or title,
                 )
+        except TokenRejected as e:
+            logger.info("AniList watch: dropped the rejected token of user %s", uid)
+            sessions.drop_token(e.token, "revoked")
         except Exception as e:
             logger.info("AniList watch progress failed: %s", e)
 
@@ -1376,24 +1347,43 @@ def fetch_list_status_batch(
 
 
 
+def _host_only():
+    return jsonify({"ok": False, "error": "host_only"}), 403
+
+
+def _unknown_account():
+    return jsonify({"ok": False, "error": "unknown_account"}), 404
+
+
+def _logged_out_status(browser: str, rl: float):
+    return jsonify(
+        {
+            "ok": True,
+            "loggedIn": False,
+            "configured": True,  # no server config required
+            "username": None,
+            "userId": None,
+            "rateLimited": rl > 0,
+            "rateLimitedFor": round(rl, 1),
+            "sync": None,
+            "notice": sessions.notice(browser),
+        }
+    )
+
+
 def register_anilist_sync(app: Flask) -> None:
+    @app.errorhandler(TokenRejected)
+    def anilist_token_rejected(e: TokenRejected):
+        sessions.drop_token(e.token, "revoked")
+        return jsonify({"ok": False, "error": "login_expired"}), 401
+
     @app.get("/api/anilist/auth/status")
     def anilist_auth_status():
-        _touch_session()
-        sess = _get_session()
+        browser = _client_key()
+        sess = _get_session(browser)
         rl = anilist_resolve.rate_limited_remaining()
         if not sess:
-            return jsonify(
-                {
-                    "ok": True,
-                    "loggedIn": False,
-                    "configured": True,  # no server config required
-                    "username": None,
-                    "userId": None,
-                    "rateLimited": rl > 0,
-                    "rateLimitedFor": round(rl, 1),
-                }
-            )
+            return _logged_out_status(browser, rl)
         # Backfill score_format for sessions created before we stored it
         if not sess.get("score_format") and sess.get("access_token"):
             try:
@@ -1401,9 +1391,11 @@ def register_anilist_sync(app: Flask) -> None:
                 if viewer:
                     opts = viewer.get("mediaListOptions") or {}
                     fmt = (opts.get("scoreFormat") if isinstance(opts, dict) else None) or "POINT_100"
-                    sess = dict(sess)
                     sess["score_format"] = fmt
-                    _set_session(_client_key(), sess)
+                    sessions.update_browser(browser, score_format=fmt)
+            except TokenRejected as e:
+                sessions.drop_token(e.token, "revoked")
+                return _logged_out_status(browser, rl)
             except Exception:
                 pass
         return jsonify(
@@ -1417,6 +1409,8 @@ def register_anilist_sync(app: Flask) -> None:
                 "scoreFormat": sess.get("score_format") or "POINT_100",
                 "rateLimited": rl > 0,
                 "rateLimitedFor": round(rl, 1),
+                "sync": sessions.sync_state(sess["user_id"], tab_id=_tab_id()),
+                "notice": sessions.notice(browser),
             }
         )
 
@@ -1501,11 +1495,10 @@ def register_anilist_sync(app: Flask) -> None:
         if not access:
             return jsonify({"ok": False, "error": "no_token"}), 400
 
-        viewer = _viewer_from_token(str(access))
+        viewer = _login_viewer(str(access))
         if not viewer:
             return jsonify({"ok": False, "error": "viewer"}), 400
 
-        client_key = _client_key()
         opts = viewer.get("mediaListOptions") or {}
         sess = {
             "access_token": str(access),
@@ -1515,14 +1508,13 @@ def register_anilist_sync(app: Flask) -> None:
             "score_format": (opts.get("scoreFormat") if isinstance(opts, dict) else None)
             or "POINT_100",
             "saved_at": time.time(),
-            "last_seen": time.time(),
         }
-        _set_session(client_key, sess)
+        sync_state = _store_login(sess)
         logger.info(
             "AniList login ok user=%s id=%s client=%s",
             sess["username"],
             sess["user_id"],
-            client_key[:16],
+            _client_key()[:16],
         )
         return jsonify(
             {
@@ -1531,6 +1523,7 @@ def register_anilist_sync(app: Flask) -> None:
                 "username": sess["username"],
                 "userId": sess["user_id"],
                 "avatar": sess.get("avatar"),
+                "sync": sync_state,
             }
         )
 
@@ -1541,10 +1534,9 @@ def register_anilist_sync(app: Flask) -> None:
         token = (body.get("accessToken") or body.get("access_token") or "").strip()
         if not token:
             return jsonify({"ok": False, "error": "accessToken required"}), 400
-        viewer = _viewer_from_token(token)
+        viewer = _login_viewer(token)
         if not viewer:
             return jsonify({"ok": False, "error": "invalid_token"}), 401
-        client_key = _client_key()
         opts = viewer.get("mediaListOptions") or {}
         sess = {
             "access_token": token,
@@ -1554,9 +1546,8 @@ def register_anilist_sync(app: Flask) -> None:
             "score_format": (opts.get("scoreFormat") if isinstance(opts, dict) else None)
             or "POINT_100",
             "saved_at": time.time(),
-            "last_seen": time.time(),
         }
-        _set_session(client_key, sess)
+        sync_state = _store_login(sess)
         return jsonify(
             {
                 "ok": True,
@@ -1564,22 +1555,75 @@ def register_anilist_sync(app: Flask) -> None:
                 "username": sess["username"],
                 "userId": sess["user_id"],
                 "avatar": sess.get("avatar"),
+                "sync": sync_state,
             }
         )
 
     @app.post("/api/anilist/auth/logout")
     def anilist_auth_logout():
-        _clear_session(_client_key())
+        sessions.remove_browser(_client_key())
         return jsonify({"ok": True, "loggedIn": False})
+
+    @app.post("/api/anilist/sync")
+    def anilist_sync_switch():
+        """Switch this account's progress updates; a remote "on" holds it for this tab."""
+        sess = _get_session()
+        if not sess:
+            return jsonify({"ok": False, "error": "not_logged_in"}), 401
+        enabled = json_object().get("enabled")
+        if not isinstance(enabled, bool):
+            return jsonify({"ok": False, "error": "enabled boolean required"}), 400
+        user_id = sess["user_id"]
+        tab = _tab_id()
+        if is_local_request() or not enabled:
+            sessions.set_enabled(user_id, enabled)
+        elif not tab:
+            return jsonify({"ok": False, "error": "tab_id_required"}), 400
+        else:
+            sessions.hold(user_id, _client_key(), tab)
+        return jsonify({"ok": True, "sync": sessions.sync_state(user_id, tab_id=tab)})
+
+    @app.post("/api/anilist/sync/release")
+    def anilist_sync_release():
+        """Tab close beacon: ``sendBeacon`` cannot set headers, so the IDs come as query parameters."""
+        browser = (request.args.get("client_id") or "").strip()
+        tab = (request.args.get("tab_id") or "").strip()
+        if browser and tab:
+            sessions.release(browser, tab, local=is_local_request())
+        return jsonify({"ok": True})
+
+    @app.get("/api/anilist/accounts")
+    def anilist_accounts():
+        if not is_local_request():
+            return _host_only()
+        return jsonify({"ok": True, "accounts": sessions.accounts_overview()})
+
+    @app.post("/api/anilist/accounts/<int:user_id>/sync")
+    def anilist_account_sync(user_id: int):
+        if not is_local_request():
+            return _host_only()
+        enabled = json_object().get("enabled")
+        if not isinstance(enabled, bool):
+            return jsonify({"ok": False, "error": "enabled boolean required"}), 400
+        if not sessions.browsers_of(user_id):
+            return _unknown_account()
+        sessions.set_enabled(user_id, enabled)
+        return jsonify({"ok": True, "sync": sessions.sync_state(user_id)})
+
+    @app.post("/api/anilist/accounts/<int:user_id>/remove")
+    def anilist_account_remove(user_id: int):
+        if not is_local_request():
+            return _host_only()
+        if not sessions.remove_account(user_id, "removed"):
+            return _unknown_account()
+        return jsonify({"ok": True})
 
     @app.get("/api/anilist/toasts")
     def anilist_toasts():
-        _touch_session()
         return jsonify({"ok": True, "toasts": drain_toasts(_client_key())})
 
     @app.get("/api/anilist/match")
     def anilist_match():
-        _touch_session()
         title = (request.args.get("title") or "").strip()
         if not title:
             return jsonify({"ok": False, "matched": False}), 400
@@ -1611,7 +1655,6 @@ def register_anilist_sync(app: Flask) -> None:
     @app.post("/api/anilist/match_batch")
     def anilist_match_batch():
         """Resolve many titles in as few GraphQL calls as possible."""
-        _touch_session()
         body = json_object()
         titles = body.get("titles") or []
         if not isinstance(titles, list):
@@ -1655,7 +1698,6 @@ def register_anilist_sync(app: Flask) -> None:
     @app.post("/api/anilist/list_status")
     def anilist_list_status():
         """Batch MediaList progress/status for media ids (logged-in client only)."""
-        _touch_session()
         sess = _get_session()
         if not sess:
             return jsonify({"ok": False, "error": "not_logged_in"}), 401
@@ -1817,7 +1859,6 @@ def register_anilist_sync(app: Flask) -> None:
     @app.post("/api/anilist/cache/flush")
     def anilist_cache_flush():
         """Clear this user's list cache, redownload their lists into the shared catalog."""
-        _touch_session()
         sess = _get_session()
         if not sess:
             return jsonify({"ok": False, "error": "not_logged_in"}), 401
@@ -1859,6 +1900,8 @@ def register_anilist_sync(app: Flask) -> None:
                             time.monotonic() + _LIST_TTL,
                             row,
                         )
+            except TokenRejected:
+                raise
             except Exception as e:
                 logger.warning("AniList list ingest on flush failed: %s", e)
 
@@ -1886,7 +1929,6 @@ def register_anilist_sync(app: Flask) -> None:
     @app.post("/api/anilist/score")
     def anilist_score():
         """Set MediaList score (UI 1–10; mutation uses account scoreFormat scale)."""
-        _touch_session()
         sess = _get_session()
         if not sess:
             return jsonify({"ok": False, "error": "not_logged_in"}), 401

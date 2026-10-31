@@ -10,6 +10,7 @@ from urllib.parse import unquote
 from flask import Flask, Response, jsonify, request, redirect, make_response, url_for, abort, send_from_directory, stream_with_context
 import playerctl_web as _pctl
 from playerctl_web.anilist import resolve as anilist_resolve
+from playerctl_web.anilist import sessions as anilist_sessions
 from playerctl_web.anilist import sync as anilist_sync
 from playerctl_web.media import browser as media_browser
 from playerctl_web.media import ftp as ftp_search
@@ -158,6 +159,7 @@ def _room_payload(limit: int) -> dict:
 def _register_event_topics() -> None:
     hub = events.get_hub()
     hub.register("playlist", _playlist_event)
+    hub.register("anilist", lambda: {"rev": anilist_sessions.revision()})
     hub.register("room", lambda: _room_payload(80), local_only=True)
     if not mpv_ipc.owns_mpv():
         return

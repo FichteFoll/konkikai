@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
+import json
 import time
+import urllib.error
 from types import SimpleNamespace
 
 import pytest
 
 from playerctl_web.anilist import resolve as anilist_resolve
+from playerctl_web.anilist import sessions
 from playerctl_web.anilist import sync as anilist_sync
 from playerctl_web.anilist.sync import WatchSettings
 from playerctl_web.web import server
@@ -120,7 +125,7 @@ def watch(monkeypatch):
         SimpleNamespace(monotonic=lambda: state.now, time=time.time, sleep=time.sleep),
     )
     monkeypatch.setattr(anilist_sync, "_playback_snapshot", snapshot)
-    monkeypatch.setattr(anilist_sync, "_all_session_keys", lambda **_: ["k"])
+    monkeypatch.setattr(anilist_sync, "_sync_session_keys", lambda: ["k"])
     monkeypatch.setattr(anilist_sync, "_get_session", lambda key=None: {"user_id": 1})
     monkeypatch.setattr(anilist_sync, "try_update_progress", record)
     monkeypatch.setattr(anilist_sync, "read_watch_settings", lambda: state.settings)
@@ -177,6 +182,75 @@ def test_unreadable_settings_warn_once_and_pause(watch, monkeypatch, caplog):
     assert watch.snapshots == 0
     assert len(caplog.records) == 1
     assert "cannot read settings" in caplog.records[0].getMessage()
+
+
+def test_watch_tick_drops_rejected_token(watch, monkeypatch):
+    dropped = []
+
+    def rejected(**kwargs):
+        raise anilist_sync.TokenRejected("t")
+
+    monkeypatch.setattr(anilist_sync, "try_update_progress", rejected)
+    monkeypatch.setattr(
+        sessions, "drop_token", lambda token, reason: dropped.append((token, reason)) or []
+    )
+
+    for now, position in [(0.0, 0.0), (1.0, 4.0), (3.0, 4.0)]:
+        _tick(watch, now, position)
+
+    assert dropped == [("t", "revoked")]
+
+
+def test_graphql_raises_token_rejected(monkeypatch):
+    monkeypatch.setattr(anilist_resolve, "is_rate_limited", lambda: False)
+    monkeypatch.setattr(anilist_resolve, "_wait_turn", lambda: True)
+    answer = SimpleNamespace(code=401, body=b"")
+
+    def urlopen(req, timeout=None):
+        if answer.code == 200:
+            return contextlib.nullcontext(io.BytesIO(answer.body))
+        raise urllib.error.HTTPError(req.full_url, answer.code, "error", {}, io.BytesIO(answer.body))
+
+    monkeypatch.setattr(anilist_sync.urllib.request, "urlopen", urlopen)
+
+    with pytest.raises(anilist_sync.TokenRejected) as unauthorized:
+        anilist_sync._graphql(anilist_sync.VIEWER_QUERY, token="tok")
+    assert unauthorized.value.token == "tok"
+    assert anilist_sync._graphql(anilist_sync.VIEWER_QUERY) is None
+
+    answer.code = 400
+    answer.body = json.dumps({"errors": [{"message": "Invalid token", "status": 400}]}).encode()
+    with pytest.raises(anilist_sync.TokenRejected) as invalid:
+        anilist_sync._graphql(anilist_sync.VIEWER_QUERY, token="tok")
+    assert invalid.value.token == "tok"
+
+    answer.body = json.dumps({"errors": [{"message": "Validation error", "status": 400}]}).encode()
+    assert anilist_sync._graphql(anilist_sync.VIEWER_QUERY, token="tok") is None
+
+    answer.code = 200
+    answer.body = json.dumps({"errors": [{"message": "Unauthorized", "status": 401}], "data": None}).encode()
+    with pytest.raises(anilist_sync.TokenRejected) as in_body:
+        anilist_sync._graphql(anilist_sync.VIEWER_QUERY, token="tok")
+    assert in_body.value.token == "tok"
+
+
+def _browser(user_id: int, *, saved_at: float = 0) -> dict:
+    return {
+        "access_token": f"token-{user_id}",
+        "user_id": user_id,
+        "username": f"user{user_id}",
+        "saved_at": saved_at,
+        "local": False,
+        "device": f"device {user_id}",
+    }
+
+
+def test_watch_tick_updates_enabled_accounts_only():
+    sessions.set_browser("b1", _browser(1))
+    sessions.set_browser("b2", _browser(2))
+    sessions.hold(1, "b1", "t1")
+
+    assert anilist_sync._sync_session_keys() == ["b1"]
 
 
 def test_simulplay_settings_roundtrip_anilist_keys(monkeypatch, tmp_path):
@@ -253,6 +327,15 @@ def test_failed_list_fetch_defers_progress_update(progress, rate_limited):
 
     assert _update(3).get("updated") is True
     assert progress.saves == [{"mediaId": 42, "progress": 3, "status": "CURRENT"}]
+
+
+def test_progress_toast_reaches_every_browser_of_the_account(progress, monkeypatch):
+    monkeypatch.setattr(anilist_sync.sessions, "browsers_of", lambda uid: ["k", "k2"])
+    progress.media_list = {"MediaList": {"progress": 2, "status": "CURRENT", "media": {}}}
+
+    assert _update(3).get("updated") is True
+    assert len(anilist_sync._pending_toasts["k"]) == 1
+    assert len(anilist_sync._pending_toasts["k2"]) == 1
 
 
 def test_missing_list_entry_is_not_next_episode(progress):

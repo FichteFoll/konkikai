@@ -1,11 +1,20 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Group, ListPlus, Plus, Settings, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import {
+  ANILIST_USER_KEY,
   useAnilistSync,
   readAnilistLoggedIn,
   writeAnilistLoggedIn,
 } from "@/lib/player/use-anilist-sync";
+import {
+  describeNoticeReason,
+  readHoldMemory,
+  shouldAddHold,
+  writeHoldMemory,
+} from "@/lib/player/anilist-hold";
+import { AnilistAccounts } from "@/components/player/anilist-accounts";
+import { AnilistPill } from "@/components/player/anilist-pill";
 import { NowPlaying } from "@/components/player/now-playing";
 import { Transport } from "@/components/player/transport";
 import { PlayerSwitcher } from "@/components/player/player-switcher";
@@ -26,7 +35,12 @@ import { useMediaSession } from "@/lib/player/use-media-session";
 import { readStoredTheme, useThemeEffect } from "@/lib/player/use-theme";
 import { useWakeLock } from "@/lib/player/use-wake-lock";
 import type { PlayerId } from "@/lib/player/types";
-import { playerctlApi } from "@/lib/player/api";
+import {
+  anilistReleaseUrl,
+  playerctlApi,
+  type AnilistNotice,
+  type AnilistSyncState,
+} from "@/lib/player/api";
 import {
   isStreamOpen,
   streamHasTopic,
@@ -63,7 +77,6 @@ export function AppShell() {
   const [roomList, setRoomList] = useState<string[]>([]);
   const [roomEditing, setRoomEditing] = useState(false);
 
-  const ANILIST_USER_KEY = "pctl-anilist-username";
   const [anilistUsername, setAnilistUsername] = useState(() => {
     try {
       return localStorage.getItem(ANILIST_USER_KEY) ?? "";
@@ -72,33 +85,149 @@ export function AppShell() {
     }
   });
   const [anilistLoggedIn, setAnilistLoggedIn] = useState(() => readAnilistLoggedIn());
+  /** The logged-in account; `anilistUsername` is also an editable lookup name. */
+  const [anilistAccountName, setAnilistAccountName] = useState("");
+  const [anilistSyncState, setAnilistSyncState] = useState<AnilistSyncState | null>(null);
+  const [anilistNotice, setAnilistNotice] = useState<AnilistNotice | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  // Read by the `pagehide` handler, which would otherwise see a stale closure.
+  const anilistSyncRef = useRef<AnilistSyncState | null>(null);
+  /** From `/api/capabilities`; `null` until known, since a host tab must never add holds. */
+  const anilistLocalRef = useRef<boolean | null>(null);
+  /** Set from a hold request until the status load that follows it has finished. */
+  const holdPendingRef = useRef(false);
+  /** A refresh during a pending hold skipped its decision and has to be repeated. */
+  const refreshSkippedRef = useRef(false);
+  /** Concurrent refreshes may answer out of order; only the latest request applies. */
+  const statusRequestRef = useRef(0);
+  const shownNoticeRef = useRef<string | null>(null);
 
   useAnilistSync(anilistLoggedIn);
 
-  // Sync AniList session for this browser client (X-Client-Id).
-  useEffect(() => {
-    void playerctlApi.anilistAuthStatus().then(
-      (res) => {
-        if (res.loggedIn) {
-          setAnilistLoggedIn(true);
-          writeAnilistLoggedIn(true);
-          if (res.username) {
-            setAnilistUsername(res.username);
-            try {
-              localStorage.setItem(ANILIST_USER_KEY, res.username);
-            } catch {
-              /* ignore */
-            }
-          }
-        } else {
-          setAnilistLoggedIn(false);
-          writeAnilistLoggedIn(false);
-        }
-      },
-      () => {},
-    );
+  const rememberAnilistUsername = useCallback((username: string) => {
+    setAnilistUsername(username);
+    try {
+      localStorage.setItem(ANILIST_USER_KEY, username);
+    } catch {
+      /* ignore */
+    }
   }, []);
+
+  /**
+   * Fetch and apply this browser's AniList status;
+   * `undefined` when the request failed or a later one was started meanwhile.
+   */
+  const loadAnilistStatus = useCallback(async () => {
+    const request = ++statusRequestRef.current;
+    let res: Awaited<ReturnType<typeof playerctlApi.anilistAuthStatus>>;
+    try {
+      res = await playerctlApi.anilistAuthStatus();
+    } catch {
+      return undefined;
+    }
+    if (request !== statusRequestRef.current) return undefined;
+    const sync = res.loggedIn ? (res.sync ?? null) : null;
+    setAnilistLoggedIn(res.loggedIn);
+    writeAnilistLoggedIn(res.loggedIn);
+    setAnilistAccountName(res.loggedIn ? (res.username ?? "") : "");
+    if (res.loggedIn && res.username) rememberAnilistUsername(res.username);
+    setAnilistSyncState(sync);
+    anilistSyncRef.current = sync;
+
+    const notice = res.notice ?? null;
+    setAnilistNotice(notice);
+    const noticeKey = notice ? `${notice.reason}:${notice.username}` : null;
+    if (noticeKey !== shownNoticeRef.current) {
+      shownNoticeRef.current = noticeKey;
+      if (notice) {
+        toast.error(
+          `AniList login for ${notice.username} ${describeNoticeReason(notice.reason)} - log in again`,
+          {
+            duration: 30_000,
+            action: { label: "Log in", onClick: () => setSettingsOpen(true) },
+          },
+        );
+      }
+    }
+    return { loggedIn: res.loggedIn, sync };
+  }, [rememberAnilistUsername]);
+
+  const resolveAnilistLocal = useCallback(async () => {
+    if (anilistLocalRef.current === null) {
+      try {
+        const caps = await playerctlApi.capabilities();
+        if (typeof caps?.local === "boolean") anilistLocalRef.current = caps.local;
+      } catch {
+        /* retried on the next refresh */
+      }
+    }
+    return anilistLocalRef.current;
+  }, []);
+
+  /**
+   * Refresh the AniList status and, in a remote tab, follow the account state
+   * by adding this tab's hold (see `shouldAddHold`).
+   */
+  const refreshAnilist = useCallback(async (): Promise<void> => {
+    const memory = readHoldMemory();
+    const [status, local] = await Promise.all([loadAnilistStatus(), resolveAnilistLocal()]);
+    if (holdPendingRef.current) {
+      refreshSkippedRef.current = true;
+      return;
+    }
+    if (!status) return;
+    const { loggedIn, sync } = status;
+    // While the locality is unknown, a tab that would hold as a remote tab
+    // defers both the hold and the memory write: writing `held: false` now
+    // would forget a hold that a reload has to re-add.
+    const addHold = shouldAddHold({ local: local ?? false, loggedIn, sync, memory });
+    if (!addHold) {
+      writeHoldMemory({ held: sync?.heldHere ?? false, offEpoch: sync?.offEpoch ?? 0 });
+      return;
+    }
+    if (local === null) return;
+    holdPendingRef.current = true;
+    try {
+      const res = await playerctlApi.anilistSetSync(true);
+      if (res.sync) {
+        writeHoldMemory({ held: res.sync.heldHere, offEpoch: res.sync.offEpoch });
+      }
+      await loadAnilistStatus();
+    } catch {
+      /* the server state is unchanged, so no event retriggers this */
+    } finally {
+      holdPendingRef.current = false;
+    }
+    if (refreshSkippedRef.current) {
+      refreshSkippedRef.current = false;
+      await refreshAnilist();
+    }
+  }, [loadAnilistStatus, resolveAnilistLocal]);
+
+  useEffect(() => {
+    void refreshAnilist();
+    const refresh = () => void refreshAnilist();
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") refresh();
+    };
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) refresh();
+    };
+    let wasOpen = isStreamOpen();
+    const unsubscribeOpen = subscribeOpen((open) => {
+      if (open && !wasOpen) refresh();
+      wasOpen = open;
+    });
+    const unsubscribeTopic = subscribeTopic("anilist", refresh);
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("pageshow", onPageShow);
+    return () => {
+      unsubscribeOpen();
+      unsubscribeTopic();
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("pageshow", onPageShow);
+    };
+  }, [refreshAnilist]);
 
   const selectedPlayer = usePlayerStore((s) => s.selectedPlayer);
   const availablePlayers = usePlayerStore((s) => s.availablePlayers);
@@ -175,6 +304,20 @@ export function AppShell() {
   useEffect(() => {
     return startPlayerBackendSync();
   }, []);
+
+  // The backend ignores a release from the host UI.
+  useEffect(() => {
+    if (isLocal) return;
+    const onPageHide = () => {
+      if (!holdPendingRef.current) {
+        const sync = anilistSyncRef.current;
+        writeHoldMemory({ held: sync?.heldHere ?? false, offEpoch: sync?.offEpoch ?? 0 });
+      }
+      navigator.sendBeacon(anilistReleaseUrl());
+    };
+    window.addEventListener("pagehide", onPageHide);
+    return () => window.removeEventListener("pagehide", onPageHide);
+  }, [isLocal]);
 
   const removeItems = useCallback(
     (ids: string[]) => {
@@ -397,6 +540,14 @@ export function AppShell() {
               statuses={statuses}
               onChange={selectPlayer}
             />
+            <AnilistPill
+              loggedIn={anilistLoggedIn}
+              username={anilistAccountName}
+              sync={anilistSyncState}
+              notice={anilistNotice}
+              onChanged={() => void refreshAnilist()}
+              onOpenSettings={() => setSettingsOpen(true)}
+            />
             <Button
               type="button"
               variant="secondary"
@@ -547,6 +698,7 @@ export function AppShell() {
                 </ul>
               )}
             </div>
+            <AnilistAccounts />
             <div className="flex min-h-0 flex-1 flex-col rounded-xl border border-border bg-secondary/40 p-4">
               <h3 className="mb-2 shrink-0 text-sm font-medium">Log</h3>
               <pre className="min-h-0 flex-1 overflow-y-auto whitespace-pre-wrap font-mono text-[11px] leading-relaxed text-muted-foreground">
@@ -788,6 +940,7 @@ export function AppShell() {
         onAutoplay={setAutoplay}
         anilistUsername={anilistUsername}
         anilistLoggedIn={anilistLoggedIn}
+        anilistNotice={anilistNotice}
         onAnilistUsername={(v) => {
           setAnilistUsername(v);
           try {
@@ -800,14 +953,8 @@ export function AppShell() {
         onAnilistAuthChange={({ loggedIn, username }) => {
           setAnilistLoggedIn(loggedIn);
           writeAnilistLoggedIn(loggedIn);
-          if (username) {
-            setAnilistUsername(username);
-            try {
-              localStorage.setItem(ANILIST_USER_KEY, username);
-            } catch {
-              /* ignore */
-            }
-          }
+          if (username) rememberAnilistUsername(username);
+          void refreshAnilist();
         }}
       />
 
