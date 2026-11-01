@@ -35,6 +35,28 @@ _CLIENT_FEATURES = {
 }
 
 
+
+def unique_playlist_first_wins(files: list) -> list:
+    """Keep first occurrence of each playlist entry; drop later duplicates.
+
+    Matches official Syncplay GUI (`PlaylistWidget.updatePlaylist`): when a
+    playlist is applied, later exact duplicates are discarded. Add paths
+    already reject duplicates; inbound playlistChange did not, so peers
+    (or a full replace) could leave repeated rows in the room list.
+    """
+    seen: set[str] = set()
+    out: list = []
+    for raw in files:
+        if raw is None:
+            continue
+        s = str(raw)
+        if s in seen:
+            continue
+        seen.add(s)
+        out.append(s)
+    return out
+
+
 def _env_flag(name: str) -> bool:
     v = (os.environ.get(name) or "").strip().lower()
     return v in ("1", "true", "yes", "on")
@@ -502,13 +524,27 @@ class SyncplayConnection:
             logger.debug("Set keys=%s", list(set_data.keys()) if isinstance(set_data, dict) else set_data)
             with self.lock:
                 if "playlistChange" in set_data:
-                    files = list(set_data["playlistChange"].get("files") or [])
+                    raw_files = list(set_data["playlistChange"].get("files") or [])
+                    files = unique_playlist_first_wins(raw_files)
+                    dropped = len(raw_files) - len(files)
                     self.playlist = files
                     who = set_data["playlistChange"].get("user")
                     if who:
                         self._log_line(f"{who} updated the playlist")
                     else:
                         self._log_line(f"playlist updated ({len(files)} items)")
+                    if dropped:
+                        logger.info(
+                            "playlistChange: dropped %s duplicate entr%s (kept first)",
+                            dropped,
+                            "y" if dropped == 1 else "ies",
+                        )
+                        # Converge room to the de-duplicated list (same as GUI
+                        # unique pass; without this peers keep showing dups).
+                        try:
+                            self._send({"Set": {"playlistChange": {"files": files}}})
+                        except Exception as e:
+                            logger.debug("dedupe playlist publish failed: %s", e)
                     # Do not invent index 0 / first file before playlistIndex —
                     # that advertised the wrong episode and doSeek'd peers to 0.
                     if self.playlist_index is not None and self.current_item:
@@ -2295,7 +2331,7 @@ class SyncplayConnection:
 
     def update_playlist(self, new_playlist):
         # Official setPlaylist only sends files (no user field).
-        files = list(new_playlist)
+        files = unique_playlist_first_wins(list(new_playlist))
         with self.lock:
             self.playlist = files
             self._rebind_playlist_index_locked()
@@ -2384,6 +2420,7 @@ class SyncplayConnection:
                         self.current_item = new_p
                 else:
                     logger.warning("unknown playlist op %r — ignored", kind)
+            files = unique_playlist_first_wins(files)
             self.playlist = files
             self._rebind_playlist_index_locked()
             out = list(files)
