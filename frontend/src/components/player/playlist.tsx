@@ -25,6 +25,8 @@ import {
   formatPlaylistMarker,
   parsePlaylistMarker,
   playlistSections,
+  sectionBlock,
+  sectionDropTargets,
   sectionEnds as findSectionEnds,
   type PlaylistMarker,
 } from "@/lib/player/playlist-markers";
@@ -188,6 +190,15 @@ const COPY_LONG_PRESS_MS = 480;
 const GRIP_LONG_PRESS_MS = 450;
 /** Movement beyond this cancels long-press and starts a normal drag. */
 const GRIP_MOVE_PX = 8;
+
+/** Rows dragged together: the multi-selection, or a section with its rows. */
+type DragBlock = {
+  ids: Set<string>;
+  /** Restricts the drop slots to those in front of these rows. */
+  canDropBefore?: (index: number) => boolean;
+  /** Ghost text instead of the list of dragged rows. */
+  label?: { title: string; detail: string };
+};
 
 const RowMenu = memo(function RowMenu({
   title,
@@ -645,7 +656,9 @@ const PlaylistRow = memo(function PlaylistRow({
           aria-label={
             selecting
               ? "Drag selected items to reorder"
-              : "Drag to reorder. Long-press to select multiple."
+              : marker?.kind === "section"
+                ? "Drag to move the section with its items. Long-press to select multiple."
+                : "Drag to reorder. Long-press to select multiple."
           }
           style={{ touchAction: "none" }}
           onPointerDown={(e) => onGripPointerDown(index, e)}
@@ -1429,6 +1442,9 @@ export const Playlist = memo(function Playlist({
   const selectedIdsRef = useRef(selectedIds);
   selectedIdsRef.current = selectedIds;
   const multiDragRef = useRef(false);
+  /** Rows of the block being dragged, while `multiDragRef` is set. */
+  const dragIdsRef = useRef<Set<string>>(new Set());
+  const canDropBeforeRef = useRef<((index: number) => boolean) | null>(null);
   /** Measured height of the dragged block (rows + gaps), px. */
   const multiBlockHeightRef = useRef(0);
 
@@ -1567,7 +1583,7 @@ export const Playlist = memo(function Playlist({
       }
       // Layout shifted — refresh hit targets and gap under the pointer
       if (multiDragRef.current) {
-        const selected = selectedIdsRef.current;
+        const selected = dragIdsRef.current;
         cacheUnselectedMids(selected);
         const next = insertAmongUnselectedFromY(y);
         if (next !== insertRef.current) {
@@ -1600,12 +1616,13 @@ export const Playlist = memo(function Playlist({
     const indicator = insertRef.current;
     const wasMulti = multiDragRef.current;
     const multiIds = wasMulti
-      ? items.filter((i) => selectedIdsRef.current.has(i.id)).map((i) => i.id)
+      ? items.filter((i) => dragIdsRef.current.has(i.id)).map((i) => i.id)
       : null;
     stopAutoScroll();
     dragFromRef.current = null;
     insertRef.current = null;
     multiDragRef.current = false;
+    canDropBeforeRef.current = null;
     setDragFrom(null);
     clearRowShifts();
     if (overlayRef.current) overlayRef.current.style.display = "none";
@@ -1670,7 +1687,8 @@ export const Playlist = memo(function Playlist({
       const prevT = el.style.transform;
       el.style.transform = "";
       const r = el.getBoundingClientRect();
-      if (r.height > 0) mids.push({ rank, mid: r.top + r.height / 2 });
+      const canDrop = canDropBeforeRef.current?.(i) ?? true;
+      if (r.height > 0 && canDrop) mids.push({ rank, mid: r.top + r.height / 2 });
       el.style.transform = prevT;
       rank += 1;
     });
@@ -1749,11 +1767,14 @@ export const Playlist = memo(function Playlist({
     (
       index: number,
       event: ReactPointerEvent<HTMLButtonElement> | PointerEvent,
-      multi: boolean,
+      block: DragBlock | null,
     ) => {
+      const multi = block != null;
       multiDragRef.current = multi;
       dragFromRef.current = index;
-      const selected = selectedIdsRef.current;
+      const selected = block?.ids ?? new Set<string>();
+      dragIdsRef.current = selected;
+      canDropBeforeRef.current = block?.canDropBefore ?? null;
       const clientX = "clientX" in event ? event.clientX : 0;
       const clientY = "clientY" in event ? event.clientY : 0;
 
@@ -1788,11 +1809,11 @@ export const Playlist = memo(function Playlist({
         overlay.style.transform = `translate3d(${clientX + 8}px, ${clientY - 20}px, 0)`;
         const single = overlay.querySelector("[data-overlay-single]") as HTMLElement | null;
         const multiHost = overlay.querySelector("[data-overlay-rows]") as HTMLElement | null;
-        if (multi) {
-          if (single) single.style.display = "none";
-          if (multiHost) multiHost.style.display = "flex";
-          fillMultiOverlay(selected);
-        } else if (item) {
+        const label = block?.label ?? (block || !item ? null : {
+          title: item.title,
+          detail: item.episodeLabel ?? "",
+        });
+        if (label) {
           if (multiHost) {
             multiHost.style.display = "none";
             multiHost.replaceChildren();
@@ -1800,8 +1821,12 @@ export const Playlist = memo(function Playlist({
           if (single) single.style.display = "flex";
           const titleEl = overlay.querySelector("[data-overlay-title]");
           const epEl = overlay.querySelector("[data-overlay-ep]");
-          if (titleEl) titleEl.textContent = item.title;
-          if (epEl) epEl.textContent = item.episodeLabel ?? "";
+          if (titleEl) titleEl.textContent = label.title;
+          if (epEl) epEl.textContent = label.detail;
+        } else if (multi) {
+          if (single) single.style.display = "none";
+          if (multiHost) multiHost.style.display = "flex";
+          fillMultiOverlay(selected);
         }
       }
 
@@ -1811,6 +1836,23 @@ export const Playlist = memo(function Playlist({
       if (autoScrollRafRef.current == null) {
         autoScrollRafRef.current = requestAnimationFrame(() => autoScrollTickRef.current());
       }
+    },
+    [items],
+  );
+
+  /** A section start marker drags its rows and closing marker along. */
+  const sectionDragBlock = useCallback(
+    (index: number): DragBlock | null => {
+      const marker = parsePlaylistMarker(items[index]?.source ?? "");
+      if (marker?.kind !== "section") return null;
+      const lines = items.map((it) => it.source);
+      const block = sectionBlock(lines, index);
+      const size = block.filter((i) => !parsePlaylistMarker(lines[i]!)).length;
+      return {
+        ids: new Set(block.map((i) => items[i]!.id)),
+        canDropBefore: sectionDropTargets(lines, index),
+        label: { title: marker.name, detail: String(size) },
+      };
     },
     [items],
   );
@@ -1894,7 +1936,11 @@ export const Playlist = memo(function Playlist({
           // grips stay clickable for toggle (handled on pointerup).
           if (inSelectMode && !grippedSelected) return;
           dragging = true;
-          beginDrag(index, e, inSelectMode && grippedSelected);
+          beginDrag(
+            index,
+            e,
+            inSelectMode ? { ids: selectedIdsRef.current } : sectionDragBlock(index),
+          );
         }
         if (!dragging) return;
 
@@ -1908,7 +1954,7 @@ export const Playlist = memo(function Playlist({
           const next = insertAmongUnselectedFromY(e.clientY);
           if (next !== insertRef.current) {
             insertRef.current = next;
-            applyMultiRowShifts(selectedIdsRef.current, next);
+            applyMultiRowShifts(dragIdsRef.current, next);
           }
         } else {
           const next = insertIndexFromY(e.clientY);
@@ -1938,7 +1984,16 @@ export const Playlist = memo(function Playlist({
       document.addEventListener("pointercancel", onUp);
       target.addEventListener("lostpointercapture", onLostCapture);
     },
-    [items, selecting, enterSelect, beginDrag, endDrag, toggleSelect, ensureAutoScroll],
+    [
+      items,
+      selecting,
+      enterSelect,
+      beginDrag,
+      endDrag,
+      toggleSelect,
+      ensureAutoScroll,
+      sectionDragBlock,
+    ],
   );
 
   if (items.length === 0) {

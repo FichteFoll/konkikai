@@ -76,6 +76,38 @@ export function sectionEnds(lines: readonly string[]): Map<number, number> {
 }
 
 /**
+ * Indices of the section starting at line `start`: its marker, its rows,
+ * and its closing marker when it has one.
+ */
+export function sectionBlock(lines: readonly string[], start: number): number[] {
+  const sections = playlistSections(lines);
+  const ends = sectionEnds(lines);
+  return lines
+    .map((_, index) => index)
+    .filter((index) => index === start || sections[index] === start || ends.get(index) === start);
+}
+
+/**
+ * Whether the section block starting at line `start` may be moved in front
+ * of line `index` (`lines.length` appends) without changing other sections:
+ * never between the rows of another section, and, for a block without a
+ * closing marker, only in front of a marker, so that no row joins it.
+ */
+export function sectionDropTargets(
+  lines: readonly string[],
+  start: number,
+): (index: number) => boolean {
+  const sections = playlistSections(lines);
+  const ends = sectionEnds(lines);
+  const closed = [...ends.values()].includes(start);
+  return (index) => {
+    if (index >= lines.length) return true;
+    if (sections[index] != null || ends.has(index)) return false;
+    return closed || parsePlaylistMarker(lines[index]!) != null;
+  };
+}
+
+/**
  * Playlist order after wrapping the `selected` lines in a new section:
  * original line indices, plus the new start and end marker lines.
  * The section takes the place of the first selected line, or goes in front

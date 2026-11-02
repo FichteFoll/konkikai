@@ -4,6 +4,8 @@ import {
   formatPlaylistMarker,
   parsePlaylistMarker,
   playlistSections,
+  sectionBlock,
+  sectionDropTargets,
   sectionEnds,
   wrapInSection,
 } from "./playlist-markers.ts";
@@ -94,6 +96,52 @@ describe("sectionEnds", () => {
         [6, 5],
       ]),
     );
+  });
+});
+
+describe("sectionBlock", () => {
+  it("collects the markers and rows of a section", () => {
+    const lines = [
+      "a.mkv",
+      `${SIDE}[section]${SIDE}`,
+      "b.mkv",
+      "c.mkv",
+      `${SIDE}[/section]${SIDE}`,
+      "d.mkv",
+    ];
+    assert.deepEqual(sectionBlock(lines, 1), [1, 2, 3, 4]);
+  });
+
+  it("ends an unclosed section at the next marker", () => {
+    const lines = [`${SIDE}[section]${SIDE}`, "a.mkv", `${SIDE}${SIDE}`, "b.mkv"];
+    assert.deepEqual(sectionBlock(lines, 0), [0, 1]);
+  });
+});
+
+describe("sectionDropTargets", () => {
+  const lines = [
+    "a.mkv",
+    `${SIDE}[moved]${SIDE}`,
+    "b.mkv",
+    `${SIDE}[/moved]${SIDE}`,
+    `${SIDE}[other]${SIDE}`,
+    "c.mkv",
+    `${SIDE}[/other]${SIDE}`,
+    "d.mkv",
+  ];
+
+  it("keeps a closed section out of other sections", () => {
+    const canDrop = sectionDropTargets(lines, 1);
+    assert.deepEqual(
+      [0, 4, 5, 6, 7, 8].map(canDrop),
+      [true, true, false, false, true, true],
+    );
+  });
+
+  it("drops an unclosed section only in front of markers", () => {
+    const unclosed = ["a.mkv", `${SIDE}[moved]${SIDE}`, "b.mkv", `${SIDE}${SIDE}`, "c.mkv"];
+    const canDrop = sectionDropTargets(unclosed, 1);
+    assert.deepEqual([0, 3, 4, 5].map(canDrop), [false, true, false, true]);
   });
 });
 
