@@ -54,7 +54,7 @@ ANILIST_GRAPHQL = "https://graphql.anilist.co"
 SEARCH_PAGE = "https://anilist.co/search/anime"
 
 TTL_SUCCESS = 6 * 60 * 60  # 6h for single/exact
-TTL_SEARCH = 30 * 60  # 30m for ambiguous search-page results
+TTL_SEARCH = 30 * 60  # 30m in memory; the catalog keeps misses for a day
 TTL_ERROR = 45  # seconds — API down / timeout
 
 QUERY = """
@@ -693,14 +693,9 @@ def resolve_many(titles: list[str]) -> dict[str, dict[str, Any]]:
         title = (title or "").strip()
         if not title:
             continue
-        cache_key = _fold(title) or title
-        cached = _cache_get(cache_key)
-        if cached is not None:
-            results[title] = cached
-            continue
-        local = _catalog_match(title, cache_key)
-        if local is not None:
-            results[title] = local
+        known = _known_result(title, _fold(title) or title)
+        if known is not None:
+            results[title] = known
             continue
         if is_rate_limited():
             results[title] = {
@@ -749,7 +744,7 @@ def resolve_many(titles: list[str]) -> dict[str, dict[str, Any]]:
             continue
         if not media_list:
             result = _search_result(title)
-            _cache_set(cache_key, result, TTL_SEARCH)
+            _remember_miss(title, cache_key, result)
             results[title] = result
             continue
         picked = _pick_media(media_list, title)
@@ -764,7 +759,7 @@ def resolve_many(titles: list[str]) -> dict[str, dict[str, Any]]:
             results[title] = result
             continue
         result = _search_result(title)
-        _cache_set(cache_key, result, TTL_SEARCH)
+        _remember_miss(title, cache_key, result)
         results[title] = result
     return results
 
@@ -897,16 +892,39 @@ def _catalog_match(title: str, cache_key: str) -> dict[str, Any] | None:
     return local
 
 
-def _resolve(title: str) -> dict[str, Any]:
-    # Cache under folded key so "Nüwu" / "Nuwu" / "S1" share one entry
-    cache_key = _fold(title) or title
+def _known_result(title: str, cache_key: str) -> dict[str, Any] | None:
+    """Answer from memory, the local catalog, or a remembered miss, without AniList."""
     cached = _cache_get(cache_key)
     if cached is not None:
         return cached
-
     local = _catalog_match(title, cache_key)
     if local is not None:
         return local
+    url = anilist_catalog.known_miss(title)
+    if url is None:
+        return None
+    result = {**_search_result(title), "url": url}
+    _cache_set(cache_key, result, TTL_SEARCH)
+    return result
+
+
+def _remember_miss(title: str, cache_key: str, result: dict[str, Any]) -> None:
+    _cache_set(cache_key, result, TTL_SEARCH)
+    anilist_catalog.remember_misses({title: result["url"]})
+
+
+def forget_misses() -> int:
+    """Let every title without a match ask AniList again; returns the number dropped."""
+    _cache.clear()
+    return anilist_catalog.forget_misses()
+
+
+def _resolve(title: str) -> dict[str, Any]:
+    # Cache under folded key so "Nüwu" / "Nuwu" / "S1" share one entry
+    cache_key = _fold(title) or title
+    known = _known_result(title, cache_key)
+    if known is not None:
+        return known
 
     if is_rate_limited():
         return {
@@ -921,7 +939,7 @@ def _resolve(title: str) -> dict[str, Any]:
     variants = _query_variants(title)
     if not variants:
         result = _search_result(title)
-        _cache_set(cache_key, result, TTL_SEARCH)
+        _remember_miss(title, cache_key, result)
         return result
 
     transport_failed = False
@@ -1012,7 +1030,7 @@ def _resolve(title: str) -> dict[str, Any]:
             "rateLimited": is_rate_limited(),
             "rateLimitedFor": round(rate_limited_remaining(), 1),
         }
-    _cache_set(cache_key, result, TTL_SEARCH)
+    _remember_miss(title, cache_key, result)
     return result
 
 

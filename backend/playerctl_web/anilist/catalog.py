@@ -38,12 +38,16 @@ except Exception:  # pragma: no cover
 # High confidence — prefer miss over wrong show (S1 vs S2 is especially costly)
 FUZZ_MIN = 88
 FUZZ_STRONG = 94
-_TITLE_MAP_TTL = 30 * 24 * 3600  # 30 days
+# Titles and covers hardly ever change on AniList; a cache flush refreshes them.
+_TITLE_MAP_TTL = 180 * 24 * 3600  # 180 days
+# Short, so a show AniList adds later (or a better query) gets picked up soon.
+_MISS_TTL = 24 * 3600  # 1 day
 _CATALOG_VERSION = 1
 
 _lock = threading.RLock()
 _catalog: dict[str, dict[str, Any]] = {}  # media_id str → entry
 _title_map: dict[str, dict[str, Any]] = {}  # folded query → {id, score, at}
+_misses: dict[str, dict[str, Any]] = {}  # folded query → {url, at}
 _loaded = False
 
 _SEASON_RE = re.compile(r"\s+S(\d+)\s*$", re.I)
@@ -183,7 +187,7 @@ def _aniparse_title(raw: str) -> tuple[str, int | None]:
 
 
 def _load() -> None:
-    global _catalog, _title_map, _loaded
+    global _catalog, _title_map, _misses, _loaded
     with _lock:
         if _loaded:
             return
@@ -197,9 +201,13 @@ def _load() -> None:
                 tm = data.get("title_map") or {}
                 if isinstance(tm, dict):
                     _title_map = {str(k): v for k, v in tm.items() if isinstance(v, dict)}
+                misses = data.get("misses") or {}
+                if isinstance(misses, dict):
+                    _misses = {str(k): v for k, v in misses.items() if isinstance(v, dict)}
         except (OSError, json.JSONDecodeError, TypeError):
             _catalog = {}
             _title_map = {}
+            _misses = {}
         _loaded = True
         logger.info(
             "AniList catalog loaded media=%s title_map=%s path=%s",
@@ -212,10 +220,14 @@ def _load() -> None:
 def _save() -> None:
     path = _catalog_path()
     tmp = path.with_suffix(".tmp")
+    now = time.time()
+    for fq in [fq for fq, miss in _misses.items() if _miss_expired(miss, now)]:
+        del _misses[fq]
     payload = {
         "version": _CATALOG_VERSION,
         "media": _catalog,
         "title_map": _title_map,
+        "misses": _misses,
         "saved_at": time.time(),
     }
     tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -283,6 +295,7 @@ def remember_media(
                     "at": time.time(),
                     "query": query[:200],
                 }
+                _misses.pop(fq, None)
         if not save:
             return
         try:
@@ -570,4 +583,49 @@ def ingest_user_lists(user_id: int, token: str, graphql_fn) -> dict[str, Any]:
 def catalog_stats() -> dict[str, int]:
     _load()
     with _lock:
-        return {"media": len(_catalog), "titleMap": len(_title_map)}
+        return {"media": len(_catalog), "titleMap": len(_title_map), "misses": len(_misses)}
+
+
+def _miss_expired(miss: dict[str, Any], now: float) -> bool:
+    return now - float(miss.get("at") or 0) > _MISS_TTL
+
+
+def known_miss(query: str) -> str | None:
+    """Search-page url of a query AniList recently found no unique match for."""
+    _load()
+    with _lock:
+        miss = _misses.get(_fold(query))
+        if not miss or _miss_expired(miss, time.time()):
+            return None
+        url = miss.get("url")
+        return url if isinstance(url, str) else None
+
+
+def remember_misses(urls_by_query: dict[str, str]) -> None:
+    """Persist queries without a unique match, each with its search-page url."""
+    if not urls_by_query:
+        return
+    _load()
+    now = time.time()
+    with _lock:
+        for query, url in urls_by_query.items():
+            fq = _fold(query)
+            if fq:
+                _misses[fq] = {"url": url, "at": now, "query": query[:200]}
+        try:
+            _save()
+        except OSError as e:
+            logger.warning("AniList catalog save failed: %s", e)
+
+
+def forget_misses() -> int:
+    """Drop every remembered miss so the next lookups ask AniList again."""
+    _load()
+    with _lock:
+        n = len(_misses)
+        _misses.clear()
+        try:
+            _save()
+        except OSError as e:
+            logger.warning("AniList catalog save failed: %s", e)
+        return n

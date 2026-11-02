@@ -1870,7 +1870,7 @@ def register_anilist_sync(app: Flask) -> None:
 
     @app.post("/api/anilist/cache/flush")
     def anilist_cache_flush():
-        """Clear this user's list cache, redownload their lists into the shared catalog."""
+        """Clear this user's list cache and all title misses, redownload their lists into the catalog."""
         sess = _get_session()
         if not sess:
             return jsonify({"ok": False, "error": "not_logged_in"}), 401
@@ -1891,6 +1891,8 @@ def register_anilist_sync(app: Flask) -> None:
                 if key[0] == user_id:
                     _reported.pop(key, None)
                     n_rep += 1
+
+        n_misses = anilist_resolve.forget_misses()
 
         try:
             anime_relations.ensure_loaded(force=True)
@@ -1919,10 +1921,11 @@ def register_anilist_sync(app: Flask) -> None:
 
         stats = anilist_catalog.catalog_stats()
         logger.info(
-            "AniList cache flush user=%s cleared_list=%s reported=%s ingest_entries=%s catalog=%s",
+            "AniList cache flush user=%s cleared_list=%s reported=%s misses=%s ingest_entries=%s catalog=%s",
             sess.get("username"),
             n_list,
             n_rep,
+            n_misses,
             ingest.get("entries"),
             stats,
         )
@@ -1931,6 +1934,7 @@ def register_anilist_sync(app: Flask) -> None:
                 "ok": True,
                 "clearedListEntries": n_list,
                 "clearedReported": n_rep,
+                "clearedMisses": n_misses,
                 "ingestedEntries": ingest.get("entries", 0),
                 "ingestedMedia": ingest.get("media", 0),
                 "catalogMedia": stats.get("media", 0),
