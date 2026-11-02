@@ -23,7 +23,13 @@ import {
   joinSubParts,
   type AniparsePayload,
 } from "./aniparse-display";
-import { sectionEnds, wrapInSection } from "./playlist-markers";
+import {
+  parsePlaylistMarker,
+  renameSectionMarker,
+  sanitizeSectionName,
+  sectionEnds,
+  wrapInSection,
+} from "./playlist-markers";
 import { confirmsBackwardSample, type BackwardSample } from "./backward-sample";
 
 import { PLAYERS, PREFERRED_PLAYERS, newItemId } from "./library";
@@ -137,6 +143,11 @@ export interface PlayerStoreState {
   removeFromPlaylist: (id: string) => void;
   /** Replace original playlist line (id) with a new raw string. */
   updatePlaylistItem: (id: string, nextRaw: string) => void;
+  /**
+   * Rename the section starting at row `id`, in its start and closing marker.
+   * Returns false when nothing was changed.
+   */
+  renameSection: (id: string, name: string) => boolean;
   setSkipSeconds: (value: SkipSeconds) => void;
   setTheme: (theme: ThemePreference) => void;
   setKeepAwake: (value: boolean) => void;
@@ -1855,6 +1866,32 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     ]);
     void resolvePlaylistTitles();
     void enrichPlaylistWithAniparse();
+  },
+
+  renameSection: (id, name) => {
+    const state = get();
+    const start = state.playlist.findIndex((item) => item.id === id);
+    if (start < 0 || !sanitizeSectionName(name)) return false;
+    if (parsePlaylistMarker(state.playlistPaths[start]!)?.kind !== "section") return false;
+    const ends = [...sectionEnds(state.playlistPaths)]
+      .filter(([, s]) => s === start)
+      .map(([end]) => end);
+    const paths = [...state.playlistPaths];
+    const ops: { op: "replace"; old: string; new: string }[] = [];
+    for (const index of [start, ...ends]) {
+      const next = renameSectionMarker(paths[index]!, name);
+      if (next === paths[index]) continue;
+      ops.push({ op: "replace", old: paths[index]!, new: next });
+      paths[index] = next;
+    }
+    if (ops.length === 0) return false;
+    const playlist = mergeResolvedTitles(
+      paths.map((p, i) => pathToMediaItem(p, i)),
+      state.playlist,
+    );
+    set({ playlistPaths: paths, playlist });
+    void playerctlApi.applySyncplayPlaylistOps(ops);
+    return true;
   },
 
   removeFromPlaylist: (id) => {

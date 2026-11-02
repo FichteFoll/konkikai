@@ -4,6 +4,7 @@ import {
   formatPlaylistMarker,
   parsePlaylistMarker,
   playlistSections,
+  renameSectionMarker,
   sectionBlock,
   sectionDropTargets,
   sectionEnds,
@@ -48,6 +49,17 @@ describe("formatPlaylistMarker", () => {
   it("pads until no marker has as many hyphens", () => {
     const existing = [`${SIDE}[a-b]${SIDE}`, `${SIDE}${SIDE}-`, "a-b-c.mkv"];
     assert.equal(formatPlaylistMarker("c", existing), `${SIDE}[c]${SIDE}--`);
+  });
+});
+
+describe("renameSectionMarker", () => {
+  it("replaces the name of starts and ends, keeping the hyphens", () => {
+    assert.equal(renameSectionMarker(`${SIDE}[a]${SIDE}-`, " b "), `${SIDE}[b]${SIDE}-`);
+    assert.equal(renameSectionMarker(`${SIDE}[/a]${SIDE}`, "b"), `${SIDE}[/b]${SIDE}`);
+  });
+
+  it("drops brackets and leading slashes from the name", () => {
+    assert.equal(renameSectionMarker(`${SIDE}[a]${SIDE}`, "/[b]"), `${SIDE}[b]${SIDE}`);
   });
 });
 

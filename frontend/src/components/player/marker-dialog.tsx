@@ -1,13 +1,16 @@
 import { useState } from "react";
 
 /**
- * Asks for a section name, for "Add marker below" and for grouping the
- * selected rows. Layering and placement match EditPathDialog.
+ * Asks for a section name, for "Add marker below", for grouping the
+ * selected rows and for renaming a section. Layering and placement match
+ * EditPathDialog.
  */
 export function MarkerDialog({
   title,
   description,
   allowSeparator,
+  initialName = "",
+  saveLabel,
   onSave,
   onClose,
 }: {
@@ -15,10 +18,13 @@ export function MarkerDialog({
   description: string;
   /** An empty name adds a plain separator instead of being rejected. */
   allowSeparator: boolean;
+  initialName?: string;
+  /** Submit button text instead of "Add section" / "Add separator". */
+  saveLabel?: string;
   onSave: (name: string) => void;
   onClose: () => void;
 }) {
-  const [name, setName] = useState("");
+  const [name, setName] = useState(initialName);
   const blank = !name.trim();
 
   return (
@@ -65,7 +71,7 @@ export function MarkerDialog({
             disabled={blank && !allowSeparator}
             className="rounded-lg bg-foreground px-3 py-2 text-sm font-medium text-background disabled:opacity-50"
           >
-            {blank ? "Add separator" : "Add section"}
+            {saveLabel ?? (blank ? "Add separator" : "Add section")}
           </button>
         </div>
       </form>

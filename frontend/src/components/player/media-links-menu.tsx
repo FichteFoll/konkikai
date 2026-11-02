@@ -54,7 +54,7 @@ export function lookupQueryFromFilename(name: string): string {
 
 /**
  * AniList / IMDb / optional Add next episode — shared by playlist rows and add dialog.
- * Does not include Edit path / Remove.
+ * Does not include Edit path (or Rename group) / Remove.
  */
 function MediaLinksMenuInner({
   label,
@@ -65,6 +65,7 @@ function MediaLinksMenuInner({
   onAddPath,
   onAddMarker,
   onEdit,
+  editLabel = "Edit path",
   onRemove,
   onResetSwipe,
   triggerClassName,
@@ -80,6 +81,7 @@ function MediaLinksMenuInner({
   onAddPath?: (path: string) => boolean;
   onAddMarker?: () => void;
   onEdit?: () => void;
+  editLabel?: string;
   onRemove?: () => void;
   onResetSwipe?: () => void;
   triggerClassName?: string;
@@ -367,7 +369,7 @@ function MediaLinksMenuInner({
           {onEdit ? (
             <DropdownMenuItem onSelect={onEdit} className="gap-2">
               <Pencil className="size-3.5" />
-              Edit path
+              {editLabel}
             </DropdownMenuItem>
           ) : null}
           {onRemove ? (

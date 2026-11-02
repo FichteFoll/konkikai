@@ -22,6 +22,23 @@ export function parsePlaylistMarker(line: string): PlaylistMarker | null {
   return { kind: m[1] ? "sectionEnd" : "section", name };
 }
 
+/**
+ * `name` without the brackets and leading slashes that would make it end
+ * the marker early or turn it into a closing marker.
+ */
+export function sanitizeSectionName(name: string): string {
+  return name.replace(/[[\]]/g, "").replace(/^\s*\/+/, "").trim();
+}
+
+/**
+ * Section start or end marker `line` with its name replaced by `name`.
+ * The hyphens stay as they are, which keeps the line unique.
+ */
+export function renameSectionMarker(line: string, name: string): string {
+  const clean = sanitizeSectionName(name);
+  return line.replace(/\[(\/?)[^\]]*\]/, (_, slash: string) => `[${slash}${clean}]`);
+}
+
 /** Hyphens outside of the bracketed section name. */
 function paddingLength(line: string): number {
   return line.replace(/\[[^\]]*\]/, "").split("-").length - 1;

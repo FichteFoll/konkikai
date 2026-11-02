@@ -25,6 +25,7 @@ import {
   formatPlaylistMarker,
   parsePlaylistMarker,
   playlistSections,
+  renameSectionMarker,
   sectionBlock,
   sectionDropTargets,
   sectionEnds as findSectionEnds,
@@ -211,6 +212,7 @@ const RowMenu = memo(function RowMenu({
   onAddPath,
   onAddMarker,
   isMarker,
+  isSection,
   missingLocal,
   sourceName,
 }: {
@@ -224,6 +226,7 @@ const RowMenu = memo(function RowMenu({
   onAddPath?: (path: string) => boolean;
   onAddMarker: () => void;
   isMarker: boolean;
+  isSection: boolean;
   missingLocal: boolean;
   sourceName: string;
 }) {
@@ -236,6 +239,7 @@ const RowMenu = memo(function RowMenu({
       onAddPath={onAddPath}
       onAddMarker={onAddMarker}
       onEdit={onEdit}
+      editLabel={isSection ? "Rename group" : undefined}
       onRemove={onRemove}
       onResetSwipe={onResetSwipe}
       showLookups={!isMarker}
@@ -766,6 +770,7 @@ const PlaylistRow = memo(function PlaylistRow({
               onAddPath={onAddPath}
               onAddMarker={handleAddMarker}
               isMarker={marker != null}
+              isSection={marker?.kind === "section"}
               missingLocal={missingLocal}
               sourceName={item.source}
             />
@@ -1179,6 +1184,18 @@ export const Playlist = memo(function Playlist({
   );
   const insertIntoPlaylist = usePlayerStore((s) => s.insertIntoPlaylist);
   const insertSection = usePlayerStore((s) => s.insertSection);
+  const renameSection = usePlayerStore((s) => s.renameSection);
+  /** Keeps a renamed section collapsed, as the state is keyed by its marker line. */
+  const renameCollapsedSection = useCallback((line: string, name: string) => {
+    setCollapsedSections((prev) => {
+      if (!prev.has(line)) return prev;
+      const next = new Set(prev);
+      next.delete(line);
+      next.add(renameSectionMarker(line, name));
+      saveCollapsedSections(next);
+      return next;
+    });
+  }, []);
 
   // Red text for local files not found under mediaSearchDirectories
   useEffect(() => {
@@ -2008,6 +2025,8 @@ export const Playlist = memo(function Playlist({
   }
 
   const orderWarningIds = episodeOrderWarningIds(items);
+  const editingMarker = editing ? parsePlaylistMarker(editing.source) : null;
+  const editingSection = editingMarker?.kind === "section" ? editingMarker : null;
   const lines = items.map((it) => it.source);
   const sections = playlistSections(lines);
   const sectionEnds = findSectionEnds(lines);
@@ -2235,7 +2254,21 @@ export const Playlist = memo(function Playlist({
         />
       ) : null}
 
-      {editing ? (
+      {editing && editingSection ? (
+        <MarkerDialog
+          title="Rename group"
+          description="Changes the name between the brackets of the section's markers."
+          allowSeparator={false}
+          initialName={editingSection.name}
+          saveLabel="Rename"
+          onClose={() => setEditing(null)}
+          onSave={(name) => {
+            if (!renameSection(editing.id, name)) return;
+            renameCollapsedSection(editing.source, name);
+            toast("Renamed");
+          }}
+        />
+      ) : editing ? (
         <EditPathDialog
           item={editing}
           onClose={() => setEditing(null)}
