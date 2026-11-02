@@ -49,6 +49,12 @@ def test_command_reply_is_matched_by_request_id(client, fake_mpv):
     assert _wait_until(lambda: any(e.kind == "event" and e.name == "seek" for e in client.events))
 
 
+def test_send_does_not_wait_and_its_reply_is_dropped(client, fake_mpv):
+    client.send(["show-text", "hello", 3000])
+
+    assert _wait_until(lambda: ["show-text", "hello", 3000] in fake_mpv.commands)
+    assert client.command(["get_property", "volume"])["data"] == 80.0
+
 def test_subscriber_may_call_command(client, fake_mpv):
     done = threading.Event()
     result = {}

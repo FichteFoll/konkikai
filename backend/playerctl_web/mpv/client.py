@@ -148,6 +148,20 @@ class MpvClient:
             raise request.error
         raise TimeoutError(f"no reply from mpv to {command[:1]} within {timeout}s")
 
+    def send(self, command: list[Any]) -> None:
+        """Send ``command`` without waiting for the reply, which is dropped.
+
+        For commands whose outcome does not matter, such as OSD messages,
+        sent where waiting for mpv would delay something more important.
+        """
+        # An unregistered request id makes _complete_request ignore the reply.
+        line = (json.dumps({"command": command, "request_id": next(self._request_ids)}) + "\n").encode()
+        with self._send_lock:
+            sock = self._sock
+            if sock is None:
+                raise ConnectionError("mpv IPC connection lost")
+            sock.sendall(line)
+
     def get(self, name: str, default: Any = None) -> Any:
         with self._state_lock:
             value = self._cache.get(name)

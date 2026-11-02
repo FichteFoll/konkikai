@@ -477,6 +477,11 @@ def set_pause(paused: bool) -> dict[str, Any]:
     return {"ok": True, "paused": bool(paused)}
 
 
+def show_text(text: str, duration_ms: int = 3000) -> None:
+    """Show ``text`` on mpv's OSD without waiting for mpv."""
+    mpv_client.get_mpv_client().send(["show-text", text, int(duration_ms)])
+
+
 def seek_absolute(seconds: float) -> dict[str, Any]:
     reply = _command(["set_property", "time-pos", float(max(0.0, seconds))])
     err = reply.get("error")
