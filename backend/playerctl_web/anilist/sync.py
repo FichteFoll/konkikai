@@ -67,6 +67,9 @@ _pending_toasts: dict[str, list[dict[str, Any]]] = {}
 _toasts_lock = threading.Lock()
 _TOAST_MAX = 200
 
+# Every title of a playlist is answered; most come from the local caches.
+MATCH_BATCH_MAX = 1000
+
 # (anilist_user_id, source) → last reported episode (shared across devices)
 _reported: dict[tuple[int, str], int] = {}
 _reported_lock = threading.Lock()
@@ -1671,14 +1674,12 @@ def register_anilist_sync(app: Flask) -> None:
         titles = body.get("titles") or []
         if not isinstance(titles, list):
             return jsonify({"ok": False, "error": "titles must be a list"}), 400
-        cleaned: list[str] = []
-        for t in titles:
-            if isinstance(t, str) and t.strip():
-                cleaned.append(t.strip())
-            if len(cleaned) >= 40:
-                break
+        cleaned = [t.strip() for t in titles if isinstance(t, str) and t.strip()]
+        if len(cleaned) > MATCH_BATCH_MAX:
+            return jsonify({"ok": False, "error": f"at most {MATCH_BATCH_MAX} titles"}), 400
         resolved_map = anilist_resolve.resolve_many(cleaned)
         out: dict[str, Any] = {}
+        retry_after: float | None = None
         for title, resolved in resolved_map.items():
             mid = resolved.get("id")
             rate_limited = bool(
@@ -1695,10 +1696,15 @@ def register_anilist_sync(app: Flask) -> None:
                 "rateLimited": rate_limited,
                 "rateLimitedFor": resolved.get("rateLimitedFor") or 0,
             }
+            if rate_limited:
+                wait = max(1.0, float(resolved.get("rateLimitedFor") or 0))
+                retry_after = max(retry_after or 0.0, wait)
         return jsonify(
             {
                 "ok": True,
                 "results": out,
+                # Seconds after which deferred titles are worth asking for again
+                "retryAfter": retry_after,
                 "rateLimited": anilist_resolve.is_rate_limited(),
                 "rateLimitedFor": round(anilist_resolve.rate_limited_remaining(), 1),
             }

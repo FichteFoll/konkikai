@@ -561,7 +561,7 @@ def _graphql_search(search: str) -> list[dict[str, Any]] | None:
 
 
 def _graphql_search_batch(
-    searches: list[str], *, per_page: int = 5
+    searches: list[str], *, per_page: int = 5, max_wait: float = _RATE_DEFAULT_MAX_WAIT
 ) -> dict[str, list[dict[str, Any]] | None]:
     """Resolve many search strings in one GraphQL request (aliased Page blocks).
 
@@ -592,7 +592,7 @@ def _graphql_search_batch(
     for offset in range(0, len(uniq), max_n):
         chunk = uniq[offset : offset + max_n]
         # Per chunk: a 429 on an earlier chunk must stop the remaining ones.
-        if not _wait_turn():
+        if not _wait_turn(max_wait):
             for s in uniq[offset:]:
                 out[s] = None
             break
@@ -683,6 +683,11 @@ def _graphql_search_batch(
 
 
 
+# A batch lookup answers within this many seconds of waiting for AniList;
+# titles still unasked are deferred for the caller to retry.
+RESOLVE_MANY_BUDGET_S = 8.0
+
+
 def resolve_many(titles: list[str]) -> dict[str, dict[str, Any]]:
     """Resolve many titles with shared cache + batched GraphQL for misses.
 
@@ -705,6 +710,7 @@ def resolve_many(titles: list[str]) -> dict[str, dict[str, Any]]:
         else:
             variants_by_title[title] = _query_variants(title) or [title]
 
+    deadline = time.monotonic() + RESOLVE_MANY_BUDGET_S
     changed = False
     for round_no in itertools.count():
         if not variants_by_title:
@@ -722,7 +728,10 @@ def resolve_many(titles: list[str]) -> dict[str, dict[str, Any]]:
         if not query_by_title:
             break
 
-        batch = _graphql_search_batch(list(dict.fromkeys(query_by_title.values())))
+        batch = _graphql_search_batch(
+            list(dict.fromkeys(query_by_title.values())),
+            max_wait=max(0.0, deadline - time.monotonic()),
+        )
         for title, query in query_by_title.items():
             media_list = batch.get(query)
             if media_list is None:

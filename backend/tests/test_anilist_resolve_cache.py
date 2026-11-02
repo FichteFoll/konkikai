@@ -94,7 +94,7 @@ def batches(searches, monkeypatch):
     log: list[list[str]] = []
     answers: dict[str, list | None] = {}
 
-    def search_batch(queries):
+    def search_batch(queries, **kwargs):
         log.append(list(queries))
         return {q: answers.get(q, []) for q in queries}
 
@@ -126,3 +126,56 @@ def test_batch_defers_titles_anilist_could_not_answer(batches):
 
     assert first["mode"] == "unavailable"
     assert second["id"] == 9
+
+
+def test_batch_defers_what_the_rate_limit_leaves_unasked(searches, monkeypatch):
+    waits = []
+
+    def wait_turn(max_wait=None):
+        waits.append(max_wait)
+        return False
+
+    monkeypatch.setattr(anilist_resolve, "_wait_turn", wait_turn)
+    monkeypatch.setattr(anilist_resolve, "next_turn_in", lambda: 3.0)
+    monkeypatch.setattr(anilist_resolve, "RESOLVE_MANY_BUDGET_S", 0.0)
+
+    results = anilist_resolve.resolve_many([f"Title {i}" for i in range(6)])
+
+    assert len(results) == 6
+    assert all(r["mode"] == "unavailable" for r in results.values())
+    assert all(r["rateLimitedFor"] == 3.0 for r in results.values())
+    assert waits == [0.0]
+    assert anilist_resolve._cache == {}
+
+
+def test_match_batch_answers_every_title_and_says_when_to_retry(monkeypatch):
+    from playerctl_web.web import server
+
+    def resolve_many(titles):
+        return {
+            t: {"id": None, "mode": "unavailable", "rateLimited": False, "rateLimitedFor": 4.2}
+            if t == "Later"
+            else {"id": 1, "mode": "catalog_map", "title": t}
+            for t in titles
+        }
+
+    monkeypatch.setattr(anilist_resolve, "resolve_many", resolve_many)
+    titles = [f"Show {i}" for i in range(60)] + ["Later"]
+
+    body = server.app.test_client().post("/api/anilist/match_batch", json={"titles": titles}).get_json()
+
+    assert len(body["results"]) == 61
+    assert body["results"]["Later"]["rateLimited"] is True
+    assert body["retryAfter"] == 4.2
+
+
+def test_match_batch_without_deferred_titles_has_no_retry(monkeypatch):
+    from playerctl_web.web import server
+
+    monkeypatch.setattr(
+        anilist_resolve, "resolve_many", lambda titles: {t: {"id": 1, "mode": "exact"} for t in titles}
+    )
+
+    body = server.app.test_client().post("/api/anilist/match_batch", json={"titles": ["A"]}).get_json()
+
+    assert body["retryAfter"] is None
