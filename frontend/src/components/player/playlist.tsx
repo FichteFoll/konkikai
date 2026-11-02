@@ -199,6 +199,8 @@ type DragBlock = {
   canDropBefore?: (index: number) => boolean;
   /** Ghost text instead of the list of dragged rows. */
   label?: { title: string; detail: string };
+  /** Row id of the section start marker, when dragging a section. */
+  sectionId?: string;
 };
 
 const RowMenu = memo(function RowMenu({
@@ -1185,6 +1187,7 @@ export const Playlist = memo(function Playlist({
   const insertIntoPlaylist = usePlayerStore((s) => s.insertIntoPlaylist);
   const insertSection = usePlayerStore((s) => s.insertSection);
   const renameSection = usePlayerStore((s) => s.renameSection);
+  const moveSection = usePlayerStore((s) => s.moveSection);
   /** Keeps a renamed section collapsed, as the state is keyed by its marker line. */
   const renameCollapsedSection = useCallback((line: string, name: string) => {
     setCollapsedSections((prev) => {
@@ -1462,6 +1465,7 @@ export const Playlist = memo(function Playlist({
   /** Rows of the block being dragged, while `multiDragRef` is set. */
   const dragIdsRef = useRef<Set<string>>(new Set());
   const canDropBeforeRef = useRef<((index: number) => boolean) | null>(null);
+  const dragSectionIdRef = useRef<string | null>(null);
   /** Measured height of the dragged block (rows + gaps), px. */
   const multiBlockHeightRef = useRef(0);
 
@@ -1632,6 +1636,7 @@ export const Playlist = memo(function Playlist({
     const from = dragFromRef.current;
     const indicator = insertRef.current;
     const wasMulti = multiDragRef.current;
+    const sectionId = dragSectionIdRef.current;
     const multiIds = wasMulti
       ? items.filter((i) => dragIdsRef.current.has(i.id)).map((i) => i.id)
       : null;
@@ -1640,6 +1645,7 @@ export const Playlist = memo(function Playlist({
     insertRef.current = null;
     multiDragRef.current = false;
     canDropBeforeRef.current = null;
+    dragSectionIdRef.current = null;
     setDragFrom(null);
     clearRowShifts();
     if (overlayRef.current) overlayRef.current.style.display = "none";
@@ -1649,6 +1655,11 @@ export const Playlist = memo(function Playlist({
     document.body.style.touchAction = "";
 
     if (indicator == null) return;
+
+    if (sectionId != null) {
+      moveSection(sectionId, indicator);
+      return;
+    }
 
     if (wasMulti && multiIds && multiIds.length > 0) {
       // `indicator` is an index among non-selected rows
@@ -1661,7 +1672,7 @@ export const Playlist = memo(function Playlist({
     if (from < indicator) to = indicator - 1;
     if (to === from || to < 0 || to >= items.length) return;
     onReorder(from, to);
-  }, [items, onReorder, onReorderMany, stopAutoScroll]);
+  }, [items, moveSection, onReorder, onReorderMany, stopAutoScroll]);
 
   /**
    * Multi-drag hit-testing mids for unselected rows only.
@@ -1792,6 +1803,7 @@ export const Playlist = memo(function Playlist({
       const selected = block?.ids ?? new Set<string>();
       dragIdsRef.current = selected;
       canDropBeforeRef.current = block?.canDropBefore ?? null;
+      dragSectionIdRef.current = block?.sectionId ?? null;
       const clientX = "clientX" in event ? event.clientX : 0;
       const clientY = "clientY" in event ? event.clientY : 0;
 
@@ -1869,6 +1881,7 @@ export const Playlist = memo(function Playlist({
         ids: new Set(block.map((i) => items[i]!.id)),
         canDropBefore: sectionDropTargets(lines, index),
         label: { title: marker.name, detail: String(size) },
+        sectionId: items[index]!.id,
       };
     },
     [items],

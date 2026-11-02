@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   formatPlaylistMarker,
+  moveSection,
   parsePlaylistMarker,
   playlistSections,
   renameSectionMarker,
@@ -154,6 +155,33 @@ describe("sectionDropTargets", () => {
     const unclosed = ["a.mkv", `${SIDE}[moved]${SIDE}`, "b.mkv", `${SIDE}${SIDE}`, "c.mkv"];
     const canDrop = sectionDropTargets(unclosed, 1);
     assert.deepEqual([0, 3, 4, 5].map(canDrop), [false, true, false, true]);
+  });
+});
+
+describe("moveSection", () => {
+  const lines = [
+    `${SIDE}[above]${SIDE}`,
+    "a.mkv",
+    `${SIDE}[moved]${SIDE}`,
+    "b.mkv",
+    `${SIDE}[/moved]${SIDE}`,
+    "c.mkv",
+  ];
+  const closer = `${SIDE}[/above]${SIDE}-`;
+
+  it("closes the section that ended at the moved section", () => {
+    assert.deepEqual(moveSection(lines, 2, 0), [2, 3, 4, 0, 1, closer, 5]);
+    assert.deepEqual(moveSection(lines, 2, 3), [0, 1, closer, 5, 2, 3, 4]);
+  });
+
+  it("adds no closing marker when the section stays or no rows follow it", () => {
+    assert.deepEqual(moveSection(lines, 2, 2), [0, 1, 2, 3, 4, 5]);
+    assert.deepEqual(moveSection(lines.slice(0, 5), 2, 0), [2, 3, 4, 0, 1]);
+  });
+
+  it("moves a section below a closed one unchanged", () => {
+    const closed = [...lines.slice(0, 2), `${SIDE}[/above]${SIDE}`, ...lines.slice(2)];
+    assert.deepEqual(moveSection(closed, 3, 0), [3, 4, 5, 0, 1, 2, 6]);
   });
 });
 

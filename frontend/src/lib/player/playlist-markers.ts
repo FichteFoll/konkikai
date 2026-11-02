@@ -125,6 +125,38 @@ export function sectionDropTargets(
 }
 
 /**
+ * Playlist order after moving the section block starting at line `start`
+ * in front of the `to`-th line outside of it (`reorderMany` counts the same):
+ * original line indices, plus a closing marker when one is needed.
+ * A section above the block that ended at the block's start marker
+ * is closed at the vacated place, so that the rows below the block,
+ * which belonged to no section, do not join it.
+ */
+export function moveSection(
+  lines: readonly string[],
+  start: number,
+  to: number,
+): (number | string)[] {
+  const block = sectionBlock(lines, start);
+  const inBlock = new Set(block);
+  const order: (number | string)[] = lines.map((_, index) => index).filter((i) => !inBlock.has(i));
+  const above =
+    parsePlaylistMarker(lines[start - 1] ?? "")?.kind === "section"
+      ? start - 1
+      : (playlistSections(lines)[start - 1] ?? null);
+  const after = block[block.length - 1]! + 1;
+  const vacated = order.indexOf(after);
+  let at = Math.max(0, Math.min(to, order.length));
+  const marker = above == null ? null : parsePlaylistMarker(lines[above]!);
+  if (marker?.kind === "section" && vacated >= 0 && !parsePlaylistMarker(lines[after]!) && at !== vacated) {
+    order.splice(vacated, 0, formatPlaylistMarker(`/${marker.name}`, lines));
+    if (at > vacated) at += 1;
+  }
+  order.splice(at, 0, ...block);
+  return order;
+}
+
+/**
  * Playlist order after wrapping the `selected` lines in a new section:
  * original line indices, plus the new start and end marker lines.
  * The section takes the place of the first selected line, or goes in front

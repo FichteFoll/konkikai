@@ -28,6 +28,7 @@ import {
   renameSectionMarker,
   sanitizeSectionName,
   sectionEnds,
+  moveSection,
   wrapInSection,
 } from "./playlist-markers";
 import { confirmsBackwardSample, type BackwardSample } from "./backward-sample";
@@ -137,6 +138,12 @@ export interface PlayerStoreState {
    * Returns false when nothing was changed.
    */
   insertSection: (name: string, ids: string[], at?: number) => boolean;
+  /**
+   * Move the section starting at row `id` with its rows and closing marker,
+   * `to` counted as for `reorderMany`. Closes a section above it
+   * that would otherwise take in the rows below it.
+   */
+  moveSection: (id: string, to: number) => void;
   addToPlaylist: (input: string) => MediaItem | null;
   /** Insert path at index (clamped). Basename-only for local files is caller's job. */
   insertIntoPlaylist: (index: number, input: string) => MediaItem | null;
@@ -1703,6 +1710,25 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     void playerctlApi.applySyncplayPlaylistOps([
       { op: "move_paths", paths: moving.map((m) => m.path), to: insertAt },
     ]);
+  },
+
+  moveSection: (id, to) => {
+    const state = get();
+    const start = state.playlist.findIndex((item) => item.id === id);
+    if (start < 0) return;
+    const order = moveSection(state.playlistPaths, start, to);
+    if (order.every((e, i) => e === i)) return;
+    const currentId = state.playlist[state.currentIndex]?.id;
+    const paths = order.map((e) => (typeof e === "number" ? state.playlistPaths[e]! : e));
+    const playlist = order.map((e) =>
+      typeof e === "number" ? state.playlist[e]! : pathToMediaItem(e),
+    );
+    const currentIndex = Math.max(
+      0,
+      playlist.findIndex((item) => item.id === currentId),
+    );
+    set({ playlistPaths: paths, playlist, currentIndex });
+    void playerctlApi.setSyncplayPlaylist(paths);
   },
 
   insertSection: (name, ids, at) => {
