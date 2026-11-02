@@ -121,9 +121,9 @@ export function withSectionBlocks(
 }
 
 /**
- * Whether a drag that contains a section may drop in front of line `index`
- * (`lines.length` appends): only in front of or behind other sections,
- * never between their rows.
+ * Whether a drag that contains a section or a separator may drop in front of
+ * line `index` (`lines.length` appends): only in front of or behind other
+ * sections, never between their rows, which a marker would split.
  */
 export function sectionDropTargets(lines: readonly string[]): (index: number) => boolean {
   const sections = playlistSections(lines);

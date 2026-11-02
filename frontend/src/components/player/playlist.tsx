@@ -1788,19 +1788,25 @@ export const Playlist = memo(function Playlist({
     [items],
   );
 
-  /** A single row, which drops anywhere. */
+  /** A single row; a separator drops only outside of sections, which it would split. */
   const rowDragBlock = useCallback(
     (index: number): DragBlock => {
       const item = items[index]!;
       return {
         ids: new Set([item.id]),
+        canDropBefore: parsePlaylistMarker(item.source)
+          ? sectionDropTargets(items.map((it) => it.source))
+          : undefined,
         label: { title: item.title, detail: item.episodeLabel ?? "" },
       };
     },
     [items],
   );
 
-  /** The selection, with the rows of its sections, which drop only outside of others. */
+  /**
+   * The selection, with the rows of its sections. With a section or a separator,
+   * it drops only outside of sections.
+   */
   const selectionDragBlock = useCallback((): DragBlock => {
     const selected = selectedIdsRef.current;
     const lines = items.map((it) => it.source);
@@ -1808,8 +1814,12 @@ export const Playlist = memo(function Playlist({
     items.forEach((it, i) => {
       if (selected.has(it.id)) indices.add(i);
     });
-    if (![...indices].some((i) => parsePlaylistMarker(lines[i]!)?.kind === "section")) {
-      return { ids: selected };
+    const markers = [...indices].map((i) => parsePlaylistMarker(lines[i]!)?.kind);
+    if (!markers.includes("section")) {
+      return {
+        ids: selected,
+        canDropBefore: markers.includes("separator") ? sectionDropTargets(lines) : undefined,
+      };
     }
     return {
       ids: new Set([...withSectionBlocks(lines, indices)].map((i) => items[i]!.id)),
