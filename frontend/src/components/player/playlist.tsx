@@ -262,7 +262,6 @@ const PlaylistRow = memo(function PlaylistRow({
   index,
   active,
   playing,
-  dimmed,
   selecting,
   selected,
   onPlay,
@@ -300,7 +299,6 @@ const PlaylistRow = memo(function PlaylistRow({
   index: number;
   active: boolean;
   playing: boolean;
-  dimmed?: boolean;
   selecting: boolean;
   selected: boolean;
   onPlay: (index: number) => void;
@@ -583,7 +581,6 @@ const PlaylistRow = memo(function PlaylistRow({
       className={cn(
         "group relative overflow-hidden rounded-xl bg-background select-none",
         hidden && "hidden",
-        dimmed && "opacity-40",
         selecting && selected && "ring-1 ring-inset ring-playing/50",
       )}
     >
@@ -625,7 +622,7 @@ const PlaylistRow = memo(function PlaylistRow({
           marker ? "py-0.5" : "py-1.5",
           selecting && selected
             ? "bg-playing/10"
-            : active && !dimmed
+            : active
               ? "bg-secondary"
               : "bg-background",
         )}
@@ -957,7 +954,6 @@ export const Playlist = memo(function Playlist({
   playing,
   onPlay,
   onRemove,
-  onReorder,
   onPlayNext,
   onMoveToEnd,
   onPlayNextMany,
@@ -976,7 +972,6 @@ export const Playlist = memo(function Playlist({
   playing: boolean;
   onPlay: (index: number) => void;
   onRemove: (id: string) => void;
-  onReorder: (from: number, to: number) => void;
   onPlayNext: (id: string) => void;
   onMoveToEnd: (id: string) => void;
   onPlayNextMany: (ids: string[]) => void;
@@ -1057,7 +1052,6 @@ export const Playlist = memo(function Playlist({
     window.addEventListener("pctl-anilist-cache-flushed", onFlush);
     return () => window.removeEventListener("pctl-anilist-cache-flushed", onFlush);
   }, []);
-  const [dragFrom, setDragFrom] = useState<number | null>(null);
   const [selecting, setSelecting] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   /** Shared horizontal swipe offset for all selected rows while multi-selecting. */
@@ -1321,10 +1315,6 @@ export const Playlist = memo(function Playlist({
   const overlayRef = useRef<HTMLDivElement>(null);
   const dragFromRef = useRef<number | null>(null);
   const insertRef = useRef<number | null>(null);
-  /** Vertical mids of the visible rows; collapsed rows cannot be drop targets. */
-  const rowTopsRef = useRef<{ index: number; mid: number }[]>([]);
-  /** Height of the gap the dragged row leaves behind. */
-  const rowHeightRef = useRef(52);
   const longPressTimerRef = useRef<number | null>(null);
   const longPressFiredRef = useRef(false);
 
@@ -1462,66 +1452,12 @@ export const Playlist = memo(function Playlist({
   const selectedCount = selectedList.length;
   const selectedIdsRef = useRef(selectedIds);
   selectedIdsRef.current = selectedIds;
-  const multiDragRef = useRef(false);
-  /** Rows of the block being dragged, while `multiDragRef` is set. */
+  /** Rows of the block being dragged. */
   const dragIdsRef = useRef<Set<string>>(new Set());
   const canDropBeforeRef = useRef<((index: number) => boolean) | null>(null);
   const keepsSectionsRef = useRef(false);
   /** Measured height of the dragged block (rows + gaps), px. */
   const multiBlockHeightRef = useRef(0);
-
-  const cacheRowMetrics = () => {
-    const root = listRef.current;
-    if (!root) return;
-    const rows = root.querySelectorAll<HTMLElement>("[data-playlist-index]");
-    const tops: { index: number; mid: number }[] = [];
-    rows.forEach((el) => {
-      const r = el.getBoundingClientRect();
-      if (r.height === 0) return;
-      const index = Number(el.dataset.playlistIndex);
-      tops.push({ index, mid: r.top + r.height / 2 });
-      // Marker rows are shorter than media rows, so no average height fits.
-      if (index === dragFromRef.current) {
-        rowHeightRef.current = r.height + (parseFloat(getComputedStyle(root).rowGap) || 0);
-      }
-    });
-    rowTopsRef.current = tops;
-  };
-
-  const insertIndexFromY = (clientY: number) => {
-    for (const { index, mid } of rowTopsRef.current) {
-      if (clientY < mid) return index;
-    }
-    return items.length;
-  };
-
-  /**
-   * Slide neighbors via direct DOM transforms (only when insert slot changes).
-   * Does not re-render 70 rows on every pointermove — same cost model as indicator-only.
-   */
-  const applyRowShifts = (from: number, insert: number) => {
-    const root = listRef.current;
-    if (!root) return;
-    const h = rowHeightRef.current;
-    const rows = root.querySelectorAll<HTMLElement>("[data-playlist-index]");
-    rows.forEach((el) => {
-      const i = Number(el.dataset.playlistIndex);
-      let y = 0;
-      if (i === from) {
-        el.style.opacity = "0.35";
-        el.style.transform = "";
-        el.style.transition = "opacity 80ms ease";
-        return;
-      }
-      // Moving down: rows between source and gap shift up into the hole
-      if (from < insert && i > from && i < insert) y = -h;
-      // Moving up: rows between gap and source shift down
-      else if (from > insert && i >= insert && i < from) y = h;
-      el.style.opacity = "";
-      el.style.transition = "transform 140ms ease";
-      el.style.transform = y ? `translate3d(0, ${y}px, 0)` : "";
-    });
-  };
 
   const clearRowShifts = () => {
     const root = listRef.current;
@@ -1604,22 +1540,12 @@ export const Playlist = memo(function Playlist({
         window.scrollBy(0, dy);
       }
       // Layout shifted — refresh hit targets and gap under the pointer
-      if (multiDragRef.current) {
-        const selected = dragIdsRef.current;
-        cacheDropSlots(selected);
-        const next = insertAmongUnselectedFromY(y);
-        if (next !== insertRef.current) {
-          insertRef.current = next;
-          applyMultiRowShifts(selected, next);
-        }
-      } else {
-        cacheRowMetrics();
-        const from = dragFromRef.current;
-        const next = insertIndexFromY(y);
-        if (from != null && next !== insertRef.current) {
-          insertRef.current = next;
-          applyRowShifts(from, next);
-        }
+      const selected = dragIdsRef.current;
+      cacheDropSlots(selected);
+      const next = insertAmongUnselectedFromY(y);
+      if (next !== insertRef.current) {
+        insertRef.current = next;
+        applyMultiRowShifts(selected, next);
       }
     }
 
@@ -1634,20 +1560,14 @@ export const Playlist = memo(function Playlist({
   }, []);
 
   const endDrag = useCallback(() => {
-    const from = dragFromRef.current;
     const indicator = insertRef.current;
-    const wasMulti = multiDragRef.current;
     const keepsSections = keepsSectionsRef.current;
-    const multiIds = wasMulti
-      ? items.filter((i) => dragIdsRef.current.has(i.id)).map((i) => i.id)
-      : null;
+    const ids = items.filter((i) => dragIdsRef.current.has(i.id)).map((i) => i.id);
     stopAutoScroll();
     dragFromRef.current = null;
     insertRef.current = null;
-    multiDragRef.current = false;
     canDropBeforeRef.current = null;
     keepsSectionsRef.current = false;
-    setDragFrom(null);
     clearRowShifts();
     if (overlayRef.current) overlayRef.current.style.display = "none";
 
@@ -1655,21 +1575,11 @@ export const Playlist = memo(function Playlist({
     document.body.style.overscrollBehavior = "";
     document.body.style.touchAction = "";
 
-    if (indicator == null) return;
-
-    if (wasMulti && multiIds && multiIds.length > 0) {
-      // `indicator` is an index among non-selected rows
-      if (keepsSections) moveWithSections(multiIds, indicator);
-      else onReorderMany(multiIds, indicator);
-      return;
-    }
-
-    if (from == null) return;
-    let to = indicator;
-    if (from < indicator) to = indicator - 1;
-    if (to === from || to < 0 || to >= items.length) return;
-    onReorder(from, to);
-  }, [items, moveWithSections, onReorder, onReorderMany, stopAutoScroll]);
+    if (indicator == null || ids.length === 0) return;
+    // `indicator` is an index among the rows that were not dragged
+    if (keepsSections) moveWithSections(ids, indicator);
+    else onReorderMany(ids, indicator);
+  }, [items, moveWithSections, onReorderMany, stopAutoScroll]);
 
   /**
    * Multi-drag drop slots: the top edge of each unselected row the block may
@@ -1800,34 +1710,24 @@ export const Playlist = memo(function Playlist({
     (
       index: number,
       event: ReactPointerEvent<HTMLButtonElement> | PointerEvent,
-      block: DragBlock | null,
+      block: DragBlock,
     ) => {
-      const multi = block != null;
-      multiDragRef.current = multi;
       dragFromRef.current = index;
-      const selected = block?.ids ?? new Set<string>();
+      const selected = block.ids;
       dragIdsRef.current = selected;
-      canDropBeforeRef.current = block?.canDropBefore ?? null;
-      keepsSectionsRef.current = !!block?.keepsSections;
+      canDropBeforeRef.current = block.canDropBefore ?? null;
+      keepsSectionsRef.current = !!block.keepsSections;
       const clientX = "clientX" in event ? event.clientX : 0;
       const clientY = "clientY" in event ? event.clientY : 0;
 
-      if (multi) {
-        // Measure real block size while rows are still fully laid out
-        multiBlockHeightRef.current = measureMultiBlockHeight(selected);
-        // Hide selected (display:none → no flex gap ghosts), pack unselected, open gap
-        applyMultiRowShifts(selected, 0);
-        cacheDropSlots(selected);
-        const among = insertAmongUnselectedFromY(clientY);
-        insertRef.current = among;
-        applyMultiRowShifts(selected, among);
-      } else {
-        multiBlockHeightRef.current = 0;
-        insertRef.current = index;
-        setDragFrom(index);
-        cacheRowMetrics();
-        applyRowShifts(index, index);
-      }
+      // Measure real block size while rows are still fully laid out
+      multiBlockHeightRef.current = measureMultiBlockHeight(selected);
+      // Hide selected (display:none → no flex gap ghosts), pack unselected, open gap
+      applyMultiRowShifts(selected, 0);
+      cacheDropSlots(selected);
+      const among = insertAmongUnselectedFromY(clientY);
+      insertRef.current = among;
+      applyMultiRowShifts(selected, among);
 
       // Prevent pull-to-refresh / swipe navigation, but do NOT lock body
       // overflow — on mobile the document is the playlist scroller, and
@@ -1837,16 +1737,12 @@ export const Playlist = memo(function Playlist({
       document.body.style.touchAction = "none";
 
       const overlay = overlayRef.current;
-      const item = items[index];
       if (overlay) {
         overlay.style.display = "flex";
         overlay.style.transform = `translate3d(${clientX + 8}px, ${clientY - 20}px, 0)`;
         const single = overlay.querySelector("[data-overlay-single]") as HTMLElement | null;
         const multiHost = overlay.querySelector("[data-overlay-rows]") as HTMLElement | null;
-        const label = block?.label ?? (block || !item ? null : {
-          title: item.title,
-          detail: item.episodeLabel ?? "",
-        });
+        const label = block.label;
         if (label) {
           if (multiHost) {
             multiHost.style.display = "none";
@@ -1857,7 +1753,7 @@ export const Playlist = memo(function Playlist({
           const epEl = overlay.querySelector("[data-overlay-ep]");
           if (titleEl) titleEl.textContent = label.title;
           if (epEl) epEl.textContent = label.detail;
-        } else if (multi) {
+        } else {
           if (single) single.style.display = "none";
           if (multiHost) multiHost.style.display = "flex";
           fillMultiOverlay(selected);
@@ -1887,6 +1783,18 @@ export const Playlist = memo(function Playlist({
         canDropBefore: sectionDropTargets(lines),
         label: { title: marker.name, detail: String(size) },
         keepsSections: true,
+      };
+    },
+    [items],
+  );
+
+  /** A single row, which drops anywhere. */
+  const rowDragBlock = useCallback(
+    (index: number): DragBlock => {
+      const item = items[index]!;
+      return {
+        ids: new Set([item.id]),
+        label: { title: item.title, detail: item.episodeLabel ?? "" },
       };
     },
     [items],
@@ -1992,7 +1900,7 @@ export const Playlist = memo(function Playlist({
           beginDrag(
             index,
             e,
-            inSelectMode ? selectionDragBlock() : sectionDragBlock(index),
+            inSelectMode ? selectionDragBlock() : (sectionDragBlock(index) ?? rowDragBlock(index)),
           );
         }
         if (!dragging) return;
@@ -2003,19 +1911,10 @@ export const Playlist = memo(function Playlist({
         // Edge auto-scroll of the playlist column (viewport-relative scroller edges)
         ensureAutoScroll(e.clientY);
 
-        if (multiDragRef.current) {
-          const next = insertAmongUnselectedFromY(e.clientY);
-          if (next !== insertRef.current) {
-            insertRef.current = next;
-            applyMultiRowShifts(dragIdsRef.current, next);
-          }
-        } else {
-          const next = insertIndexFromY(e.clientY);
-          if (next !== insertRef.current) {
-            insertRef.current = next;
-            const from = dragFromRef.current;
-            if (from != null) applyRowShifts(from, next);
-          }
+        const next = insertAmongUnselectedFromY(e.clientY);
+        if (next !== insertRef.current) {
+          insertRef.current = next;
+          applyMultiRowShifts(dragIdsRef.current, next);
         }
       };
 
@@ -2047,6 +1946,7 @@ export const Playlist = memo(function Playlist({
       ensureAutoScroll,
       sectionDragBlock,
       selectionDragBlock,
+      rowDragBlock,
     ],
   );
 
@@ -2144,7 +2044,6 @@ export const Playlist = memo(function Playlist({
             index={index}
             active={item.id === currentId}
             playing={playing}
-            dimmed={dragFrom === index || (multiDragRef.current && selectedIds.has(item.id))}
             selecting={selecting}
             selected={selectedIds.has(item.id)}
             onPlay={onPlay}

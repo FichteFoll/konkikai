@@ -250,7 +250,6 @@ export function AppShell() {
   const setVolume = usePlayerStore((s) => s.setVolume);
   const toggleMute = usePlayerStore((s) => s.toggleMute);
   const setPlaylistIndex = usePlayerStore((s) => s.setPlaylistIndex);
-  const reorderPlaylist = usePlayerStore((s) => s.reorderPlaylist);
   const playNext = usePlayerStore((s) => s.playNext);
   const moveToEnd = usePlayerStore((s) => s.moveToEnd);
   const playNextMany = usePlayerStore((s) => s.playNextMany);
@@ -883,7 +882,6 @@ export function AppShell() {
             removeFromPlaylist(id);
             toast("Removed from playlist");
           }}
-          onReorder={reorderPlaylist}
           onPlayNext={(id) => {
             const paths = playlist.map((it) => it.source);
             const idx = playlist.findIndex((it) => it.id === id);
