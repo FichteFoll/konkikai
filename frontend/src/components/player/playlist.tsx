@@ -29,6 +29,7 @@ import {
   sectionBlock,
   sectionDropTargets,
   sectionEnds as findSectionEnds,
+  withSectionBlocks,
   type PlaylistMarker,
 } from "@/lib/player/playlist-markers";
 import { playerctlApi } from "@/lib/player/api";
@@ -1883,6 +1884,24 @@ export const Playlist = memo(function Playlist({
     [items],
   );
 
+  /** The selection, with the rows of its sections, which drop only outside of others. */
+  const selectionDragBlock = useCallback((): DragBlock => {
+    const selected = selectedIdsRef.current;
+    const lines = items.map((it) => it.source);
+    const indices = new Set<number>();
+    items.forEach((it, i) => {
+      if (selected.has(it.id)) indices.add(i);
+    });
+    if (![...indices].some((i) => parsePlaylistMarker(lines[i]!)?.kind === "section")) {
+      return { ids: selected };
+    }
+    return {
+      ids: new Set([...withSectionBlocks(lines, indices)].map((i) => items[i]!.id)),
+      canDropBefore: sectionDropTargets(lines),
+      keepsSections: true,
+    };
+  }, [items]);
+
   const onGripPointerDown = useCallback(
     (index: number, event: ReactPointerEvent<HTMLButtonElement>) => {
       if (event.button !== 0) return;
@@ -1965,7 +1984,7 @@ export const Playlist = memo(function Playlist({
           beginDrag(
             index,
             e,
-            inSelectMode ? { ids: selectedIdsRef.current } : sectionDragBlock(index),
+            inSelectMode ? selectionDragBlock() : sectionDragBlock(index),
           );
         }
         if (!dragging) return;
@@ -2019,6 +2038,7 @@ export const Playlist = memo(function Playlist({
       toggleSelect,
       ensureAutoScroll,
       sectionDragBlock,
+      selectionDragBlock,
     ],
   );
 
