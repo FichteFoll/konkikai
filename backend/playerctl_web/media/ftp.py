@@ -95,9 +95,11 @@ def unified_search(q: str) -> dict[str, Any]:
     """Search via the configured searchScript."""
     q = " ".join((q or "").split())
     if len(q) < 2:
+        logger.info("FTP search skipped, query too short: %r", q)
         return {"ok": False, "error": "query_too_short", "results": []}
 
     if not _search_script():
+        logger.warning("FTP search skipped, searchScript is not configured: %r", q)
         return {
             "ok": False,
             "error": "not_configured",
@@ -765,6 +767,7 @@ def search_via_script(query: str, *, limit: int = 50) -> list[dict[str, Any]]:
     """Run configured searchScript with query; expect one result path per stdout line."""
     import shutil
     import subprocess
+    import time
     script = _search_script()
     if not script:
         return []
@@ -772,6 +775,8 @@ def search_via_script(query: str, *, limit: int = 50) -> list[dict[str, Any]]:
     if not exe:
         logger.warning("searchScript not found: %s", script)
         return []
+    logger.debug("searchScript run: %s %r", exe, query)
+    started = time.monotonic()
     try:
         proc = subprocess.run(
             [exe, query],
@@ -781,8 +786,20 @@ def search_via_script(query: str, *, limit: int = 50) -> list[dict[str, Any]]:
             check=False,
         )
     except Exception as e:
-        logger.warning("searchScript failed: %s", e)
+        logger.warning("searchScript failed for %r: %s", query, e)
         return []
+    elapsed = time.monotonic() - started
+    stderr = (proc.stderr or "").strip()
+    if proc.returncode != 0:
+        logger.warning(
+            "searchScript exited %d for %r after %.1fs: %s",
+            proc.returncode,
+            query,
+            elapsed,
+            stderr[-500:] or "(no stderr)",
+        )
+    elif stderr:
+        logger.debug("searchScript stderr for %r: %s", query, stderr[-500:])
     out: list[dict[str, Any]] = []
     for line in (proc.stdout or "").splitlines():
         line = line.strip()
@@ -792,4 +809,11 @@ def search_via_script(query: str, *, limit: int = 50) -> list[dict[str, Any]]:
         out.append({"name": name, "path": line, "source": "script"})
         if len(out) >= limit:
             break
+    logger.info(
+        "searchScript %r: %d result(s) in %.1fs (exit %d)",
+        query,
+        len(out),
+        elapsed,
+        proc.returncode,
+    )
     return out

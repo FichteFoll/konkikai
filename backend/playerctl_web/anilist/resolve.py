@@ -1529,6 +1529,7 @@ def _watching_next_batch(
             try:
                 search = ftp_mod.unified_search(q)
             except Exception as e:
+                logger.warning("watching_next FTP search failed for %r: %s", q, e)
                 skipped.append(
                     {
                         "title": show,
@@ -1538,7 +1539,14 @@ def _watching_next_batch(
                     }
                 )
                 continue
-            results = (search or {}).get("results") or []
+            search = search or {}
+            if not search.get("ok"):
+                logger.info(
+                    "watching_next FTP search not ok for %r: %s",
+                    q,
+                    search.get("error"),
+                )
+            results = search.get("results") or []
             # Only filenames that match the episode: a fuzzy hit may be another one
             pick = None
             for r in results:
@@ -1547,6 +1555,17 @@ def _watching_next_batch(
                     pick = r
                     break
             if not pick:
+                logger.info(
+                    "watching_next no FTP hit for %r (episode %d): "
+                    "%d result(s), none matched the episode%s",
+                    q,
+                    next_ep,
+                    len(results),
+                    "".join(
+                        f"\n  rejected: {r.get('name') or r.get('path')}"
+                        for r in results[:10]
+                    ),
+                )
                 skipped.append(
                     {
                         "title": show,
