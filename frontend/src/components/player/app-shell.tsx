@@ -33,6 +33,7 @@ import {
 } from "@/lib/player/store";
 import { useMediaSession } from "@/lib/player/use-media-session";
 import { readStoredTheme, useThemeEffect } from "@/lib/player/use-theme";
+import { formatFileSize } from "@/lib/player/format";
 import { useWakeLock } from "@/lib/player/use-wake-lock";
 import type { PlayerId } from "@/lib/player/types";
 import {
@@ -61,16 +62,7 @@ export function AppShell() {
   const [groupOpen, setGroupOpen] = useState(false);
   /** Selection awaiting confirmation of its removal. */
   const [pendingDeleteIds, setPendingDeleteIds] = useState<string[] | null>(null);
-  const [roomUsers, setRoomUsers] = useState<
-    Array<{
-      name: string;
-      file?: string | null;
-      position?: number | null;
-      paused?: boolean | null;
-      ready?: boolean | null;
-      is_self?: boolean;
-    }>
-  >([]);
+  const [roomUsers, setRoomUsers] = useState<RoomPayload["users"]>([]);
   const [roomLog, setRoomLog] = useState<string[]>([]);
   const [roomName, setRoomName] = useState<string>("");
   const [lanRunning, setLanRunning] = useState(false);
@@ -669,6 +661,14 @@ export function AppShell() {
                         {u.ready != null ? (
                           <span className="text-[10px] uppercase tracking-wide text-muted-foreground">
                             {u.ready ? "ready" : "not ready"}
+                          </span>
+                        ) : null}
+                        {u.file_size ? (
+                          <span
+                            className="ml-auto shrink-0 font-mono text-xs text-muted-foreground"
+                            title={`${u.file_size.toLocaleString()} bytes`}
+                          >
+                            {formatFileSize(u.file_size)}
                           </span>
                         ) : null}
                       </div>

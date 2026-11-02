@@ -4,6 +4,11 @@ export function clamp(n: number, min: number, max: number) {
   return Math.min(max, Math.max(min, n));
 }
 
+export function formatFileSize(bytes: number) {
+  const mib = bytes / 1024 ** 2;
+  return mib < 1024 ? `${Math.round(mib)} MiB` : `${(mib / 1024).toFixed(2)} GiB`;
+}
+
 export function formatTime(totalSeconds: number) {
   if (!Number.isFinite(totalSeconds) || totalSeconds < 0) return "0:00";
   const s = Math.floor(totalSeconds % 60);

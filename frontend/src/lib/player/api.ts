@@ -395,6 +395,7 @@ export const playerctlApi = {
       users: Array<{
         name: string;
         file?: string | null;
+        file_size?: number | null;
         position?: number | null;
         paused?: boolean | null;
         ready?: boolean | null;
