@@ -1606,7 +1606,7 @@ export const Playlist = memo(function Playlist({
       // Layout shifted — refresh hit targets and gap under the pointer
       if (multiDragRef.current) {
         const selected = dragIdsRef.current;
-        cacheUnselectedMids(selected);
+        cacheDropSlots(selected);
         const next = insertAmongUnselectedFromY(y);
         if (next !== insertRef.current) {
           insertRef.current = next;
@@ -1672,10 +1672,13 @@ export const Playlist = memo(function Playlist({
   }, [items, moveWithSections, onReorder, onReorderMany, stopAutoScroll]);
 
   /**
-   * Multi-drag hit-testing mids for unselected rows only.
+   * Multi-drag drop slots: the top edge of each unselected row the block may
+   * drop in front of, and the bottom of the list. The slot nearest to the
+   * pointer wins, so that a block that must not enter a section switches
+   * from in front of it to behind it at its middle.
    * Measured with transforms cleared so the open gap does not skew targets.
    */
-  const multiUnselectedMidsRef = useRef<{ rank: number; mid: number }[]>([]);
+  const multiDropSlotsRef = useRef<{ rank: number; y: number }[]>([]);
   const multiUnselectedCountRef = useRef(0);
 
   /**
@@ -1700,32 +1703,37 @@ export const Playlist = memo(function Playlist({
     return Math.max(0, before - after);
   };
 
-  const cacheUnselectedMids = (selected: Set<string>) => {
+  const cacheDropSlots = (selected: Set<string>) => {
     const root = listRef.current;
     if (!root) return;
-    const mids: { rank: number; mid: number }[] = [];
+    const slots: { rank: number; y: number }[] = [];
     // Rank counts collapsed rows too, as it is an index among all unselected rows.
     let rank = 0;
+    let bottom: number | null = null;
     root.querySelectorAll<HTMLElement>("[data-playlist-index]").forEach((el) => {
       const i = Number(el.dataset.playlistIndex);
       if (selected.has(items[i]?.id ?? "")) return;
       const prevT = el.style.transform;
       el.style.transform = "";
       const r = el.getBoundingClientRect();
-      const canDrop = canDropBeforeRef.current?.(i) ?? true;
-      if (r.height > 0 && canDrop) mids.push({ rank, mid: r.top + r.height / 2 });
+      if (r.height > 0) {
+        if (canDropBeforeRef.current?.(i) ?? true) slots.push({ rank, y: r.top });
+        bottom = r.bottom;
+      }
       el.style.transform = prevT;
       rank += 1;
     });
-    multiUnselectedMidsRef.current = mids;
+    if (bottom != null) slots.push({ rank, y: bottom });
+    multiDropSlotsRef.current = slots;
     multiUnselectedCountRef.current = rank;
   };
 
   const insertAmongUnselectedFromY = (clientY: number) => {
-    for (const { rank, mid } of multiUnselectedMidsRef.current) {
-      if (clientY < mid) return rank;
+    let best: { rank: number; y: number } | undefined;
+    for (const slot of multiDropSlotsRef.current) {
+      if (!best || Math.abs(clientY - slot.y) < Math.abs(clientY - best.y)) best = slot;
     }
-    return multiUnselectedCountRef.current;
+    return best?.rank ?? multiUnselectedCountRef.current;
   };
 
   /**
@@ -1809,7 +1817,7 @@ export const Playlist = memo(function Playlist({
         multiBlockHeightRef.current = measureMultiBlockHeight(selected);
         // Hide selected (display:none → no flex gap ghosts), pack unselected, open gap
         applyMultiRowShifts(selected, 0);
-        cacheUnselectedMids(selected);
+        cacheDropSlots(selected);
         const among = insertAmongUnselectedFromY(clientY);
         insertRef.current = among;
         applyMultiRowShifts(selected, among);
