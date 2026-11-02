@@ -1989,6 +1989,10 @@ class SyncplayConnection:
         from playerctl_web.web import events
         events.get_hub().notify(*topics)
 
+    def add_log_line(self, msg: str) -> None:
+        """Append an entry from outside the Syncplay protocol to the room log."""
+        self._log_line(msg)
+
     def get_log(self, limit: int = 100) -> list[str]:
         with self.lock:
             n = max(1, min(int(limit), self._log_max))

@@ -841,14 +841,34 @@ def try_update_progress(
             client_key[:12],
         )
     logger.info(
-        "AniList progress media=%s ep=%s status=%s client=%s user=%s",
-        media_id,
+        "AniList progress %r ep %s → %s media=%s status=%s client=%s user=%s",
+        toast["title"],
+        current_progress,
         episode,
+        media_id,
         status,
         client_key[:12],
         auth.get("username"),
     )
+    _room_log(
+        f"AniList: {auth.get('username') or 'user'} "
+        + (
+            f"completed {toast['title']} (ep {episode})"
+            if really_completed
+            else f"set {toast['title']} to ep {episode}"
+        )
+    )
     return {"ok": True, "updated": True, "toast": toast, **toast}
+
+
+def _room_log(msg: str) -> None:
+    """Add `msg` to the Syncplay room log, if a connection exists."""
+    from playerctl_web import syncplay_connection as sc
+
+    if sc is None:
+        logger.info("%s", msg)
+        return
+    sc.add_log_line(msg)
 
 
 
@@ -1221,13 +1241,10 @@ def _watch_tick() -> None:
                 episode=episode,
                 source=source,
             )
-            # One line for the meaningful outcome; suppress repeated already_reported
+            # One line for the meaningful outcome; suppress repeated already_reported.
+            # try_update_progress logs successful updates itself.
             if result.get("updated"):
-                logger.info(
-                    "AniList watch: updated ep=%s title=%r",
-                    episode,
-                    result.get("title") or title,
-                )
+                pass
             elif result.get("error") and result.get("error") != "not_logged_in":
                 logger.info(
                     "AniList watch: error %s ep=%s",

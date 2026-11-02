@@ -11,6 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
+import playerctl_web
 from playerctl_web.anilist import resolve as anilist_resolve
 from playerctl_web.anilist import sessions
 from playerctl_web.anilist import sync as anilist_sync
@@ -336,6 +337,17 @@ def test_progress_toast_reaches_every_browser_of_the_account(progress, monkeypat
     assert _update(3).get("updated") is True
     assert len(anilist_sync._pending_toasts["k"]) == 1
     assert len(anilist_sync._pending_toasts["k2"]) == 1
+
+
+def test_progress_update_is_added_to_the_room_log(progress, monkeypatch):
+    lines: list[str] = []
+    monkeypatch.setattr(
+        playerctl_web, "syncplay_connection", SimpleNamespace(add_log_line=lines.append)
+    )
+    progress.media_list = {"MediaList": {"progress": 2, "status": "CURRENT", "media": {}}}
+
+    assert _update(3).get("updated") is True
+    assert lines == ["AniList: user set Anime to ep 3"]
 
 
 def test_missing_list_entry_is_not_next_episode(progress):
