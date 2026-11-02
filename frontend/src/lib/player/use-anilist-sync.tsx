@@ -1,6 +1,7 @@
 import { useEffect, type ReactNode } from "react";
 import { toast } from "sonner";
 import { playerctlApi } from "@/lib/player/api";
+import { showSystemNotification } from "@/lib/player/system-notifications";
 
 const ANILIST_LOGIN_KEY = "pctl-anilist-logged-in";
 const ANILIST_USER_KEY = "pctl-anilist-username";
@@ -172,7 +173,23 @@ function pumpAnilistToasts() {
   }
 }
 
+function notifyAnilistUpdate(payload: AnilistToastPayload) {
+  // A visible page shows the toast; the notification is for a backgrounded tab.
+  if (document.visibilityState === "visible") return;
+  const body = payload.episode
+    ? payload.completed
+      ? `Completed with episode ${payload.episode}`
+      : `Progress set to episode ${payload.episode}`
+    : payload.message || "Updated";
+  void showSystemNotification(payload.title || "AniList", {
+    body,
+    icon: payload.coverImage ?? undefined,
+    tag: payload.mediaId != null ? `anilist-${payload.mediaId}` : undefined,
+  }).catch((err) => console.debug("[anilist] system notification failed", err));
+}
+
 function showAnilistToast(payload: AnilistToastPayload) {
+  notifyAnilistUpdate(payload);
   anilistToastQueue.push(payload);
   pumpAnilistToasts();
 }

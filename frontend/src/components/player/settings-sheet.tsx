@@ -13,6 +13,12 @@ import type { SkipSeconds, ThemePreference } from "@/lib/player/types";
 import { cn } from "@/lib/utils";
 import { AudioSettingsPanel } from "@/components/player/audio-settings";
 import { playerctlApi, type AnilistNotice } from "@/lib/player/api";
+import {
+  disableNotifications,
+  enableNotifications,
+  notificationsEnabled,
+  notificationsSupported,
+} from "@/lib/player/system-notifications";
 import { describeNoticeReason } from "@/lib/player/anilist-hold";
 import { toast } from "sonner";
 
@@ -101,6 +107,7 @@ export function SettingsSheet({
   const [anilistPositionPercent, setAnilistPositionPercent] = useState("");
   const [anilistPlayedPercent, setAnilistPlayedPercent] = useState("");
   const [anilistSettingsBusy, setAnilistSettingsBusy] = useState(false);
+  const [anilistNotify, setAnilistNotify] = useState(notificationsEnabled);
   useEffect(() => {
     void playerctlApi.syncplayRooms().then((r) => {
       if (Array.isArray(r?.rooms)) setRoomsDraft(r.rooms.join("\n"));
@@ -711,6 +718,41 @@ export function SettingsSheet({
                 Confirm
               </Button>
             </div>
+          ) : null}
+
+          {anilistLoggedIn ? (
+            <label
+              className={cn(
+                "flex items-start justify-between gap-4 rounded-xl bg-secondary/60 px-3 py-3",
+                notificationsSupported() ? "cursor-pointer" : "opacity-70",
+              )}
+            >
+              <span className="min-w-0">
+                <span className="block text-sm font-medium">Notify about updates</span>
+                <span className="mt-0.5 block text-xs text-muted-foreground">
+                  {notificationsSupported()
+                    ? "Shows a system notification when a show's progress is updated while this page is in the background."
+                    : "Requires HTTPS (or localhost) and a browser with notifications."}
+                </span>
+              </span>
+              <input
+                type="checkbox"
+                className="mt-1 size-4 accent-[var(--playing)]"
+                disabled={!notificationsSupported()}
+                checked={anilistNotify}
+                onChange={(e) => {
+                  if (!e.target.checked) {
+                    disableNotifications();
+                    setAnilistNotify(false);
+                    return;
+                  }
+                  void enableNotifications().then((ok) => {
+                    setAnilistNotify(ok);
+                    if (!ok) toast.error("Notifications are blocked for this site");
+                  });
+                }}
+              />
+            </label>
           ) : null}
 
           {anilistLoggedIn ? (
