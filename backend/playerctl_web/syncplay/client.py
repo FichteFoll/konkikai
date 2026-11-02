@@ -1562,7 +1562,8 @@ class SyncplayConnection:
         logger.info("local %s pushed pos=%s", what, fmt_duration(pos))
         self._log_line(
             f"{self.name} seeked to {fmt_duration(pos)}" if local_seek
-            else f"{self.name} {'paused' if paused else 'unpaused'}"
+            else f"{self.name} paused at {fmt_duration(pos)}" if paused
+            else f"{self.name} unpaused"
         )
 
     def _handle_ping_owned_player(self, playstate: dict) -> dict:
@@ -1675,12 +1676,9 @@ class SyncplayConnection:
                 if sampled2 is not None:
                     pos = sampled2[0]
                 logger.info("room pause=%s from %s", paused, who)
-                self._log_line(
-                    f"{who} {'paused' if paused else 'unpaused'}"
-                )
-                self._show_osd(
-                    f"{who} paused at {fmt_duration(pos)}" if paused else f"{who} unpaused"
-                )
+                message = f"{who} paused at {fmt_duration(pos)}" if paused else f"{who} unpaused"
+                self._log_line(message)
+                self._show_osd(message)
 
         # Apply inbound room → mpv only through the gate
         if (
