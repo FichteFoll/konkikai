@@ -105,55 +105,79 @@ export function sectionBlock(lines: readonly string[], start: number): number[] 
 }
 
 /**
- * Whether the section block starting at line `start` may be moved in front
- * of line `index` (`lines.length` appends) without changing other sections:
- * never between the rows of another section, and, for a block without a
- * closing marker, only in front of a marker, so that no row joins it.
+ * `selected` line indices with each selected section start expanded to its
+ * block, so that a dragged section always takes its rows along.
  */
-export function sectionDropTargets(
+export function withSectionBlocks(
   lines: readonly string[],
-  start: number,
-): (index: number) => boolean {
-  const sections = playlistSections(lines);
-  const ends = sectionEnds(lines);
-  const closed = [...ends.values()].includes(start);
-  return (index) => {
-    if (index >= lines.length) return true;
-    if (sections[index] != null || ends.has(index)) return false;
-    return closed || parsePlaylistMarker(lines[index]!) != null;
-  };
+  selected: ReadonlySet<number>,
+): Set<number> {
+  const out = new Set(selected);
+  for (const index of selected) {
+    if (parsePlaylistMarker(lines[index] ?? "")?.kind !== "section") continue;
+    for (const member of sectionBlock(lines, index)) out.add(member);
+  }
+  return out;
 }
 
 /**
- * Playlist order after moving the section block starting at line `start`
- * in front of the `to`-th line outside of it (`reorderMany` counts the same):
- * original line indices, plus a closing marker when one is needed.
- * A section above the block that ended at the block's start marker
- * is closed at the vacated place, so that the rows below the block,
- * which belonged to no section, do not join it.
+ * Whether a drag that contains a section may drop in front of line `index`
+ * (`lines.length` appends): only in front of or behind other sections,
+ * never between their rows.
  */
-export function moveSection(
+export function sectionDropTargets(lines: readonly string[]): (index: number) => boolean {
+  const sections = playlistSections(lines);
+  const ends = sectionEnds(lines);
+  return (index) => index >= lines.length || (sections[index] == null && !ends.has(index));
+}
+
+/**
+ * Playlist order after moving the `moving` lines, in their order, in front of
+ * the `to`-th line outside of them (`reorderMany` counts the same):
+ * original line indices, plus the closing markers needed so that every row
+ * stays in its section, or leaves it when moved without its section.
+ * Such a marker closes a section that would otherwise take in the rows
+ * that follow it after the move: rows behind a moved section without a
+ * closing marker, or rows below a section that was moved away from where
+ * it ended an unclosed section above it.
+ * Sections in `moving` must be complete (see `withSectionBlocks`),
+ * and `to` must not lie inside another section (see `sectionDropTargets`).
+ */
+export function moveWithSections(
   lines: readonly string[],
-  start: number,
+  moving: ReadonlySet<number>,
   to: number,
 ): (number | string)[] {
-  const block = sectionBlock(lines, start);
-  const inBlock = new Set(block);
-  const order: (number | string)[] = lines.map((_, index) => index).filter((i) => !inBlock.has(i));
-  const above =
-    parsePlaylistMarker(lines[start - 1] ?? "")?.kind === "section"
-      ? start - 1
-      : (playlistSections(lines)[start - 1] ?? null);
-  const after = block[block.length - 1]! + 1;
-  const vacated = order.indexOf(after);
-  let at = Math.max(0, Math.min(to, order.length));
-  const marker = above == null ? null : parsePlaylistMarker(lines[above]!);
-  if (marker?.kind === "section" && vacated >= 0 && !parsePlaylistMarker(lines[after]!) && at !== vacated) {
-    order.splice(vacated, 0, formatPlaylistMarker(`/${marker.name}`, lines));
-    if (at > vacated) at += 1;
+  const sections = playlistSections(lines);
+  const indices = lines.map((_, index) => index);
+  const rest = indices.filter((index) => !moving.has(index));
+  const at = Math.max(0, Math.min(to, rest.length));
+  const order = [
+    ...rest.slice(0, at),
+    ...indices.filter((index) => moving.has(index)),
+    ...rest.slice(at),
+  ];
+  const sectionOf = (index: number) => {
+    const start = sections[index];
+    return start != null && moving.has(start) === moving.has(index) ? start : null;
+  };
+  const taken = [...lines];
+  const out: (number | string)[] = [];
+  let open: number | null = null;
+  for (const index of order) {
+    const marker = parsePlaylistMarker(lines[index]!);
+    if (marker) {
+      open = marker.kind === "section" ? index : null;
+    } else if (open != null && sectionOf(index) !== open) {
+      const { name } = parsePlaylistMarker(lines[open]!) as { name: string };
+      const closer = formatPlaylistMarker(`/${name}`, taken);
+      taken.push(closer);
+      out.push(closer);
+      open = null;
+    }
+    out.push(index);
   }
-  order.splice(at, 0, ...block);
-  return order;
+  return out;
 }
 
 /**

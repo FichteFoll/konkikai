@@ -199,8 +199,8 @@ type DragBlock = {
   canDropBefore?: (index: number) => boolean;
   /** Ghost text instead of the list of dragged rows. */
   label?: { title: string; detail: string };
-  /** Row id of the section start marker, when dragging a section. */
-  sectionId?: string;
+  /** The block contains whole sections, which keep their rows on drop. */
+  keepsSections?: boolean;
 };
 
 const RowMenu = memo(function RowMenu({
@@ -1187,7 +1187,7 @@ export const Playlist = memo(function Playlist({
   const insertIntoPlaylist = usePlayerStore((s) => s.insertIntoPlaylist);
   const insertSection = usePlayerStore((s) => s.insertSection);
   const renameSection = usePlayerStore((s) => s.renameSection);
-  const moveSection = usePlayerStore((s) => s.moveSection);
+  const moveWithSections = usePlayerStore((s) => s.moveWithSections);
   /** Keeps a renamed section collapsed, as the state is keyed by its marker line. */
   const renameCollapsedSection = useCallback((line: string, name: string) => {
     setCollapsedSections((prev) => {
@@ -1465,7 +1465,7 @@ export const Playlist = memo(function Playlist({
   /** Rows of the block being dragged, while `multiDragRef` is set. */
   const dragIdsRef = useRef<Set<string>>(new Set());
   const canDropBeforeRef = useRef<((index: number) => boolean) | null>(null);
-  const dragSectionIdRef = useRef<string | null>(null);
+  const keepsSectionsRef = useRef(false);
   /** Measured height of the dragged block (rows + gaps), px. */
   const multiBlockHeightRef = useRef(0);
 
@@ -1636,7 +1636,7 @@ export const Playlist = memo(function Playlist({
     const from = dragFromRef.current;
     const indicator = insertRef.current;
     const wasMulti = multiDragRef.current;
-    const sectionId = dragSectionIdRef.current;
+    const keepsSections = keepsSectionsRef.current;
     const multiIds = wasMulti
       ? items.filter((i) => dragIdsRef.current.has(i.id)).map((i) => i.id)
       : null;
@@ -1645,7 +1645,7 @@ export const Playlist = memo(function Playlist({
     insertRef.current = null;
     multiDragRef.current = false;
     canDropBeforeRef.current = null;
-    dragSectionIdRef.current = null;
+    keepsSectionsRef.current = false;
     setDragFrom(null);
     clearRowShifts();
     if (overlayRef.current) overlayRef.current.style.display = "none";
@@ -1656,14 +1656,10 @@ export const Playlist = memo(function Playlist({
 
     if (indicator == null) return;
 
-    if (sectionId != null) {
-      moveSection(sectionId, indicator);
-      return;
-    }
-
     if (wasMulti && multiIds && multiIds.length > 0) {
       // `indicator` is an index among non-selected rows
-      onReorderMany(multiIds, indicator);
+      if (keepsSections) moveWithSections(multiIds, indicator);
+      else onReorderMany(multiIds, indicator);
       return;
     }
 
@@ -1672,7 +1668,7 @@ export const Playlist = memo(function Playlist({
     if (from < indicator) to = indicator - 1;
     if (to === from || to < 0 || to >= items.length) return;
     onReorder(from, to);
-  }, [items, moveSection, onReorder, onReorderMany, stopAutoScroll]);
+  }, [items, moveWithSections, onReorder, onReorderMany, stopAutoScroll]);
 
   /**
    * Multi-drag hit-testing mids for unselected rows only.
@@ -1803,7 +1799,7 @@ export const Playlist = memo(function Playlist({
       const selected = block?.ids ?? new Set<string>();
       dragIdsRef.current = selected;
       canDropBeforeRef.current = block?.canDropBefore ?? null;
-      dragSectionIdRef.current = block?.sectionId ?? null;
+      keepsSectionsRef.current = !!block?.keepsSections;
       const clientX = "clientX" in event ? event.clientX : 0;
       const clientY = "clientY" in event ? event.clientY : 0;
 
@@ -1879,9 +1875,9 @@ export const Playlist = memo(function Playlist({
       const size = block.filter((i) => !parsePlaylistMarker(lines[i]!)).length;
       return {
         ids: new Set(block.map((i) => items[i]!.id)),
-        canDropBefore: sectionDropTargets(lines, index),
+        canDropBefore: sectionDropTargets(lines),
         label: { title: marker.name, detail: String(size) },
-        sectionId: items[index]!.id,
+        keepsSections: true,
       };
     },
     [items],

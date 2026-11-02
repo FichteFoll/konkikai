@@ -2,13 +2,14 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   formatPlaylistMarker,
-  moveSection,
+  moveWithSections,
   parsePlaylistMarker,
   playlistSections,
   renameSectionMarker,
   sectionBlock,
   sectionDropTargets,
   sectionEnds,
+  withSectionBlocks,
   wrapInSection,
 } from "./playlist-markers.ts";
 
@@ -131,34 +132,35 @@ describe("sectionBlock", () => {
   });
 });
 
-describe("sectionDropTargets", () => {
-  const lines = [
-    "a.mkv",
-    `${SIDE}[moved]${SIDE}`,
-    "b.mkv",
-    `${SIDE}[/moved]${SIDE}`,
-    `${SIDE}[other]${SIDE}`,
-    "c.mkv",
-    `${SIDE}[/other]${SIDE}`,
-    "d.mkv",
-  ];
-
-  it("keeps a closed section out of other sections", () => {
-    const canDrop = sectionDropTargets(lines, 1);
-    assert.deepEqual(
-      [0, 4, 5, 6, 7, 8].map(canDrop),
-      [true, true, false, false, true, true],
-    );
-  });
-
-  it("drops an unclosed section only in front of markers", () => {
-    const unclosed = ["a.mkv", `${SIDE}[moved]${SIDE}`, "b.mkv", `${SIDE}${SIDE}`, "c.mkv"];
-    const canDrop = sectionDropTargets(unclosed, 1);
-    assert.deepEqual([0, 3, 4, 5].map(canDrop), [false, true, false, true]);
+describe("withSectionBlocks", () => {
+  it("adds the rows and closing markers of selected sections", () => {
+    const lines = ["a.mkv", `${SIDE}[s]${SIDE}`, "b.mkv", `${SIDE}[/s]${SIDE}`, "c.mkv"];
+    assert.deepEqual([...withSectionBlocks(lines, new Set([4, 1]))].sort(), [1, 2, 3, 4]);
+    assert.deepEqual([...withSectionBlocks(lines, new Set([2]))], [2]);
   });
 });
 
-describe("moveSection", () => {
+describe("sectionDropTargets", () => {
+  it("allows slots in front of and behind sections, never inside them", () => {
+    const lines = [
+      "a.mkv",
+      `${SIDE}[closed]${SIDE}`,
+      "b.mkv",
+      `${SIDE}[/closed]${SIDE}`,
+      "c.mkv",
+      `${SIDE}[open]${SIDE}`,
+      "d.mkv",
+      `${SIDE}${SIDE}`,
+      "e.mkv",
+    ];
+    assert.deepEqual(
+      lines.map((_, i) => i).concat(lines.length).map(sectionDropTargets(lines)),
+      [true, true, false, false, true, true, false, true, true, true],
+    );
+  });
+});
+
+describe("moveWithSections", () => {
   const lines = [
     `${SIDE}[above]${SIDE}`,
     "a.mkv",
@@ -167,21 +169,43 @@ describe("moveSection", () => {
     `${SIDE}[/moved]${SIDE}`,
     "c.mkv",
   ];
-  const closer = `${SIDE}[/above]${SIDE}-`;
+  const moved = new Set([2, 3, 4]);
+  const closeAbove = `${SIDE}[/above]${SIDE}-`;
 
   it("closes the section that ended at the moved section", () => {
-    assert.deepEqual(moveSection(lines, 2, 0), [2, 3, 4, 0, 1, closer, 5]);
-    assert.deepEqual(moveSection(lines, 2, 3), [0, 1, closer, 5, 2, 3, 4]);
+    assert.deepEqual(moveWithSections(lines, moved, 0), [2, 3, 4, 0, 1, closeAbove, 5]);
+    assert.deepEqual(moveWithSections(lines, moved, 3), [0, 1, closeAbove, 5, 2, 3, 4]);
   });
 
   it("adds no closing marker when the section stays or no rows follow it", () => {
-    assert.deepEqual(moveSection(lines, 2, 2), [0, 1, 2, 3, 4, 5]);
-    assert.deepEqual(moveSection(lines.slice(0, 5), 2, 0), [2, 3, 4, 0, 1]);
+    assert.deepEqual(moveWithSections(lines, moved, 2), [0, 1, 2, 3, 4, 5]);
+    assert.deepEqual(moveWithSections(lines.slice(0, 5), moved, 0), [2, 3, 4, 0, 1]);
   });
 
-  it("moves a section below a closed one unchanged", () => {
-    const closed = [...lines.slice(0, 2), `${SIDE}[/above]${SIDE}`, ...lines.slice(2)];
-    assert.deepEqual(moveSection(closed, 3, 0), [3, 4, 5, 0, 1, 2, 6]);
+  it("closes a moved section without a closing marker in front of loose rows", () => {
+    const open = ["a.mkv", `${SIDE}[open]${SIDE}`, "b.mkv"];
+    assert.deepEqual(moveWithSections(open, new Set([1, 2]), 0), [
+      1,
+      2,
+      `${SIDE}[/open]${SIDE}-`,
+      0,
+    ]);
+  });
+
+  it("takes selected rows of other sections out of them", () => {
+    const mixed = [...lines, `${SIDE}[other]${SIDE}`, "d.mkv", "e.mkv"];
+    assert.deepEqual(moveWithSections(mixed, new Set([2, 3, 4, 8]), 0), [
+      2,
+      3,
+      4,
+      8,
+      0,
+      1,
+      closeAbove,
+      5,
+      6,
+      7,
+    ]);
   });
 });
 
