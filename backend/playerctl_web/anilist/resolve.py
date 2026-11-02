@@ -685,7 +685,7 @@ def _graphql_search_batch(
 
 # A batch lookup answers within this many seconds of waiting for AniList;
 # titles still unasked are deferred for the caller to retry.
-RESOLVE_MANY_BUDGET_S = 8.0
+RESOLVE_MANY_BUDGET_S = 2.0
 
 
 def resolve_many(titles: list[str]) -> dict[str, dict[str, Any]]:
