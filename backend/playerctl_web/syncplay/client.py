@@ -5,6 +5,7 @@ from playerctl_web.media import warmup as media_warmup
 from playerctl_web.mpv import client as mpv_client
 from playerctl_web.mpv import ipc as mpv_ipc
 from playerctl_web.syncplay.file_match import same_filename, same_filesize
+from playerctl_web.syncplay.playlist_markers import name_section_ends
 from playerctl_web.syncplay.local_leases import LocalChangeGate, POSITION, PAUSE, SPEED
 from playerctl_web.mpv.client import MpvEvent
 import os
@@ -56,6 +57,11 @@ def unique_playlist_first_wins(files: list) -> list:
         seen.add(s)
         out.append(s)
     return out
+
+
+def normalize_playlist(files: list) -> list:
+    """Drop duplicate entries and name closing markers after their sections."""
+    return name_section_ends(unique_playlist_first_wins(files))
 
 
 def _format_position(seconds: float) -> str:
@@ -533,26 +539,25 @@ class SyncplayConnection:
             with self.lock:
                 if "playlistChange" in set_data:
                     raw_files = list(set_data["playlistChange"].get("files") or [])
-                    files = unique_playlist_first_wins(raw_files)
-                    dropped = len(raw_files) - len(files)
+                    files = normalize_playlist(raw_files)
                     self.playlist = files
                     who = set_data["playlistChange"].get("user")
                     if who:
                         self._log_line(f"{who} updated the playlist")
                     else:
                         self._log_line(f"playlist updated ({len(files)} items)")
-                    if dropped:
+                    if files != raw_files:
                         logger.info(
-                            "playlistChange: dropped %s duplicate entr%s (kept first)",
-                            dropped,
-                            "y" if dropped == 1 else "ies",
+                            "playlistChange: normalized %s to %s entries",
+                            len(raw_files),
+                            len(files),
                         )
-                        # Converge room to the de-duplicated list (same as GUI
-                        # unique pass; without this peers keep showing dups).
+                        # Converge the room to the normalized list (dedupe as in
+                        # the GUI's unique pass; without this peers keep the dups).
                         try:
                             self._send({"Set": {"playlistChange": {"files": files}}})
                         except Exception as e:
-                            logger.debug("dedupe playlist publish failed: %s", e)
+                            logger.debug("normalized playlist publish failed: %s", e)
                     # Do not invent index 0 / first file before playlistIndex —
                     # that advertised the wrong episode and doSeek'd peers to 0.
                     if self.playlist_index is not None and self.current_item:
@@ -2375,7 +2380,7 @@ class SyncplayConnection:
 
     def update_playlist(self, new_playlist):
         # Official setPlaylist only sends files (no user field).
-        files = unique_playlist_first_wins(list(new_playlist))
+        files = normalize_playlist(list(new_playlist))
         with self.lock:
             self.playlist = files
             self._rebind_playlist_index_locked()
@@ -2464,7 +2469,7 @@ class SyncplayConnection:
                         self.current_item = new_p
                 else:
                     logger.warning("unknown playlist op %r — ignored", kind)
-            files = unique_playlist_first_wins(files)
+            files = normalize_playlist(files)
             self.playlist = files
             self._rebind_playlist_index_locked()
             out = list(files)

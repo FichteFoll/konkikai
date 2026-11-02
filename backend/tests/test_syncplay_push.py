@@ -374,6 +374,16 @@ def test_room_users_compare_files_with_the_playlist_and_own_size(conn):
     assert {u["file_matches"] for u in conn.get_room_users()} == {None}
 
 
+def test_inbound_playlist_with_a_stale_closing_marker_is_fixed_and_republished(conn):
+    start, stale = f"{'-' * 25}[new name]{'-' * 25}", f"{'-' * 25}[/old name]{'-' * 25}"
+    fixed = f"{'-' * 25}[/new name]{'-' * 25}"
+
+    conn._process_message({"Set": {"playlistChange": {"user": "bob", "files": [start, "a.mkv", stale]}}})
+
+    assert conn.get_playlist() == [start, "a.mkv", fixed]
+    assert {"Set": {"playlistChange": {"files": [start, "a.mkv", fixed]}}} in conn.connection.sent
+
+
 class IdleThread:
     """Replaces ``threading.Thread``: records ``start()`` and stays alive until ``exit()``."""
 
