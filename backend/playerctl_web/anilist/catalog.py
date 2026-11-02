@@ -601,8 +601,17 @@ def known_miss(query: str) -> str | None:
         return url if isinstance(url, str) else None
 
 
-def remember_misses(urls_by_query: dict[str, str]) -> None:
-    """Persist queries without a unique match, each with its search-page url."""
+def persist() -> None:
+    """Write the catalog after changes made with `save=False`."""
+    with _lock:
+        try:
+            _save()
+        except OSError as e:
+            logger.warning("AniList catalog save failed: %s", e)
+
+
+def remember_misses(urls_by_query: dict[str, str], *, save: bool = True) -> None:
+    """Remember queries without a unique match, each with its search-page url."""
     if not urls_by_query:
         return
     _load()
@@ -612,10 +621,8 @@ def remember_misses(urls_by_query: dict[str, str]) -> None:
             fq = _fold(query)
             if fq:
                 _misses[fq] = {"url": url, "at": now, "query": query[:200]}
-        try:
-            _save()
-        except OSError as e:
-            logger.warning("AniList catalog save failed: %s", e)
+        if save:
+            persist()
 
 
 def forget_misses() -> int:
@@ -624,8 +631,5 @@ def forget_misses() -> int:
     with _lock:
         n = len(_misses)
         _misses.clear()
-        try:
-            _save()
-        except OSError as e:
-            logger.warning("AniList catalog save failed: %s", e)
+        persist()
         return n

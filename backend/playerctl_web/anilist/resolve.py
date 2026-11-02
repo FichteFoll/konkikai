@@ -29,6 +29,7 @@ from playerctl_web.anilist import catalog as anilist_catalog
 import os
 from pathlib import Path
 
+import itertools
 import json
 import logging
 import re
@@ -685,86 +686,61 @@ def _graphql_search_batch(
 def resolve_many(titles: list[str]) -> dict[str, dict[str, Any]]:
     """Resolve many titles with shared cache + batched GraphQL for misses.
 
-    On batch failure, falls back to sequential single _resolve (still rate-limited).
+    Like `_resolve`, every query variant of a title gets a chance before it
+    counts as a miss: each round batches the next variant of all titles
+    still unmatched. Titles AniList could not be asked about (rate limit,
+    transport error) come back deferred, without being cached.
     """
     results: dict[str, dict[str, Any]] = {}
-    misses: list[str] = []
+    variants_by_title: dict[str, list[str]] = {}
     for title in titles:
         title = (title or "").strip()
-        if not title:
+        if not title or title in results or title in variants_by_title:
             continue
         known = _known_result(title, _fold(title) or title)
         if known is not None:
             results[title] = known
-            continue
-        if is_rate_limited():
-            results[title] = {
-                "url": _search_url(title),
-                "mode": "rate_limited",
-                "id": None,
-                "title": None,
-                "coverImage": None,
-                "rateLimited": True,
-                "rateLimitedFor": round(rate_limited_remaining(), 1),
-            }
-            continue
-        misses.append(title)
+        elif is_rate_limited():
+            results[title] = _deferred_result(title)
+        else:
+            variants_by_title[title] = _query_variants(title) or [title]
 
-    if not misses:
-        return results
-
-    queries: list[str] = []
-    title_for_query: dict[str, list[str]] = {}
-    for title in misses:
-        variants = _query_variants(title)
-        q = variants[0] if variants else title
-        queries.append(q)
-        title_for_query.setdefault(q, []).append(title)
-
-    batch = _graphql_search_batch(list(dict.fromkeys(queries)))
-    batch_failed = all(v is None for v in batch.values()) if batch else True
-
-    if batch_failed and misses:
-        # Sequential fallback — correct even if slower
-        for title in misses:
-            if title in results:
+    changed = False
+    for round_no in itertools.count():
+        if not variants_by_title:
+            break
+        query_by_title: dict[str, str] = {}
+        for title, variants in list(variants_by_title.items()):
+            if round_no < len(variants):
+                query_by_title[title] = variants[round_no]
                 continue
-            results[title] = _resolve(title)
-        return results
+            del variants_by_title[title]
+            result = _search_result(_miss_search_query(variants))
+            _remember_miss(title, _fold(title) or title, result, save=False)
+            results[title] = result
+            changed = True
+        if not query_by_title:
+            break
 
-    for title in misses:
-        if title in results:
-            continue
-        cache_key = _fold(title) or title
-        variants = _query_variants(title)
-        q = variants[0] if variants else title
-        media_list = batch.get(q)
-        if media_list is None:
-            results[title] = _resolve(title)
-            continue
-        if not media_list:
-            result = _search_result(title)
-            _remember_miss(title, cache_key, result)
-            results[title] = result
-            continue
-        picked = _pick_media(media_list, title)
-        if picked:
-            media, mode = picked
-            result = _success_result(media, mode)
-            try:
-                anilist_catalog.remember_media(media, query=title, score=100.0)
-            except Exception:
-                pass
-            _cache_set(cache_key, result, TTL_SUCCESS)
-            results[title] = result
-            continue
-        result = _search_result(title)
-        _remember_miss(title, cache_key, result)
-        results[title] = result
+        batch = _graphql_search_batch(list(dict.fromkeys(query_by_title.values())))
+        for title, query in query_by_title.items():
+            media_list = batch.get(query)
+            if media_list is None:
+                del variants_by_title[title]
+                results[title] = _deferred_result(title)
+                continue
+            picked = _pick_media(media_list, query) or _pick_media(
+                media_list, variants_by_title[title][0]
+            )
+            if picked is None:
+                continue
+            del variants_by_title[title]
+            results[title] = _remember_match(title, _fold(title) or title, *picked, save=False)
+            changed = True
+
+    if changed:
+        anilist_catalog.persist()
     return results
-
-
-
 
 
 def _season_hint_from_query(query: str) -> int | None:
@@ -908,9 +884,48 @@ def _known_result(title: str, cache_key: str) -> dict[str, Any] | None:
     return result
 
 
-def _remember_miss(title: str, cache_key: str, result: dict[str, Any]) -> None:
+def _remember_miss(
+    title: str, cache_key: str, result: dict[str, Any], *, save: bool = True
+) -> None:
     _cache_set(cache_key, result, TTL_SEARCH)
-    anilist_catalog.remember_misses({title: result["url"]})
+    anilist_catalog.remember_misses({title: result["url"]}, save=save)
+
+
+def _remember_match(
+    title: str, cache_key: str, media: dict[str, Any], mode: str, *, save: bool = True
+) -> dict[str, Any]:
+    result = _success_result(media, mode)
+    try:
+        anilist_catalog.remember_media(media, query=title, score=100.0, save=save)
+    except Exception:
+        pass
+    _cache_set(cache_key, result, TTL_SUCCESS)
+    return result
+
+
+def _miss_search_query(variants: list[str]) -> str:
+    """Pick the search-page query AniList's web UI can actually find (folded > raw umlauts)."""
+    for cand in variants:
+        # Prefer a diacritic-free candidate; title case suits the web search box
+        if cand == _fold(cand) or _fold(cand) == cand.casefold():
+            if cand[:1].isupper() or " " in cand:
+                return cand
+    folded = _fold(variants[0])
+    return _title_case_words(folded) if folded else variants[0]
+
+
+def _deferred_result(title: str) -> dict[str, Any]:
+    """Placeholder for a title AniList could not be asked about yet; never cached."""
+    limited = is_rate_limited()
+    return {
+        "url": _search_url(title),
+        "mode": "rate_limited" if limited else "unavailable",
+        "id": None,
+        "title": None,
+        "coverImage": None,
+        "rateLimited": limited,
+        "rateLimitedFor": round(max(rate_limited_remaining(), next_turn_in()), 1),
+    }
 
 
 def forget_misses() -> int:
@@ -956,15 +971,7 @@ def _resolve(title: str) -> dict[str, Any]:
 
         picked = _pick_media(media_list, q)
         if picked is not None:
-            media, mode = picked
-            # Also accept pick against the original cleaned title
-            result = _success_result(media, mode)
-            try:
-                anilist_catalog.remember_media(media, query=title, score=100.0)
-            except Exception:
-                pass
-            _cache_set(cache_key, result, TTL_SUCCESS)
-            return result
+            return _remember_match(title, cache_key, *picked)
 
         # Keep the richest candidate list for a final pass with the original title
         if len(media_list) > len(best_list):
@@ -974,40 +981,14 @@ def _resolve(title: str) -> dict[str, Any]:
         # Final attempt: pick using the display title against this result set
         picked = _pick_media(media_list, variants[0])
         if picked is not None:
-            media, mode = picked
-            result = _success_result(media, mode)
-            try:
-                anilist_catalog.remember_media(media, query=title, score=100.0)
-            except Exception:
-                pass
-            _cache_set(cache_key, result, TTL_SUCCESS)
-            return result
+            return _remember_match(title, cache_key, *picked)
 
     if best_list:
         picked = _pick_media(best_list, variants[0]) or _pick_media(best_list, best_query)
         if picked is not None:
-            media, mode = picked
-            result = _success_result(media, mode)
-            try:
-                anilist_catalog.remember_media(media, query=title, score=100.0)
-            except Exception:
-                pass
-            _cache_set(cache_key, result, TTL_SUCCESS)
-            return result
+            return _remember_match(title, cache_key, *picked)
 
-    # Prefer a search URL AniList's web UI can actually find (folded > raw umlauts)
-    search_q = variants[0]
-    for cand in variants:
-        # Prefer a diacritic-free candidate for the fallback link
-        if cand == _fold(cand) or _fold(cand) == cand.casefold():
-            # title-case folded is usually best for the web search box
-            if cand[:1].isupper() or " " in cand:
-                search_q = cand
-                break
-    else:
-        # Fall back to title-cased fold of the base
-        folded = _fold(variants[0])
-        search_q = _title_case_words(folded) if folded else variants[0]
+    search_q = _miss_search_query(variants)
     result = _search_result(search_q)
     if transport_failed:
         if logutil is not None:

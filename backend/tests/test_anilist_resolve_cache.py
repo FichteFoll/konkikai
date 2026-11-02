@@ -86,3 +86,43 @@ def test_forget_misses_asks_anilist_again(searches):
     anilist_resolve._resolve("Nothing Like It")
 
     assert len(log) > asked
+
+
+@pytest.fixture
+def batches(searches, monkeypatch):
+    """Batch searches answer from `answers` (query → media list or None), logging each batch."""
+    log: list[list[str]] = []
+    answers: dict[str, list | None] = {}
+
+    def search_batch(queries):
+        log.append(list(queries))
+        return {q: answers.get(q, []) for q in queries}
+
+    monkeypatch.setattr(anilist_resolve, "_graphql_search_batch", search_batch)
+    return log, answers
+
+
+NUWU = {"id": 9, "siteUrl": "https://anilist.co/anime/9", "title": {"romaji": "Nuwu"}}
+
+
+def test_batch_tries_further_variants_before_a_miss(batches):
+    log, answers = batches
+    answers["Nüwu"] = [NUWU]
+
+    results = anilist_resolve.resolve_many(["Nüwu", "Nothing"])
+
+    assert results["Nüwu"]["id"] == 9
+    assert results["Nothing"]["mode"] == "search"
+    assert log == [["Nuwu", "nothing"], ["nuwu", "Nothing"], ["Nüwu"]]
+
+
+def test_batch_defers_titles_anilist_could_not_answer(batches):
+    log, answers = batches
+    answers["Nuwu"] = None
+
+    first = anilist_resolve.resolve_many(["Nüwu"])["Nüwu"]
+    answers["Nuwu"] = [NUWU]
+    second = anilist_resolve.resolve_many(["Nüwu"])["Nüwu"]
+
+    assert first["mode"] == "unavailable"
+    assert second["id"] == 9
