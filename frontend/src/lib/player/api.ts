@@ -751,6 +751,8 @@ export const playerctlApi = {
       >;
       rateLimited?: boolean;
       rateLimitedFor?: number;
+      /** Seconds after which deferred titles are worth requesting again. */
+      retryAfter?: number | null;
     }>("/api/anilist/match_batch", { titles }),
 
   /** MediaList progress/status for many media ids (requires login). */

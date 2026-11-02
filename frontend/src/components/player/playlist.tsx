@@ -923,6 +923,9 @@ function EditPathDialog({
   );
 }
 
+/** Upper bound of the doubling delay between lookups of deferred AniList titles. */
+const ANILIST_RETRY_MAX_S = 120;
+
 const COLLAPSED_SECTIONS_KEY = "pctl-collapsed-sections";
 
 function loadCollapsedSections(): Set<string> {
@@ -1044,6 +1047,9 @@ export const Playlist = memo(function Playlist({
   /** Bumped when user flushes AniList list cache from settings. */
   const [anilistRefreshTick, setAnilistRefreshTick] = useState(0);
   const anilistForceFreshRef = useRef(false);
+  /** Bumped to look up titles the backend deferred (rate limit, AniList down). */
+  const [anilistRetryTick, setAnilistRetryTick] = useState(0);
+  const anilistRetryAttemptRef = useRef(0);
   useEffect(() => {
     const onFlush = () => {
       anilistForceFreshRef.current = true;
@@ -1062,6 +1068,17 @@ export const Playlist = memo(function Playlist({
   // Match titles → covers; when logged in also MediaList progress/status for color hints.
   useEffect(() => {
     let cancelled = false;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    const scheduleRetry = (retryAfter: number | null | undefined) => {
+      if (retryAfter == null) {
+        anilistRetryAttemptRef.current = 0;
+        return;
+      }
+      const attempt = anilistRetryAttemptRef.current++;
+      const backoff = Math.min(ANILIST_RETRY_MAX_S, 2 ** attempt * 2);
+      const delay = Math.max(retryAfter, backoff) * 1000;
+      retryTimer = setTimeout(() => setAnilistRetryTick((n) => n + 1), delay);
+    };
     const run = async () => {
       const pending = items.filter((it) => !/^\s*-{10,}/.test(it.source));
       const titleBySource = new Map<string, string>();
@@ -1077,6 +1094,7 @@ export const Playlist = memo(function Playlist({
           ...new Set(titleBySource.values()),
         ]);
         if (cancelled) return;
+        scheduleRetry(batch.retryAfter);
         if (batch.rateLimited && !batch.results) return;
 
         const mediaIds: number[] = [];
@@ -1169,8 +1187,9 @@ export const Playlist = memo(function Playlist({
     void run();
     return () => {
       cancelled = true;
+      clearTimeout(retryTimer);
     };
-  }, [anilistLoggedIn, items, anilistRefreshTick]);
+  }, [anilistLoggedIn, items, anilistRefreshTick, anilistRetryTick]);
   const onSharedSwipeOffset = useCallback((offset: number, swiping: boolean) => {
     setBulkSwipeOffset(offset);
     setBulkSwiping(swiping);
