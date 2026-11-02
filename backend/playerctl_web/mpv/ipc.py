@@ -24,6 +24,7 @@ from typing import Any
 
 from flask import Flask, jsonify
 
+from playerctl_web.logutil import fmt_duration
 from playerctl_web.mpv import client as mpv_client
 from playerctl_web.web.request_body import json_object
 
@@ -548,7 +549,7 @@ def load_file(
         try:
             seek_absolute(float(start))
         except Exception as e:
-            logger.debug("post-load seek to %.1f failed: %s", float(start), e)
+            logger.debug("post-load seek to %s failed: %s", fmt_duration(float(start)), e)
     try:
         set_pause(want_pause)
     except Exception:

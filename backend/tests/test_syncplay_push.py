@@ -157,7 +157,7 @@ def test_remote_pause_unpause_and_seek_show_the_user_on_the_osd(conn, stub, osd)
     stub.cache["pause"] = False
     conn._handle_ping_owned_player({"position": 3725.0, "paused": False, "setBy": "amy", "doSeek": True})
 
-    assert osd == ["bob paused at 1:40", "bob unpaused", "amy jumped from 1:40 to 1:02:05"]
+    assert osd == ["bob paused at 01:40", "bob unpaused", "amy jumped from 01:40 to 1:02:05"]
 
 
 def test_own_state_echo_shows_nothing_on_the_osd(conn, osd):

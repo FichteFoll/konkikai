@@ -1,6 +1,7 @@
 import functools
 import json
 import logging
+from playerctl_web.logutil import fmt_duration
 from playerctl_web.media import warmup as media_warmup
 from playerctl_web.mpv import client as mpv_client
 from playerctl_web.mpv import ipc as mpv_ipc
@@ -65,13 +66,6 @@ def normalize_playlist(files: list) -> list:
     return name_section_ends(close_sections(unique_playlist_first_wins(files)))
 
 
-def _format_position(seconds: float) -> str:
-    """``m:ss`` or ``h:mm:ss``, like the frontend's ``formatTime``."""
-    m, s = divmod(int(max(0.0, seconds)), 60)
-    h, m = divmod(m, 60)
-    return f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
-
-
 def _env_flag(name: str) -> bool:
     v = (os.environ.get(name) or "").strip().lower()
     return v in ("1", "true", "yes", "on")
@@ -102,6 +96,7 @@ class SyncplayConnection:
         # Last room playhead from server State (for join mid-playback).
         self._room_pos: float | None = None
         self._room_paused: bool = True
+        self._room_set_by: str | None = None  # who set _room_pos (State setBy)
         self._join_synced = False  # True after we've seeked mpv to room pos
         self._room_state_seen = False  # True after first State/playstate
         self._mpv_aligned = False  # True after mpv matches room head
@@ -231,6 +226,7 @@ class SyncplayConnection:
             self._start_at_zero = True
             self._room_pos = 0.0
             self._room_paused = True
+            self._room_set_by = self.name
             self._join_synced = False
             self._mpv_aligned = False
             self._eof_handled = False
@@ -692,6 +688,7 @@ class SyncplayConnection:
             if getattr(self, "_start_at_zero", False):
                 self._room_pos = 0.0
                 self._room_paused = True
+                self._room_set_by = self.name
                 self._awaiting_room_head = False
             else:
                 # Drop only if it belonged to the previous basename; require
@@ -797,7 +794,7 @@ class SyncplayConnection:
                         self._ps_duration = df
                         self._ps_duration_source = "mpv"
                         self._meta_dirty = True
-                        logger.info("file meta: learned duration=%.3fs from mpv", df)
+                        logger.info("file meta: learned duration=%s from mpv", fmt_duration(df))
         except Exception as e:
             logger.debug("file meta: mpv duration unavailable: %s", e)
         try:
@@ -903,7 +900,7 @@ class SyncplayConnection:
             self._ps_duration = best_dur
             self._ps_duration_source = "peer"
             changed = True
-            logger.info("file meta: learned duration=%.3fs from peers", best_dur)
+            logger.info("file meta: learned duration=%s from peers", fmt_duration(best_dur))
         if best_size is not None and best_size != self._ps_size:
             self._ps_size = best_size
             changed = True
@@ -1317,9 +1314,9 @@ class SyncplayConnection:
         if abs(float(pos) - float(room)) <= 2.0:
             self._mpv_aligned = True
             logger.info(
-                "mpv aligned with room head pos=%.2f room=%.2f — local edits enabled",
-                pos,
-                room,
+                "mpv aligned with room head pos=%s room=%s — local edits enabled",
+                fmt_duration(float(pos)),
+                fmt_duration(float(room)),
             )
             return True
         return False
@@ -1352,6 +1349,8 @@ class SyncplayConnection:
             self._snap_global(aged, srv_paused)
             self._room_pos = aged
             self._room_paused = srv_paused
+            set_by = playstate.get("setBy")
+            self._room_set_by = set_by if isinstance(set_by, str) and set_by else None
 
         if aged is not None or playstate.get("paused") is not None:
             self._room_state_seen = True
@@ -1558,9 +1557,9 @@ class SyncplayConnection:
                 self._teardown_connection()
                 return
         what = "seek" if local_seek else ("pause" if paused else "unpause")
-        logger.info("local %s pushed pos=%.2f", what, pos)
+        logger.info("local %s pushed pos=%s", what, fmt_duration(pos))
         self._log_line(
-            f"{self.name} seeked to {pos:.1f}s" if local_seek
+            f"{self.name} seeked to {fmt_duration(pos)}" if local_seek
             else f"{self.name} {'paused' if paused else 'unpaused'}"
         )
 
@@ -1637,7 +1636,7 @@ class SyncplayConnection:
                 pos, paused = sampled
                 if abs(pos - float(aged)) <= 2.0:
                     self._mpv_aligned = True
-                    logger.info("mpv aligned with room head pos=%.2f", pos)
+                    logger.info("mpv aligned with room head pos=%s", fmt_duration(pos))
                 else:
                     # Re-assert seek occasionally while waiting
                     if int(time.monotonic()) % 3 == 0:
@@ -1678,7 +1677,7 @@ class SyncplayConnection:
                     f"{who} {'paused' if paused else 'unpaused'}"
                 )
                 self._show_osd(
-                    f"{who} paused at {_format_position(pos)}" if paused else f"{who} unpaused"
+                    f"{who} paused at {fmt_duration(pos)}" if paused else f"{who} unpaused"
                 )
 
         # Apply inbound room → mpv only through the gate
@@ -1689,13 +1688,13 @@ class SyncplayConnection:
             and self._leases.should_apply_inbound(POSITION, forced=True)
         ):
             logger.info(
-                "jump due to time difference with %s (remote seek → %.2fs)",
+                "jump due to time difference with %s (remote seek → %s)",
                 who,
-                aged,
+                fmt_duration(aged),
             )
             self._log_line(f"jump due to time difference with {who}")
             self._show_osd(
-                f"{who} jumped from {_format_position(pos)} to {_format_position(aged)}"
+                f"{who} jumped from {fmt_duration(pos)} to {fmt_duration(aged)}"
             )
             pos = self._seek_mpv_to_room(aged, pos, what="remote seek apply")
             self._mpv_set_rate(1.0)
@@ -1709,18 +1708,18 @@ class SyncplayConnection:
         ):
             diff = pos - aged
             logger.debug(
-                "owned drift local=%.3f room=%.3f Δ=%+.3f setBy=%r",
-                pos,
-                aged,
+                "owned drift local=%s room=%s Δ=%+.3f setBy=%r",
+                fmt_duration(pos),
+                fmt_duration(aged),
                 diff,
                 set_by,
             )
             if abs(diff) >= self._OWNED_JUMP_S:
                 logger.info(
-                    "jump due to time difference with %s (Δ=%+.2fs → %.2fs)",
+                    "jump due to time difference with %s (Δ=%+.2fs → %s)",
                     who,
                     diff,
-                    aged,
+                    fmt_duration(aged),
                 )
                 self._log_line(f"jump due to time difference with {who}")
                 pos = self._seek_mpv_to_room(aged, pos, what="drift jump")
@@ -1920,8 +1919,8 @@ class SyncplayConnection:
                 return
             try:
                 logger.debug(
-                    "State reply pos=%.3f paused=%s doSeek=%s",
-                    float(out_ps.get("position") or 0),
+                    "State reply pos=%s paused=%s doSeek=%s",
+                    fmt_duration(float(out_ps.get("position") or 0)),
                     out_ps.get("paused"),
                     out_ps.get("doSeek"),
                 )
@@ -2099,18 +2098,19 @@ class SyncplayConnection:
                 # time), consistent with _last_reported_pos.
                 self._ps_paused = paused
                 self._ps_initialized = True
+                set_by = f" set by {self._room_set_by}" if self._room_set_by else ""
                 msg = (
-                    f"Seeking to room position {target:.1f}s "
-                    f"(mpv={cur:.1f}s {'paused' if paused else 'playing'})"
+                    f"Seeking to room position {fmt_duration(target)}{set_by} "
+                    f"(mpv={fmt_duration(cur)} {'paused' if paused else 'playing'})"
                     + (f" [{reason}]" if reason else "")
                 )
                 logger.info("%s", msg)
                 self._log_line(msg)
                 return True
             logger.info(
-                "seek-to-room pending target=%.1f mpv=%.1f [%s]",
-                target,
-                cur,
+                "seek-to-room pending target=%s mpv=%s [%s]",
+                fmt_duration(target),
+                fmt_duration(cur),
                 reason or "-",
             )
             return False
@@ -2190,7 +2190,7 @@ class SyncplayConnection:
                 logger.info(
                     "mpv loadfile %s start=%s pause=True start_at_zero=%s",
                     path,
-                    f"{start:.1f}" if start is not None else "-",
+                    fmt_duration(start) if start is not None else "-",
                     start_zero,
                 )
                 logger.debug("mpv loadfile issued path=%s item=%r", path, item)
@@ -2205,6 +2205,7 @@ class SyncplayConnection:
                         pass
                     self._room_pos = 0.0
                     self._room_paused = True
+                    self._room_set_by = self.name
                     self._join_synced = True
                     self._mpv_aligned = True
                     self._pending_state_change = True  # announce doSeek 0 to room
@@ -2494,6 +2495,7 @@ class SyncplayConnection:
             self._start_at_zero = True
             self._room_pos = 0.0
             self._room_paused = True
+            self._room_set_by = self.name
             self._join_synced = False
             self._mpv_aligned = False
             self._last_local_playlist_index_change = time.monotonic()

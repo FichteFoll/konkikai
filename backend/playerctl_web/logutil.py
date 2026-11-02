@@ -262,7 +262,7 @@ class ClientSessions:
                 "client left %s (%s) · session %s",
                 s["remote"],
                 s["label"],
-                _fmt_duration(lived),
+                fmt_duration(lived),
             )
 
     def sweep(self) -> None:
@@ -271,15 +271,11 @@ class ClientSessions:
 
 
 
-def _fmt_duration(seconds: float) -> str:
-    s = int(seconds)
-    if s < 60:
-        return f"{s}s"
-    m, s = divmod(s, 60)
-    if m < 60:
-        return f"{m}m{s:02d}s"
+def fmt_duration(seconds: float) -> str:
+    """``MM:SS``, or ``H:MM:SS`` from one hour on."""
+    m, s = divmod(int(max(0.0, seconds)), 60)
     h, m = divmod(m, 60)
-    return f"{h}h{m:02d}m"
+    return f"{h}:{m:02d}:{s:02d}" if h else f"{m:02d}:{s:02d}"
 
 
 sessions = ClientSessions()
