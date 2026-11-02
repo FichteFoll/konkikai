@@ -8,6 +8,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { playerctlApi } from "@/lib/player/api";
+import { lookupQueryFromFilename } from "@/lib/player/lookup-query";
 
 export function AniListIcon({ className }: { className?: string }) {
   return (
@@ -23,33 +24,6 @@ function ImdbIcon({ className }: { className?: string }) {
       <path d="M2.5 5.5h3.2l.9 7.1.9-7.1h3.1v13h-2.3v-9.2l-1.2 9.2H5.8L4.6 9.3v9.2H2.5v-13zm12.2 0h2.3c2.4 0 4 1.3 4 3.7v5.6c0 2.4-1.6 3.7-4 3.7h-2.3v-13zm2.3 2.1v8.8c1.1 0 1.8-.6 1.8-1.8V9.4c0-1.2-.7-1.8-1.8-1.8z" />
     </svg>
   );
-}
-
-const MEDIA_EXT =
-  /\.(mkv|mp4|webm|avi|mov|m4v|wmv|flv|ts|m2ts|mpg|mpeg|mp3|flac|m4a|aac|ogg|opus|wav)(\?.*)?$/i;
-
-/**
- * Build an AniList/IMDb lookup string from a raw filename (no aniparse).
- * Strips extension and common release tags so resolve is less noisy.
- */
-export function lookupQueryFromFilename(name: string): string {
-  let s = (name || "").trim();
-  if (!s) return "";
-  s = s.replace(MEDIA_EXT, "");
-  // [Group], (2024), {tags}
-  s = s.replace(/\[.*?\]/g, " ");
-  s = s.replace(/\{.*?\}/g, " ");
-  s = s.replace(/\(\d{4}\)/g, " ");
-  // resolution / codec tokens
-  s = s.replace(
-    /\b(1080p|720p|2160p|480p|4k|hevc|x264|x265|web-?dl|bluray|bdrip|aac|flac|opus|10bit|8bit)\b/gi,
-    " ",
-  );
-  s = s.replace(/[._]+/g, " ");
-  s = s.replace(/\s+/g, " ").trim();
-  // trailing season S01 is noise for AniList; S2+ kept
-  s = s.replace(/\s+S0*1\s*$/i, "").trim();
-  return s;
 }
 
 /**

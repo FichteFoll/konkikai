@@ -28,11 +28,8 @@ import {
 import { playlistHasSeparator, usePlayerStore } from "@/lib/player/store";
 import type { MediaItem } from "@/lib/player/types";
 import { cn } from "@/lib/utils";
-import {
-  AniListIcon,
-  MediaLinksMenu,
-  lookupQueryFromFilename,
-} from "@/components/player/media-links-menu";
+import { AniListIcon, MediaLinksMenu } from "@/components/player/media-links-menu";
+import { lookupQueryFromFilename } from "@/lib/player/lookup-query";
 
 const COPY_HOLD_MS = 480;
 const COPY_MOVE_CANCEL_PX = 10;
