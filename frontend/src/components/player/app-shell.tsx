@@ -34,6 +34,7 @@ import {
 import { useMediaSession } from "@/lib/player/use-media-session";
 import { readStoredTheme, useThemeEffect } from "@/lib/player/use-theme";
 import { formatFileSize } from "@/lib/player/format";
+import { cn } from "@/lib/utils";
 import { useWakeLock } from "@/lib/player/use-wake-lock";
 import type { PlayerId } from "@/lib/player/types";
 import {
@@ -665,7 +666,12 @@ export function AppShell() {
                         ) : null}
                         {u.file_size ? (
                           <span
-                            className="ml-auto shrink-0 font-mono text-xs text-muted-foreground"
+                            className={cn(
+                              "ml-auto shrink-0 font-mono text-xs",
+                              u.size_matches === false
+                                ? "text-destructive"
+                                : "text-muted-foreground",
+                            )}
                             title={`${u.file_size.toLocaleString()} bytes`}
                           >
                             {formatFileSize(u.file_size)}
@@ -676,7 +682,11 @@ export function AppShell() {
                         className="truncate font-mono text-xs text-muted-foreground"
                         title={u.file ?? undefined}
                       >
-                        {u.file || "—"}
+                        <span
+                          className={u.file_matches === false ? "text-destructive" : undefined}
+                        >
+                          {u.file || "—"}
+                        </span>
                         {u.paused === true
                           ? " · paused"
                           : u.paused === false
