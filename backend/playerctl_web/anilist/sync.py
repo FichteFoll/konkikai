@@ -243,6 +243,7 @@ def _graphql(
     try:
         with urllib.request.urlopen(req, timeout=20) as resp:
             raw = resp.read().decode("utf-8", errors="replace")
+            anilist_resolve._note_rate_headers(resp.headers)
         data = json.loads(raw)
         if data.get("errors"):
             errs = data["errors"]
@@ -283,13 +284,7 @@ def _graphql(
             pass
         body_snip = body_raw[:240]
         if e.code == 429:
-            retry_after = None
-            try:
-                ra = e.headers.get("Retry-After") if e.headers else None
-                if ra is not None:
-                    retry_after = float(ra)
-            except (TypeError, ValueError):
-                retry_after = None
+            retry_after = anilist_resolve._retry_after(e.headers)
             anilist_resolve._note_rate_limit(retry_after)
             logger.warning(
                 "AniList HTTP 429 for %s%s",

@@ -209,7 +209,9 @@ def test_graphql_raises_token_rejected(monkeypatch):
 
     def urlopen(req, timeout=None):
         if answer.code == 200:
-            return contextlib.nullcontext(io.BytesIO(answer.body))
+            response = io.BytesIO(answer.body)
+            response.headers = {}
+            return contextlib.nullcontext(response)
         raise urllib.error.HTTPError(req.full_url, answer.code, "error", {}, io.BytesIO(answer.body))
 
     monkeypatch.setattr(anilist_sync.urllib.request, "urlopen", urlopen)

@@ -32,6 +32,7 @@ from pathlib import Path
 import json
 import logging
 import re
+import threading
 import time
 import unicodedata
 import urllib.error
@@ -81,12 +82,22 @@ query ($search: String!) {
 _cache: dict[str, tuple[float, dict[str, Any]]] = {}
 _CACHE_MAX = 1024
 
-# Global AniList rate-limit / cooldown (shared by resolve + sync).
-_rate_lock = __import__("threading").Lock()
-_rate_limited_until = 0.0  # monotonic deadline
-_rate_last_request = 0.0
-_RATE_MIN_INTERVAL = 0.75  # seconds between GraphQL calls when healthy
+# Global AniList rate limiter (shared by resolve + sync).
+#
+# A token bucket lets short bursts through (a playlist's batch lookup) while
+# holding the long-run rate to AniList's advertised `X-RateLimit-Limit`.
+# Each response's `X-RateLimit-Remaining` clamps the bucket, since AniList
+# counts every request from this host, not just ours. A 429 (or an exhausted
+# remaining count) pauses all callers until `Retry-After`/`X-RateLimit-Reset`.
+_rate_lock = threading.Lock()
+_RATE_DEFAULT_LIMIT = 30  # per minute; AniList's degraded limit (normally 90)
+_RATE_BURST = 10
 _RATE_DEFAULT_BACKOFF = 60.0
+_RATE_DEFAULT_MAX_WAIT = 10.0
+_rate_per_s = _RATE_DEFAULT_LIMIT / 60.0
+_rate_tokens = float(_RATE_BURST)
+_rate_refilled_at = time.monotonic()
+_rate_limited_until = 0.0  # monotonic deadline set by the server
 
 
 def rate_limited_remaining() -> float:
@@ -99,30 +110,89 @@ def is_rate_limited() -> bool:
     return rate_limited_remaining() > 0
 
 
+def _refill(now: float) -> None:
+    """Add tokens for the time since the last refill, never during a cooldown."""
+    global _rate_tokens, _rate_refilled_at
+    start = max(_rate_refilled_at, _rate_limited_until)
+    if now <= start:
+        return
+    _rate_tokens = min(float(_RATE_BURST), _rate_tokens + (now - start) * _rate_per_s)
+    _rate_refilled_at = now
+
+
+def _turn_wait(now: float) -> float:
+    cooldown = max(0.0, _rate_limited_until - now)
+    deficit = max(0.0, 1.0 - _rate_tokens)
+    return cooldown + deficit / _rate_per_s
+
+
+def next_turn_in() -> float:
+    """Seconds until a request would be let through without waiting."""
+    with _rate_lock:
+        now = time.monotonic()
+        _refill(now)
+        return _turn_wait(now)
+
+
 def _note_rate_limit(retry_after: float | None = None) -> None:
-    global _rate_limited_until
+    global _rate_limited_until, _rate_tokens
     wait = float(retry_after) if retry_after and retry_after > 0 else _RATE_DEFAULT_BACKOFF
     wait = max(15.0, min(wait, 15 * 60.0))
     with _rate_lock:
         _rate_limited_until = max(_rate_limited_until, time.monotonic() + wait)
+        _rate_tokens = min(_rate_tokens, 0.0)
     logger.warning("AniList rate limited — pausing requests for %.0fs", wait)
 
 
-def _wait_turn() -> bool:
-    """Space out requests; return False if currently rate-limited."""
-    global _rate_last_request
+def _header_float(headers: Any, name: str) -> float | None:
+    try:
+        raw = headers.get(name) if headers else None
+        return float(raw) if raw is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _retry_after(headers: Any) -> float | None:
+    """Seconds to wait from a 429's `Retry-After` or `X-RateLimit-Reset` (epoch)."""
+    retry_after = _header_float(headers, "Retry-After")
+    if retry_after is not None:
+        return retry_after
+    reset = _header_float(headers, "X-RateLimit-Reset")
+    return reset - time.time() if reset is not None else None
+
+
+def _note_rate_headers(headers: Any) -> None:
+    """Follow the server's own count from a successful response."""
+    global _rate_per_s, _rate_tokens, _rate_limited_until
+    limit = _header_float(headers, "X-RateLimit-Limit")
+    remaining = _header_float(headers, "X-RateLimit-Remaining")
+    with _rate_lock:
+        if limit is not None and limit > 0:
+            _rate_per_s = limit / 60.0
+        if remaining is None:
+            return
+        _rate_tokens = min(_rate_tokens, remaining)
+        if remaining <= 0:
+            wait = _retry_after(headers) or 1.0 / _rate_per_s
+            _rate_limited_until = max(_rate_limited_until, time.monotonic() + wait)
+
+
+def _wait_turn(max_wait: float = _RATE_DEFAULT_MAX_WAIT) -> bool:
+    """Take a request slot, sleeping up to `max_wait`; False if none is free in time.
+
+    The slot is reserved before sleeping (tokens may go negative), so
+    concurrent callers queue up behind each other instead of all waking at once.
+    """
+    global _rate_tokens
     with _rate_lock:
         now = time.monotonic()
-        if now < _rate_limited_until:
+        _refill(now)
+        wait = _turn_wait(now)
+        if wait > max_wait:
             return False
-        gap = now - _rate_last_request
-        delay = _RATE_MIN_INTERVAL - gap if gap < _RATE_MIN_INTERVAL else 0.0
-    if delay > 0:
-        time.sleep(delay)
-    with _rate_lock:
-        if time.monotonic() < _rate_limited_until:
-            return False
-        _rate_last_request = time.monotonic()
+        _rate_tokens -= 1.0
+    if wait > 0:
+        time.sleep(wait)
     return True
 
 
@@ -425,6 +495,7 @@ def _graphql_search(search: str) -> list[dict[str, Any]] | None:
     try:
         with urllib.request.urlopen(req, timeout=8) as resp:
             payload = json.loads(resp.read().decode("utf-8"))
+            _note_rate_headers(resp.headers)
     except (
         urllib.error.URLError,
         urllib.error.HTTPError,
@@ -436,13 +507,7 @@ def _graphql_search(search: str) -> list[dict[str, Any]] | None:
         if isinstance(e, urllib.error.HTTPError):
             reason = getattr(e, "reason", None) or ""
             detail = f"HTTP {e.code} {reason}".strip()
-            retry_after = None
-            try:
-                ra = e.headers.get("Retry-After") if e.headers else None
-                if ra is not None:
-                    retry_after = float(ra)
-            except (TypeError, ValueError):
-                retry_after = None
+            retry_after = _retry_after(e.headers)
             try:
                 err_body = e.read().decode("utf-8", "replace").strip()
                 if err_body:
@@ -561,6 +626,7 @@ def _graphql_search_batch(
         try:
             with urllib.request.urlopen(req, timeout=20) as resp:
                 payload = json.loads(resp.read().decode("utf-8"))
+                _note_rate_headers(resp.headers)
         except (
             urllib.error.URLError,
             urllib.error.HTTPError,
@@ -576,14 +642,7 @@ def _graphql_search_batch(
                 except Exception:
                     pass
                 if e.code == 429:
-                    retry_after = None
-                    try:
-                        ra = e.headers.get("Retry-After") if e.headers else None
-                        if ra is not None:
-                            retry_after = float(ra)
-                    except (TypeError, ValueError):
-                        retry_after = None
-                    _note_rate_limit(retry_after)
+                    _note_rate_limit(_retry_after(e.headers))
                 else:
                     logger.warning(
                         "AniList batch search failed for %s: %s %s",
@@ -995,6 +1054,7 @@ def _graphql(query: str, variables: dict[str, Any]) -> dict[str, Any] | None:
     try:
         with urllib.request.urlopen(req, timeout=8) as resp:
             payload = json.loads(resp.read().decode("utf-8"))
+            _note_rate_headers(resp.headers)
     except (
         urllib.error.URLError,
         urllib.error.HTTPError,
@@ -1003,14 +1063,7 @@ def _graphql(query: str, variables: dict[str, Any]) -> dict[str, Any] | None:
         OSError,
     ) as e:
         if isinstance(e, urllib.error.HTTPError) and e.code == 429:
-            retry_after = None
-            try:
-                ra = e.headers.get("Retry-After") if e.headers else None
-                if ra is not None:
-                    retry_after = float(ra)
-            except (TypeError, ValueError):
-                retry_after = None
-            _note_rate_limit(retry_after)
+            _note_rate_limit(_retry_after(e.headers))
             return None
         if logutil is not None:
             logutil.rate_limit.warning(
