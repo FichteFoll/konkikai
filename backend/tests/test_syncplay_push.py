@@ -330,6 +330,28 @@ def test_set_user_and_ready_update_only_our_room(conn):
     assert [u["name"] for u in conn.get_room_users()] == ["me", "amy"]
 
 
+def test_room_users_compare_files_with_the_playlist_and_own_size(conn):
+    conn.current_item = "https://host/media/Show%20-%2001.mkv"
+    conn.room_users = {
+        "me": {"file": {"name": "Show - 01.mkv", "size": 1000}},
+        "bob": {"file": {"name": "show_01.mkv", "size": 999}},
+        "amy": {"file": {"name": "/media/Show - 01.mkv", "size": 1000}},
+        "eve": {"file": {"name": "Show - 02.mkv", "size": 999}},
+        "zed": {},
+    }
+    users = {u["name"]: u for u in conn.get_room_users()}
+    assert {n: (u["file"], u["file_size"], u["file_matches"], u["size_matches"]) for n, u in users.items()} == {
+        "me": ("Show - 01.mkv", 1000, True, None),
+        "bob": ("show_01.mkv", 999, True, False),
+        "amy": ("Show - 01.mkv", 1000, True, True),
+        "eve": ("Show - 02.mkv", 999, False, None),
+        "zed": (None, None, None, None),
+    }
+
+    conn.current_item = None
+    assert {u["file_matches"] for u in conn.get_room_users()} == {None}
+
+
 class IdleThread:
     """Replaces ``threading.Thread``: records ``start()`` and stays alive until ``exit()``."""
 

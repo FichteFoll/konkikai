@@ -4,6 +4,7 @@ import logging
 from playerctl_web.media import warmup as media_warmup
 from playerctl_web.mpv import client as mpv_client
 from playerctl_web.mpv import ipc as mpv_ipc
+from playerctl_web.syncplay.file_match import same_filename, same_filesize
 from playerctl_web.syncplay.local_leases import LocalChangeGate, POSITION, PAUSE, SPEED
 from playerctl_web.mpv.client import MpvEvent
 import os
@@ -1969,23 +1970,43 @@ class SyncplayConnection:
             n = max(1, min(int(limit), self._log_max))
             return list(self._log_lines[-n:])
 
+    def _room_user_file(self, entry: dict) -> tuple[str | None, object]:
+        """Basename and raw (possibly hashed) size of a room user's file."""
+        raw_file = entry.get("file")
+        if isinstance(raw_file, dict):
+            name = raw_file.get("name") or raw_file.get("path")
+            size = raw_file.get("size")
+        else:
+            name, size = raw_file, None
+        if not isinstance(name, str) or not name:
+            return None, None
+        return self._basename(name), size
+
     def get_room_users(self) -> list[dict]:
-        """Snapshot of users in the room for the local UI."""
+        """Snapshot of users in the room for the local UI.
+
+        ``file_matches`` compares a user's file with the current playlist item.
+        ``size_matches`` compares the size with that of our own file
+        when both have the same name, as the Syncplay GUI does.
+        Both are None when there is nothing to compare.
+        """
         with self.lock:
-            users = dict(self.room_users)
+            users = {
+                name: entry if isinstance(entry, dict) else {}
+                for name, entry in self.room_users.items()
+            }
+            current = self._basename(self.current_item or "")
+        files = {name: self._room_user_file(entry) for name, entry in users.items()}
+        own_name, own_size = files.get(self.name, (None, None))
         out = []
         for name, entry in users.items():
-            if not isinstance(entry, dict):
-                entry = {}
-            raw_file = entry.get("file")
-            if isinstance(raw_file, dict):
-                file_name = raw_file.get("name") or raw_file.get("path") or None
-            elif isinstance(raw_file, str):
-                file_name = raw_file
-            else:
-                file_name = None
-            if isinstance(file_name, str) and ("/" in file_name or "\\" in file_name):
-                file_name = file_name.replace("\\", "/").rsplit("/", 1)[-1]
+            file_name, size = files[name]
+            file_matches = same_filename(file_name, current) if file_name and current else None
+            size_matches = (
+                same_filesize(size, own_size)
+                if name != self.name and file_name and own_name and same_filename(file_name, own_name)
+                else None
+            )
             pos = entry.get("position")
             try:
                 pos_f = float(pos) if pos is not None else None
@@ -1994,7 +2015,11 @@ class SyncplayConnection:
             out.append(
                 {
                     "name": name,
-                    "file": file_name if isinstance(file_name, str) else None,
+                    "file": file_name,
+                    # Hashed sizes are strings and cannot be displayed.
+                    "file_size": size if isinstance(size, int) and size > 0 else None,
+                    "file_matches": file_matches,
+                    "size_matches": size_matches,
                     "position": pos_f,
                     "paused": entry.get("paused"),
                     "ready": entry.get("isReady"),
