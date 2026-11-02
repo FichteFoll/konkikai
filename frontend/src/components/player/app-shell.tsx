@@ -658,11 +658,6 @@ export function AppShell() {
                             </span>
                           ) : null}
                         </span>
-                        {u.ready != null ? (
-                          <span className="text-[10px] uppercase tracking-wide text-muted-foreground">
-                            {u.ready ? "ready" : "not ready"}
-                          </span>
-                        ) : null}
                         {u.file_size ? (
                           <span
                             className={cn(
