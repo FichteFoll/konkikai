@@ -245,7 +245,10 @@ export function SettingsSheet({
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="bottom" className="max-h-[85dvh] overflow-y-auto pb-8">
+      <SheetContent
+        side="bottom"
+        className="mx-auto max-h-[85dvh] max-w-xl overflow-y-auto pb-8 sm:border-x"
+      >
         {page === "audio" ? (
           <>
             <SheetHeader>
