@@ -89,7 +89,14 @@ def mpv_writes(monkeypatch, stub) -> list[tuple[str, Any, dict[str, Any]]]:
 
 
 @pytest.fixture
-def conn(monkeypatch, stub, mpv_writes) -> SyncplayConnection:
+def osd(monkeypatch) -> list[str]:
+    texts: list[str] = []
+    monkeypatch.setattr(mpv_ipc, "show_text", lambda text, duration_ms=3000: texts.append(text))
+    return texts
+
+
+@pytest.fixture
+def conn(monkeypatch, stub, mpv_writes, osd) -> SyncplayConnection:
     monkeypatch.setenv("SIMULPLAY_OWN_MPV", "1")
     c = SyncplayConnection("127.0.0.1:1", "room", "me")
     c.connection = RecordingConnection()
@@ -142,6 +149,21 @@ def test_remote_pause_is_not_echoed_as_local_intent(conn, stub, mpv_writes):
 
     assert len(conn.connection.sent) == sent_before
 
+
+def test_remote_pause_unpause_and_seek_show_the_user_on_the_osd(conn, stub, osd):
+    conn._handle_ping_owned_player({"position": 100.0, "paused": True, "setBy": "bob", "doSeek": False})
+    stub.cache["pause"] = True
+    conn._handle_ping_owned_player({"position": 100.0, "paused": False, "setBy": "bob", "doSeek": False})
+    stub.cache["pause"] = False
+    conn._handle_ping_owned_player({"position": 3725.0, "paused": False, "setBy": "amy", "doSeek": True})
+
+    assert osd == ["bob paused at 1:40", "bob unpaused", "amy jumped from 1:40 to 1:02:05"]
+
+
+def test_own_state_echo_shows_nothing_on_the_osd(conn, osd):
+    conn._handle_ping_owned_player({"position": 100.0, "paused": True, "setBy": "me", "doSeek": True})
+
+    assert osd == []
 
 def test_ping_reply_content(conn, monkeypatch):
     monkeypatch.setattr(syncplay_client.time, "time", lambda: 5000.0)

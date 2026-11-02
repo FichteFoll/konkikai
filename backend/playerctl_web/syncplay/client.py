@@ -58,6 +58,13 @@ def unique_playlist_first_wins(files: list) -> list:
     return out
 
 
+def _format_position(seconds: float) -> str:
+    """``m:ss`` or ``h:mm:ss``, like the frontend's ``formatTime``."""
+    m, s = divmod(int(max(0.0, seconds)), 60)
+    h, m = divmod(m, 60)
+    return f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
+
+
 def _env_flag(name: str) -> bool:
     v = (os.environ.get(name) or "").strip().lower()
     return v in ("1", "true", "yes", "on")
@@ -1664,6 +1671,9 @@ class SyncplayConnection:
                 self._log_line(
                     f"{who} {'paused' if paused else 'unpaused'}"
                 )
+                self._show_osd(
+                    f"{who} paused at {_format_position(pos)}" if paused else f"{who} unpaused"
+                )
 
         # Apply inbound room → mpv only through the gate
         if (
@@ -1678,6 +1688,9 @@ class SyncplayConnection:
                 aged,
             )
             self._log_line(f"jump due to time difference with {who}")
+            self._show_osd(
+                f"{who} jumped from {_format_position(pos)} to {_format_position(aged)}"
+            )
             pos = self._seek_mpv_to_room(aged, pos, what="remote seek apply")
             self._mpv_set_rate(1.0)
             self._leases.close(POSITION, why="applied-remote-seek")
@@ -1764,6 +1777,12 @@ class SyncplayConnection:
             paused,
             force_do_seek=local_seek,
         )
+
+    def _show_osd(self, text: str) -> None:
+        try:
+            mpv_ipc.show_text(text)
+        except Exception as e:
+            logger.debug("OSD message %r failed: %s", text, e)
 
     def _seek_mpv_to_room(self, target: float, pos: float, *, what: str) -> float:
         """Seek mpv to the room head; return the position to report.
