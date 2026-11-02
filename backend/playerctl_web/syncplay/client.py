@@ -163,6 +163,8 @@ class SyncplayConnection:
                 "PLAYERCTL_SYNCPLAY_PRETEND_PLAYING"
             ) and _env_flag_default_on("SYNCPLAY_PRETEND_PLAYING")
         self._advertised_file: str | None = None
+        # Missing file last reported at info level; repeats go to debug.
+        self._missing_advertise_logged: str | None = None
         self._ready_advertised = False
         self._ready_sent_once = False
         # basename -> full file.name last seen from a peer (URLs keep full path).
@@ -1033,14 +1035,14 @@ class SyncplayConnection:
             if self._is_separator_line(path_or_name):
                 return
             if "://" not in path_or_name and not self._resolve_media_path(path_or_name):
-                logger.info(
-                    "advertise skipped — file not found locally: %r",
-                    self._basename(path_or_name),
-                )
-                self._log_line(
-                    f"Not advertising missing file: {self._basename(path_or_name)}"
-                )
+                base = self._basename(path_or_name)
+                if base == self._missing_advertise_logged:
+                    logger.debug("advertise skipped — file not found locally: %r", base)
+                    return
+                self._missing_advertise_logged = base
+                self._log_line(f"Not advertising missing file: {base}")
                 return
+            self._missing_advertise_logged = None
         name = self._syncplay_filename(path_or_name)
         if not name:
             return
