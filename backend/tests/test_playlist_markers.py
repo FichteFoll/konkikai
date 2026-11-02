@@ -1,39 +1,60 @@
-"""Closing markers named after their sections in ``playlist_markers``."""
+"""Explicit closing markers named after their sections in ``playlist_markers``."""
 
-from playerctl_web.syncplay.playlist_markers import name_section_ends
+from playerctl_web.syncplay.playlist_markers import close_sections, name_section_ends
 
 
 def _marker(name: str, left: int = 25, right: int = 25) -> str:
     return f"{'-' * left}[{name}]{'-' * right}"
 
 
+# Shape of a room playlist edited in several clients: one start marker renamed
+# elsewhere, sections ended only by the next marker, and an empty section.
+ROOM = [
+    "Alpha Show E01 [1080p].mkv",
+    "Alpha Show E02 [1080p].mkv",
+    "Beta Show E04 [1080p].mkv",
+    "-" * 56,
+    "Gamma Show E02 [1080p].mkv",
+    "Delta Show E02 [1080p].mkv",
+    _marker("test group renamed"),
+    "Epsilon Show E11 [1080p].mkv",
+    "Zeta Show E09v2 [1080p].mkv",
+    _marker("/test group"),
+    _marker("old firsts", 19, 15),
+    "Eta Show Extra Part [1080p].mkv",
+    "[Grp] Theta Show - 01 [1080p].mkv",
+    _marker("new firsts", 18, 15),
+    "-" * 50,
+    _marker("test group", 25, 26),
+    "Iota Show E08 [1080p].mkv",
+    "[Grp] Kappa Show (2025).mkv",
+    _marker("/test group", 25, 27),
+]
+
+
 def test_closing_marker_of_a_section_renamed_elsewhere_gets_its_name():
-    # Shape of a room playlist after another client renamed only a start marker.
-    files = [
-        "Alpha Show E01 [1080p].mkv",
-        "Alpha Show E02 [1080p].mkv",
-        "Beta Show E04 [1080p].mkv",
-        "-" * 56,
-        "Gamma Show E02 [1080p].mkv",
-        "Delta Show E02 [1080p].mkv",
-        _marker("test group renamed"),
-        "Epsilon Show E11 [1080p].mkv",
-        "Zeta Show E09v2 [1080p].mkv",
-        _marker("/test group"),
-        _marker("old firsts", 19, 15),
-        "Eta Show Extra Part [1080p].mkv",
-        "[Grp] Theta Show - 01 [1080p].mkv",
-        _marker("new firsts", 18, 15),
-        "-" * 50,
-        _marker("test group", 25, 26),
-        "Iota Show E08 [1080p].mkv",
-        "[Grp] Kappa Show (2025).mkv",
-        _marker("/test group", 25, 27),
-    ]
-    expected = list(files)
+    expected = list(ROOM)
     expected[9] = _marker("/test group renamed")
 
-    assert name_section_ends(files) == expected
+    assert name_section_ends(ROOM) == expected
+
+
+def test_sections_that_end_at_the_next_marker_get_closing_markers():
+    # Hyphen counts 50 to 52 are taken by other markers.
+    expected = [
+        *ROOM[:13],
+        _marker("/old firsts", 25, 28),
+        ROOM[13],
+        _marker("/new firsts", 25, 29),
+        *ROOM[14:],
+    ]
+
+    assert close_sections(ROOM) == expected
+
+
+def test_a_section_at_the_end_of_the_playlist_gets_a_closing_marker():
+    assert close_sections([_marker("a"), "a.mkv"]) == [_marker("a"), "a.mkv", _marker("/a", 25, 26)]
+    assert close_sections([_marker("/stray"), "a.mkv"]) == [_marker("/stray"), "a.mkv"]
 
 
 def test_stray_and_matching_closing_markers_stay():

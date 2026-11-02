@@ -5,7 +5,7 @@ from playerctl_web.media import warmup as media_warmup
 from playerctl_web.mpv import client as mpv_client
 from playerctl_web.mpv import ipc as mpv_ipc
 from playerctl_web.syncplay.file_match import same_filename, same_filesize
-from playerctl_web.syncplay.playlist_markers import name_section_ends
+from playerctl_web.syncplay.playlist_markers import close_sections, name_section_ends
 from playerctl_web.syncplay.local_leases import LocalChangeGate, POSITION, PAUSE, SPEED
 from playerctl_web.mpv.client import MpvEvent
 import os
@@ -60,8 +60,9 @@ def unique_playlist_first_wins(files: list) -> list:
 
 
 def normalize_playlist(files: list) -> list:
-    """Drop duplicate entries and name closing markers after their sections."""
-    return name_section_ends(unique_playlist_first_wins(files))
+    """Drop duplicate entries, close every section explicitly,
+    and name closing markers after their sections."""
+    return name_section_ends(close_sections(unique_playlist_first_wins(files)))
 
 
 def _format_position(seconds: float) -> str:
