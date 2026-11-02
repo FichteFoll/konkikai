@@ -23,6 +23,7 @@ import { formatTime, isNetworkMediaPath, isResolvableVideoUrl } from "@/lib/play
 import type { MediaItem } from "@/lib/player/types";
 import {
   formatPlaylistMarker,
+  markerInsertIndex,
   parsePlaylistMarker,
   playlistSections,
   renameSectionMarker,
@@ -2170,12 +2171,11 @@ export const Playlist = memo(function Playlist({
           allowSeparator
           onClose={() => setMarkerAfter(null)}
           onSave={(name) => {
+            const lines = items.map((it) => it.source);
+            const at = markerInsertIndex(lines, markerAfter);
             const added = name.trim()
-              ? insertSection(name, [], markerAfter + 1)
-              : insertIntoPlaylist(
-                  markerAfter + 1,
-                  formatPlaylistMarker("", items.map((it) => it.source)),
-                );
+              ? insertSection(name, [], at)
+              : insertIntoPlaylist(at, formatPlaylistMarker("", lines));
             if (!added) toast.error("Could not add marker");
           }}
         />

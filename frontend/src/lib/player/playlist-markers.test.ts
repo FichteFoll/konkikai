@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   formatPlaylistMarker,
+  markerInsertIndex,
   moveWithSections,
   parsePlaylistMarker,
   playlistSections,
@@ -137,6 +138,13 @@ describe("withSectionBlocks", () => {
     const lines = ["a.mkv", `${SIDE}[s]${SIDE}`, "b.mkv", `${SIDE}[/s]${SIDE}`, "c.mkv"];
     assert.deepEqual([...withSectionBlocks(lines, new Set([4, 1]))].sort(), [1, 2, 3, 4]);
     assert.deepEqual([...withSectionBlocks(lines, new Set([2]))], [2]);
+  });
+});
+
+describe("markerInsertIndex", () => {
+  it("adds markers below the section of a row instead of inside it", () => {
+    const lines = ["a.mkv", `${SIDE}[s]${SIDE}`, "b.mkv", `${SIDE}[/s]${SIDE}`, "c.mkv"];
+    assert.deepEqual([0, 1, 2, 4].map((i) => markerInsertIndex(lines, i)), [1, 4, 4, 5]);
   });
 });
 

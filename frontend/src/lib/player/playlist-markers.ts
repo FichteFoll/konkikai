@@ -121,6 +121,19 @@ export function withSectionBlocks(
 }
 
 /**
+ * Index for a marker added below line `index`: right below it,
+ * or below its whole section, since the marker would split the section.
+ */
+export function markerInsertIndex(lines: readonly string[], index: number): number {
+  const start =
+    parsePlaylistMarker(lines[index] ?? "")?.kind === "section"
+      ? index
+      : playlistSections(lines)[index];
+  if (start == null) return index + 1;
+  return Math.max(...sectionBlock(lines, start)) + 1;
+}
+
+/**
  * Whether a drag that contains a section or a separator may drop in front of
  * line `index` (`lines.length` appends): only in front of or behind other
  * sections, never between their rows, which a marker would split.
