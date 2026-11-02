@@ -1050,6 +1050,9 @@ export const Playlist = memo(function Playlist({
   /** Bumped to look up titles the backend deferred (rate limit, AniList down). */
   const [anilistRetryTick, setAnilistRetryTick] = useState(0);
   const anilistRetryAttemptRef = useRef(0);
+  /** Titles the last lookup deferred; a retry run asks only for these. */
+  const anilistDeferredRef = useRef<Set<string>>(new Set());
+  const anilistRetryOnlyRef = useRef(false);
   useEffect(() => {
     const onFlush = () => {
       anilistForceFreshRef.current = true;
@@ -1066,39 +1069,51 @@ export const Playlist = memo(function Playlist({
   const [bulkSwiping, setBulkSwiping] = useState(false);
 
   // Match titles → covers; when logged in also MediaList progress/status for color hints.
+  // Covers are shown as soon as the match answers; titles the backend deferred
+  // are retried on their own, without asking again for the ones it answered.
   useEffect(() => {
     let cancelled = false;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
-    const scheduleRetry = (retryAfter: number | null | undefined) => {
+    const scheduleRetry = (retryAfter: number | null | undefined, progressed: boolean) => {
       if (retryAfter == null) {
         anilistRetryAttemptRef.current = 0;
         return;
       }
+      if (progressed) anilistRetryAttemptRef.current = 0;
       const attempt = anilistRetryAttemptRef.current++;
       const backoff = Math.min(ANILIST_RETRY_MAX_S, 2 ** attempt * 2);
       const delay = Math.max(retryAfter, backoff) * 1000;
-      retryTimer = setTimeout(() => setAnilistRetryTick((n) => n + 1), delay);
+      retryTimer = setTimeout(() => {
+        anilistRetryOnlyRef.current = true;
+        setAnilistRetryTick((n) => n + 1);
+      }, delay);
     };
     const run = async () => {
+      const retryOnly = anilistRetryOnlyRef.current;
+      anilistRetryOnlyRef.current = false;
       const pending = items.filter((it) => !/^\s*-{10,}/.test(it.source));
       const titleBySource = new Map<string, string>();
       for (const it of pending) {
         const title = seriesTitleForAnilist(it);
-        if (title && title.length >= 2) titleBySource.set(it.source, title);
+        if (!title || title.length < 2) continue;
+        if (retryOnly && !anilistDeferredRef.current.has(title)) continue;
+        titleBySource.set(it.source, title);
       }
       if (titleBySource.size === 0) return;
 
       const next: Record<string, AnilistRowInfo> = {};
+      let retryAfter: number | null | undefined;
+      let withStatus = false;
       try {
         const batch = await playerctlApi.anilistMatchBatch([
           ...new Set(titleBySource.values()),
         ]);
         if (cancelled) return;
-        scheduleRetry(batch.retryAfter);
-        if (batch.rateLimited && !batch.results) return;
+        retryAfter = batch.retryAfter;
 
         const mediaIds: number[] = [];
         const sourceByMedia = new Map<number, string[]>();
+        const deferred = new Set<string>();
         for (const [source, title] of titleBySource) {
           const res = batch.results?.[title];
           if (
@@ -1107,6 +1122,7 @@ export const Playlist = memo(function Playlist({
             res.mode === "rate_limited" ||
             res.mode === "unavailable"
           ) {
+            deferred.add(title);
             continue;
           }
           const mid = typeof res.id === "number" ? res.id : undefined;
@@ -1121,6 +1137,11 @@ export const Playlist = memo(function Playlist({
             arr.push(source);
             sourceByMedia.set(mid, arr);
           }
+        }
+        anilistDeferredRef.current = deferred;
+        if (Object.keys(next).length) {
+          const covers = { ...next };
+          setAnilistInfo((prev) => ({ ...prev, ...covers }));
         }
 
         if (anilistLoggedIn && mediaIds.length > 0) {
@@ -1142,6 +1163,7 @@ export const Playlist = memo(function Playlist({
               { bypassCache: fresh, episodes, items },
             );
             if (cancelled) return;
+            withStatus = true;
             for (const [midStr, info] of Object.entries(st.results || {})) {
               const mid = Number(midStr);
               for (const source of sourceByMedia.get(mid) || []) {
@@ -1180,9 +1202,10 @@ export const Playlist = memo(function Playlist({
       } catch {
         /* ignore */
       }
-      if (!cancelled && Object.keys(next).length) {
-        setAnilistInfo((prev) => ({ ...prev, ...next }));
-      }
+      if (cancelled) return;
+      if (withStatus) setAnilistInfo((prev) => ({ ...prev, ...next }));
+      // Scheduled only now, so a retry does not cancel the list status request.
+      scheduleRetry(retryAfter, Object.keys(next).length > 0);
     };
     void run();
     return () => {
