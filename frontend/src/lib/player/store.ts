@@ -16,7 +16,6 @@ import {
   mediaBasename,
   isNetworkMediaPath,
 } from "./format";
-import { displayFromAniparse, joinSubParts } from "./aniparse-display";
 import {
   findUppermostSeparatorIndex,
   isPlaylistSeparator,
@@ -47,6 +46,7 @@ import {
   normalizeStatus,
   type PlayerRuntime,
 } from "./player-runtime";
+import { enrichPlaylistTitles, forgetParsedTitle } from "./playlist-titles";
 import { confirmsBackwardSample, type BackwardSample } from "./backward-sample";
 
 import { PLAYERS, PREFERRED_PLAYERS } from "./library";
@@ -55,7 +55,6 @@ import type {
   SkipSeconds,
   ThemePreference,
 } from "./types";
-
 
 export interface PlayerStoreState {
   selectedPlayer: string;
@@ -167,27 +166,6 @@ export interface PlayerStoreState {
   refreshPlaylist: () => Promise<void>;
 }
 
-
-
-/** Failed resolve attempts — do not retry until process reload. */
-const failedTitleKeys = new Set<string>();
-const inFlightTitleKeys = new Set<string>();
-let titleResolveInFlight: Promise<void> | null = null;
-
-function titleResolveKey(source: string) {
-  return source.trim();
-}
-
-function isPlaceholderTitle(title: string) {
-  return /^(YouTube|Vimeo|X|Reddit) video$/i.test(title);
-}
-
-/** Resolve allowlisted http(s) titles once via Flask → yt-dlp -J. */
-
-const aniparseDone = new Set<string>();
-const aniparseInFlight = new Set<string>();
-let aniparseBatch: Promise<void> | null = null;
-
 /** Ignore server position/status until this time (ms since epoch) after local seeks/play. */
 let localTrustUntil = 0;
 let pendingRefreshSelected = false;
@@ -239,188 +217,12 @@ function clearPlaylistIndexTrust() {
   playlistIndexTrustUntil = 0;
 }
 
-async function enrichPlaylistWithAniparse() {
-  if (aniparseDone.has("__unavailable__")) return;
-  if (aniparseBatch) return aniparseBatch;
-  aniparseBatch = (async () => {
-    const items = usePlayerStore.getState().playlist;
-    type Pending = { key: string; basename: string };
-    const pending: Pending[] = [];
-
-    for (const item of items) {
-      // yt-dlp platforms only — direct media URLs still get basename aniparse.
-      if (isResolvableVideoUrl(item.source)) continue;
-      const key = item.source;
-      if (aniparseDone.has(key) || aniparseInFlight.has(key)) continue;
-
-      const basename = mediaBasename(key);
-      if (!basename || (basename === key && isNetworkMediaPath(key))) {
-        // Could not extract a filename from a network path — skip.
-        aniparseDone.add(key);
-        continue;
-      }
-      // Already enriched (series title + episode) — skip network.
-      if (item.title && item.title !== basename && item.episodeLabel) {
-        aniparseDone.add(key);
-        continue;
-      }
-      pending.push({ key, basename });
-    }
-
-    if (pending.length === 0) return;
-
-    for (const p of pending) aniparseInFlight.add(p.key);
-
-    const allUpdates = new Map<
-      string,
-      { title: string | null; episodeLabel?: string; subtitle?: string }
-    >();
-
-    try {
-      const CHUNK = 150;
-      for (let i = 0; i < pending.length; i += CHUNK) {
-        const chunk = pending.slice(i, i + CHUNK);
-        const names = chunk.map((p) => p.basename);
-        let batch: Awaited<ReturnType<typeof playerctlApi.parseMediaBatch>>;
-        try {
-          batch = await playerctlApi.parseMediaBatch(names);
-        } catch {
-          // Soft fail — leave keys out of aniparseDone so a later poll retries
-          continue;
-        }
-
-        if (!batch.available) {
-          aniparseDone.add("__unavailable__");
-          return;
-        }
-
-        const results = batch.results ?? {};
-        for (const { key, basename } of chunk) {
-          const entry = results[basename];
-          if (!entry) {
-            // No parse for this name — do not hammer the server every cycle.
-            aniparseDone.add(key);
-            continue;
-          }
-          const disp = displayFromAniparse(
-            {
-              available: true,
-              parsed: entry.parsed,
-              confidence: entry.confidence,
-            },
-            basename,
-          );
-          aniparseDone.add(key);
-          if (!disp) continue;
-          if (!disp.title && !disp.episodeLabel && disp.subParts.length === 0) {
-            continue;
-          }
-          allUpdates.set(key, {
-            title: disp.title,
-            episodeLabel: disp.episodeLabel,
-            subtitle: joinSubParts(disp.subParts) || undefined,
-          });
-        }
-      }
-
-      // Single store write for the whole enrichment pass.
-      if (allUpdates.size > 0) {
-        usePlayerStore.setState((s) => {
-          let any = false;
-          const playlist = s.playlist.map((row) => {
-            const u = allUpdates.get(row.source);
-            if (!u) return row;
-            any = true;
-            return {
-              ...row,
-              title: u.title != null ? u.title : row.title,
-              episodeLabel: u.episodeLabel ?? row.episodeLabel,
-              subtitle: u.subtitle,
-              artist: u.subtitle || row.artist || "",
-            };
-          });
-          return any ? { playlist } : s;
-        });
-      }
-    } finally {
-      for (const p of pending) aniparseInFlight.delete(p.key);
-    }
-  })().finally(() => {
-    aniparseBatch = null;
-  });
-  return aniparseBatch;
-}
-
-async function resolvePlaylistTitles() {
-  if (titleResolveInFlight) return titleResolveInFlight;
-
-  titleResolveInFlight = (async () => {
-    const items = usePlayerStore.getState().playlist;
-    const pending = items.filter((item) => {
-      if (!isResolvableVideoUrl(item.source)) return false;
-      const key = titleResolveKey(item.source);
-      if (failedTitleKeys.has(key) || inFlightTitleKeys.has(key)) return false;
-      return isPlaceholderTitle(item.title);
-    });
-    if (pending.length === 0) return;
-
-    for (const item of pending) inFlightTitleKeys.add(titleResolveKey(item.source));
-
-    // Parallel resolve (yt-dlp is server-side; a small pool is enough).
-    const CONCURRENCY = 4;
-    const titles = new Map<string, string>();
-    let cursor = 0;
-
-    async function worker() {
-      while (cursor < pending.length) {
-        const item = pending[cursor++]!;
-        const key = titleResolveKey(item.source);
-        try {
-          const res = await playerctlApi.resolveTitle(item.source);
-          if (res.title) titles.set(key, res.title);
-          else failedTitleKeys.add(key);
-        } catch {
-          failedTitleKeys.add(key);
-        } finally {
-          inFlightTitleKeys.delete(key);
-        }
-      }
-    }
-
-    const pool = Array.from(
-      { length: Math.min(CONCURRENCY, pending.length) },
-      () => worker(),
-    );
-    await Promise.all(pool);
-
-    if (titles.size === 0) return;
-
-    usePlayerStore.setState((s) => {
-      let any = false;
-      const playlist = s.playlist.map((row) => {
-        const t = titles.get(titleResolveKey(row.source));
-        if (!t) return row;
-        any = true;
-        return { ...row, title: t };
-      });
-      return any ? { playlist } : s;
-    });
-  })().finally(() => {
-    titleResolveInFlight = null;
-  });
-
-  return titleResolveInFlight;
-}
-
 const persisted = loadPersistedSettings();
-
 
 let pollInFlight = false;
 let playlistInFlight = false;
 let playersInFlight = false;
 let pollFailures = 0;
-
-
 
 /** Apply a chapter list payload from /api/mpv/chapters or chapter seek. */
 function applyChapterPayload(data: {
@@ -442,7 +244,6 @@ function applyChapterPayload(data: {
   );
   usePlayerStore.setState({ chapters, chapterIndex, chaptersPath: path });
 }
-
 
 function notePollFailure(): void {
   pollFailures += 1;
@@ -671,8 +472,7 @@ function applyPlaylistPayload(data: PlaylistPayload): void {
       backendOnline: true,
       ...autoplayUpdate,
     });
-    void resolvePlaylistTitles();
-    void enrichPlaylistWithAniparse();
+    enrichTitles();
     pollFailures = 0;
   }
 }
@@ -712,6 +512,22 @@ function applyChapterListPayload(id: string, data: MpvChaptersPayload): void {
   if (!same) usePlayerStore.setState({ chapters: filtered, chapterIndex, chaptersPath: path });
 }
 
+function patchPlaylistRows(patch: (row: MediaItem) => MediaItem | undefined): void {
+  usePlayerStore.setState((s) => {
+    let any = false;
+    const playlist = s.playlist.map((row) => {
+      const next = patch(row);
+      if (!next) return row;
+      any = true;
+      return next;
+    });
+    return any ? { playlist } : s;
+  });
+}
+
+function enrichTitles(): void {
+  enrichPlaylistTitles(usePlayerStore.getState().playlist, patchPlaylistRows);
+}
 
 export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
   selectedPlayer: persisted.selectedPlayer ?? "mpv",
@@ -1413,7 +1229,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
       if (idSet.has(item.id)) {
         if (i < state.currentIndex) removedBeforeCurrent += 1;
         if (i === state.currentIndex) currentRemoved = true;
-        aniparseDone.delete(item.source);
+        forgetParsedTitle(item.source);
         continue;
       }
       keptPaths.push(state.playlistPaths[i]!);
@@ -1469,8 +1285,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     void playerctlApi.applySyncplayPlaylistOps([
       { op: "add", paths: [trimmed] },
     ]);
-    void resolvePlaylistTitles();
-    void enrichPlaylistWithAniparse();
+    enrichTitles();
     return item;
   },
 
@@ -1502,8 +1317,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     const item = playlist[at]!;
     set({ playlistPaths: paths, playlist });
     void playerctlApi.setSyncplayPlaylist(paths);
-    void resolvePlaylistTitles();
-    void enrichPlaylistWithAniparse();
+    enrichTitles();
     return item;
   },
 
@@ -1524,14 +1338,13 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     );
     // Edited row must re-parse
     const prevPath = state.playlistPaths[index]!;
-    aniparseDone.delete(trimmed);
-    aniparseDone.delete(prevPath);
+    forgetParsedTitle(trimmed);
+    forgetParsedTitle(prevPath);
     set({ playlistPaths: paths, playlist });
     void playerctlApi.applySyncplayPlaylistOps([
       { op: "replace", old: prevPath, new: trimmed },
     ]);
-    void resolvePlaylistTitles();
-    void enrichPlaylistWithAniparse();
+    enrichTitles();
   },
 
   renameSection: (id, name) => {
@@ -1576,7 +1389,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     if (paths.length === 0) currentIndex = 0;
     else if (index < currentIndex) currentIndex -= 1;
     else if (index === currentIndex) currentIndex = Math.min(currentIndex, paths.length - 1);
-    if (removed) aniparseDone.delete(removed.source);
+    if (removed) forgetParsedTitle(removed.source);
     // Hold the rebound index until the server rebinds current-by-path.
     grantPlaylistIndexTrust(currentIndex);
     set({ playlistPaths: paths, playlist, currentIndex });
