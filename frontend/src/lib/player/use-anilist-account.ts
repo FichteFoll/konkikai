@@ -20,6 +20,9 @@ import {
   writeAnilistLoggedIn,
 } from "@/lib/player/use-anilist-sync";
 
+/** Lets a later status replace or close the toast of a dropped login. */
+const NOTICE_TOAST_ID = "anilist-notice";
+
 function readStoredUsername() {
   try {
     return localStorage.getItem(ANILIST_USER_KEY) ?? "";
@@ -71,6 +74,17 @@ export function useAnilistAccount({
   }, []);
 
   /**
+   * Logging out clears the notice on the server, like the dismissal in the settings.
+   * The resulting `anilist` event refreshes the status in every tab.
+   */
+  const dismissNotice = useCallback(() => {
+    setNotice(null);
+    void playerctlApi.anilistLogout().catch(() => {
+      toast.error("Could not dismiss the AniList notice");
+    });
+  }, []);
+
+  /**
    * Fetch and apply this browser's AniList status;
    * `undefined` when the request failed or a later one was started meanwhile.
    */
@@ -101,14 +115,18 @@ export function useAnilistAccount({
         toast.error(
           `AniList login for ${notice.username} ${describeNoticeReason(notice.reason)} - log in again`,
           {
+            id: NOTICE_TOAST_ID,
             duration: 30_000,
             action: { label: "Log in", onClick: onLogInAgain },
+            cancel: { label: "Dismiss", onClick: dismissNotice },
           },
         );
+      } else {
+        toast.dismiss(NOTICE_TOAST_ID);
       }
     }
     return { loggedIn: res.loggedIn, sync };
-  }, [rememberUsername, onLogInAgain]);
+  }, [rememberUsername, onLogInAgain, dismissNotice]);
 
   const resolveLocal = useCallback(async () => {
     if (localRef.current === null) {
