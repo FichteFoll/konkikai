@@ -1,0 +1,121 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import {
+  insertPath,
+  moveRow,
+  moveRowsTo,
+  moveRowsToEnd,
+  playRowsNext,
+  removeRows,
+  renameSection,
+  type PlaylistState,
+} from "./playlist-edits.ts";
+import { pathToMediaItem } from "./playlist-items.ts";
+
+const SEP = "-".repeat(50);
+const START = `${"-".repeat(25)}[s]${"-".repeat(25)}`;
+const END = `${"-".repeat(25)}[/s]${"-".repeat(26)}`;
+
+function state(paths: string[], currentIndex = 0): PlaylistState {
+  return { playlistPaths: paths, playlist: paths.map(pathToMediaItem), currentIndex };
+}
+
+function current(next: PlaylistState): string | undefined {
+  return next.playlistPaths[next.currentIndex];
+}
+
+describe("moveRow", () => {
+  it("keeps the current index on the playing row", () => {
+    const next = moveRow(state(["a", "b", "c"], 1), 0, 2)!;
+    assert.deepEqual(next.playlistPaths, ["b", "c", "a"]);
+    assert.equal(current(next), "b");
+  });
+
+  it("ignores out of range and no-op moves", () => {
+    assert.equal(moveRow(state(["a", "b"]), 0, 0), null);
+    assert.equal(moveRow(state(["a", "b"]), 0, 2), null);
+  });
+});
+
+describe("playRowsNext", () => {
+  it("inserts after the playing row without a separator", () => {
+    const move = playRowsNext(state(["a", "b", "c", "d"], 1), ["d"])!;
+    assert.deepEqual(move.next.playlistPaths, ["a", "b", "d", "c"]);
+    assert.deepEqual(move.paths, ["d"]);
+    assert.equal(move.to, 2);
+  });
+
+  it("parks rows from below the separator above it", () => {
+    const move = playRowsNext(state(["a", "b", SEP, "c", "d"]), ["d", "c"])!;
+    assert.deepEqual(move.next.playlistPaths, ["a", "b", "c", "d", SEP]);
+    assert.equal(move.to, 2);
+  });
+
+  it("plays rows above the separator next", () => {
+    const move = playRowsNext(state(["a", "b", "c", SEP, "d"]), ["c"])!;
+    assert.deepEqual(move.next.playlistPaths, ["a", "c", "b", SEP, "d"]);
+  });
+
+  it("leaves the playing row and unchanged orders alone", () => {
+    assert.equal(playRowsNext(state(["a", "b"]), ["a"]), null);
+    assert.equal(playRowsNext(state(["a", "b"]), ["b"]), null);
+  });
+});
+
+describe("moveRowsToEnd and moveRowsTo", () => {
+  it("moves rows as one block in playlist order", () => {
+    const move = moveRowsToEnd(state(["a", "b", "c", "d"], 2), ["b", "a"])!;
+    assert.deepEqual(move.next.playlistPaths, ["c", "d", "a", "b"]);
+    assert.equal(current(move.next), "c");
+    assert.equal(move.to, 2);
+  });
+
+  it("clamps the destination", () => {
+    const move = moveRowsTo(state(["a", "b", "c"]), ["a"], 9)!;
+    assert.deepEqual(move.next.playlistPaths, ["b", "c", "a"]);
+  });
+});
+
+describe("removeRows", () => {
+  it("takes the closing marker of a removed section along", () => {
+    const removal = removeRows(state(["a", START, "b", END, "c"], 4), [START])!;
+    assert.deepEqual(removal.removed, [START, END]);
+    assert.deepEqual(removal.next.playlistPaths, ["a", "b", "c"]);
+    assert.equal(current(removal.next), "c");
+  });
+
+  it("moves the current index to the next row when the playing row is removed", () => {
+    const removal = removeRows(state(["a", "b", "c"], 2), ["c"])!;
+    assert.equal(removal.next.currentIndex, 1);
+    assert.equal(removeRows(state(["a"]), ["x"]), null);
+  });
+});
+
+describe("insertPath", () => {
+  it("rejects blank input and duplicates", () => {
+    const s = state(["/media/a.mkv", "https://youtu.be/x"]);
+    assert.equal(insertPath(s, 0, "  "), null);
+    assert.equal(insertPath(s, 0, "/other/a.mkv"), null);
+    assert.equal(insertPath(s, 0, "https://youtu.be/x"), null);
+  });
+
+  it("inserts the trimmed path at the clamped index", () => {
+    const insertion = insertPath(state(["a"]), 5, " b ")!;
+    assert.equal(insertion.path, "b");
+    assert.deepEqual(insertion.next.playlistPaths, ["a", "b"]);
+    assert.equal(insertion.item.source, "b");
+  });
+});
+
+describe("renameSection", () => {
+  it("renames the start and the closing marker", () => {
+    const rename = renameSection(state([START, "a", END]), START, "t")!;
+    assert.equal(rename.ops.length, 2);
+    assert.match(rename.next.playlistPaths[0]!, /\[t\]/);
+    assert.match(rename.next.playlistPaths[2]!, /\[\/t\]/);
+  });
+
+  it("refuses rows that do not start a section", () => {
+    assert.equal(renameSection(state(["a"]), "a", "t"), null);
+  });
+});

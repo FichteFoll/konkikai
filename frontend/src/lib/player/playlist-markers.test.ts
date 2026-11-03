@@ -1,7 +1,10 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
+  findUppermostSeparatorIndex,
   formatPlaylistMarker,
+  isQueueAboveSeparatorAction,
+  isQueueAboveSeparatorActionMany,
   markerInsertIndex,
   moveWithSections,
   parsePlaylistMarker,
@@ -252,5 +255,27 @@ describe("wrapInSection", () => {
 
   it("needs a selection or a position", () => {
     assert.equal(wrapInSection(["a.mkv"], new Set(), "section"), null);
+  });
+});
+
+describe("separator queueing", () => {
+  const lines = ["a", "b", `${SIDE}${SIDE}`, "c", `${SIDE}[s]${SIDE}`, "d"];
+
+  it("finds the uppermost separator outside of the excluded lines", () => {
+    assert.equal(findUppermostSeparatorIndex(lines), 2);
+    assert.equal(findUppermostSeparatorIndex(lines, new Set([2])), 4);
+    assert.equal(findUppermostSeparatorIndex(["a"]), -1);
+  });
+
+  it("queues only rows at or below the separator", () => {
+    assert.equal(isQueueAboveSeparatorAction(0, lines), false);
+    assert.equal(isQueueAboveSeparatorAction(3, lines), true);
+    assert.equal(isQueueAboveSeparatorAction(9, lines), false);
+  });
+
+  it("queues a selection when any row is at or below the separator", () => {
+    assert.equal(isQueueAboveSeparatorActionMany([0, 1], lines), false);
+    assert.equal(isQueueAboveSeparatorActionMany([0, 5], lines), true);
+    assert.equal(isQueueAboveSeparatorActionMany([], lines), false);
   });
 });

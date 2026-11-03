@@ -1,0 +1,100 @@
+import { useEffect } from "react";
+import { usePlayerStore } from "@/lib/player/store";
+
+function isTextEntry(target: HTMLElement | null): boolean {
+  if (!target) return false;
+  return target.isContentEditable || !!target.closest("input, textarea, select");
+}
+
+function currentVolume() {
+  const { players, selectedPlayer } = usePlayerStore.getState();
+  return players[selectedPlayer]?.volume ?? 0.7;
+}
+
+/**
+ * Playback keys (Space, arrows, N, P, M) and Delete for the playlist selection.
+ * `onDeleteSelection` is set only while rows are selected.
+ */
+export function useKeyboardShortcuts({
+  enabled,
+  onDeleteSelection,
+}: {
+  enabled: boolean;
+  onDeleteSelection?: () => void;
+}) {
+  const skipSeconds = usePlayerStore((s) => s.skipSeconds);
+  const playPause = usePlayerStore((s) => s.playPause);
+  const previous = usePlayerStore((s) => s.previous);
+  const next = usePlayerStore((s) => s.next);
+  const seekRelative = usePlayerStore((s) => s.seekRelative);
+  const setVolume = usePlayerStore((s) => s.setVolume);
+  const toggleMute = usePlayerStore((s) => s.toggleMute);
+
+  useEffect(() => {
+    let lastSpaceAt = 0;
+    const onKey = (event: KeyboardEvent) => {
+      // Ignore key-repeat (holding space) and focused form/controls —
+      // otherwise Space both activates a focused <button> *and* playPause().
+      if (event.repeat || !enabled) return;
+      const target = event.target as HTMLElement | null;
+      // Delete only conflicts with text entry, not with a focused row or button.
+      if (event.key === "Delete" && onDeleteSelection && !isTextEntry(target)) {
+        event.preventDefault();
+        onDeleteSelection();
+        return;
+      }
+      if (target) {
+        const tag = target.tagName;
+        if (
+          tag === "INPUT" ||
+          tag === "TEXTAREA" ||
+          tag === "SELECT" ||
+          tag === "BUTTON" ||
+          tag === "A" ||
+          target.isContentEditable ||
+          target.closest("button, a, input, textarea, select, [role='button'], [role='menuitem']")
+        ) {
+          return;
+        }
+      }
+      if (event.code === "Space" || event.key === " ") {
+        // Debounce: rapid Space + flaky extensions has taken tabs down before
+        const now = Date.now();
+        if (now - lastSpaceAt < 250) return;
+        lastSpaceAt = now;
+        event.preventDefault();
+        playPause();
+      } else if (event.key === "ArrowLeft") {
+        event.preventDefault();
+        seekRelative(-skipSeconds);
+      } else if (event.key === "ArrowRight") {
+        event.preventDefault();
+        seekRelative(skipSeconds);
+      } else if (event.key === "ArrowUp") {
+        event.preventDefault();
+        setVolume(Math.min(1, currentVolume() + 0.05));
+      } else if (event.key === "ArrowDown") {
+        event.preventDefault();
+        setVolume(Math.max(0, currentVolume() - 0.05));
+      } else if (event.key === "n" || event.key === "N") {
+        next();
+      } else if (event.key === "p" || event.key === "P") {
+        previous();
+      } else if (event.key === "m" || event.key === "M") {
+        toggleMute();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [
+    enabled,
+    onDeleteSelection,
+    playPause,
+    seekRelative,
+    skipSeconds,
+    setVolume,
+    next,
+    previous,
+    toggleMute,
+  ]);
+}
