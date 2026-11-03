@@ -1690,12 +1690,10 @@ class SyncplayConnection:
             and aged is not None
             and self._leases.should_apply_inbound(POSITION, forced=True)
         ):
-            logger.info(
-                "jump due to time difference with %s (remote seek → %s)",
-                who,
-                fmt_duration(aged),
+            self._log_line(
+                f"jump due to time difference with {who}"
+                f" ({aged - pos:+.1f}s → {fmt_duration(aged)})"
             )
-            self._log_line(f"jump due to time difference with {who}")
             self._show_osd(
                 f"{who} jumped from {fmt_duration(pos)} to {fmt_duration(aged)}"
             )
@@ -1719,13 +1717,10 @@ class SyncplayConnection:
                 set_by,
             )
             if abs(diff) >= self._OWNED_JUMP_S:
-                logger.info(
-                    "jump due to time difference with %s (Δ=%+.2fs → %s)",
-                    who,
-                    diff,
-                    fmt_duration(aged),
+                self._log_line(
+                    f"jump due to time difference with {who}"
+                    f" ({-diff:+.1f}s → {fmt_duration(aged)})"
                 )
-                self._log_line(f"jump due to time difference with {who}")
                 pos = self._seek_mpv_to_room(aged, pos, what="drift jump")
                 self._mpv_set_rate(1.0)
             elif diff >= self._OWNED_SLOWDOWN_S:
@@ -1736,12 +1731,10 @@ class SyncplayConnection:
                     self._owned_nudge_hits += 1
                 if self._owned_nudge_hits >= self._OWNED_NUDGE_HITS:
                     if abs(getattr(self, "_ps_rate", 1.0) - self._OWNED_RATE_SLOW) > 0.001:
-                        logger.info(
-                            "slowing down due to time difference with %s (Δ=%+.2fs)",
-                            who,
-                            diff,
+                        self._log_line(
+                            f"slowing down due to time difference with {who}"
+                            f" ({diff:.1f}s ahead)"
                         )
-                        self._log_line(f"slowing down due to time difference with {who}")
                     self._mpv_set_rate(self._OWNED_RATE_SLOW)
             elif diff <= -self._OWNED_SPEEDUP_S:
                 if self._owned_nudge_dir != -1:
@@ -1751,12 +1744,10 @@ class SyncplayConnection:
                     self._owned_nudge_hits += 1
                 if self._owned_nudge_hits >= self._OWNED_NUDGE_HITS:
                     if abs(getattr(self, "_ps_rate", 1.0) - self._OWNED_RATE_FAST) > 0.001:
-                        logger.info(
-                            "speeding up due to time difference with %s (Δ=%+.2fs)",
-                            who,
-                            diff,
+                        self._log_line(
+                            f"speeding up due to time difference with {who}"
+                            f" ({-diff:.1f}s behind)"
                         )
-                        self._log_line(f"speeding up due to time difference with {who}")
                     self._mpv_set_rate(self._OWNED_RATE_FAST)
             else:
                 self._owned_nudge_dir = 0
