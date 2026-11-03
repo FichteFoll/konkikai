@@ -1,4 +1,4 @@
-import { formatEpisodeLabel, extractEpisode } from "./format";
+import { formatEpisodeLabel, extractEpisode } from "./format.ts";
 
 export type AniparsePayload = {
   available: boolean;

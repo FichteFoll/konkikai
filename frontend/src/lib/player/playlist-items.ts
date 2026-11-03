@@ -1,6 +1,6 @@
-import { displayFromRegex, joinSubParts } from "./aniparse-display";
-import { isResolvableVideoUrl, mediaBasename, parseMediaInput } from "./format";
-import type { MediaItem } from "./types";
+import { displayFromRegex, joinSubParts } from "./aniparse-display.ts";
+import { isResolvableVideoUrl, mediaBasename, parseMediaInput } from "./format.ts";
+import type { MediaItem } from "./types.ts";
 
 const AUDIO_EXT_RE = /\.(mp3|flac|m4a|aac|ogg|opus|wav)(\?|$)/i;
 /** Soft cap so long-running sessions cannot grow the cache without bound. */
@@ -96,4 +96,9 @@ export function mergeResolvedTitles(
     return { ...item, title, episodeLabel, subtitle, artist };
   });
   return changed ? out : next;
+}
+
+/** Rows for `paths`, keeping the resolved titles of rows in `prev`. */
+export function rowsForPaths(paths: string[], prev: MediaItem[]): MediaItem[] {
+  return mergeResolvedTitles(paths.map(pathToMediaItem), prev);
 }
