@@ -37,6 +37,10 @@ import { useAnilistRowInfo } from "@/components/player/playlist/use-anilist-row-
 import { useCollapsedSections } from "@/components/player/playlist/use-collapsed-sections";
 import { useMissingLocalSources } from "@/components/player/playlist/use-missing-local-sources";
 import {
+  usePlaylistSelection,
+  type PlaylistSelectionChange,
+} from "@/components/player/playlist/use-playlist-selection";
+import {
   anilistEpisodeTone,
   anilistTitleTone,
   episodeNumberFromLabel,
@@ -820,7 +824,7 @@ export const Playlist = memo(function Playlist({
   onRemoveMany: (ids: string[]) => void;
   onReorderMany: (ids: string[], to: number) => void;
   onUpdateItem: (id: string, nextRaw: string) => void;
-  onSelectionChange?: (state: { selecting: boolean; selectedIds: string[] }) => void;
+  onSelectionChange?: (state: PlaylistSelectionChange) => void;
   /** Increment to force-exit multi-select (e.g. after header Next/Delete). */
   selectionClearEpoch?: number;
   anilistUsername?: string;
@@ -857,16 +861,18 @@ export const Playlist = memo(function Playlist({
     [items, onRemove],
   );
   const anilistInfo = useAnilistRowInfo(items, anilistLoggedIn);
-  const [selecting, setSelecting] = useState(false);
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
-  /** Shared horizontal swipe offset for all selected rows while multi-selecting. */
-  const [bulkSwipeOffset, setBulkSwipeOffset] = useState(0);
-  const [bulkSwiping, setBulkSwiping] = useState(false);
-
-  const onSharedSwipeOffset = useCallback((offset: number, swiping: boolean) => {
-    setBulkSwipeOffset(offset);
-    setBulkSwiping(swiping);
-  }, []);
+  const {
+    selecting,
+    selectedIds,
+    selectedIdsRef,
+    enterSelect,
+    exitSelect,
+    toggleSelect,
+    shiftSelect,
+    bulkSwipeOffset,
+    bulkSwiping,
+    onSharedSwipeOffset,
+  } = usePlaylistSelection(items, { onSelectionChange, selectionClearEpoch });
 
   const listRef = useRef<HTMLUListElement>(null);
   const isMissingLocal = useMissingLocalSources(items, currentId);
@@ -950,133 +956,6 @@ export const Playlist = memo(function Playlist({
     }
   };
 
-  /** Anchor for Shift+click range selection. */
-  const selectAnchorRef = useRef<string | null>(null);
-
-  const exitSelect = useCallback(() => {
-    setSelecting(false);
-    setSelectedIds(new Set());
-    selectAnchorRef.current = null;
-  }, []);
-
-  const enterSelect = useCallback((seedId: string) => {
-    setSelecting(true);
-    setSelectedIds(new Set([seedId]));
-    selectAnchorRef.current = seedId;
-    vibrate(14);
-  }, []);
-
-  const toggleSelect = useCallback((id: string) => {
-    setSelectedIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      if (next.size === 0) {
-        // Deselecting the last item leaves multi-select entirely
-        setSelecting(false);
-        selectAnchorRef.current = null;
-      } else {
-        selectAnchorRef.current = id;
-      }
-      return next;
-    });
-  }, []);
-
-  /** Shift+click: start multi-select, or select the inclusive range from the anchor. */
-  const shiftSelect = useCallback(
-    (id: string) => {
-      if (!selecting) {
-        enterSelect(id);
-        return;
-      }
-      const anchor = selectAnchorRef.current;
-      const a = anchor != null ? items.findIndex((i) => i.id === anchor) : -1;
-      const b = items.findIndex((i) => i.id === id);
-      if (a < 0 || b < 0) {
-        toggleSelect(id);
-        return;
-      }
-      const lo = Math.min(a, b);
-      const hi = Math.max(a, b);
-      const range = new Set(items.slice(lo, hi + 1).map((i) => i.id));
-      setSelectedIds(range);
-      // Keep original anchor so further Shift+clicks extend from the same end.
-    },
-    [selecting, items, enterSelect, toggleSelect],
-  );
-
-  // Drop stale ids if the playlist changes under us; exit if none left
-  useEffect(() => {
-    if (!selecting) return;
-    const live = new Set(items.map((i) => i.id));
-    setSelectedIds((prev) => {
-      const next = new Set<string>();
-      for (const id of prev) {
-        if (live.has(id)) next.add(id);
-      }
-      if (next.size === 0) {
-        setSelecting(false);
-        return next;
-      }
-      if (next.size === prev.size) {
-        let same = true;
-        for (const id of prev) {
-          if (!next.has(id)) {
-            same = false;
-            break;
-          }
-        }
-        if (same) return prev;
-      }
-      return next;
-    });
-  }, [items, selecting]);
-
-  // Click outside the playlist exits multi-select.
-  // Important: only clear on a tap (pointerup with almost no movement).
-  // pointerdown-based clearing was wiping selection on touch-scroll gestures
-  // (finger starts on chrome / moves off the <ul> while scrolling).
-  useEffect(() => {
-    if (!selecting) return;
-    let x = 0;
-    let y = 0;
-    const onDown = (e: PointerEvent) => {
-      x = e.clientX;
-      y = e.clientY;
-    };
-    const onUp = (e: PointerEvent) => {
-      if (Math.abs(e.clientX - x) > 10 || Math.abs(e.clientY - y) > 10) return;
-      const t = e.target;
-      if (!(t instanceof Element)) return;
-      if (t.closest("[data-playlist-root]")) return;
-      if (t.closest("[data-playlist-selection-actions]")) return;
-      exitSelect();
-    };
-    document.addEventListener("pointerdown", onDown, true);
-    document.addEventListener("pointerup", onUp, true);
-    return () => {
-      document.removeEventListener("pointerdown", onDown, true);
-      document.removeEventListener("pointerup", onUp, true);
-    };
-  }, [selecting, exitSelect]);
-
-  // Tell parent so Add can become Delete / Next
-  useEffect(() => {
-    onSelectionChange?.({
-      selecting,
-      selectedIds: items.filter((i) => selectedIds.has(i.id)).map((i) => i.id),
-    });
-  }, [selecting, selectedIds, items, onSelectionChange]);
-
-  useEffect(() => {
-    if (selectionClearEpoch > 0) exitSelect();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional external clear signal
-  }, [selectionClearEpoch]);
-
-  const selectedList = items.filter((i) => selectedIds.has(i.id)).map((i) => i.id);
-  const selectedCount = selectedList.length;
-  const selectedIdsRef = useRef(selectedIds);
-  selectedIdsRef.current = selectedIds;
   /** Rows of the block being dragged. */
   const dragIdsRef = useRef<Set<string>>(new Set());
   const canDropBeforeRef = useRef<((index: number) => boolean) | null>(null);
@@ -1451,7 +1330,7 @@ export const Playlist = memo(function Playlist({
       canDropBefore: sectionDropTargets(lines),
       keepsSections: true,
     };
-  }, [items]);
+  }, [items, selectedIdsRef]);
 
   const onGripPointerDown = useCallback(
     (index: number, event: ReactPointerEvent<HTMLButtonElement>) => {
@@ -1577,6 +1456,7 @@ export const Playlist = memo(function Playlist({
     [
       items,
       selecting,
+      selectedIdsRef,
       enterSelect,
       beginDrag,
       endDrag,
@@ -1721,8 +1601,7 @@ export const Playlist = memo(function Playlist({
                   } else {
                     toast(queue ? "Queued" : "Play next");
                   }
-                  setBulkSwipeOffset(0);
-                  setBulkSwiping(false);
+                  onSharedSwipeOffset(0, false);
                   exitSelect();
                 } else {
                   onPlayNext(item.id);
@@ -1736,8 +1615,7 @@ export const Playlist = memo(function Playlist({
               } else {
                 toggleSelect(item.id);
               }
-              setBulkSwipeOffset(0);
-              setBulkSwiping(false);
+              onSharedSwipeOffset(0, false);
             }}
           />
           );
