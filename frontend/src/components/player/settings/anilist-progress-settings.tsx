@@ -4,9 +4,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SettingCard } from "@/components/player/settings/setting-controls";
 import { playerctlApi } from "@/lib/player/api";
+import { usePlayerStore } from "@/lib/player/store";
 
 /** When playback updates the AniList progress; shared by every device. */
 export function AnilistProgressSettings() {
+  // The switch stops updates for every account; LAN users switch only their own, with the AniList pill.
+  const isLocal = usePlayerStore((s) => s.isLocal);
   const [sync, setSync] = useState(true);
   const [positionPercent, setPositionPercent] = useState("");
   const [playedPercent, setPlayedPercent] = useState("");
@@ -30,7 +33,7 @@ export function AnilistProgressSettings() {
     setBusy(true);
     void playerctlApi
       .setSimulplaySettings({
-        anilistSync: sync ? "1" : "0",
+        ...(isLocal ? { anilistSync: sync ? "1" : "0" } : {}),
         anilistPositionPercent: positionPercent,
         anilistPlayedPercent: playedPercent,
       })
@@ -44,10 +47,12 @@ export function AnilistProgressSettings() {
       title="Watching progress"
       description="Stored in [simulplay] of syncplay.ini and applies to every device."
     >
-      <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" checked={sync} onChange={(e) => setSync(e.target.checked)} />
-        Update watching progress
-      </label>
+      {isLocal ? (
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={sync} onChange={(e) => setSync(e.target.checked)} />
+          Update watching progress
+        </label>
+      ) : null}
       <label className="block text-xs text-muted-foreground">
         Update once position reaches (% of length)
       </label>
