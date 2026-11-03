@@ -10,8 +10,8 @@ import { formatTime } from "@/lib/player/format";
 
 type SyncPayload = Awaited<ReturnType<typeof playerctlApi.roomSync>>;
 
-/** A ping older than this means the room connection stalled. */
-const STALE_PING_S = 5;
+/** A ping older than this means the room connection stalled; only then is its age shown. */
+const STALE_PING_S = 10;
 
 function formatDrift(seconds: number) {
   return `${seconds >= 0 ? "+" : "-"}${Math.abs(seconds).toFixed(2)}s`;
@@ -76,23 +76,25 @@ export function RoomSyncStatus() {
     ? "paused"
     : formatTime(sync.room_position);
   const ourState = sync.paused ? "paused" : formatTime(sync.position);
+  const stale = age >= STALE_PING_S;
   const parts = [
     `room ${roomState}${sync.set_by ? ` by ${sync.set_by}` : ""}`,
     `we ${ourState}`,
     `Δ ${formatDrift(sync.position - sync.room_position)}`,
     sync.rtt != null ? `rtt ${Math.round(sync.rtt * 1000)}ms` : null,
-    `ping ${Math.floor(age)}s ago`,
+    stale ? `ping ${Math.floor(age)}s ago` : null,
   ].filter(Boolean);
+  const line = parts.join(" · ");
   return (
     <p
       className={
-        age > STALE_PING_S
-          ? "mt-2 shrink-0 font-mono text-[10px] text-amber-600/80 dark:text-amber-400/80"
-          : "mt-2 shrink-0 font-mono text-[10px] text-muted-foreground/60"
+        stale
+          ? "mt-2 shrink-0 truncate font-mono text-[10px] text-amber-600/80 dark:text-amber-400/80"
+          : "mt-2 shrink-0 truncate font-mono text-[10px] text-muted-foreground/60"
       }
-      title="Latest Syncplay ping: room playhead and who set it, our reply, their difference and the round trip"
+      title={`${line}\n\nLatest Syncplay ping: room playhead and who set it, our reply, their difference and the round trip`}
     >
-      {parts.join(" · ")}
+      {line}
     </p>
   );
 }
