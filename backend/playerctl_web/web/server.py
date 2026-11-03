@@ -168,7 +168,10 @@ def _sync_payload() -> dict:
 def _register_event_topics() -> None:
     hub = events.get_hub()
     hub.register("playlist", _playlist_event)
-    hub.register("anilist", lambda: {"rev": anilist_sessions.revision()})
+    hub.register(
+        "anilist",
+        lambda: {"rev": anilist_sessions.revision(), "watchEnabled": anilist_sync.watch_enabled()},
+    )
     hub.register("room", lambda: _room_payload(80), local_only=True)
     hub.register("sync", _sync_payload, local_only=True)
     if not mpv_ipc.owns_mpv():

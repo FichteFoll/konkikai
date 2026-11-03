@@ -882,7 +882,8 @@ _watch_thread_started = False
 _watch_logged_no_ep: set[str] = set()
 _watch_logged_threshold: set[str] = set()
 _watch_settings_error: str | None = None
-_watch_logged_disabled = False
+# Last seen `anilistSync` state; a change is pushed to the frontend as an `anilist` event.
+_watch_enabled: bool | None = None
 
 DEFAULT_POSITION_PERCENT = 50.0
 DEFAULT_PLAYED_PERCENT = 25.0
@@ -911,6 +912,28 @@ def read_watch_settings() -> WatchSettings:
         position_percent=_percent(raw["anilistPositionPercent"], DEFAULT_POSITION_PERCENT),
         played_percent=_percent(raw["anilistPlayedPercent"], DEFAULT_PLAYED_PERCENT),
     )
+
+
+def watch_enabled() -> bool:
+    """Whether the watch tracker reports progress; an unreadable ``syncplay.ini`` pauses it."""
+    try:
+        return read_watch_settings().enabled
+    except OSError:
+        return False
+
+
+def _note_watch_enabled(enabled: bool, settings_read: bool) -> None:
+    global _watch_enabled
+    if enabled == _watch_enabled:
+        return
+    if not enabled and settings_read:
+        logger.info("AniList watch: off (anilistSync in syncplay.ini)")
+    elif enabled and _watch_enabled is False:
+        logger.info("AniList watch: on")
+    _watch_enabled = enabled
+    from playerctl_web.web import events
+
+    events.get_hub().notify("anilist")
 
 
 def progress_threshold_met(
@@ -1136,7 +1159,7 @@ def _sync_session_keys() -> list[str]:
 
 
 def _watch_tick() -> None:
-    global _watch_source, _watch_accum, _watch_last_tick, _watch_settings_error, _watch_logged_disabled
+    global _watch_source, _watch_accum, _watch_last_tick, _watch_settings_error
     try:
         settings = read_watch_settings()
     except OSError as e:
@@ -1147,14 +1170,12 @@ def _watch_tick() -> None:
         settings = None
     else:
         _watch_settings_error = None
-    if settings is None or not settings.enabled:
-        if settings is not None and not _watch_logged_disabled:
-            logger.info("AniList watch: off (anilistSync in syncplay.ini)")
-            _watch_logged_disabled = True
+    enabled = settings is not None and settings.enabled
+    _note_watch_enabled(enabled, settings_read=settings is not None)
+    if not enabled:
         with _watch_lock:
             _watch_last_tick = None
         return
-    _watch_logged_disabled = False
 
     source_raw, is_playing, duration, position = _playback_snapshot()
     now = time.monotonic()
@@ -1432,6 +1453,7 @@ def register_anilist_sync(app: Flask) -> None:
                 "rateLimited": rl > 0,
                 "rateLimitedFor": round(rl, 1),
                 "sync": sessions.sync_state(sess["user_id"], tab_id=_tab_id()),
+                "watchEnabled": watch_enabled(),
                 "notice": sessions.notice(browser),
             }
         )

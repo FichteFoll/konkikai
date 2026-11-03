@@ -16,7 +16,7 @@ from playerctl_web.anilist import resolve as anilist_resolve
 from playerctl_web.anilist import sessions
 from playerctl_web.anilist import sync as anilist_sync
 from playerctl_web.anilist.sync import WatchSettings
-from playerctl_web.web import server
+from playerctl_web.web import events, server
 from playerctl_web.web.dual_server import ENV_KEY
 
 DEFAULTS = WatchSettings(enabled=True, position_percent=50.0, played_percent=25.0)
@@ -136,6 +136,10 @@ def watch(monkeypatch):
     monkeypatch.setattr(anilist_sync, "_watch_logged_no_ep", set())
     monkeypatch.setattr(anilist_sync, "_watch_logged_threshold", set())
     monkeypatch.setattr(anilist_sync, "_watch_settings_error", None)
+    monkeypatch.setattr(anilist_sync, "_watch_enabled", None)
+    state.notified = []
+    hub = SimpleNamespace(notify=lambda *topics: state.notified.extend(topics))
+    monkeypatch.setattr(events, "get_hub", lambda: hub)
     return state
 
 
@@ -167,6 +171,23 @@ def test_disabled_sync_never_updates(watch):
 
     assert watch.calls == []
     assert watch.snapshots == 0
+
+
+def test_switching_sync_logs_and_notifies_once_per_change(watch, caplog):
+    off = WatchSettings(enabled=False, position_percent=50.0, played_percent=25.0)
+
+    with caplog.at_level("INFO", logger="playerctl_web.anilist.sync"):
+        for settings in [off, off, DEFAULTS, DEFAULTS, off]:
+            watch.settings = settings
+            _tick(watch, 0.0, 0.0)
+
+    assert watch.notified == ["anilist"] * 3
+    messages = [r.getMessage() for r in caplog.records if r.getMessage().startswith("AniList watch: o")]
+    assert messages == [
+        "AniList watch: off (anilistSync in syncplay.ini)",
+        "AniList watch: on",
+        "AniList watch: off (anilistSync in syncplay.ini)",
+    ]
 
 
 def test_unreadable_settings_warn_once_and_pause(watch, monkeypatch, caplog):

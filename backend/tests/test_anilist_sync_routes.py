@@ -71,6 +71,14 @@ def test_status_reports_sync_state(client):
     assert status["notice"] is None
 
 
+@pytest.mark.parametrize("enabled", [True, False])
+def test_status_reports_whether_the_host_enabled_updates(client, monkeypatch, enabled):
+    monkeypatch.setattr(anilist_sync, "watch_enabled", lambda: enabled)
+    _login(client)
+
+    assert _status(client)["watchEnabled"] is enabled
+
+
 def test_sync_route_toggles_and_release_disables(client):
     _login(client)
 

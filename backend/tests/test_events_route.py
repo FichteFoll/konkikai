@@ -11,6 +11,7 @@ import pytest
 
 from playerctl_web import logutil
 from playerctl_web.anilist import sessions as anilist_sessions
+from playerctl_web.anilist import sync as anilist_sync
 from playerctl_web.mpv import client as mpv_client
 from playerctl_web.mpv import ipc as mpv_ipc
 from playerctl_web.mpv.client import MpvEvent
@@ -137,7 +138,10 @@ def test_syncplay_topics_match_their_routes(monkeypatch):
     assert registering.options["room"] == {"local_only": True}
     assert registering.options["sync"] == {"local_only": True}
     assert registering.options["anilist"] == {}
-    assert registering.producers["anilist"]() == {"rev": anilist_sessions.revision()}
+    assert registering.producers["anilist"]() == {
+        "rev": anilist_sessions.revision(),
+        "watchEnabled": anilist_sync.watch_enabled(),
+    }
     client = server.app.test_client()
     playlist = client.get("/api/syncplay_playlist").get_json()
     current = client.get("/api/syncplay_current").get_json()
