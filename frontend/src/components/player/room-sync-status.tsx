@@ -46,9 +46,7 @@ export function RoomSyncStatus() {
     };
     tick();
     syncPolling();
-    const unsubscribeTopic = subscribeTopic("sync", (data) =>
-      apply(data as SyncPayload),
-    );
+    const unsubscribeTopic = subscribeTopic("sync", (data) => apply(data as SyncPayload));
     const unsubscribeOpen = subscribeOpen(syncPolling);
     return () => {
       cancelled = true;
@@ -72,9 +70,7 @@ export function RoomSyncStatus() {
     );
   }
   const age = (sync.age_s ?? 0) + Math.max(0, now - receivedAt) / 1000;
-  const roomState = sync.room_paused
-    ? "paused"
-    : formatTime(sync.room_position);
+  const roomState = sync.room_paused ? "paused" : formatTime(sync.room_position);
   const ourState = sync.paused ? "paused" : formatTime(sync.position);
   const stale = age >= STALE_PING_S;
   const parts = [

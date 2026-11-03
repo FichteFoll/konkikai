@@ -37,7 +37,6 @@ function resolveBase(): string {
   return "http://127.0.0.1:5000";
 }
 
-
 const BROWSER_ID_KEY = "pctl-browser-id";
 const LEGACY_CLIENT_ID_KEY = "pctl-client-id";
 const CLIENT_DEVICE_KEY = "pctl-client-device";
@@ -140,9 +139,7 @@ export function refreshClientDeviceHint(): void {
         userAgentData?: {
           mobile?: boolean;
           platform?: string;
-          getHighEntropyValues?: (
-            hints: string[],
-          ) => Promise<Record<string, string>>;
+          getHighEntropyValues?: (hints: string[]) => Promise<Record<string, string>>;
         };
       }
     ).userAgentData;
@@ -156,14 +153,10 @@ export function refreshClientDeviceHint(): void {
             ? v.model.trim()
             : "";
         const platform = typeof v.platform === "string" ? v.platform.trim() : "";
-        const ver =
-          typeof v.platformVersion === "string" ? v.platformVersion.trim() : "";
+        const ver = typeof v.platformVersion === "string" ? v.platformVersion.trim() : "";
         // Prefer model + Android version when Client Hints are richer than UA.
         if (model || (platform && ver)) {
-          const os =
-            platform && ver
-              ? `${platform} ${ver.split(".")[0]}`
-              : platform || undefined;
+          const os = platform && ver ? `${platform} ${ver.split(".")[0]}` : platform || undefined;
           const parts = [model || undefined, os].filter(Boolean);
           let browser: string | undefined;
           const u = (navigator.userAgent || "").toLowerCase();
@@ -247,7 +240,10 @@ export type AnilistAccount = {
 
 function url(path: string, query?: Record<string, string | number | undefined>): string {
   const base = resolveBase();
-  const u = new URL(path.startsWith("/") ? path : `/${path}`, base.endsWith("/") ? base : `${base}/`);
+  const u = new URL(
+    path.startsWith("/") ? path : `/${path}`,
+    base.endsWith("/") ? base : `${base}/`,
+  );
   if (query) {
     for (const [k, v] of Object.entries(query)) {
       if (v !== undefined && v !== "") u.searchParams.set(k, String(v));
@@ -268,7 +264,10 @@ export function eventsUrl(): string {
   return url("/api/events", { client_id: clientId, device, page_host: pageHost });
 }
 
-async function getJson<T>(path: string, query?: Record<string, string | number | undefined>): Promise<T> {
+async function getJson<T>(
+  path: string,
+  query?: Record<string, string | number | undefined>,
+): Promise<T> {
   const res = await fetch(url(path, query), {
     headers: { Accept: "application/json", ...clientIdentityHeaders() },
   });
@@ -313,7 +312,6 @@ export type PlayerStatus = {
   error?: string;
 };
 
-
 export const playerctlApi = {
   get base() {
     return resolveBase();
@@ -328,8 +326,7 @@ export const playerctlApi = {
       loopback_port?: number;
     }>("/api/capabilities"),
 
-  lanStatus: () =>
-    getJson<{ ok: boolean; running?: boolean; port?: number }>("/api/lan"),
+  lanStatus: () => getJson<{ ok: boolean; running?: boolean; port?: number }>("/api/lan"),
 
   setLan: (enabled: boolean) =>
     postJson<{ ok: boolean; running?: boolean; error?: string }>("/api/lan", {
@@ -349,14 +346,11 @@ export const playerctlApi = {
       "/api/syncplay_room",
     ),
 
-  syncplayRooms: () =>
-    getJson<{ ok?: boolean; rooms?: string[] }>("/api/syncplay_rooms"),
+  syncplayRooms: () => getJson<{ ok?: boolean; rooms?: string[] }>("/api/syncplay_rooms"),
   setSyncplayRooms: (rooms: string[]) =>
     postJson<{ ok?: boolean; rooms?: string[] }>("/api/syncplay_rooms", { rooms }),
   syncplayServers: () =>
-    getJson<{ ok?: boolean; servers?: string[]; current?: string }>(
-      "/api/syncplay_servers",
-    ),
+    getJson<{ ok?: boolean; servers?: string[]; current?: string }>("/api/syncplay_servers"),
   simulplaySettings: () =>
     getJson<{
       ok?: boolean;
@@ -425,11 +419,9 @@ export const playerctlApi = {
 
   players: () => getJson<string[]>("/api/players"),
 
-  status: (player: string) =>
-    getJson<PlayerStatus>("/api/status", { player }),
+  status: (player: string) => getJson<PlayerStatus>("/api/status", { player }),
 
-  metadata: (player: string) =>
-    getJson<PlayerMetadata>("/api/metadata", { player }),
+  metadata: (player: string) => getJson<PlayerMetadata>("/api/metadata", { player }),
 
   volume: (player: string) => getJson<{ volume: number }>("/api/volume", { player }),
 
@@ -462,26 +454,21 @@ export const playerctlApi = {
     getJson<{ current_item: string | null; autoplay?: boolean }>("/api/syncplay_current"),
 
   setSyncplayPlaylist: (playlist: string[]) =>
-    postJson<{ message?: string; error?: string; playlist?: string[] }>(
-      "/api/syncplay_playlist",
-      { playlist },
-    ),
+    postJson<{ message?: string; error?: string; playlist?: string[] }>("/api/syncplay_playlist", {
+      playlist,
+    }),
 
   /** Race-safe playlist mutation — server applies ops to its current list. */
-  applySyncplayPlaylistOps: (
-    ops: Array<Record<string, unknown>>,
-  ) =>
-    postJson<{ message?: string; error?: string; playlist?: string[] }>(
-      "/api/syncplay_playlist",
-      { ops },
-    ),
+  applySyncplayPlaylistOps: (ops: Array<Record<string, unknown>>) =>
+    postJson<{ message?: string; error?: string; playlist?: string[] }>("/api/syncplay_playlist", {
+      ops,
+    }),
 
   setSyncplayIndex: (index: number) =>
     postJson<{ message?: string; error?: string }>("/api/syncplay_set_index", { index }),
 
   /** Shared server setting — Syncplay room autoplay via virtual ready client. */
-  getSyncplayAutoplay: () =>
-    getJson<{ ok?: boolean; autoplay: boolean }>("/api/syncplay_autoplay"),
+  getSyncplayAutoplay: () => getJson<{ ok?: boolean; autoplay: boolean }>("/api/syncplay_autoplay"),
 
   setSyncplayAutoplay: (autoplay: boolean) =>
     postJson<{ ok?: boolean; autoplay: boolean; changed?: boolean; error?: string }>(
@@ -502,7 +489,10 @@ export const playerctlApi = {
           u.protocol = "http:";
         }
         // Prefer same-origin so Vite can proxy /thumb (and phone never hits :5000)
-        if (typeof window !== "undefined" && (u.port === "5000" || u.pathname.startsWith("/thumb"))) {
+        if (
+          typeof window !== "undefined" &&
+          (u.port === "5000" || u.pathname.startsWith("/thumb"))
+        ) {
           return `${window.location.origin}${u.pathname}${u.search}`;
         }
         return u.toString();
@@ -689,10 +679,9 @@ export const playerctlApi = {
     }>("/api/anilist/auth/login", { accessToken }),
 
   anilistSetSync: (enabled: boolean) =>
-    postJson<{ ok?: boolean; sync?: AnilistSyncState; error?: string }>(
-      "/api/anilist/sync",
-      { enabled },
-    ),
+    postJson<{ ok?: boolean; sync?: AnilistSyncState; error?: string }>("/api/anilist/sync", {
+      enabled,
+    }),
 
   anilistAccounts: () =>
     getJson<{ ok?: boolean; accounts?: AnilistAccount[] }>("/api/anilist/accounts"),
@@ -704,10 +693,7 @@ export const playerctlApi = {
     ),
 
   anilistAccountRemove: (userId: number) =>
-    postJson<{ ok?: boolean; error?: string }>(
-      `/api/anilist/accounts/${userId}/remove`,
-      {},
-    ),
+    postJson<{ ok?: boolean; error?: string }>(`/api/anilist/accounts/${userId}/remove`, {}),
 
   anilistLogout: () => postJson<{ ok?: boolean }>("/api/anilist/auth/logout", {}),
 
@@ -903,11 +889,7 @@ export const playerctlApi = {
     };
   },
 
-  anilistNextEpisode: async (
-    username: string,
-    title: string,
-    opts?: { afterEpisode?: number },
-  ) => {
+  anilistNextEpisode: async (username: string, title: string, opts?: { afterEpisode?: number }) => {
     const res = await fetch(url("/api/anilist_next_episode"), {
       method: "POST",
       headers: {

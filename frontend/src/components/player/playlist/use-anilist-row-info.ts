@@ -81,9 +81,7 @@ export function useAnilistRowInfo(items: MediaItem[], anilistLoggedIn: boolean) 
       let retryAfter: number | null | undefined;
       let withStatus = false;
       try {
-        const batch = await playerctlApi.anilistMatchBatch([
-          ...new Set(titleBySource.values()),
-        ]);
+        const batch = await playerctlApi.anilistMatchBatch([...new Set(titleBySource.values())]);
         if (cancelled) return;
         retryAfter = batch.retryAfter;
 
@@ -134,10 +132,11 @@ export function useAnilistRowInfo(items: MediaItem[], anilistLoggedIn: boolean) 
                 items.push({ mediaId: mid, episode: ep });
               }
             }
-            const st = await playerctlApi.anilistListStatus(
-              [...new Set(mediaIds)],
-              { bypassCache: fresh, episodes, items },
-            );
+            const st = await playerctlApi.anilistListStatus([...new Set(mediaIds)], {
+              bypassCache: fresh,
+              episodes,
+              items,
+            });
             if (cancelled) return;
             withStatus = true;
             for (const [midStr, info] of Object.entries(st.results || {})) {

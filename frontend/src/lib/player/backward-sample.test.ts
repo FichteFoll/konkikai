@@ -1,15 +1,8 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import {
-  confirmsBackwardSample,
-  type BackwardSample,
-} from "./backward-sample.ts";
+import { confirmsBackwardSample, type BackwardSample } from "./backward-sample.ts";
 
-const sample = (
-  position: number,
-  receivedAt: number,
-  playerId = "mpv",
-): BackwardSample => ({
+const sample = (position: number, receivedAt: number, playerId = "mpv"): BackwardSample => ({
   playerId,
   position,
   receivedAt,
@@ -25,21 +18,12 @@ describe("confirmsBackwardSample", () => {
   });
 
   it("confirms samples of the same seek that arrive together", () => {
-    assert.equal(
-      confirmsBackwardSample(sample(10, 0), sample(10.02, 30)),
-      true,
-    );
+    assert.equal(confirmsBackwardSample(sample(10, 0), sample(10.02, 30)), true);
   });
 
   it("rejects a sample that does not follow the previous one", () => {
-    assert.equal(
-      confirmsBackwardSample(sample(10, 0), sample(40, 3000)),
-      false,
-    );
-    assert.equal(
-      confirmsBackwardSample(sample(10, 0), sample(10, 3000)),
-      false,
-    );
+    assert.equal(confirmsBackwardSample(sample(10, 0), sample(40, 3000)), false);
+    assert.equal(confirmsBackwardSample(sample(10, 0), sample(10, 3000)), false);
   });
 
   it("rejects samples queued during a freeze that arrive at once", () => {
@@ -47,9 +31,6 @@ describe("confirmsBackwardSample", () => {
   });
 
   it("rejects a sample of another player", () => {
-    assert.equal(
-      confirmsBackwardSample(sample(10, 0), sample(13, 3000, "vlc")),
-      false,
-    );
+    assert.equal(confirmsBackwardSample(sample(10, 0), sample(13, 3000, "vlc")), false);
   });
 });

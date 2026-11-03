@@ -37,7 +37,13 @@ export function PlaylistHeader({
   const playSelectionNext = () => {
     playNextMany(selectedIds);
     toast(
-      count === 1 ? (queue ? "Queued" : "Play next") : queue ? `Queued ${count}` : `${count} play next`,
+      count === 1
+        ? queue
+          ? "Queued"
+          : "Play next"
+        : queue
+          ? `Queued ${count}`
+          : `${count} play next`,
     );
     onClearSelection();
   };

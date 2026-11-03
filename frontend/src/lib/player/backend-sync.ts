@@ -108,8 +108,7 @@ function runPlayerBackendSync(): () => void {
   const playersPoll = newPoll(() => void getState().refreshPlayers());
   const chaptersPoll = newPoll(() => void getState().refreshChapters());
 
-  const isHidden = () =>
-    typeof document !== "undefined" && document.visibilityState === "hidden";
+  const isHidden = () => typeof document !== "undefined" && document.visibilityState === "hidden";
 
   // Polls of streamed topics stop while the stream is open; status keeps a
   // slow poll so that drift no event reports still re-anchors the clock.
@@ -117,8 +116,7 @@ function runPlayerBackendSync(): () => void {
     // Hidden tabs: no polling (saves CPU/battery; resume refreshes immediately)
     const visible = !isHidden();
     const polled = (topic: StreamTopic) => visible && !streamHasTopic(topic);
-    const statusStreamed =
-      streamHasTopic("status") && isMpvPlayer(getState().selectedPlayer);
+    const statusStreamed = streamHasTopic("status") && isMpvPlayer(getState().selectedPlayer);
     setPollInterval(statusPoll, !visible ? 0 : statusStreamed ? 30_000 : 3000);
     setPollInterval(playlistPoll, polled("playlist") ? 12_000 : 0);
     setPollInterval(playersPoll, visible ? 60_000 : 0);

@@ -37,10 +37,7 @@ export function streamHasTopic(topic: StreamTopic): boolean {
   return streamOpen && streamTopics.has(topic);
 }
 
-export function subscribeTopic(
-  topic: StreamTopic,
-  cb: (data: unknown) => void,
-): () => void {
+export function subscribeTopic(topic: StreamTopic, cb: (data: unknown) => void): () => void {
   let listeners = topicListeners.get(topic);
   if (!listeners) {
     listeners = new Set();

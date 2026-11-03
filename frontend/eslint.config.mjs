@@ -8,11 +8,7 @@ import tseslint from "typescript-eslint";
 /** Flat ESLint config. */
 export default tseslint.config(
   {
-    ignores: [
-      "dist-spa/**",
-      "node_modules/**",
-      ".worktrees/**",
-    ],
+    ignores: ["dist-spa/**", "node_modules/**", ".worktrees/**"],
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,
@@ -33,10 +29,7 @@ export default tseslint.config(
       // compiler.
       "react-hooks/rules-of-hooks": "error",
       "react-hooks/exhaustive-deps": "warn",
-      "react-refresh/only-export-components": [
-        "warn",
-        { allowConstantExport: true },
-      ],
+      "react-refresh/only-export-components": ["warn", { allowConstantExport: true }],
       "@typescript-eslint/no-unused-vars": [
         "warn",
         { argsIgnorePattern: "^_", varsIgnorePattern: "^_" },

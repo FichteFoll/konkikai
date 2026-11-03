@@ -3,7 +3,12 @@ import { AnilistAccounts } from "@/components/player/anilist-accounts";
 import { RoomSyncStatus } from "@/components/player/room-sync-status";
 import { RoomUsers, type RoomUser } from "@/components/player/room-users";
 import { playerctlApi } from "@/lib/player/api";
-import { isStreamOpen, streamHasTopic, subscribeOpen, subscribeTopic } from "@/lib/player/event-stream";
+import {
+  isStreamOpen,
+  streamHasTopic,
+  subscribeOpen,
+  subscribeTopic,
+} from "@/lib/player/event-stream";
 import { useStickToBottom } from "@/lib/player/use-stick-to-bottom";
 
 type RoomPayload = Awaited<ReturnType<typeof playerctlApi.room>>;

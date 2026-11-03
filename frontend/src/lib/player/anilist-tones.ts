@@ -7,9 +7,7 @@ import type { MediaItem } from "./types.ts";
 /** Parse EP08 / E21 style labels to a number. */
 export function episodeNumberFromLabel(label?: string | null): number | null {
   if (!label) return null;
-  const m =
-    label.match(/(?:EP|E)\s*0*(\d{1,4})\b/i) ||
-    label.match(/^\s*0*(\d{1,4})\s*$/);
+  const m = label.match(/(?:EP|E)\s*0*(\d{1,4})\b/i) || label.match(/^\s*0*(\d{1,4})\s*$/);
   if (!m) return null;
   const n = Number(m[1]);
   return Number.isFinite(n) && n >= 1 ? n : null;
@@ -93,11 +91,7 @@ export function anilistEpisodeTone(
       }
       if (thisIndex > currentIndex) {
         // Later in queue: intermediates must sit between current and this
-        if (
-          !locs.some(
-            (x) => x.index >= currentIndex && x.index < thisIndex,
-          )
-        ) {
+        if (!locs.some((x) => x.index >= currentIndex && x.index < thisIndex)) {
           return true;
         }
       } else {

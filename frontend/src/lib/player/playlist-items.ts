@@ -62,10 +62,7 @@ export function playlistFromPaths(paths: string[], prev: MediaItem[]): MediaItem
  * Preserve yt-dlp / aniparse titles when a caller still builds rows via
  * pathToMediaItem (add/update). Prefer playlistFromPaths for full rebuilds.
  */
-export function mergeResolvedTitles(
-  next: MediaItem[],
-  prev: MediaItem[],
-): MediaItem[] {
+export function mergeResolvedTitles(next: MediaItem[], prev: MediaItem[]): MediaItem[] {
   if (prev.length === 0) return next;
   const prevBySource = new Map(prev.map((i) => [i.source, i]));
   let changed = false;

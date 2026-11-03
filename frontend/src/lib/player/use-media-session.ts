@@ -273,8 +273,7 @@ export function useMediaSession() {
       });
 
       // Prefer paused over none so the session stays on the lock screen while stopped
-      navigator.mediaSession.playbackState =
-        status === "Playing" ? "playing" : "paused";
+      navigator.mediaSession.playbackState = status === "Playing" ? "playing" : "paused";
     } catch {
       /* privacy mode / unsupported */
     }

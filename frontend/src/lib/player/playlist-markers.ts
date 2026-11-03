@@ -4,9 +4,7 @@
  * or implicitly by the next marker of any kind.
  */
 export type PlaylistMarker =
-  | { kind: "separator" }
-  | { kind: "section"; name: string }
-  | { kind: "sectionEnd"; name: string };
+  { kind: "separator" } | { kind: "section"; name: string } | { kind: "sectionEnd"; name: string };
 
 const MARKER = /^\s*-{10,}/;
 const SECTION = /^\s*-{10,}\s*\[(\/?)([^\]]+)\]\s*-*\s*$/;
@@ -55,10 +53,7 @@ export function playlistHasSeparator(paths: readonly string[]): boolean {
  * immediately after the playing item. Items already above the separator use
  * true play-next instead.
  */
-export function isQueueAboveSeparatorAction(
-  fromIndex: number,
-  paths: readonly string[],
-): boolean {
+export function isQueueAboveSeparatorAction(fromIndex: number, paths: readonly string[]): boolean {
   if (fromIndex < 0 || fromIndex >= paths.length) return false;
   const sep = findUppermostSeparatorIndex(paths, new Set([fromIndex]));
   if (sep < 0) return false;
@@ -83,7 +78,10 @@ export function isQueueAboveSeparatorActionMany(
  * the marker early or turn it into a closing marker.
  */
 export function sanitizeSectionName(name: string): string {
-  return name.replace(/[[\]]/g, "").replace(/^\s*\/+/, "").trim();
+  return name
+    .replace(/[[\]]/g, "")
+    .replace(/^\s*\/+/, "")
+    .trim();
 }
 
 /**
@@ -110,9 +108,7 @@ export function formatPlaylistMarker(name: string, existing: readonly string[]):
   const clean = name.replace(/[[\]]/g, "").trim();
   const side = "-".repeat(PADDING);
   let line = clean ? `${side}[${clean}]${side}` : `${side}${side}`;
-  const taken = new Set(
-    existing.filter((other) => parsePlaylistMarker(other)).map(paddingLength),
-  );
+  const taken = new Set(existing.filter((other) => parsePlaylistMarker(other)).map(paddingLength));
   while (taken.has(paddingLength(line))) line += "-";
   return line;
 }

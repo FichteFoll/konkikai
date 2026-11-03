@@ -178,13 +178,31 @@ function SearchSettings() {
       description="Stored in [simulplay] of syncplay.ini. External searchScript only (prints one path per line). No built-in FTP catalog."
     >
       <label className="block text-xs text-muted-foreground">FTP host</label>
-      <Input value={ftpHost} onChange={(e) => setFtpHost(e.target.value)} className="font-mono text-xs" />
+      <Input
+        value={ftpHost}
+        onChange={(e) => setFtpHost(e.target.value)}
+        className="font-mono text-xs"
+      />
       <label className="block text-xs text-muted-foreground">Download directory</label>
-      <Input value={ftpDownloadDir} onChange={(e) => setFtpDownloadDir(e.target.value)} className="font-mono text-xs" />
+      <Input
+        value={ftpDownloadDir}
+        onChange={(e) => setFtpDownloadDir(e.target.value)}
+        className="font-mono text-xs"
+      />
       <label className="block text-xs text-muted-foreground">rclone RC address</label>
-      <Input value={rcloneRcAddr} onChange={(e) => setRcloneRcAddr(e.target.value)} className="font-mono text-xs" placeholder="127.0.0.1:5572" />
+      <Input
+        value={rcloneRcAddr}
+        onChange={(e) => setRcloneRcAddr(e.target.value)}
+        className="font-mono text-xs"
+        placeholder="127.0.0.1:5572"
+      />
       <label className="block text-xs text-muted-foreground">Search script (name or path)</label>
-      <Input value={searchScript} onChange={(e) => setSearchScript(e.target.value)} className="font-mono text-xs" placeholder="/path/to/search-script" />
+      <Input
+        value={searchScript}
+        onChange={(e) => setSearchScript(e.target.value)}
+        className="font-mono text-xs"
+        placeholder="/path/to/search-script"
+      />
       <Button type="button" size="sm" variant="secondary" disabled={busy} onClick={save}>
         Save search settings
       </Button>

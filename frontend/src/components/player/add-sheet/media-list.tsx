@@ -14,7 +14,8 @@ const COPY_MOVE_CANCEL_PX = 10;
  * horizontal list scroll, just without position:sticky.
  */
 const STICKY_CHROME =
-  typeof navigator === "undefined" || !/QtWebEngine|qutebrowser|\bQt\/\d/i.test(navigator.userAgent);
+  typeof navigator === "undefined" ||
+  !/QtWebEngine|qutebrowser|\bQt\/\d/i.test(navigator.userAgent);
 
 /** A folder listing or search result, or why there is none to show. */
 export function MediaList({
@@ -154,9 +155,7 @@ export function MediaFileRow({
         <span className="shrink-0">
           <span className="block whitespace-nowrap font-mono text-sm">{name}</span>
           {sub ? (
-            <span className="block whitespace-nowrap text-[10px] text-muted-foreground">
-              {sub}
-            </span>
+            <span className="block whitespace-nowrap text-[10px] text-muted-foreground">{sub}</span>
           ) : null}
         </span>
       </button>

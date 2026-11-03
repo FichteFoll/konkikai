@@ -1,5 +1,12 @@
 import { useState } from "react";
-import { Download, ListPlus, MoreVertical, Pencil, SeparatorHorizontal, Trash2 } from "lucide-react";
+import {
+  Download,
+  ListPlus,
+  MoreVertical,
+  Pencil,
+  SeparatorHorizontal,
+  Trash2,
+} from "lucide-react";
 import { toast } from "sonner";
 import {
   DropdownMenu,
@@ -92,9 +99,7 @@ function MediaLinksMenuInner({
         const parsed = await playerctlApi.parseMedia(base);
         const p = parsed?.parsed as Record<string, unknown> | undefined;
         if (p) {
-          series =
-            String(p.anime_title || p.title || p.anime_title_romaji || "").trim() ||
-            "";
+          series = String(p.anime_title || p.title || p.anime_title_romaji || "").trim() || "";
           const en = p.episode_number ?? p.episode;
           if (en != null && String(en).trim()) ep = String(en).trim();
         }
@@ -155,11 +160,7 @@ function MediaLinksMenuInner({
       scored.sort((a, b) => b.score - a.score);
       const best = scored[0];
       if (!best) {
-        toast.error(
-          ep
-            ? `No video match for episode ${ep}`
-            : "No video search results",
-        );
+        toast.error(ep ? `No video match for episode ${ep}` : "No video search results");
         return;
       }
       const path = best.h.path || best.h.name;
@@ -236,11 +237,7 @@ function MediaLinksMenuInner({
       if (res?.ok && res.name) {
         const ok = onAddPath(res.name);
         if (ok) {
-          toast(
-            res.episode != null
-              ? `Added episode ${res.episode}`
-              : "Added next episode",
-          );
+          toast(res.episode != null ? `Added episode ${res.episode}` : "Added next episode");
           setOpen(false);
         } else {
           toast.error(
@@ -282,8 +279,8 @@ function MediaLinksMenuInner({
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-48">
-          {showLookups ? (
-            <>
+        {showLookups ? (
+          <>
             <DropdownMenuItem
               disabled={anilistBusy}
               onSelect={(e) => {
@@ -306,55 +303,55 @@ function MediaLinksMenuInner({
               <ImdbIcon className="size-3.5 shrink-0" />
               {imdbBusy ? "IMDb…" : "IMDb"}
             </DropdownMenuItem>
-            </>
-          ) : null}
-          {showNext ? (
-            <DropdownMenuItem
-              disabled={nextBusy}
-              onSelect={(e) => {
-                e.preventDefault();
-                void addNextEpisode();
-              }}
-              className="gap-2"
-            >
-              <ListPlus className="size-3.5 shrink-0" />
-              {nextBusy ? "Next episode…" : "Add next episode"}
-            </DropdownMenuItem>
-          ) : null}
-          {showDownload ? (
-            <DropdownMenuItem
-              disabled={downloadBusy}
-              onSelect={(e) => {
-                e.preventDefault();
-                void downloadMissing();
-              }}
-              className="gap-2"
-            >
-              <Download className="size-3.5 shrink-0" />
-              {downloadBusy ? "Download…" : "Download"}
-            </DropdownMenuItem>
-          ) : null}
-          {onAddMarker ? (
-            <DropdownMenuItem onSelect={onAddMarker} className="gap-2">
-              <SeparatorHorizontal className="size-3.5" />
-              Add marker below
-            </DropdownMenuItem>
-          ) : null}
-          {onEdit ? (
-            <DropdownMenuItem onSelect={onEdit} className="gap-2">
-              <Pencil className="size-3.5" />
-              {editLabel}
-            </DropdownMenuItem>
-          ) : null}
-          {onRemove ? (
-            <DropdownMenuItem
-              onSelect={onRemove}
-              className="gap-2 text-destructive focus:text-destructive"
-            >
-              <Trash2 className="size-3.5" />
-              Remove
-            </DropdownMenuItem>
-          ) : null}
+          </>
+        ) : null}
+        {showNext ? (
+          <DropdownMenuItem
+            disabled={nextBusy}
+            onSelect={(e) => {
+              e.preventDefault();
+              void addNextEpisode();
+            }}
+            className="gap-2"
+          >
+            <ListPlus className="size-3.5 shrink-0" />
+            {nextBusy ? "Next episode…" : "Add next episode"}
+          </DropdownMenuItem>
+        ) : null}
+        {showDownload ? (
+          <DropdownMenuItem
+            disabled={downloadBusy}
+            onSelect={(e) => {
+              e.preventDefault();
+              void downloadMissing();
+            }}
+            className="gap-2"
+          >
+            <Download className="size-3.5 shrink-0" />
+            {downloadBusy ? "Download…" : "Download"}
+          </DropdownMenuItem>
+        ) : null}
+        {onAddMarker ? (
+          <DropdownMenuItem onSelect={onAddMarker} className="gap-2">
+            <SeparatorHorizontal className="size-3.5" />
+            Add marker below
+          </DropdownMenuItem>
+        ) : null}
+        {onEdit ? (
+          <DropdownMenuItem onSelect={onEdit} className="gap-2">
+            <Pencil className="size-3.5" />
+            {editLabel}
+          </DropdownMenuItem>
+        ) : null}
+        {onRemove ? (
+          <DropdownMenuItem
+            onSelect={onRemove}
+            className="gap-2 text-destructive focus:text-destructive"
+          >
+            <Trash2 className="size-3.5" />
+            Remove
+          </DropdownMenuItem>
+        ) : null}
       </DropdownMenuContent>
     </DropdownMenu>
   );

@@ -44,7 +44,9 @@ export async function showSystemNotification(
   options: { body?: string; icon?: string; tag?: string },
 ) {
   if (!notificationsEnabled()) return;
-  const registration = await navigator.serviceWorker?.getRegistration(SW_URL).catch(() => undefined);
+  const registration = await navigator.serviceWorker
+    ?.getRegistration(SW_URL)
+    .catch(() => undefined);
   if (registration) {
     await registration.showNotification(title, options);
     return;

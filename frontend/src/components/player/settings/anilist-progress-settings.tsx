@@ -22,7 +22,8 @@ export function AnilistProgressSettings() {
         if (typeof r.anilistSync === "string") {
           setSync(!["0", "false", "no", "off"].includes(r.anilistSync.trim().toLowerCase()));
         }
-        if (typeof r.anilistPositionPercent === "string") setPositionPercent(r.anilistPositionPercent);
+        if (typeof r.anilistPositionPercent === "string")
+          setPositionPercent(r.anilistPositionPercent);
         if (typeof r.anilistPlayedPercent === "string") setPlayedPercent(r.anilistPlayedPercent);
       },
       () => {},

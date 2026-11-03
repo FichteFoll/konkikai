@@ -8,7 +8,8 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
-        default: "bg-primary text-primary-foreground shadow-[var(--shadow-border)] hover:opacity-90",
+        default:
+          "bg-primary text-primary-foreground shadow-[var(--shadow-border)] hover:opacity-90",
         secondary: "bg-secondary text-secondary-foreground hover:bg-secondary/80",
         outline: "bg-transparent shadow-[var(--shadow-border)] hover:bg-secondary",
         ghost: "hover:bg-secondary",
@@ -30,8 +31,7 @@ const buttonVariants = cva(
 );
 
 export interface ButtonProps
-  extends React.ButtonHTMLAttributes<HTMLButtonElement>,
-    VariantProps<typeof buttonVariants> {
+  extends React.ButtonHTMLAttributes<HTMLButtonElement>, VariantProps<typeof buttonVariants> {
   asChild?: boolean;
 }
 

@@ -2,8 +2,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { playerctlApi, type AnilistNotice, type AnilistSyncState } from "@/lib/player/api";
 
-const PILL_BASE =
-  "inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2 py-1 text-xs";
+const PILL_BASE = "inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2 py-1 text-xs";
 
 /** AniList logo, path taken from Simple Icons (https://simpleicons.org/?q=anilist). */
 function AnilistIcon() {
@@ -30,7 +29,9 @@ function syncTitle(username: string, sync: AnilistSyncState) {
   const state = sync.enabled
     ? `AniList updates on for ${username}${sync.holders.length ? ` (on via ${sync.holders.join(", ")})` : ""}.`
     : `AniList updates off for ${username}.`;
-  const action = sync.enabled ? "Click to stop updating your list." : "Click to update your list again.";
+  const action = sync.enabled
+    ? "Click to stop updating your list."
+    : "Click to update your list again.";
   return `${state}\n${INTEGRATION_DESCRIPTION}\n${action}`;
 }
 

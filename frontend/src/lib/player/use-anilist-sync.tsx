@@ -49,17 +49,15 @@ function pumpAnilistToasts() {
       : payload.title
         ? `AniList: ${payload.title}`
         : "AniList updated");
-  const icon: ReactNode | undefined = payload.coverImage
-    ? (
-        <img
-          src={payload.coverImage}
-          alt=""
-          width={28}
-          height={40}
-          className="size-7 rounded-sm object-cover"
-        />
-      )
-    : undefined;
+  const icon: ReactNode | undefined = payload.coverImage ? (
+    <img
+      src={payload.coverImage}
+      alt=""
+      width={28}
+      height={40}
+      className="size-7 rounded-sm object-cover"
+    />
+  ) : undefined;
 
   const done = () => {
     // Small gap so the next toast is readable even if dismiss is instant
@@ -70,8 +68,7 @@ function pumpAnilistToasts() {
   };
 
   const needsScore =
-    Boolean(payload.needsScore || payload.completed) &&
-    typeof payload.mediaId === "number";
+    Boolean(payload.needsScore || payload.completed) && typeof payload.mediaId === "number";
 
   if (needsScore) {
     const scoreToastMs = 120_000; // 2 minutes — user may need time to pick a score

@@ -148,7 +148,16 @@ function AddSheetBody({
     const files = (ftpTab ? ftp.entries : browser.entries).filter((e) => e.type === "file");
     if (ftpTab) return new Map(files.map((e) => [joinFtpPath(ftp.path, e.name), e.name]));
     return new Map(files.map((e) => [e.name, e.name]));
-  }, [searching, searchMode, search.ftpHits, search.hits, ftpTab, ftp.entries, ftp.path, browser.entries]);
+  }, [
+    searching,
+    searchMode,
+    search.ftpHits,
+    search.hits,
+    ftpTab,
+    ftp.entries,
+    ftp.path,
+    browser.entries,
+  ]);
 
   // While searching, mode alone decides; browse uses the FTP tab flag.
   // (Do not use bare ftpTab during local search — switching Local/FTP used to

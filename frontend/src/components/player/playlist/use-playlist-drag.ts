@@ -1,9 +1,4 @@
-import {
-  useCallback,
-  useRef,
-  type PointerEvent as ReactPointerEvent,
-  type RefObject,
-} from "react";
+import { useCallback, useRef, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 import { vibrate } from "@/lib/player/feedback";
 import {
   parsePlaylistMarker,
@@ -84,12 +79,8 @@ export function usePlaylistDrag({
     const el = findScroller(listRef.current);
     const y = lastPointerYRef.current;
     const isDoc =
-      el === document.scrollingElement ||
-      el === document.documentElement ||
-      el === document.body;
-    const rect = isDoc
-      ? { top: 0, bottom: window.innerHeight }
-      : el.getBoundingClientRect();
+      el === document.scrollingElement || el === document.documentElement || el === document.body;
+    const rect = isDoc ? { top: 0, bottom: window.innerHeight } : el.getBoundingClientRect();
 
     let dy = 0;
     if (y < rect.top + EDGE) {
@@ -156,7 +147,8 @@ export function usePlaylistDrag({
       document.body.style.overscrollBehavior = "none";
       document.body.style.touchAction = "none";
 
-      if (overlayRef.current) showDragGhost(overlayRef.current, layout, event.clientX, event.clientY);
+      if (overlayRef.current)
+        showDragGhost(overlayRef.current, layout, event.clientX, event.clientY);
 
       vibrate(8);
       // Kick the auto-scroll loop immediately (pointer may already be at an edge)
@@ -165,7 +157,6 @@ export function usePlaylistDrag({
     },
     [items, listRef, ensureAutoScroll],
   );
-
 
   /** A section start marker drags its rows and closing marker along. */
   const sectionDragBlock = useCallback(

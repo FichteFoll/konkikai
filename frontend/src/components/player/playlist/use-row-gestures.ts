@@ -16,9 +16,9 @@ function isFromRowChrome(target: EventTarget) {
   const el = target as HTMLElement;
   return Boolean(
     el.closest("button") ||
-      el.closest("[role='menu']") ||
-      el.closest("[role='menuitem']") ||
-      el.closest("[data-radix-collection-item]"),
+    el.closest("[role='menu']") ||
+    el.closest("[role='menuitem']") ||
+    el.closest("[data-radix-collection-item]"),
   );
 }
 

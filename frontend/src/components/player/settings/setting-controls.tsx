@@ -6,9 +6,7 @@ import { cn } from "@/lib/utils";
 export function SettingsSection({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="mt-6 space-y-3">
-      <p className="text-xs font-medium tracking-widest text-muted-foreground uppercase">
-        {title}
-      </p>
+      <p className="text-xs font-medium tracking-widest text-muted-foreground uppercase">{title}</p>
       {children}
     </section>
   );

@@ -96,7 +96,9 @@ export function AnilistSettings({
     setPinMode(true);
     setTokenPaste("");
     if (!w) {
-      toast.error("Pop-up blocked — allow pop-ups or open anilist.co/api/v2/oauth/authorize?client_id=537&response_type=token");
+      toast.error(
+        "Pop-up blocked — allow pop-ups or open anilist.co/api/v2/oauth/authorize?client_id=537&response_type=token",
+      );
     } else {
       toast("Log in on AniList, copy the access token, then return here");
     }

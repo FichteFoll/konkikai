@@ -26,7 +26,10 @@ function TrackSelect({
 }) {
   return (
     <label className="flex min-w-0 flex-1 items-center gap-2">
-      <span className="inline-flex size-8 shrink-0 items-center justify-center text-muted-foreground" title={label}>
+      <span
+        className="inline-flex size-8 shrink-0 items-center justify-center text-muted-foreground"
+        title={label}
+      >
         {icon}
         <span className="sr-only">{label}</span>
       </span>

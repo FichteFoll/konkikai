@@ -6,9 +6,7 @@ import { playerctlApi, type AnilistAccount } from "@/lib/player/api";
 import { subscribeTopic } from "@/lib/player/event-stream";
 
 function deviceSummary(account: AnilistAccount): string {
-  return account.devices
-    .map((d) => (d.holding ? `● ${d.label}` : d.label))
-    .join(", ");
+  return account.devices.map((d) => (d.holding ? `● ${d.label}` : d.label)).join(", ");
 }
 
 export function AnilistAccounts() {
@@ -56,9 +54,7 @@ export function AnilistAccounts() {
     <div className="shrink-0 rounded-xl border border-border bg-secondary/40 p-4">
       <h3 className="mb-2 text-sm font-medium">
         AniList accounts
-        <span className="ml-2 font-mono text-xs font-normal opacity-70">
-          {accounts.length}
-        </span>
+        <span className="ml-2 font-mono text-xs font-normal opacity-70">{accounts.length}</span>
       </h3>
       {accounts.length === 0 ? (
         <p className="text-xs text-muted-foreground">No AniList accounts connected.</p>
@@ -76,9 +72,7 @@ export function AnilistAccounts() {
                 <span className="min-w-0 flex-1 truncate font-medium">
                   {a.username}
                   {a.host ? (
-                    <span className="ml-1 text-xs font-normal text-muted-foreground">
-                      (host)
-                    </span>
+                    <span className="ml-1 text-xs font-normal text-muted-foreground">(host)</span>
                   ) : null}
                 </span>
                 <button

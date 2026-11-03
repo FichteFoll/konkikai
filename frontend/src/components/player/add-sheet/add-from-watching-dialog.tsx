@@ -108,8 +108,8 @@ export function AddFromWatchingDialog({
       >
         <p className="text-sm font-medium">Add from watching</p>
         <p className="mt-1 text-xs text-muted-foreground">
-          Next episodes use <span className="font-medium text-foreground">your</span> list
-          progress. Extra usernames only keep shows that appear on every watching list.
+          Next episodes use <span className="font-medium text-foreground">your</span> list progress.
+          Extra usernames only keep shows that appear on every watching list.
         </p>
         <label className="mt-3 flex flex-col gap-1 text-xs">
           <span className="text-muted-foreground">Episodes per show</span>

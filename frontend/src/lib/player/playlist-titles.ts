@@ -191,10 +191,7 @@ async function resolvePlaylistTitles(items: MediaItem[], patchRows: RowPatcher) 
       }
     }
 
-    const pool = Array.from(
-      { length: Math.min(CONCURRENCY, pending.length) },
-      () => worker(),
-    );
+    const pool = Array.from({ length: Math.min(CONCURRENCY, pending.length) }, () => worker());
     await Promise.all(pool);
 
     if (titles.size === 0) return;

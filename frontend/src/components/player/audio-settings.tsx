@@ -55,9 +55,7 @@ export function AudioSettingsPanel({ active }: { active: boolean }) {
 
   const selectSink = async (name: string) => {
     // Optimistic default marker
-    setSinks((prev) =>
-      prev.map((s) => ({ ...s, default: s.name === name })),
-    );
+    setSinks((prev) => prev.map((s) => ({ ...s, default: s.name === name })));
     try {
       const res = await playerctlApi.setAudioDefaultSink(name, true);
       if (res.ok === false) {
@@ -75,7 +73,9 @@ export function AudioSettingsPanel({ active }: { active: boolean }) {
 
   const scheduleVolume = (name: string, volume: number) => {
     setSinks((prev) =>
-      prev.map((s) => (s.name === name ? { ...s, volume, muted: volume <= 0 ? s.muted : false } : s)),
+      prev.map((s) =>
+        s.name === name ? { ...s, volume, muted: volume <= 0 ? s.muted : false } : s,
+      ),
     );
     const prev = volTimers.current.get(name);
     if (prev) window.clearTimeout(prev);
@@ -99,9 +99,7 @@ export function AudioSettingsPanel({ active }: { active: boolean }) {
 
   const toggleMute = async (sink: Sink) => {
     const next = !sink.muted;
-    setSinks((prev) =>
-      prev.map((s) => (s.name === sink.name ? { ...s, muted: next } : s)),
-    );
+    setSinks((prev) => prev.map((s) => (s.name === sink.name ? { ...s, muted: next } : s)));
     try {
       const res = await playerctlApi.setAudioSinkMute(sink.name, next);
       if (res.ok === false) {
@@ -158,15 +156,11 @@ export function AudioSettingsPanel({ active }: { active: boolean }) {
             <span
               className={cn(
                 "inline-flex size-4 shrink-0 items-center justify-center rounded-full border-2",
-                sink.default
-                  ? "border-playing bg-playing/20"
-                  : "border-muted-foreground/50",
+                sink.default ? "border-playing bg-playing/20" : "border-muted-foreground/50",
               )}
               aria-hidden
             >
-              {sink.default ? (
-                <span className="size-2 rounded-full bg-playing" />
-              ) : null}
+              {sink.default ? <span className="size-2 rounded-full bg-playing" /> : null}
             </span>
             <span className="min-w-0 flex-1 truncate text-sm font-medium">
               {sink.description || sink.name}

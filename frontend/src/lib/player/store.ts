@@ -49,12 +49,7 @@ import {
 } from "./server-samples";
 
 import { PLAYERS, PREFERRED_PLAYERS } from "./library";
-import type {
-  MediaItem,
-  PlaybackStatus,
-  SkipSeconds,
-  ThemePreference,
-} from "./types";
+import type { MediaItem, PlaybackStatus, SkipSeconds, ThemePreference } from "./types";
 
 export interface PlayerStoreState {
   selectedPlayer: string;
@@ -183,10 +178,7 @@ function applyRowsMove(move: RowsMove | null): void {
 }
 
 function refreshSelectedAfterTrust(): void {
-  window.setTimeout(
-    () => void usePlayerStore.getState().refreshSelected(),
-    LOCAL_TRUST_MS + 50,
-  );
+  window.setTimeout(() => void usePlayerStore.getState().refreshSelected(), LOCAL_TRUST_MS + 50);
 }
 
 /** Runtime patch that moves the playback clock to `position`, playing on if it was. */
@@ -318,9 +310,10 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
   chapters: [],
   chapterIndex: null,
   chaptersPath: null,
-  players: Object.fromEntries(
-    PLAYERS.map((p) => [p.id, emptyRuntime()]),
-  ) as Record<string, PlayerRuntime>,
+  players: Object.fromEntries(PLAYERS.map((p) => [p.id, emptyRuntime()])) as Record<
+    string,
+    PlayerRuntime
+  >,
 
   selectPlayer: (id) => {
     set((s) => ({
@@ -463,9 +456,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     // Hold the rebound index until the server rebinds current-by-path.
     grantPlaylistIndexTrust(removal.next.currentIndex);
     set(removal.next);
-    void playerctlApi.applySyncplayPlaylistOps([
-      { op: "remove", paths: removal.removed },
-    ]);
+    void playerctlApi.applySyncplayPlaylistOps([{ op: "remove", paths: removal.removed }]);
   },
 
   addToPlaylist: (input) => {
@@ -473,9 +464,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     const insertion = insertPath(state, state.playlistPaths.length, input);
     if (!insertion) return null;
     set(insertion.next);
-    void playerctlApi.applySyncplayPlaylistOps([
-      { op: "add", paths: [insertion.path] },
-    ]);
+    void playerctlApi.applySyncplayPlaylistOps([{ op: "add", paths: [insertion.path] }]);
     enrichPlaylistTitles(usePlayerStore);
     return insertion.item;
   },
@@ -503,9 +492,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     forgetParsedTitle(trimmed);
     forgetParsedTitle(prevPath);
     set(replacePath(state, index, trimmed));
-    void playerctlApi.applySyncplayPlaylistOps([
-      { op: "replace", old: prevPath, new: trimmed },
-    ]);
+    void playerctlApi.applySyncplayPlaylistOps([{ op: "replace", old: prevPath, new: trimmed }]);
     enrichPlaylistTitles(usePlayerStore);
   },
 
@@ -585,9 +572,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     playersInFlight = true;
     try {
       const list = await playerctlApi.players();
-      const all = (Array.isArray(list) ? list : [])
-        .map((n) => String(n).trim())
-        .filter(Boolean);
+      const all = (Array.isArray(list) ? list : []).map((n) => String(n).trim()).filter(Boolean);
       // Drop dormant MPRIS stubs ("No player could handle this command") and
       // this page’s media-session instance (album "PlayerCTL Remote").
       const names = await filterReachablePlayers(all);

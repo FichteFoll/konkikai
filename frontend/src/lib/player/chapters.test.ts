@@ -20,7 +20,12 @@ describe("chapterIndexAt", () => {
 describe("parseChapters", () => {
   it("drops chapters without a usable time and numbers the rest", () => {
     assert.deepEqual(
-      parseChapters([{ time: -1 }, { time: Number.NaN }, { time: 3, title: "A" }, { index: 7, time: 9 }]),
+      parseChapters([
+        { time: -1 },
+        { time: Number.NaN },
+        { time: 3, title: "A" },
+        { index: 7, time: 9 },
+      ]),
       [
         { index: 0, time: 3, title: "A" },
         { index: 7, time: 9, title: null },

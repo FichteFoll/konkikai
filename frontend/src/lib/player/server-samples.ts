@@ -61,11 +61,7 @@ export function applyChapterPayload(
 }
 
 /** Apply an `/api/status` sample, from a poll or the event stream. */
-export function applyStatusPayload(
-  store: PlayerStoreApi,
-  id: string,
-  snap: PlayerStatus,
-): void {
+export function applyStatusPayload(store: PlayerStoreApi, id: string, snap: PlayerStatus): void {
   const status = normalizeStatus(snap.result);
   const serverPosition = Number(snap.position) || 0;
   const duration = Number(snap.length) || 0;
@@ -80,11 +76,8 @@ export function applyStatusPayload(
     const prev = players[id]!;
     const nextThumb = thumb ?? prev.thumbnail ?? playerctlApi.pendingThumb(id);
     const volume =
-      !trustingVolume && typeof snap.volume === "number"
-        ? clamp(snap.volume, 0, 1)
-        : prev.volume;
-    const muted =
-      !trustingVolume && nativeMute ? snap.muted === true : prev.muted;
+      !trustingVolume && typeof snap.volume === "number" ? clamp(snap.volume, 0, 1) : prev.volume;
+    const muted = !trustingVolume && nativeMute ? snap.muted === true : prev.muted;
     const predicted =
       prev.status === "Playing" && prev.startedAt != null
         ? prev.basePosition + (Date.now() - prev.startedAt) / 1000
@@ -99,8 +92,7 @@ export function applyStatusPayload(
     // Local free-run past the reported end (or short/wrong duration metadata)
     // clamps the seek bar to 100%. Once that happens, server is always
     // "behind" predicted and STALE_BACKWARD would refuse every resync.
-    const pastReportedEnd =
-      nextDuration > 0 && predicted >= nextDuration - 0.05;
+    const pastReportedEnd = nextDuration > 0 && predicted >= nextDuration - 0.05;
     // Mobile Firefox often delivers a status sample that started before the
     // tab was frozen; applying it rewinds the bar by minutes. Keep the local
     // playing clock when the server is clearly behind, unless a successive
@@ -125,9 +117,7 @@ export function applyStatusPayload(
     const playbackSteady =
       prev.status === statusOut &&
       (statusOut !== "Playing" ||
-        (prev.startedAt != null &&
-          (trusting || posDrift < 1.25) &&
-          !pastReportedEnd));
+        (prev.startedAt != null && (trusting || posDrift < 1.25) && !pastReportedEnd));
 
     let position: number;
     let basePosition: number;
@@ -138,8 +128,7 @@ export function applyStatusPayload(
       startedAt =
         statusOut === "Playing"
           ? (prev.startedAt ??
-            Date.now() -
-              Math.max(0, predicted - (prev.basePosition || 0)) * 1000)
+            Date.now() - Math.max(0, predicted - (prev.basePosition || 0)) * 1000)
           : null;
     } else if (
       // Must re-anchor once we hit the duration ceiling while still playing,
@@ -296,17 +285,12 @@ export function applyChapterListPayload(
   const dur = prev.players[id]?.duration ?? 0;
   const maxT = chapters.reduce((m, c) => Math.max(m, c.time), 0);
   const filtered =
-    dur > 30 && maxT > dur + 5
-      ? chapters.filter((c) => c.time <= dur + 1.0)
-      : chapters;
+    dur > 30 && maxT > dur + 5 ? chapters.filter((c) => c.time <= dur + 1.0) : chapters;
   const chapterIndex = currentChapterIndex(data.chapter, filtered, getDisplayPosition(prev));
   const same =
     prev.chaptersPath === path &&
     prev.chapterIndex === chapterIndex &&
     prev.chapters.length === filtered.length &&
-    prev.chapters.every(
-      (c, i) =>
-        c.time === filtered[i]!.time && c.index === filtered[i]!.index,
-    );
+    prev.chapters.every((c, i) => c.time === filtered[i]!.time && c.index === filtered[i]!.index);
   if (!same) store.setState({ chapters: filtered, chapterIndex, chaptersPath: path });
 }

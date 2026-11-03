@@ -75,8 +75,7 @@ export const Playlist = memo(function Playlist({
   const [editing, setEditing] = useState<MediaItem | null>(null);
   /** Row index the new marker goes below, while the add-marker dialog is open. */
   const [markerAfter, setMarkerAfter] = useState<number | null>(null);
-  const { collapsedSections, toggleSection, renameCollapsedSection } =
-    useCollapsedSections(items);
+  const { collapsedSections, toggleSection, renameCollapsedSection } = useCollapsedSections(items);
   /** Non-empty section whose removal awaits a choice: with or without its rows. */
   const [sectionRemoval, setSectionRemoval] = useState<{
     id: string;
@@ -157,9 +156,7 @@ export const Playlist = memo(function Playlist({
       }
       if (at > insertAt) {
         toast.success(
-          at - insertAt === 1
-            ? `Added ${files[0]?.name}`
-            : `Added ${at - insertAt} files`,
+          at - insertAt === 1 ? `Added ${files[0]?.name}` : `Added ${at - insertAt} files`,
         );
       }
     },
@@ -296,17 +293,13 @@ export const Playlist = memo(function Playlist({
                   aboveCurrent: currentIndex >= 0 && index < currentIndex,
                   isCurrent: item.id === currentId,
                   epPositions:
-                    info.mediaId != null
-                      ? epPositionsByMedia.get(info.mediaId) ?? null
-                      : null,
+                    info.mediaId != null ? (epPositionsByMedia.get(info.mediaId) ?? null) : null,
                   thisIndex: index,
                   currentIndex,
                 })
               : null;
           const titleTone =
-            info != null
-              ? anilistTitleTone(info.inList, info.status, info.matched)
-              : null;
+            info != null ? anilistTitleTone(info.inList, info.status, info.matched) : null;
           return (
             <PlaylistRow
               key={item.id}

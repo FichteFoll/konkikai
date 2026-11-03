@@ -170,10 +170,7 @@ export function extractYear(name: string): string | undefined {
 }
 
 /** Secondary-line bits when there is no stronger signal (e.g. URL host). */
-export function formatFileMetaLine(opts: {
-  episode?: string;
-  year?: string;
-}): string | undefined {
+export function formatFileMetaLine(opts: { episode?: string; year?: string }): string | undefined {
   const parts = [opts.episode, opts.year].filter(Boolean);
   return parts.length ? parts.join(" · ") : undefined;
 }
@@ -199,7 +196,6 @@ function hostLabel(hostname: string): string {
   return hostname.replace(/^www\./i, "");
 }
 
-
 /**
  * Filename segment for display / aniparse. Never pass a full URL to aniparse —
  * it only understands release-style basenames (Show.S01E02.mkv).
@@ -211,9 +207,7 @@ export function mediaBasename(input: string): string {
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(s)) {
     try {
       const u = new URL(s);
-      const parts = decodeURIComponent(u.pathname.replace(/\/+$/, ""))
-        .split("/")
-        .filter(Boolean);
+      const parts = decodeURIComponent(u.pathname.replace(/\/+$/, "")).split("/").filter(Boolean);
       const last = parts.pop() ?? "";
       return last || s;
     } catch {

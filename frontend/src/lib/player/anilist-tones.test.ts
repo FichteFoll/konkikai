@@ -88,7 +88,13 @@ describe("anilistEpisodeTone", () => {
   });
 
   it("warns above the current row only for gaps", () => {
-    const above = { aboveCurrent: true, isCurrent: false, epPositions: [], thisIndex: 0, currentIndex: 2 };
+    const above = {
+      aboveCurrent: true,
+      isCurrent: false,
+      epPositions: [],
+      thisIndex: 0,
+      currentIndex: 2,
+    };
     assert.equal(anilistEpisodeTone(7, 4, above), "red");
     assert.equal(anilistEpisodeTone(4, 4, above), null);
   });

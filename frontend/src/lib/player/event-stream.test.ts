@@ -89,33 +89,24 @@ describe("event stream", () => {
     const statusEvents: unknown[] = [];
     const playlistEvents: unknown[] = [];
     cleanups.push(subscribeTopic("status", (data) => statusEvents.push(data)));
-    cleanups.push(
-      subscribeTopic("playlist", (data) => playlistEvents.push(data)),
-    );
+    cleanups.push(subscribeTopic("playlist", (data) => playlistEvents.push(data)));
 
     latest().emit("open");
     latest().emit("status", '{"result":"Paused","position":30}');
-    latest().emit(
-      "playlist",
-      '{"playlist":[],"current_item":null,"autoplay":false}',
-    );
+    latest().emit("playlist", '{"playlist":[],"current_item":null,"autoplay":false}');
 
     assert.deepEqual(recorded.topics, [
       ["status", { result: "Paused", position: 30 }],
       ["playlist", { playlist: [], current_item: null, autoplay: false }],
     ]);
     assert.deepEqual(statusEvents, [{ result: "Paused", position: 30 }]);
-    assert.deepEqual(playlistEvents, [
-      { playlist: [], current_item: null, autoplay: false },
-    ]);
+    assert.deepEqual(playlistEvents, [{ playlist: [], current_item: null, autoplay: false }]);
   });
 
   it("stops calling a topic listener once it unsubscribed", () => {
     track(open());
     const received: unknown[] = [];
-    const unsubscribe = subscribeTopic("chapters", (data) =>
-      received.push(data),
-    );
+    const unsubscribe = subscribeTopic("chapters", (data) => received.push(data));
 
     latest().emit("chapters", '{"available":false}');
     unsubscribe();
@@ -157,9 +148,7 @@ describe("event stream", () => {
   it("notifies subscribeOpen listeners when a topics event changes the coverage", () => {
     track(open());
     const seen: [boolean, boolean][] = [];
-    cleanups.push(
-      subscribeOpen((isOpen) => seen.push([isOpen, streamHasTopic("status")])),
-    );
+    cleanups.push(subscribeOpen((isOpen) => seen.push([isOpen, streamHasTopic("status")])));
 
     latest().emit("open");
     latest().emit("topics", '{"topics":["status"]}');

@@ -6,9 +6,7 @@ import type { MediaItem } from "@/lib/player/types";
 
 /** Whether a row is a local file that is not found under the media directories. */
 export function useMissingLocalSources(items: MediaItem[], currentId: string | null) {
-  const [missingLocalSources, setMissingLocalSources] = useState<Set<string>>(
-    () => new Set(),
-  );
+  const [missingLocalSources, setMissingLocalSources] = useState<Set<string>>(() => new Set());
 
   // Red text for local files not found under mediaSearchDirectories
   useEffect(() => {
@@ -16,11 +14,7 @@ export function useMissingLocalSources(items: MediaItem[], currentId: string | n
     const paths = items
       .map((it) => it.source)
       .filter(
-        (s) =>
-          s &&
-          !isPlaylistSeparator(s) &&
-          !isResolvableVideoUrl(s) &&
-          !isNetworkMediaPath(s),
+        (s) => s && !isPlaylistSeparator(s) && !isResolvableVideoUrl(s) && !isNetworkMediaPath(s),
       );
     if (paths.length === 0) {
       setMissingLocalSources(new Set());

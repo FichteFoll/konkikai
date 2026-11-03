@@ -38,9 +38,7 @@ export function MarkerLine({
         <span className="min-w-0 truncate text-xs font-semibold tracking-widest uppercase">
           {marker.name}
         </span>
-        <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-          {sectionSize}
-        </span>
+        <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{sectionSize}</span>
       </button>
       <span className="h-px flex-1 bg-playing/60" />
     </div>

@@ -14,11 +14,13 @@ export function pickSelectedPlayer(names: string[], current: string): string {
   return current || "mpv";
 }
 
-export function looksLikeOurMediaSession(meta: {
-  title?: string | null;
-  artist?: string | null;
-  album?: string | null;
-} | null): boolean {
+export function looksLikeOurMediaSession(
+  meta: {
+    title?: string | null;
+    artist?: string | null;
+    album?: string | null;
+  } | null,
+): boolean {
   if (!meta) return false;
   const album = (meta.album || "").trim();
   if (album === "PlayerCTL Remote") return true;

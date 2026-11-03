@@ -97,11 +97,7 @@ export function SheetContent({
           side === "bottom"
             ? "bottom-0 rounded-t-2xl border-t pb-safe"
             : "top-0 rounded-b-2xl border-b pt-safe",
-          entered
-            ? "translate-y-0"
-            : side === "bottom"
-              ? "translate-y-full"
-              : "-translate-y-full",
+          entered ? "translate-y-0" : side === "bottom" ? "translate-y-full" : "-translate-y-full",
           className,
         )}
         {...rest}
@@ -113,31 +109,18 @@ export function SheetContent({
   );
 }
 
-export function SheetHeader({
-  className,
-  ...rest
-}: HTMLAttributes<HTMLDivElement>) {
+export function SheetHeader({ className, ...rest }: HTMLAttributes<HTMLDivElement>) {
   return <div className={cn("text-left", className)} {...rest} />;
 }
 
-export function SheetTitle({
-  className,
-  ...rest
-}: HTMLAttributes<HTMLHeadingElement>) {
+export function SheetTitle({ className, ...rest }: HTMLAttributes<HTMLHeadingElement>) {
   const { titleId } = useSheet();
   return (
-    <h2
-      id={titleId}
-      className={cn("text-lg font-semibold tracking-tight", className)}
-      {...rest}
-    />
+    <h2 id={titleId} className={cn("text-lg font-semibold tracking-tight", className)} {...rest} />
   );
 }
 
-export function SheetDescription({
-  className,
-  ...rest
-}: HTMLAttributes<HTMLParagraphElement>) {
+export function SheetDescription({ className, ...rest }: HTMLAttributes<HTMLParagraphElement>) {
   const { descriptionId } = useSheet();
   return (
     <p

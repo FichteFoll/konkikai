@@ -17,12 +17,8 @@ export function SeekBar({
   onSeek: (seconds: number) => void;
   onToggleRemaining: () => void;
 }) {
-  const status = usePlayerStore(
-    (s) => s.players[s.selectedPlayer]?.status ?? "Stopped",
-  );
-  const duration = usePlayerStore(
-    (s) => s.players[s.selectedPlayer]?.duration ?? 0,
-  );
+  const status = usePlayerStore((s) => s.players[s.selectedPlayer]?.status ?? "Stopped");
+  const duration = usePlayerStore((s) => s.players[s.selectedPlayer]?.duration ?? 0);
   const base = usePlayerStore((s) => s.players[s.selectedPlayer]?.basePosition);
   const startedAt = usePlayerStore((s) => s.players[s.selectedPlayer]?.startedAt);
   const chapters = usePlayerStore((s) => s.chapters);
@@ -46,14 +42,12 @@ export function SeekBar({
     if (heldPos != null) setHeldPos(null);
   }, [now, base, startedAt, status, heldPos]);
 
-  const pos =
-    heldPos != null && Date.now() < holdUntil.current ? heldPos : playingPos;
+  const pos = heldPos != null && Date.now() < holdUntil.current ? heldPos : playingPos;
 
   const dur = duration > 0 ? duration : 0;
   const display = scrubbing ? scrub! : pos;
   const remaining = Math.max(0, dur - display);
-  const progressPct =
-    dur > 0 ? Math.min(100, Math.max(0, (display / dur) * 100)) : 0;
+  const progressPct = dur > 0 ? Math.min(100, Math.max(0, (display / dur) * 100)) : 0;
 
   const sendSeek = (seconds: number) => {
     const floored = Math.max(0, Math.floor(seconds));
@@ -84,10 +78,7 @@ export function SeekBar({
   };
 
   // Interior markers only (t≈0 / EOF sit on the bar ends).
-  const markers =
-    dur > 0
-      ? chapters.filter((c) => c.time > 0.15 && c.time < dur - 0.15)
-      : [];
+  const markers = dur > 0 ? chapters.filter((c) => c.time > 0.15 && c.time < dur - 0.15) : [];
 
   return (
     <div className="flex flex-col gap-1.5">
@@ -103,10 +94,7 @@ export function SeekBar({
           />
           {markers.map((c) => {
             const pct = Math.min(100, Math.max(0, (c.time / dur) * 100));
-            const label =
-              c.title && c.title.trim()
-                ? c.title
-                : `Chapter ${c.index + 1}`;
+            const label = c.title && c.title.trim() ? c.title : `Chapter ${c.index + 1}`;
             return (
               <span
                 key={`${c.index}-${c.time}`}

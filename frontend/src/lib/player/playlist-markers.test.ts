@@ -82,17 +82,7 @@ describe("playlistSections", () => {
       `${SIDE}${SIDE}`,
       "e.mkv",
     ];
-    assert.deepEqual(playlistSections(lines), [
-      null,
-      null,
-      1,
-      null,
-      null,
-      null,
-      5,
-      null,
-      null,
-    ]);
+    assert.deepEqual(playlistSections(lines), [null, null, 1, null, null, null, 5, null, null]);
   });
 });
 
@@ -147,7 +137,10 @@ describe("withSectionBlocks", () => {
 describe("markerInsertIndex", () => {
   it("adds markers below the section of a row instead of inside it", () => {
     const lines = ["a.mkv", `${SIDE}[s]${SIDE}`, "b.mkv", `${SIDE}[/s]${SIDE}`, "c.mkv"];
-    assert.deepEqual([0, 1, 2, 4].map((i) => markerInsertIndex(lines, i)), [1, 4, 4, 5]);
+    assert.deepEqual(
+      [0, 1, 2, 4].map((i) => markerInsertIndex(lines, i)),
+      [1, 4, 4, 5],
+    );
   });
 });
 
@@ -165,7 +158,10 @@ describe("sectionDropTargets", () => {
       "e.mkv",
     ];
     assert.deepEqual(
-      lines.map((_, i) => i).concat(lines.length).map(sectionDropTargets(lines)),
+      lines
+        .map((_, i) => i)
+        .concat(lines.length)
+        .map(sectionDropTargets(lines)),
       [true, true, false, false, true, true, false, true, true, true],
     );
   });
@@ -226,14 +222,7 @@ describe("wrapInSection", () => {
 
   it("moves the selection into a section at the first selected line", () => {
     const lines = ["a.mkv", "b.mkv", "c.mkv", "d.mkv"];
-    assert.deepEqual(wrapInSection(lines, new Set([1, 3]), " section "), [
-      0,
-      start,
-      1,
-      3,
-      end,
-      2,
-    ]);
+    assert.deepEqual(wrapInSection(lines, new Set([1, 3]), " section "), [0, start, 1, 3, end, 2]);
   });
 
   it("leaves selected markers in place", () => {

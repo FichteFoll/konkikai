@@ -1,4 +1,9 @@
-import { memo, useCallback, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
+import {
+  memo,
+  useCallback,
+  type CSSProperties,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import { Check, GripVertical, ListPlus } from "lucide-react";
 import { MediaLinksMenu } from "@/components/player/media-links-menu";
 import { MarkerLine } from "@/components/player/playlist/marker-rows";
@@ -11,7 +16,7 @@ import { seriesTitleForAnilist } from "@/lib/player/use-anilist-sync";
 import { cn } from "@/lib/utils";
 
 const ANILIST_TONE_CLASS: Record<Exclude<AnilistListTone, null>, string> = {
-  red: "text-rose-400 dark:text-rose-300",  // AniList not-on-list (not the same as missing-local)
+  red: "text-rose-400 dark:text-rose-300", // AniList not-on-list (not the same as missing-local)
   // Gap / order warnings (formerly orange) — yellow for clearer contrast vs blue
   orange: "text-yellow-500 dark:text-yellow-300",
   green: "text-emerald-600 dark:text-emerald-400",
@@ -155,10 +160,7 @@ export const PlaylistRow = memo(function PlaylistRow({
   const handleRemove = useCallback(() => onRemove(item.id), [onRemove, item.id]);
   const handleAddMarker = useCallback(() => onAddMarker(index), [onAddMarker, index]);
   const marker = parsePlaylistMarker(item.source);
-  const handleToggleSection = useCallback(
-    () => onToggleSection?.(index),
-    [onToggleSection, index],
-  );
+  const handleToggleSection = useCallback(() => onToggleSection?.(index), [onToggleSection, index]);
 
   const { handlers, resetSwipe, offset, animating } = useRowGestures({
     id: item.id,
@@ -203,9 +205,7 @@ export const PlaylistRow = memo(function PlaylistRow({
         )}
         aria-hidden
         style={{
-          opacity: showToggleSelect
-            ? Math.min(1, Math.abs(offset) / SWIPE_THRESHOLD)
-            : 0,
+          opacity: showToggleSelect ? Math.min(1, Math.abs(offset) / SWIPE_THRESHOLD) : 0,
         }}
       >
         <Check className="size-4" />
@@ -217,9 +217,7 @@ export const PlaylistRow = memo(function PlaylistRow({
         className="pointer-events-none absolute inset-y-0 right-0 z-0 flex w-16 flex-col items-center justify-center gap-0.5 bg-playing/40 text-playing"
         aria-hidden
         style={{
-          opacity: showPlayNext
-            ? Math.min(1, Math.abs(offset) / SWIPE_THRESHOLD)
-            : 0,
+          opacity: showPlayNext ? Math.min(1, Math.abs(offset) / SWIPE_THRESHOLD) : 0,
         }}
       >
         <ListPlus className="size-4" />
@@ -232,11 +230,7 @@ export const PlaylistRow = memo(function PlaylistRow({
           "relative z-10 flex items-center gap-1 overflow-hidden pr-1",
           inSection ? "pl-4" : "pl-1",
           marker ? "py-0.5" : "py-1.5",
-          selecting && selected
-            ? "bg-playing/10"
-            : active
-              ? "bg-secondary"
-              : "bg-background",
+          selecting && selected ? "bg-playing/10" : active ? "bg-secondary" : "bg-background",
         )}
       >
         {inSection ? (
@@ -254,10 +248,8 @@ export const PlaylistRow = memo(function PlaylistRow({
               className="absolute inset-y-0 right-0 w-[min(50%,9rem)] bg-cover bg-center opacity-[0.28] dark:opacity-[0.34]"
               style={{
                 backgroundImage: `url(${anilistCoverUrl})`,
-                WebkitMaskImage:
-                  "linear-gradient(to left, black 55%, transparent 100%)",
-                maskImage:
-                  "linear-gradient(to left, black 55%, transparent 100%)",
+                WebkitMaskImage: "linear-gradient(to left, black 55%, transparent 100%)",
+                maskImage: "linear-gradient(to left, black 55%, transparent 100%)",
               }}
             />
           </span>
@@ -309,8 +301,7 @@ export const PlaylistRow = memo(function PlaylistRow({
                     // Priority: missing local (red) > network purple > anilist > default
                     missingLocal
                       ? "text-red-500 underline decoration-red-500/60 decoration-2 underline-offset-2 dark:text-red-400"
-                      : isNetworkMediaPath(item.source) &&
-                          !isResolvableVideoUrl(item.source)
+                      : isNetworkMediaPath(item.source) && !isResolvableVideoUrl(item.source)
                         ? "text-purple-400"
                         : anilistTitleToneClass
                           ? ANILIST_TONE_CLASS[anilistTitleToneClass]

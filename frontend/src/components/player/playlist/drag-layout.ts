@@ -227,7 +227,10 @@ export function moveDragGhost(overlay: HTMLElement, x: number, y: number) {
 export function findScroller(start: HTMLElement | null): HTMLElement {
   for (let el = start; el; el = el.parentElement) {
     const oy = window.getComputedStyle(el).overflowY;
-    if ((oy === "auto" || oy === "scroll" || oy === "overlay") && el.scrollHeight > el.clientHeight + 1) {
+    if (
+      (oy === "auto" || oy === "scroll" || oy === "overlay") &&
+      el.scrollHeight > el.clientHeight + 1
+    ) {
       return el;
     }
   }

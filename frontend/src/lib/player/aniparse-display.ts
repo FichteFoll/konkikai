@@ -70,12 +70,9 @@ function titleWithSeason(seriesTitle: string, series: SeriesInfo): string {
  * Soft floor only. aniparse scores are not comparable across categories
  * (movies can outscore real TV eps); we mostly just drop near-zero noise.
  */
-export function aniparseLooksReliable(
-  payload: AniparsePayload | null | undefined,
-): boolean {
+export function aniparseLooksReliable(payload: AniparsePayload | null | undefined): boolean {
   if (!payload?.available || !payload.parsed) return false;
-  const conf =
-    payload.confidence ?? (payload.parsed as { _confidence?: number })._confidence;
+  const conf = payload.confidence ?? (payload.parsed as { _confidence?: number })._confidence;
   if (typeof conf === "number" && conf < 0.45) return false;
   return true;
 }
