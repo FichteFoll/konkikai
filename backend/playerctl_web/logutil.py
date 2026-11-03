@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import copy
 import logging
+import os
 import re
 import threading
 import time
@@ -285,6 +287,65 @@ def fmt_duration(seconds: float) -> str:
 sessions = ClientSessions()
 
 
+_LOG_FORMAT = "%(asctime)s %(levelname)-7s [%(name)s] %(message)s"
+_DATE_FORMAT = "%H:%M:%S"
+
+_BOLD = "\x1b[1m"
+_NORMAL_INTENSITY = "\x1b[22m"
+_RESET = "\x1b[0m"
+_FAINT = "\x1b[2m"
+
+
+class ColorFormatter(logging.Formatter):
+    """Colors the whole line by level, so that debug output recedes and problems stand out.
+
+    Faint rather than bright black (90) for debug: it dims the theme's own
+    foreground and stays readable on dark and light themes alike.
+    """
+
+    LINE_STYLES = {
+        TRACE: _FAINT,
+        logging.DEBUG: _FAINT,
+        logging.INFO: "",
+        logging.WARNING: "\x1b[33m",
+        logging.ERROR: "\x1b[31m",
+        logging.CRITICAL: "\x1b[1;31m",
+    }
+
+    def formatMessage(self, record: logging.LogRecord) -> str:
+        if record.levelno <= logging.DEBUG:
+            return super().formatMessage(record)
+        # Records are shared between handlers; never leak escape codes into them.
+        record = copy.copy(record)
+        style = self.LINE_STYLES.get(record.levelno, "")
+        # Pad before wrapping, the escape codes would count towards the field width.
+        # SGR 22 also ends the bold of CRITICAL lines, so the line style is restored.
+        record.levelname = f"{_BOLD}{record.levelname:<7}{_NORMAL_INTENSITY}{style}"
+        return super().formatMessage(record)
+
+    def format(self, record: logging.LogRecord) -> str:
+        text = super().format(record)
+        style = self.LINE_STYLES.get(record.levelno, "")
+        return f"{style}{text}{_RESET}" if style else text
+
+
+def stream_supports_color(stream: Any) -> bool:
+    """Follow the NO_COLOR / FORCE_COLOR conventions, else color only terminals."""
+    if os.environ.get("NO_COLOR"):
+        return False
+    if os.environ.get("FORCE_COLOR"):
+        return True
+    if os.environ.get("TERM") == "dumb":
+        return False
+    isatty = getattr(stream, "isatty", None)
+    return bool(isatty and isatty())
+
+
+def _formatter_for(stream: Any) -> logging.Formatter:
+    cls = ColorFormatter if stream_supports_color(stream) else logging.Formatter
+    return cls(_LOG_FORMAT, datefmt=_DATE_FORMAT)
+
+
 _configured_level: int | None = None
 
 
@@ -300,18 +361,14 @@ def configure_logging(level: int = logging.INFO) -> None:
     _configured_level = level
 
     root = logging.getLogger()
-    fmt = logging.Formatter(
-        "%(asctime)s %(levelname)s [%(name)s] %(message)s",
-        datefmt="%H:%M:%S",
-    )
     if not root.handlers:
         handler = logging.StreamHandler()
-        handler.setFormatter(fmt)
+        handler.setFormatter(_formatter_for(handler.stream))
         root.addHandler(handler)
     else:
         for h in root.handlers:
             if isinstance(h, logging.StreamHandler) and h.formatter is None:
-                h.setFormatter(fmt)
+                h.setFormatter(_formatter_for(h.stream))
     root.setLevel(level)
 
     # Ensure package loggers inherit the chosen level (child getLogger(__name__)
