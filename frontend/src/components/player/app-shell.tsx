@@ -21,6 +21,7 @@ import { PlayerSwitcher } from "@/components/player/player-switcher";
 import { Playlist } from "@/components/player/playlist";
 import { MarkerDialog } from "@/components/player/marker-dialog";
 import { ConfirmDialog } from "@/components/player/confirm-dialog";
+import { ConnectionOverlay } from "@/components/player/connection-overlay";
 import { AddSheet } from "@/components/player/add-sheet";
 import { SettingsSheet } from "@/components/player/settings-sheet";
 import { Button } from "@/components/ui/button";
@@ -336,7 +337,7 @@ export function AppShell() {
     const onKey = (event: KeyboardEvent) => {
       // Ignore key-repeat (holding space) and focused form/controls —
       // otherwise Space both activates a focused <button> *and* playPause().
-      if (event.repeat) return;
+      if (event.repeat || !backendOnline) return;
       const target = event.target as HTMLElement | null;
       // Delete only conflicts with text entry, not with a focused row or button.
       if (event.key === "Delete" && playlistSelecting && !isTextEntry(target)) {
@@ -403,6 +404,7 @@ export function AppShell() {
     toggleMute,
     playlistSelecting,
     deleteSelected,
+    backendOnline,
   ]);
 
   const statuses = useMemo(() => {
@@ -502,492 +504,489 @@ export function AppShell() {
 
 
   return (
-    <div
-      className={
-        isLocal
-          ? "mx-auto grid min-h-dvh w-full min-w-0 max-w-6xl grid-cols-1 md:h-dvh md:max-h-dvh md:grid-cols-12 md:overflow-hidden"
-          : "mx-auto grid min-h-dvh w-full min-w-0 max-w-6xl grid-cols-1 pb-[5.75rem] md:h-dvh md:max-h-dvh md:grid-cols-12 md:overflow-hidden md:pb-0"
-      }
-    >
-      {!isLocal ? (
-        <audio ref={audioRef} className="hidden" playsInline loop preload="auto" />
-      ) : null}
-
-      <section
+    <>
+      <div
+        inert={!backendOnline}
         className={
           isLocal
-            ? "flex min-w-0 flex-col gap-6 px-4 pb-6 pt-safe md:col-span-5 md:min-h-0 md:max-h-dvh md:overflow-hidden md:px-6 md:pb-4"
-            : "flex min-w-0 flex-col gap-6 px-4 pb-6 pt-safe md:col-span-5 md:min-h-0 md:max-h-[calc(100dvh-5.75rem)] md:overflow-hidden md:px-6 md:pb-4"
+            ? "mx-auto grid min-h-dvh w-full min-w-0 max-w-6xl grid-cols-1 md:h-dvh md:max-h-dvh md:grid-cols-12 md:overflow-hidden"
+            : "mx-auto grid min-h-dvh w-full min-w-0 max-w-6xl grid-cols-1 pb-[5.75rem] md:h-dvh md:max-h-dvh md:grid-cols-12 md:overflow-hidden md:pb-0"
         }
       >
-        <header className="flex shrink-0 items-center justify-between gap-3">
-          <div>
-            <p className="text-xs font-medium tracking-widest text-muted-foreground uppercase">
-              Remote
-            </p>
-            <h1 className="text-xl font-semibold tracking-tight">PlayerCTL</h1>
-          </div>
-          <div className="flex items-center gap-2">
-            <PlayerSwitcher
-              value={selectedPlayer as PlayerId}
-              players={availablePlayers}
-              statuses={statuses}
-              onChange={selectPlayer}
-            />
-            <AnilistPill
-              loggedIn={anilistLoggedIn}
-              username={anilistAccountName}
-              sync={anilistSyncState}
-              notice={anilistNotice}
-              onChanged={() => void refreshAnilist()}
-              onOpenSettings={() => setSettingsOpen(true)}
-            />
-            <Button
-              type="button"
-              variant="secondary"
-              size="icon"
-              aria-label="Settings"
-              onClick={() => setSettingsOpen(true)}
-            >
-              <Settings className="size-4" />
-            </Button>
-          </div>
-        </header>
-
-        {!backendOnline ? (
-          <p className="rounded-lg bg-secondary px-3 py-2 text-xs text-muted-foreground">
-            Backend offline — is PlayerCTL-Web running on port 5000? Set{" "}
-            <code className="font-mono">VITE_PLAYERCTL_API</code> if needed.
-          </p>
+        {!isLocal ? (
+          <audio ref={audioRef} className="hidden" playsInline loop preload="auto" />
         ) : null}
 
-        {isLocal ? (
-          <div className="flex min-h-0 flex-1 flex-col gap-4">
-            <div className="flex shrink-0 flex-col gap-2">
-              <p className="text-xs text-muted-foreground">
-                Local mode — control playback in mpv
+        <section
+          className={
+            isLocal
+              ? "flex min-w-0 flex-col gap-6 px-4 pb-6 pt-safe md:col-span-5 md:min-h-0 md:max-h-dvh md:overflow-hidden md:px-6 md:pb-4"
+              : "flex min-w-0 flex-col gap-6 px-4 pb-6 pt-safe md:col-span-5 md:min-h-0 md:max-h-[calc(100dvh-5.75rem)] md:overflow-hidden md:px-6 md:pb-4"
+          }
+        >
+          <header className="flex shrink-0 items-center justify-between gap-3">
+            <div>
+              <p className="text-xs font-medium tracking-widest text-muted-foreground uppercase">
+                Remote
               </p>
-              <div className="flex flex-wrap items-center gap-2">
-                <label className="text-xs text-muted-foreground">Room</label>
-                <select
-                  className="min-w-[10rem] flex-1 rounded-md border border-border bg-background px-2 py-1 font-mono text-sm"
-                  value={roomName || ""}
-                  onFocus={() => setRoomEditing(true)}
-                  onChange={(e) => {
-                    const v = e.target.value;
-                    setRoomEditing(true);
-                    setRoomName(v);
-                    void playerctlApi
-                      .setSyncplayRoom(v)
-                      .then((r) => {
-                        if (r?.ok && typeof r.room === "string") {
-                          setRoomName(r.room);
-                          // Keep list complete after join
-                          setRoomList((prev) =>
-                            r.room && !prev.includes(r.room)
-                              ? [...prev, r.room]
-                              : prev,
-                          );
-                        }
-                      })
-                      .finally(() => setRoomEditing(false));
-                  }}
-                  onBlur={() => {
-                    // Delay so onChange can finish before poll resumes overwriting
-                    window.setTimeout(() => setRoomEditing(false), 500);
-                  }}
-                >
-                  <option value="">(offline)</option>
-                  {roomList.map((r) => (
-                    <option key={r} value={r}>
-                      {r}
-                    </option>
-                  ))}
-                  {roomName && !roomList.includes(roomName) ? (
-                    <option value={roomName}>{roomName}</option>
-                  ) : null}
-                </select>
-                <button
-                  type="button"
-                  aria-pressed={lanRunning}
-                  className={
-                    lanRunning
-                      ? "inline-flex items-center gap-1.5 rounded-md border border-playing/60 bg-playing/15 px-2 py-1 text-xs font-semibold text-playing"
-                      : "inline-flex items-center gap-1.5 rounded-md border border-border bg-secondary px-2 py-1 text-xs font-medium"
-                  }
-                  onClick={() => {
-                    void playerctlApi.lanStatus().then((s) => {
-                      const on = !!s?.running;
-                      void playerctlApi.setLan(!on).then((r) => {
-                        if (r?.ok) {
-                          setLanRunning(!!r.running);
-                        } else {
-                          setLanRunning(false);
-                        }
-                      });
-                    });
-                  }}
-                >
-                  {lanRunning ? (
-                    <span className="size-1.5 animate-pulse rounded-full bg-playing" aria-hidden />
-                  ) : null}
-                  {lanRunning ? "LAN :8080 on" : "LAN :8080 off"}
-                </button>
-              </div>
+              <h1 className="text-xl font-semibold tracking-tight">PlayerCTL</h1>
             </div>
-            <div className="shrink-0 rounded-xl border border-border bg-secondary/40 p-4">
-              <h3 className="mb-2 text-sm font-medium">
-                Users in room
-                <span className="ml-2 font-mono text-xs font-normal opacity-70">
-                  {roomUsers.length}
-                </span>
-              </h3>
-              {roomUsers.length === 0 ? (
-                <p className="text-xs text-muted-foreground">No peers yet (or still connecting).</p>
-              ) : (
-                <ul className="space-y-2">
-                  {roomUsers.map((u) => (
-                    <li
-                      key={u.name}
-                      className="flex flex-col gap-0.5 rounded-lg bg-background/60 px-2.5 py-1.5 text-sm"
-                    >
-                      <div className="flex items-center gap-2">
-                        <span className="font-medium">
-                          {u.name}
-                          {u.is_self ? (
-                            <span className="ml-1 text-xs font-normal text-muted-foreground">
-                              (you)
+            <div className="flex items-center gap-2">
+              <PlayerSwitcher
+                value={selectedPlayer as PlayerId}
+                players={availablePlayers}
+                statuses={statuses}
+                onChange={selectPlayer}
+              />
+              <AnilistPill
+                loggedIn={anilistLoggedIn}
+                username={anilistAccountName}
+                sync={anilistSyncState}
+                notice={anilistNotice}
+                onChanged={() => void refreshAnilist()}
+                onOpenSettings={() => setSettingsOpen(true)}
+              />
+              <Button
+                type="button"
+                variant="secondary"
+                size="icon"
+                aria-label="Settings"
+                onClick={() => setSettingsOpen(true)}
+              >
+                <Settings className="size-4" />
+              </Button>
+            </div>
+          </header>
+
+          {isLocal ? (
+            <div className="flex min-h-0 flex-1 flex-col gap-4">
+              <div className="flex shrink-0 flex-col gap-2">
+                <p className="text-xs text-muted-foreground">
+                  Local mode — control playback in mpv
+                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="text-xs text-muted-foreground">Room</label>
+                  <select
+                    className="min-w-[10rem] flex-1 rounded-md border border-border bg-background px-2 py-1 font-mono text-sm"
+                    value={roomName || ""}
+                    onFocus={() => setRoomEditing(true)}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      setRoomEditing(true);
+                      setRoomName(v);
+                      void playerctlApi
+                        .setSyncplayRoom(v)
+                        .then((r) => {
+                          if (r?.ok && typeof r.room === "string") {
+                            setRoomName(r.room);
+                            // Keep list complete after join
+                            setRoomList((prev) =>
+                              r.room && !prev.includes(r.room)
+                                ? [...prev, r.room]
+                                : prev,
+                            );
+                          }
+                        })
+                        .finally(() => setRoomEditing(false));
+                    }}
+                    onBlur={() => {
+                      // Delay so onChange can finish before poll resumes overwriting
+                      window.setTimeout(() => setRoomEditing(false), 500);
+                    }}
+                  >
+                    <option value="">(offline)</option>
+                    {roomList.map((r) => (
+                      <option key={r} value={r}>
+                        {r}
+                      </option>
+                    ))}
+                    {roomName && !roomList.includes(roomName) ? (
+                      <option value={roomName}>{roomName}</option>
+                    ) : null}
+                  </select>
+                  <button
+                    type="button"
+                    aria-pressed={lanRunning}
+                    className={
+                      lanRunning
+                        ? "inline-flex items-center gap-1.5 rounded-md border border-playing/60 bg-playing/15 px-2 py-1 text-xs font-semibold text-playing"
+                        : "inline-flex items-center gap-1.5 rounded-md border border-border bg-secondary px-2 py-1 text-xs font-medium"
+                    }
+                    onClick={() => {
+                      void playerctlApi.lanStatus().then((s) => {
+                        const on = !!s?.running;
+                        void playerctlApi.setLan(!on).then((r) => {
+                          if (r?.ok) {
+                            setLanRunning(!!r.running);
+                          } else {
+                            setLanRunning(false);
+                          }
+                        });
+                      });
+                    }}
+                  >
+                    {lanRunning ? (
+                      <span className="size-1.5 animate-pulse rounded-full bg-playing" aria-hidden />
+                    ) : null}
+                    {lanRunning ? "LAN :8080 on" : "LAN :8080 off"}
+                  </button>
+                </div>
+              </div>
+              <div className="shrink-0 rounded-xl border border-border bg-secondary/40 p-4">
+                <h3 className="mb-2 text-sm font-medium">
+                  Users in room
+                  <span className="ml-2 font-mono text-xs font-normal opacity-70">
+                    {roomUsers.length}
+                  </span>
+                </h3>
+                {roomUsers.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">No peers yet (or still connecting).</p>
+                ) : (
+                  <ul className="space-y-2">
+                    {roomUsers.map((u) => (
+                      <li
+                        key={u.name}
+                        className="flex flex-col gap-0.5 rounded-lg bg-background/60 px-2.5 py-1.5 text-sm"
+                      >
+                        <div className="flex items-center gap-2">
+                          <span className="font-medium">
+                            {u.name}
+                            {u.is_self ? (
+                              <span className="ml-1 text-xs font-normal text-muted-foreground">
+                                (you)
+                              </span>
+                            ) : null}
+                          </span>
+                          {u.file_size ? (
+                            <span
+                              className={cn(
+                                "ml-auto shrink-0 font-mono text-xs",
+                                u.size_matches === false
+                                  ? "text-destructive"
+                                  : "text-muted-foreground",
+                              )}
+                              title={`${u.file_size.toLocaleString()} bytes`}
+                            >
+                              {formatFileSize(u.file_size)}
                             </span>
                           ) : null}
-                        </span>
-                        {u.file_size ? (
-                          <span
-                            className={cn(
-                              "ml-auto shrink-0 font-mono text-xs",
-                              u.size_matches === false
-                                ? "text-destructive"
-                                : "text-muted-foreground",
-                            )}
-                            title={`${u.file_size.toLocaleString()} bytes`}
-                          >
-                            {formatFileSize(u.file_size)}
-                          </span>
-                        ) : null}
-                      </div>
-                      <span
-                        className="truncate font-mono text-xs text-muted-foreground"
-                        title={u.file ?? undefined}
-                      >
+                        </div>
                         <span
-                          className={u.file_matches === false ? "text-destructive" : undefined}
+                          className="truncate font-mono text-xs text-muted-foreground"
+                          title={u.file ?? undefined}
                         >
-                          {u.file || "—"}
+                          <span
+                            className={u.file_matches === false ? "text-destructive" : undefined}
+                          >
+                            {u.file || "—"}
+                          </span>
+                          {u.paused === true
+                            ? " · paused"
+                            : u.paused === false
+                              ? " · playing"
+                              : ""}
                         </span>
-                        {u.paused === true
-                          ? " · paused"
-                          : u.paused === false
-                            ? " · playing"
-                            : ""}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-            <AnilistAccounts />
-            <div className="flex min-h-0 flex-1 flex-col rounded-xl border border-border bg-secondary/40 p-4">
-              <h3 className="mb-2 shrink-0 text-sm font-medium">Log</h3>
-              <pre
-                ref={roomLogRef}
-                className="min-h-0 flex-1 overflow-y-auto whitespace-pre-wrap font-mono text-[11px] leading-relaxed text-muted-foreground">
-                {roomLog.length ? roomLog.join("\n") : "—"}
-              </pre>
-            </div>
-          </div>
-        ) : (
-          <NowPlaying
-            track={track}
-            thumbnail={
-              isLocal
-                ? undefined
-                : liveRuntime.thumbnail ||
-                  playerctlApi.pendingThumb(selectedPlayer)
-            }
-            status={liveRuntime.status}
-            volume={liveRuntime.volume}
-            muted={liveRuntime.muted}
-            showRemaining={showRemaining}
-            selectedPlayer={selectedPlayer}
-            onSeek={seekAbsolute}
-            onVolume={setVolume}
-            onToggleMute={toggleMute}
-            onToggleRemaining={toggleRemaining}
-          />
-        )}
-      </section>
-
-      <section
-        data-playlist-root
-        className={
-          isLocal
-            ? "flex flex-col px-4 pb-4 pt-0 [overflow-anchor:none] md:col-span-7 md:min-h-0 md:max-h-dvh md:overflow-y-auto md:overscroll-contain md:border-l md:border-border md:px-6 md:pb-4 md:pt-0"
-            : "flex flex-col px-4 pb-4 pt-0 [overflow-anchor:none] md:col-span-7 md:min-h-0 md:max-h-[calc(100dvh-5.75rem)] md:overflow-y-auto md:overscroll-contain md:border-l md:border-border md:px-6 md:pb-4 md:pt-0"
-        }
-      >
-        {/*
-          Top padding lives ON the sticky header (not the scroll section).
-          Section pt-* left a gap above sticky top-0 so rows scrolled through
-          and stayed visible above the title/Add chrome.
-        */}
-        <div className="sticky top-0 z-20 -mx-4 mb-3 flex items-end justify-between gap-2 border-b border-border/40 bg-background px-4 pt-4 pb-2.5 md:-mx-6 md:px-6 md:pt-4">
-          <div className="min-w-0 flex-1">
-            <h2 className="text-base font-medium tracking-tight text-muted-foreground">
-              Syncplay Playlist
-              <span className="ml-2 font-mono text-sm font-normal tabular-nums opacity-80">
-                {playlist.length}
-              </span>
-            </h2>
-          </div>
-          {playlistSelecting ? (
-            <div
-              className="flex shrink-0 flex-wrap items-center justify-end gap-1.5"
-              data-playlist-selection-actions
-            >
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                disabled={playlistSelectedIds.length === 0}
-                onClick={() => {
-                  const n = playlistSelectedIds.length;
-                  const paths = playlist.map((it) => it.source);
-                  const indices = playlistSelectedIds
-                    .map((id) => playlist.findIndex((it) => it.id === id))
-                    .filter((i) => i >= 0);
-                  const queue = isQueueAboveSeparatorActionMany(indices, paths);
-                  playNextMany(playlistSelectedIds);
-                  toast(
-                    n === 1
-                      ? queue
-                        ? "Queued"
-                        : "Play next"
-                      : queue
-                        ? `Queued ${n}`
-                        : `${n} play next`,
-                  );
-                  setSelectionClearEpoch((e) => e + 1);
-                }}
-              >
-                <ListPlus className="size-4" />
-                {(() => {
-                  const paths = playlist.map((it) => it.source);
-                  const indices = playlistSelectedIds
-                    .map((id) => playlist.findIndex((it) => it.id === id))
-                    .filter((i) => i >= 0);
-                  return isQueueAboveSeparatorActionMany(indices, paths)
-                    ? "Queue"
-                    : "Next";
-                })()}
-                {playlistSelectedIds.length > 0 ? (
-                  <span className="font-mono text-xs tabular-nums opacity-70">
-                    {playlistSelectedIds.length}
-                  </span>
-                ) : null}
-              </Button>
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                disabled={playlistSelectedIds.length === 0}
-                onClick={() => setGroupOpen(true)}
-              >
-                <Group className="size-4" />
-                Group
-              </Button>
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                className="text-destructive hover:text-destructive"
-                disabled={playlistSelectedIds.length === 0}
-                onClick={deleteSelected}
-                title="Delete selected (Del)"
-              >
-                <Trash2 className="size-4" />
-                Delete
-              </Button>
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                onClick={() => setSelectionClearEpoch((e) => e + 1)}
-                aria-label="Clear selection"
-              >
-                <X className="size-4" />
-                Clear
-              </Button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+              <AnilistAccounts />
+              <div className="flex min-h-0 flex-1 flex-col rounded-xl border border-border bg-secondary/40 p-4">
+                <h3 className="mb-2 shrink-0 text-sm font-medium">Log</h3>
+                <pre
+                  ref={roomLogRef}
+                  className="min-h-0 flex-1 overflow-y-auto whitespace-pre-wrap font-mono text-[11px] leading-relaxed text-muted-foreground">
+                  {roomLog.length ? roomLog.join("\n") : "—"}
+                </pre>
+              </div>
             </div>
           ) : (
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              className="shrink-0"
-              onClick={() => setAddOpen(true)}
-            >
-              <Plus className="size-4" />
-              Add
-            </Button>
-          )}
-        </div>
-        {pendingDeleteIds ? (
-          <ConfirmDialog
-            title={`Remove ${pendingDeleteIds.length} items?`}
-            message="The selected items are removed from the playlist."
-            confirmLabel="Remove"
-            onConfirm={() => removeItems(pendingDeleteIds)}
-            onClose={() => setPendingDeleteIds(null)}
-          />
-        ) : null}
-        {groupOpen ? (
-          <MarkerDialog
-            title="Group selection"
-            description="Moves the selected rows together into a new section with this name."
-            allowSeparator={false}
-            onClose={() => setGroupOpen(false)}
-            onSave={(name) => {
-              if (!insertSection(name, playlistSelectedIds)) {
-                toast.error("Only separators and markers are selected");
-                return;
+            <NowPlaying
+              track={track}
+              thumbnail={
+                isLocal
+                  ? undefined
+                  : liveRuntime.thumbnail ||
+                    playerctlApi.pendingThumb(selectedPlayer)
               }
-              setSelectionClearEpoch((e) => e + 1);
-            }}
-          />
-        ) : null}
-        <Playlist
-          items={playlist}
-          currentId={currentId}
-          playing={
-            (selectedPlayer === "mpv" || selectedPlayer.startsWith("mpv")) &&
-            liveRuntime.status === "Playing"
-          }
-          onPlay={(index) => {
-            setPlaylistIndex(index);
-            if (typeof navigator !== "undefined" && "vibrate" in navigator) {
-              navigator.vibrate(10);
-            }
-          }}
-          onRemove={(id) => {
-            removeFromPlaylist(id);
-            toast("Removed from playlist");
-          }}
-          onPlayNext={(id) => {
-            const paths = playlist.map((it) => it.source);
-            const idx = playlist.findIndex((it) => it.id === id);
-            const queue = isQueueAboveSeparatorAction(idx, paths);
-            playNext(id);
-            toast(queue ? "Queued" : "Play next");
-          }}
-          onMoveToEnd={(id) => {
-            moveToEnd(id);
-            toast("Moved to end");
-          }}
-          onPlayNextMany={playNextMany}
-          onMoveToEndMany={moveToEndMany}
-          onRemoveMany={removeMany}
-          onReorderMany={reorderMany}
-          selectionClearEpoch={selectionClearEpoch}
-          onSelectionChange={useCallback(
-            ({ selecting, selectedIds }: { selecting: boolean; selectedIds: string[] }) => {
-              setPlaylistSelecting(selecting);
-              setPlaylistSelectedIds(selectedIds);
-            },
-            [],
+              status={liveRuntime.status}
+              volume={liveRuntime.volume}
+              muted={liveRuntime.muted}
+              showRemaining={showRemaining}
+              selectedPlayer={selectedPlayer}
+              onSeek={seekAbsolute}
+              onVolume={setVolume}
+              onToggleMute={toggleMute}
+              onToggleRemaining={toggleRemaining}
+            />
           )}
-          onUpdateItem={(id, next) => {
-            updatePlaylistItem(id, next);
-            toast("Updated");
-          }}
+        </section>
+
+        <section
+          data-playlist-root
+          className={
+            isLocal
+              ? "flex flex-col px-4 pb-4 pt-0 [overflow-anchor:none] md:col-span-7 md:min-h-0 md:max-h-dvh md:overflow-y-auto md:overscroll-contain md:border-l md:border-border md:px-6 md:pb-4 md:pt-0"
+              : "flex flex-col px-4 pb-4 pt-0 [overflow-anchor:none] md:col-span-7 md:min-h-0 md:max-h-[calc(100dvh-5.75rem)] md:overflow-y-auto md:overscroll-contain md:border-l md:border-border md:px-6 md:pb-4 md:pt-0"
+          }
+        >
+          {/*
+            Top padding lives ON the sticky header (not the scroll section).
+            Section pt-* left a gap above sticky top-0 so rows scrolled through
+            and stayed visible above the title/Add chrome.
+          */}
+          <div className="sticky top-0 z-20 -mx-4 mb-3 flex items-end justify-between gap-2 border-b border-border/40 bg-background px-4 pt-4 pb-2.5 md:-mx-6 md:px-6 md:pt-4">
+            <div className="min-w-0 flex-1">
+              <h2 className="text-base font-medium tracking-tight text-muted-foreground">
+                Syncplay Playlist
+                <span className="ml-2 font-mono text-sm font-normal tabular-nums opacity-80">
+                  {playlist.length}
+                </span>
+              </h2>
+            </div>
+            {playlistSelecting ? (
+              <div
+                className="flex shrink-0 flex-wrap items-center justify-end gap-1.5"
+                data-playlist-selection-actions
+              >
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  disabled={playlistSelectedIds.length === 0}
+                  onClick={() => {
+                    const n = playlistSelectedIds.length;
+                    const paths = playlist.map((it) => it.source);
+                    const indices = playlistSelectedIds
+                      .map((id) => playlist.findIndex((it) => it.id === id))
+                      .filter((i) => i >= 0);
+                    const queue = isQueueAboveSeparatorActionMany(indices, paths);
+                    playNextMany(playlistSelectedIds);
+                    toast(
+                      n === 1
+                        ? queue
+                          ? "Queued"
+                          : "Play next"
+                        : queue
+                          ? `Queued ${n}`
+                          : `${n} play next`,
+                    );
+                    setSelectionClearEpoch((e) => e + 1);
+                  }}
+                >
+                  <ListPlus className="size-4" />
+                  {(() => {
+                    const paths = playlist.map((it) => it.source);
+                    const indices = playlistSelectedIds
+                      .map((id) => playlist.findIndex((it) => it.id === id))
+                      .filter((i) => i >= 0);
+                    return isQueueAboveSeparatorActionMany(indices, paths)
+                      ? "Queue"
+                      : "Next";
+                  })()}
+                  {playlistSelectedIds.length > 0 ? (
+                    <span className="font-mono text-xs tabular-nums opacity-70">
+                      {playlistSelectedIds.length}
+                    </span>
+                  ) : null}
+                </Button>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  disabled={playlistSelectedIds.length === 0}
+                  onClick={() => setGroupOpen(true)}
+                >
+                  <Group className="size-4" />
+                  Group
+                </Button>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  className="text-destructive hover:text-destructive"
+                  disabled={playlistSelectedIds.length === 0}
+                  onClick={deleteSelected}
+                  title="Delete selected (Del)"
+                >
+                  <Trash2 className="size-4" />
+                  Delete
+                </Button>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setSelectionClearEpoch((e) => e + 1)}
+                  aria-label="Clear selection"
+                >
+                  <X className="size-4" />
+                  Clear
+                </Button>
+              </div>
+            ) : (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                className="shrink-0"
+                onClick={() => setAddOpen(true)}
+              >
+                <Plus className="size-4" />
+                Add
+              </Button>
+            )}
+          </div>
+          {pendingDeleteIds ? (
+            <ConfirmDialog
+              title={`Remove ${pendingDeleteIds.length} items?`}
+              message="The selected items are removed from the playlist."
+              confirmLabel="Remove"
+              onConfirm={() => removeItems(pendingDeleteIds)}
+              onClose={() => setPendingDeleteIds(null)}
+            />
+          ) : null}
+          {groupOpen ? (
+            <MarkerDialog
+              title="Group selection"
+              description="Moves the selected rows together into a new section with this name."
+              allowSeparator={false}
+              onClose={() => setGroupOpen(false)}
+              onSave={(name) => {
+                if (!insertSection(name, playlistSelectedIds)) {
+                  toast.error("Only separators and markers are selected");
+                  return;
+                }
+                setSelectionClearEpoch((e) => e + 1);
+              }}
+            />
+          ) : null}
+          <Playlist
+            items={playlist}
+            currentId={currentId}
+            playing={
+              (selectedPlayer === "mpv" || selectedPlayer.startsWith("mpv")) &&
+              liveRuntime.status === "Playing"
+            }
+            onPlay={(index) => {
+              setPlaylistIndex(index);
+              if (typeof navigator !== "undefined" && "vibrate" in navigator) {
+                navigator.vibrate(10);
+              }
+            }}
+            onRemove={(id) => {
+              removeFromPlaylist(id);
+              toast("Removed from playlist");
+            }}
+            onPlayNext={(id) => {
+              const paths = playlist.map((it) => it.source);
+              const idx = playlist.findIndex((it) => it.id === id);
+              const queue = isQueueAboveSeparatorAction(idx, paths);
+              playNext(id);
+              toast(queue ? "Queued" : "Play next");
+            }}
+            onMoveToEnd={(id) => {
+              moveToEnd(id);
+              toast("Moved to end");
+            }}
+            onPlayNextMany={playNextMany}
+            onMoveToEndMany={moveToEndMany}
+            onRemoveMany={removeMany}
+            onReorderMany={reorderMany}
+            selectionClearEpoch={selectionClearEpoch}
+            onSelectionChange={useCallback(
+              ({ selecting, selectedIds }: { selecting: boolean; selectedIds: string[] }) => {
+                setPlaylistSelecting(selecting);
+                setPlaylistSelectedIds(selectedIds);
+              },
+              [],
+            )}
+            onUpdateItem={(id, next) => {
+              updatePlaylistItem(id, next);
+              toast("Updated");
+            }}
+            anilistUsername={anilistUsername}
+            anilistLoggedIn={anilistLoggedIn}
+            onAddPath={(path) => Boolean(addToPlaylist(path))}
+          />
+        </section>
+
+        <AddSheet
+          open={addOpen}
+          onOpenChange={setAddOpen}
+          onAdd={(value) => addToPlaylist(value)}
           anilistUsername={anilistUsername}
           anilistLoggedIn={anilistLoggedIn}
-          onAddPath={(path) => Boolean(addToPlaylist(path))}
         />
-      </section>
+        <SettingsSheet
+          open={settingsOpen}
+          onOpenChange={setSettingsOpen}
+          theme={theme}
+          skipSeconds={skipSeconds}
+          keepAwake={keepAwake}
+          mediaSessionEnabled={mediaSessionEnabled}
+          mediaSessionReady={mediaSessionReady}
+          autoplay={autoplay}
+          onTheme={setTheme}
+          onSkip={setSkipSeconds}
+          onKeepAwake={setKeepAwake}
+          onMediaSessionEnabled={setMediaSessionEnabled}
+          onAutoplay={setAutoplay}
+          anilistUsername={anilistUsername}
+          anilistLoggedIn={anilistLoggedIn}
+          anilistNotice={anilistNotice}
+          onAnilistUsername={(v) => {
+            setAnilistUsername(v);
+            try {
+              if (v) localStorage.setItem(ANILIST_USER_KEY, v);
+              else localStorage.removeItem(ANILIST_USER_KEY);
+            } catch {
+              /* ignore */
+            }
+          }}
+          onAnilistAuthChange={({ loggedIn, username }) => {
+            setAnilistLoggedIn(loggedIn);
+            writeAnilistLoggedIn(loggedIn);
+            if (username) rememberAnilistUsername(username);
+            void refreshAnilist();
+          }}
+        />
 
-      <AddSheet
-        open={addOpen}
-        onOpenChange={setAddOpen}
-        onAdd={(value) => addToPlaylist(value)}
-        anilistUsername={anilistUsername}
-        anilistLoggedIn={anilistLoggedIn}
-      />
-      <SettingsSheet
-        open={settingsOpen}
-        onOpenChange={setSettingsOpen}
-        theme={theme}
-        skipSeconds={skipSeconds}
-        keepAwake={keepAwake}
-        mediaSessionEnabled={mediaSessionEnabled}
-        mediaSessionReady={mediaSessionReady}
-        autoplay={autoplay}
-        onTheme={setTheme}
-        onSkip={setSkipSeconds}
-        onKeepAwake={setKeepAwake}
-        onMediaSessionEnabled={setMediaSessionEnabled}
-        onAutoplay={setAutoplay}
-        anilistUsername={anilistUsername}
-        anilistLoggedIn={anilistLoggedIn}
-        anilistNotice={anilistNotice}
-        onAnilistUsername={(v) => {
-          setAnilistUsername(v);
-          try {
-            if (v) localStorage.setItem(ANILIST_USER_KEY, v);
-            else localStorage.removeItem(ANILIST_USER_KEY);
-          } catch {
-            /* ignore */
-          }
-        }}
-        onAnilistAuthChange={({ loggedIn, username }) => {
-          setAnilistLoggedIn(loggedIn);
-          writeAnilistLoggedIn(loggedIn);
-          if (username) rememberAnilistUsername(username);
-          void refreshAnilist();
-        }}
-      />
-
-      {/* Transport only for remote browser clients — desktop/local uses mpv */}
-      {!isLocal ? (
-        <div
-          className="fixed inset-x-0 bottom-0 z-50 border-t border-border bg-background pb-safe"
-          style={{ transform: "translateZ(0)" }}
-        >
-          <div className="flex w-full justify-center px-4 py-2.5">
-            <Transport
-              status={liveRuntime.status}
-              skipSeconds={skipSeconds}
-              disabled={!track}
-              previousLabel={
-                chapters.length > 0 && (chapterIndex == null || chapterIndex > 0)
-                  ? "Previous chapter"
-                  : "Previous playlist item"
-              }
-              nextLabel={
-                chapters.length > 0 &&
-                (chapterIndex == null || chapterIndex < chapters.length - 1)
-                  ? "Next chapter"
-                  : "Next playlist item"
-              }
-              onPlayPause={playPause}
-              onPrevious={previous}
-              onNext={next}
-              onPlaylistPrevious={playlistPrevious}
-              onPlaylistNext={playlistNext}
-              onSkipBack={() => seekRelative(-skipSeconds)}
-              onSkipForward={() => seekRelative(skipSeconds)}
-            />
+        {/* Transport only for remote browser clients — desktop/local uses mpv */}
+        {!isLocal ? (
+          <div
+            className="fixed inset-x-0 bottom-0 z-50 border-t border-border bg-background pb-safe"
+            style={{ transform: "translateZ(0)" }}
+          >
+            <div className="flex w-full justify-center px-4 py-2.5">
+              <Transport
+                status={liveRuntime.status}
+                skipSeconds={skipSeconds}
+                disabled={!track}
+                previousLabel={
+                  chapters.length > 0 && (chapterIndex == null || chapterIndex > 0)
+                    ? "Previous chapter"
+                    : "Previous playlist item"
+                }
+                nextLabel={
+                  chapters.length > 0 &&
+                  (chapterIndex == null || chapterIndex < chapters.length - 1)
+                    ? "Next chapter"
+                    : "Next playlist item"
+                }
+                onPlayPause={playPause}
+                onPrevious={previous}
+                onNext={next}
+                onPlaylistPrevious={playlistPrevious}
+                onPlaylistNext={playlistNext}
+                onSkipBack={() => seekRelative(-skipSeconds)}
+                onSkipForward={() => seekRelative(skipSeconds)}
+              />
+            </div>
           </div>
-        </div>
-      ) : null}
-    </div>
+        ) : null}
+      </div>
+      {!backendOnline ? <ConnectionOverlay /> : null}
+    </>
   );
 }
