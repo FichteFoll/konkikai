@@ -143,8 +143,7 @@ def _generate_thumbnail(url):
             logger.debug("thumbnail ok (video stream %s) %s", idx, short)
             return blob
 
-    logger.error("thumbnail generation failed for %s (no usable stream)", short)
-    raise Exception(f"thumbnail generation failed for {url}" + (f" ({infile})" if url != infile else ""))
+    raise Exception(f"thumbnail generation failed for {url}" + (f" ({infile})" if url != infile else "") + " (no usable stream)")
 
 
 def _cached(url):

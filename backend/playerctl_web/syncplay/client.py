@@ -237,7 +237,7 @@ class SyncplayConnection:
                 return
             next_idx = from_idx + 1
             if next_idx >= len(files):
-                logger.info("eof: end of playlist at index %s", from_idx)
+                logger.debug("eof: end of playlist at index %s", from_idx)
                 self._log_line("End of playlist")
                 return
             nxt = files[next_idx]
@@ -257,7 +257,7 @@ class SyncplayConnection:
             is_sep = self._is_separator_line(nxt)
             self._pending_mpv_load = not is_sep
         self._notify_ui("playlist")
-        logger.info("eof: advancing playlist %s → %s (%r)", from_idx, next_idx, nxt)
+        logger.debug("eof: advancing playlist %s → %s (%r)", from_idx, next_idx, nxt)
         self._log_line(f"Next after EOF → {self._syncplay_filename(nxt) or nxt}")
         try:
             self._send({"Set": {"playlistIndex": {"index": next_idx}}})
@@ -1571,7 +1571,7 @@ class SyncplayConnection:
                 self._teardown_connection()
                 return
         what = "seek" if local_seek else ("pause" if paused else "unpause")
-        logger.info("local %s pushed pos=%s", what, fmt_duration(pos))
+        logger.debug("local %s pushed pos=%s", what, fmt_duration(pos))
         self._log_line(
             f"{self.name} seeked to {fmt_duration(pos)}" if local_seek
             else f"{self.name} paused at {fmt_duration(pos)}" if paused
@@ -1687,7 +1687,7 @@ class SyncplayConnection:
                 sampled2 = self._sample_mpv()
                 if sampled2 is not None:
                     pos = sampled2[0]
-                logger.info("room pause=%s from %s", paused, who)
+                logger.debug("room pause=%s from %s", paused, who)
                 message = f"{who} paused at {fmt_duration(pos)}" if paused else f"{who} unpaused"
                 self._log_line(message)
                 self._show_osd(message)
@@ -2143,7 +2143,6 @@ class SyncplayConnection:
                     f"(mpv={fmt_duration(cur)} {'paused' if paused else 'playing'})"
                     + (f" [{reason}]" if reason else "")
                 )
-                logger.info("%s", msg)
                 self._log_line(msg)
                 return True
             logger.info(

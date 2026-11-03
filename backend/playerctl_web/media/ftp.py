@@ -618,7 +618,7 @@ def _pump_download_queue() -> None:
                         "name": label,
                         "local_path": str(dest_path),
                     }
-                logger.info("FTP download done: %s → %s", path, dest_path)
+                logger.debug("FTP download done: %s → %s", path, dest_path)
             except Exception as e:
                 logger.warning("FTP download failed for %s: %s", path, e)
                 with _downloads_lock:

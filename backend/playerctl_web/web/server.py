@@ -818,7 +818,7 @@ def set_syncplay_index():
             if not 0 <= index < len(_sp().playlist):
                 return jsonify({"error": "Index out of range"}), 400
             _sp().set_playlist_index(index)
-            logger.info("playlist index → %s", index)
+            logger.debug("playlist index → %s", index)
             return jsonify({"message": "Playlist index changed successfully"}), 200
         else:
             return jsonify({"error": "Syncplay connection not initialized"}), 500
@@ -883,7 +883,7 @@ def set_syncplay_autoplay():
     enabled = bool(data.get("autoplay"))
     result = _sp().set_autoplay(enabled)
     if result.get("changed"):
-        logger.info("autoplay %s", "enabled" if enabled else "disabled")
+        logger.debug("autoplay %s", "enabled" if enabled else "disabled")
     return jsonify(result)
 
 
