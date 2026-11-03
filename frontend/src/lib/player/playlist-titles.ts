@@ -1,10 +1,11 @@
 import { displayFromAniparse, joinSubParts } from "./aniparse-display";
 import { playerctlApi } from "./api";
 import { isNetworkMediaPath, isResolvableVideoUrl, mediaBasename } from "./format";
+import type { PlayerStoreApi } from "./store";
 import type { MediaItem } from "./types";
 
 /** Replaces each playlist row for which `patch` returns a new row, in one store write. */
-export type RowPatcher = (patch: (row: MediaItem) => MediaItem | undefined) => void;
+type RowPatcher = (patch: (row: MediaItem) => MediaItem | undefined) => void;
 
 /** Failed resolve attempts — do not retry until process reload. */
 const failedTitleKeys = new Set<string>();
@@ -23,8 +24,21 @@ const aniparseDone = new Set<string>();
 const aniparseInFlight = new Set<string>();
 let aniparseBatch: Promise<void> | null = null;
 
-/** Look up better titles for the `items` that still show their file name or a placeholder. */
-export function enrichPlaylistTitles(items: MediaItem[], patchRows: RowPatcher): void {
+/** Look up better titles for the rows that still show their file name or a placeholder. */
+export function enrichPlaylistTitles(store: PlayerStoreApi): void {
+  const patchRows: RowPatcher = (patch) => {
+    store.setState((s) => {
+      let any = false;
+      const playlist = s.playlist.map((row) => {
+        const next = patch(row);
+        if (!next) return row;
+        any = true;
+        return next;
+      });
+      return any ? { playlist } : s;
+    });
+  };
+  const items = store.getState().playlist;
   void resolvePlaylistTitles(items, patchRows);
   void enrichPlaylistWithAniparse(items, patchRows);
 }
