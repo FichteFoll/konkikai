@@ -1258,6 +1258,7 @@ def _watch_tick() -> None:
             continue
         if uid >= 0:
             seen_users.add(uid)
+        user = sess.get("username") or uid
         try:
             result = try_update_progress(
                 client_key=key,
@@ -1265,13 +1266,14 @@ def _watch_tick() -> None:
                 episode=episode,
                 source=source,
             )
-            # One line for the meaningful outcome; suppress repeated already_reported.
+            # One line per account for the meaningful outcome, once per threshold.
             # try_update_progress logs successful updates itself.
             if result.get("updated"):
                 pass
             elif result.get("error") and result.get("error") != "not_logged_in":
                 logger.info(
-                    "AniList watch: error %s ep=%s",
+                    "AniList watch: user=%s error %s ep=%s",
+                    user,
                     result.get("error"),
                     episode,
                 )
@@ -1283,28 +1285,25 @@ def _watch_tick() -> None:
                 _watch_logged_threshold.discard(th_key)
                 if first_threshold:
                     logger.info(
-                        "AniList watch: deferred (rate limited) ep=%s title=%r",
+                        "AniList watch: user=%s deferred (rate limited) ep=%s title=%r",
+                        user,
                         episode,
                         title,
                     )
-            elif result.get("skipped") in (
-                "already_reported",
-                "already_at_or_past",
-            ):
-                pass  # silent after the permanent mark
             elif result.get("skipped") and first_threshold:
                 logger.info(
-                    "AniList watch: skip %s ep=%s list=%s title=%r",
+                    "AniList watch: user=%s skip %s ep=%s list=%s title=%r",
+                    user,
                     result.get("skipped"),
                     episode,
                     result.get("progress"),
                     result.get("title") or title,
                 )
         except TokenRejected as e:
-            logger.info("AniList watch: dropped the rejected token of user %s", uid)
+            logger.info("AniList watch: dropped the rejected token of user %s", user)
             sessions.drop_token(e.token, "revoked")
         except Exception as e:
-            logger.info("AniList watch progress failed: %s", e)
+            logger.info("AniList watch: user=%s progress failed: %s", user, e)
 
 
 def _watch_loop() -> None:
