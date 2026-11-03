@@ -27,7 +27,12 @@ export default tseslint.config(
       "react-refresh": reactRefresh,
     },
     rules: {
-      ...reactHooks.configs.recommended.rules,
+      // Only the classic hook rules: the React Compiler rules that
+      // react-hooks 7 added to its recommended set flag effect and ref
+      // patterns throughout the code base, and the app does not use the
+      // compiler.
+      "react-hooks/rules-of-hooks": "error",
+      "react-hooks/exhaustive-deps": "warn",
       "react-refresh/only-export-components": [
         "warn",
         { allowConstantExport: true },
