@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import copy
 import logging
+import os
 import re
 import threading
 import time
@@ -10,9 +12,15 @@ from typing import Any
 
 logger = logging.getLogger("playerctl_web")
 
+# Below DEBUG, for messages that repeat on every Syncplay ping (about once per second).
+TRACE = 5
+logging.addLevelName(TRACE, "TRACE")
+
 # How long without an API poll before we consider a browser session gone.
-# Frontend status poll is ~3s; ~5 missed polls ≈ 15s.
-SESSION_IDLE_S = 15.0
+# Frontend status poll is ~3s. With an open /api/events stream it polls only
+# every 30s or more, but the stream touches its session at least once per
+# keepalive (events.KEEPALIVE_S, 15s); the limit stays well above that.
+SESSION_IDLE_S = 35.0
 SESSION_SWEEP_S = 3.0
 
 
@@ -139,16 +147,16 @@ def device_label(ua: str) -> str:
         if m:
             model = re.sub(r"\s+", " ", m.group(2)).strip()
             if model and model not in ("K", "wv", "Linux", "Mobile"):
-                device = f"{model} · Android {m.group(1)}"
+                device = f"{model} - Android {m.group(1)}"
             else:
                 device = f"Android {m.group(1)}"
 
     if device is None and "iphone" in u:
         m = re.search(r"iPhone OS (\d+)[._](\d+)", raw, re.I)
-        device = f"iPhone · iOS {m.group(1)}.{m.group(2)}" if m else "iPhone"
+        device = f"iPhone - iOS {m.group(1)}.{m.group(2)}" if m else "iPhone"
     elif device is None and "ipad" in u:
         m = re.search(r"CPU OS (\d+)[._](\d+)", raw, re.I)
-        device = f"iPad · iPadOS {m.group(1)}.{m.group(2)}" if m else "iPad"
+        device = f"iPad - iPadOS {m.group(1)}.{m.group(2)}" if m else "iPad"
     elif device is None and "windows" in u:
         device = "Windows"
     elif device is None and ("mac os x" in u or "macintosh" in u):
@@ -176,7 +184,7 @@ def device_label(ua: str) -> str:
 
     parts = [p for p in (device, browser) if p]
     if parts:
-        return " · ".join(parts)
+        return " - ".join(parts)
     if not raw:
         return "unknown client"
     return raw.split("/")[0][:32] or "unknown client"
@@ -187,9 +195,9 @@ def _weak_device_hint(hint: str) -> bool:
     h = (hint or "").strip().lower()
     if not h:
         return True
-    if "linux arm" in h or h.startswith("mobile · linux"):
+    if "linux arm" in h or h.startswith("mobile - linux"):
         return True
-    if h in ("mobile", "linux", "mobile · linux"):
+    if h in ("mobile", "linux", "mobile - linux"):
         return True
     return False
 
@@ -260,7 +268,7 @@ class ClientSessions:
                 "client left %s (%s) · session %s",
                 s["remote"],
                 s["label"],
-                _fmt_duration(lived),
+                fmt_duration(lived),
             )
 
     def sweep(self) -> None:
@@ -269,18 +277,73 @@ class ClientSessions:
 
 
 
-def _fmt_duration(seconds: float) -> str:
-    s = int(seconds)
-    if s < 60:
-        return f"{s}s"
-    m, s = divmod(s, 60)
-    if m < 60:
-        return f"{m}m{s:02d}s"
+def fmt_duration(seconds: float) -> str:
+    """``MM:SS``, or ``H:MM:SS`` from one hour on."""
+    m, s = divmod(int(max(0.0, seconds)), 60)
     h, m = divmod(m, 60)
-    return f"{h}h{m:02d}m"
+    return f"{h}:{m:02d}:{s:02d}" if h else f"{m:02d}:{s:02d}"
 
 
 sessions = ClientSessions()
+
+
+_LOG_FORMAT = "%(asctime)s %(levelname)-7s [%(name)s] %(message)s"
+_DATE_FORMAT = "%H:%M:%S"
+
+_BOLD = "\x1b[1m"
+_NORMAL_INTENSITY = "\x1b[22m"
+_RESET = "\x1b[0m"
+_FAINT = "\x1b[2m"
+
+
+class ColorFormatter(logging.Formatter):
+    """Colors the whole line by level, so that debug output recedes and problems stand out.
+
+    Faint rather than bright black (90) for debug: it dims the theme's own
+    foreground and stays readable on dark and light themes alike.
+    """
+
+    LINE_STYLES = {
+        TRACE: _FAINT,
+        logging.DEBUG: _FAINT,
+        logging.INFO: "",
+        logging.WARNING: "\x1b[33m",
+        logging.ERROR: "\x1b[31m",
+        logging.CRITICAL: "\x1b[1;31m",
+    }
+
+    def formatMessage(self, record: logging.LogRecord) -> str:
+        if record.levelno <= logging.DEBUG:
+            return super().formatMessage(record)
+        # Records are shared between handlers; never leak escape codes into them.
+        record = copy.copy(record)
+        style = self.LINE_STYLES.get(record.levelno, "")
+        # Pad before wrapping, the escape codes would count towards the field width.
+        # SGR 22 also ends the bold of CRITICAL lines, so the line style is restored.
+        record.levelname = f"{_BOLD}{record.levelname:<7}{_NORMAL_INTENSITY}{style}"
+        return super().formatMessage(record)
+
+    def format(self, record: logging.LogRecord) -> str:
+        text = super().format(record)
+        style = self.LINE_STYLES.get(record.levelno, "")
+        return f"{style}{text}{_RESET}" if style else text
+
+
+def stream_supports_color(stream: Any) -> bool:
+    """Follow the NO_COLOR / FORCE_COLOR conventions, else color only terminals."""
+    if os.environ.get("NO_COLOR"):
+        return False
+    if os.environ.get("FORCE_COLOR"):
+        return True
+    if os.environ.get("TERM") == "dumb":
+        return False
+    isatty = getattr(stream, "isatty", None)
+    return bool(isatty and isatty())
+
+
+def _formatter_for(stream: Any) -> logging.Formatter:
+    cls = ColorFormatter if stream_supports_color(stream) else logging.Formatter
+    return cls(_LOG_FORMAT, datefmt=_DATE_FORMAT)
 
 
 _configured_level: int | None = None
@@ -290,7 +353,7 @@ def configure_logging(level: int = logging.INFO) -> None:
     """Console logging without Werkzeug request spam.
 
     More-verbose levels win if configure_logging is called more than once
-    (e.g. run.py --verbose then server import).
+    (e.g. playerctl-web --verbose then server import).
     """
     global _configured_level
     if _configured_level is not None:
@@ -298,18 +361,14 @@ def configure_logging(level: int = logging.INFO) -> None:
     _configured_level = level
 
     root = logging.getLogger()
-    fmt = logging.Formatter(
-        "%(asctime)s %(levelname)s [%(name)s] %(message)s",
-        datefmt="%H:%M:%S",
-    )
     if not root.handlers:
         handler = logging.StreamHandler()
-        handler.setFormatter(fmt)
+        handler.setFormatter(_formatter_for(handler.stream))
         root.addHandler(handler)
     else:
         for h in root.handlers:
             if isinstance(h, logging.StreamHandler) and h.formatter is None:
-                h.setFormatter(fmt)
+                h.setFormatter(_formatter_for(h.stream))
     root.setLevel(level)
 
     # Ensure package loggers inherit the chosen level (child getLogger(__name__)

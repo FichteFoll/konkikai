@@ -1,0 +1,116 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import {
+  anilistEpisodeTone,
+  anilistTitleTone,
+  episodeNumberFromLabel,
+  episodeOrderWarningIds,
+  episodePositionsByMedia,
+} from "./anilist-tones.ts";
+import type { MediaItem } from "./types.ts";
+
+function item(id: string, title: string, episodeLabel?: string): MediaItem {
+  return { id, title, episodeLabel, artist: "", duration: 0, source: `${id}.mkv`, kind: "video" };
+}
+
+describe("episodeNumberFromLabel", () => {
+  it("parses EP, E and bare numbers", () => {
+    assert.equal(episodeNumberFromLabel("EP08"), 8);
+    assert.equal(episodeNumberFromLabel("E21"), 21);
+    assert.equal(episodeNumberFromLabel("03"), 3);
+  });
+
+  it("rejects missing labels and episode zero", () => {
+    assert.equal(episodeNumberFromLabel(undefined), null);
+    assert.equal(episodeNumberFromLabel("EP00"), null);
+    assert.equal(episodeNumberFromLabel("Special"), null);
+  });
+});
+
+describe("episodeOrderWarningIds", () => {
+  it("flags the episodes that take part in an inversion", () => {
+    const eps = [2, 3, 6, 5, 9, 8, 12];
+    const items = eps.map((ep) => item(`e${ep}`, "Show", `EP${ep}`));
+    assert.deepEqual([...episodeOrderWarningIds(items)].sort(), ["e5", "e6", "e8", "e9"]);
+  });
+
+  it("ignores other shows in between", () => {
+    const items = [item("a1", "A", "EP1"), item("b9", "B", "EP9"), item("a2", "A", "EP2")];
+    assert.equal(episodeOrderWarningIds(items).size, 0);
+  });
+});
+
+describe("anilistTitleTone", () => {
+  it("waits for a match and the list status", () => {
+    assert.equal(anilistTitleTone(false, null, false), null);
+    assert.equal(anilistTitleTone(undefined, null, true), null);
+  });
+
+  it("colors by list status", () => {
+    assert.equal(anilistTitleTone(false, null, true), "red");
+    assert.equal(anilistTitleTone(true, "DROPPED", true), "orange");
+    assert.equal(anilistTitleTone(true, "COMPLETED", true), "green");
+    assert.equal(anilistTitleTone(true, "PAUSED", true), "yellow");
+    assert.equal(anilistTitleTone(true, "CURRENT", true), null);
+  });
+});
+
+describe("anilistEpisodeTone", () => {
+  const below = { aboveCurrent: false, isCurrent: false };
+
+  it("needs a known progress", () => {
+    assert.equal(anilistEpisodeTone(5, null, below), null);
+  });
+
+  it("marks the next and the watched episodes", () => {
+    assert.equal(anilistEpisodeTone(5, 4, { aboveCurrent: false, isCurrent: true }), "green");
+    assert.equal(anilistEpisodeTone(5, 4, below), "green");
+    assert.equal(anilistEpisodeTone(3, 4, below), "yellow");
+  });
+
+  it("accepts a gap filled between the current row and this one", () => {
+    const epPositions = [
+      { ep: 5, index: 1 },
+      { ep: 6, index: 2 },
+      { ep: 7, index: 3 },
+    ];
+    const opts = { ...below, epPositions, thisIndex: 3, currentIndex: 0 };
+    assert.equal(anilistEpisodeTone(7, 4, opts), null);
+  });
+
+  it("warns about a gap that is not filled", () => {
+    const epPositions = [
+      { ep: 5, index: 1 },
+      { ep: 7, index: 3 },
+    ];
+    const opts = { ...below, epPositions, thisIndex: 3, currentIndex: 0 };
+    assert.equal(anilistEpisodeTone(7, 4, opts), "orange");
+  });
+
+  it("warns above the current row only for gaps", () => {
+    const above = {
+      aboveCurrent: true,
+      isCurrent: false,
+      epPositions: [],
+      thisIndex: 0,
+      currentIndex: 2,
+    };
+    assert.equal(anilistEpisodeTone(7, 4, above), "red");
+    assert.equal(anilistEpisodeTone(4, 4, above), null);
+  });
+});
+
+describe("episodePositionsByMedia", () => {
+  it("groups matched episodes by show and prefers the effective episode", () => {
+    const items = [item("a", "A", "EP79"), item("b", "B", "EP1"), item("c", "A", "EP80")];
+    const positions = episodePositionsByMedia(items, {
+      "a.mkv": { mediaId: 1, effectiveEpisode: 7 },
+      "c.mkv": { mediaId: 1 },
+    });
+    assert.deepEqual(positions.get(1), [
+      { ep: 7, index: 0 },
+      { ep: 80, index: 2 },
+    ]);
+    assert.equal(positions.size, 1);
+  });
+});

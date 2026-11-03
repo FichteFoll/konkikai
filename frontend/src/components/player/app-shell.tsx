@@ -1,70 +1,44 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ListPlus, Plus, Settings, Trash2, X } from "lucide-react";
+import { Settings } from "lucide-react";
 import { toast } from "sonner";
-import {
-  useAnilistSync,
-  readAnilistLoggedIn,
-  writeAnilistLoggedIn,
-} from "@/lib/player/use-anilist-sync";
+import { AddSheet } from "@/components/player/add-sheet/add-sheet";
+import { AnilistPill } from "@/components/player/anilist-pill";
+import { ConfirmDialog } from "@/components/player/confirm-dialog";
+import { ConnectionOverlay } from "@/components/player/connection-overlay";
+import { LocalRoomPanel } from "@/components/player/local-room-panel";
 import { NowPlaying } from "@/components/player/now-playing";
-import { Transport } from "@/components/player/transport";
 import { PlayerSwitcher } from "@/components/player/player-switcher";
-import { Playlist } from "@/components/player/playlist";
-import { AddSheet } from "@/components/player/add-sheet";
-import { SettingsSheet } from "@/components/player/settings-sheet";
+import { Playlist } from "@/components/player/playlist/playlist";
+import { PlaylistHeader } from "@/components/player/playlist-header";
+import type { PlaylistSelectionChange } from "@/components/player/playlist/use-playlist-selection";
+import { SettingsSheet } from "@/components/player/settings/settings-sheet";
+import { TransportBar } from "@/components/player/transport-bar";
 import { Button } from "@/components/ui/button";
-import {
-  getActiveTrack,
-  startPlayerBackendSync,
-  usePlayerStore,
-  isQueueAboveSeparatorAction,
-  isQueueAboveSeparatorActionMany,
-} from "@/lib/player/store";
+import { playerctlApi } from "@/lib/player/api";
+import { vibrate } from "@/lib/player/feedback";
+import { isQueueAboveSeparatorAction } from "@/lib/player/playlist-markers";
+import { getActiveTrack } from "@/lib/player/player-runtime";
+import { startPlayerBackendSync } from "@/lib/player/backend-sync";
+import { usePlayerStore } from "@/lib/player/store";
+import type { PlayerId } from "@/lib/player/types";
+import { useAnilistAccount } from "@/lib/player/use-anilist-account";
+import { useKeyboardShortcuts } from "@/lib/player/use-keyboard-shortcuts";
 import { useMediaSession } from "@/lib/player/use-media-session";
 import { readStoredTheme, useThemeEffect } from "@/lib/player/use-theme";
 import { useWakeLock } from "@/lib/player/use-wake-lock";
-import type { PlayerId } from "@/lib/player/types";
-import { playerctlApi } from "@/lib/player/api";
 
 export function AppShell() {
-  const [mounted, setMounted] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
-  const ANILIST_USER_KEY = "pctl-anilist-username";
-  const [anilistUsername, setAnilistUsername] = useState(() => {
-    try {
-      return localStorage.getItem(ANILIST_USER_KEY) ?? "";
-    } catch {
-      return "";
-    }
-  });
-  const [anilistLoggedIn, setAnilistLoggedIn] = useState(() => readAnilistLoggedIn());
   const [settingsOpen, setSettingsOpen] = useState(false);
+  /** Selection awaiting confirmation of its removal. */
+  const [pendingDeleteIds, setPendingDeleteIds] = useState<string[] | null>(null);
+  const [playlistSelecting, setPlaylistSelecting] = useState(false);
+  const [playlistSelectedIds, setPlaylistSelectedIds] = useState<string[]>([]);
+  const [selectionClearEpoch, setSelectionClearEpoch] = useState(0);
 
-  useAnilistSync(anilistLoggedIn);
-
-  // Sync AniList session for this browser client (X-Client-Id).
-  useEffect(() => {
-    void playerctlApi.anilistAuthStatus().then(
-      (res) => {
-        if (res.loggedIn) {
-          setAnilistLoggedIn(true);
-          writeAnilistLoggedIn(true);
-          if (res.username) {
-            setAnilistUsername(res.username);
-            try {
-              localStorage.setItem(ANILIST_USER_KEY, res.username);
-            } catch {
-              /* ignore */
-            }
-          }
-        } else {
-          setAnilistLoggedIn(false);
-          writeAnilistLoggedIn(false);
-        }
-      },
-      () => {},
-    );
-  }, []);
+  const isLocal = usePlayerStore((s) => s.isLocal);
+  const openSettings = useCallback(() => setSettingsOpen(true), []);
+  const anilist = useAnilistAccount({ isLocal, onLogInAgain: openSettings });
 
   const selectedPlayer = usePlayerStore((s) => s.selectedPlayer);
   const availablePlayers = usePlayerStore((s) => s.availablePlayers);
@@ -76,33 +50,19 @@ export function AppShell() {
   const mediaSessionReady = usePlayerStore((s) => s.mediaSessionReady);
   const mediaSessionEnabled = usePlayerStore((s) => s.mediaSessionEnabled);
   const autoplay = usePlayerStore((s) => s.autoplay);
-  const chapters = usePlayerStore((s) => s.chapters);
-  const chapterIndex = usePlayerStore((s) => s.chapterIndex);
   const showRemaining = usePlayerStore((s) => s.showRemaining);
   const players = usePlayerStore((s) => s.players);
   const backendOnline = usePlayerStore((s) => s.backendOnline);
 
   const selectPlayer = usePlayerStore((s) => s.selectPlayer);
-  const playPause = usePlayerStore((s) => s.playPause);
-  const previous = usePlayerStore((s) => s.previous);
-  const next = usePlayerStore((s) => s.next);
-  const playlistNext = usePlayerStore((s) => s.playlistNext);
-  const playlistPrevious = usePlayerStore((s) => s.playlistPrevious);
-  const seekRelative = usePlayerStore((s) => s.seekRelative);
   const seekAbsolute = usePlayerStore((s) => s.seekAbsolute);
   const setVolume = usePlayerStore((s) => s.setVolume);
   const toggleMute = usePlayerStore((s) => s.toggleMute);
   const setPlaylistIndex = usePlayerStore((s) => s.setPlaylistIndex);
-  const reorderPlaylist = usePlayerStore((s) => s.reorderPlaylist);
   const playNext = usePlayerStore((s) => s.playNext);
-  const moveToEnd = usePlayerStore((s) => s.moveToEnd);
   const playNextMany = usePlayerStore((s) => s.playNextMany);
-  const moveToEndMany = usePlayerStore((s) => s.moveToEndMany);
   const removeMany = usePlayerStore((s) => s.removeMany);
   const reorderMany = usePlayerStore((s) => s.reorderMany);
-  const [playlistSelecting, setPlaylistSelecting] = useState(false);
-  const [playlistSelectedIds, setPlaylistSelectedIds] = useState<string[]>([]);
-  const [selectionClearEpoch, setSelectionClearEpoch] = useState(0);
   const addToPlaylist = usePlayerStore((s) => s.addToPlaylist);
   const removeFromPlaylist = usePlayerStore((s) => s.removeFromPlaylist);
   const updatePlaylistItem = usePlayerStore((s) => s.updatePlaylistItem);
@@ -127,76 +87,43 @@ export function AppShell() {
   useWakeLock(keepAwake);
 
   useEffect(() => {
-    setMounted(true);
-  }, []);
-
-  useEffect(() => {
     const stored = readStoredTheme();
     if (stored !== usePlayerStore.getState().theme) setTheme(stored);
   }, [setTheme]);
-
 
   useEffect(() => {
     return startPlayerBackendSync();
   }, []);
 
-  useEffect(() => {
-    let lastSpaceAt = 0;
-    const onKey = (event: KeyboardEvent) => {
-      // Ignore key-repeat (holding space) and focused form/controls —
-      // otherwise Space both activates a focused <button> *and* playPause().
-      if (event.repeat) return;
-      const target = event.target as HTMLElement | null;
-      if (target) {
-        const tag = target.tagName;
-        if (
-          tag === "INPUT" ||
-          tag === "TEXTAREA" ||
-          tag === "SELECT" ||
-          tag === "BUTTON" ||
-          tag === "A" ||
-          target.isContentEditable ||
-          target.closest("button, a, input, textarea, select, [role='button'], [role='menuitem']")
-        ) {
-          return;
-        }
-      }
-      if (event.code === "Space" || event.key === " ") {
-        // Debounce: rapid Space + flaky extensions has taken tabs down before
-        const now = Date.now();
-        if (now - lastSpaceAt < 250) return;
-        lastSpaceAt = now;
-        event.preventDefault();
-        playPause();
-      } else if (event.key === "ArrowLeft") {
-        event.preventDefault();
-        seekRelative(-skipSeconds);
-      } else if (event.key === "ArrowRight") {
-        event.preventDefault();
-        seekRelative(skipSeconds);
-      } else if (event.key === "ArrowUp") {
-        event.preventDefault();
-        const vol = usePlayerStore.getState().players[
-          usePlayerStore.getState().selectedPlayer
-        ]?.volume ?? 0.7;
-        setVolume(Math.min(1, vol + 0.05));
-      } else if (event.key === "ArrowDown") {
-        event.preventDefault();
-        const vol = usePlayerStore.getState().players[
-          usePlayerStore.getState().selectedPlayer
-        ]?.volume ?? 0.7;
-        setVolume(Math.max(0, vol - 0.05));
-      } else if (event.key === "n" || event.key === "N") {
-        next();
-      } else if (event.key === "p" || event.key === "P") {
-        previous();
-      } else if (event.key === "m" || event.key === "M") {
-        toggleMute();
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [playPause, seekRelative, skipSeconds, setVolume, next, previous, toggleMute]);
+  const clearSelection = useCallback(() => setSelectionClearEpoch((e) => e + 1), []);
+
+  const onSelectionChange = useCallback(({ selecting, selectedIds }: PlaylistSelectionChange) => {
+    setPlaylistSelecting(selecting);
+    setPlaylistSelectedIds(selectedIds);
+  }, []);
+
+  const removeItems = useCallback(
+    (ids: string[]) => {
+      removeMany(ids);
+      toast(ids.length === 1 ? "Removed from playlist" : `Removed ${ids.length} items`);
+      clearSelection();
+    },
+    [removeMany, clearSelection],
+  );
+
+  const deleteSelected = useCallback(() => {
+    if (playlistSelectedIds.length === 0) return;
+    if (playlistSelectedIds.length === 1) {
+      removeItems(playlistSelectedIds);
+      return;
+    }
+    setPendingDeleteIds(playlistSelectedIds);
+  }, [playlistSelectedIds, removeItems]);
+
+  useKeyboardShortcuts({
+    enabled: backendOnline,
+    onDeleteSelection: playlistSelecting ? deleteSelected : undefined,
+  });
 
   const statuses = useMemo(() => {
     const out: Record<string, string> = {};
@@ -211,291 +138,189 @@ export function AppShell() {
 
   const currentId = playlist[currentIndex]?.id ?? null;
 
+  // Prevent Chromium from navigating when a video file is dropped on the page
+  useEffect(() => {
+    const block = (e: DragEvent) => {
+      if (e.dataTransfer?.types?.includes("Files")) {
+        e.preventDefault();
+      }
+    };
+    window.addEventListener("dragover", block);
+    window.addEventListener("drop", block);
+    return () => {
+      window.removeEventListener("dragover", block);
+      window.removeEventListener("drop", block);
+    };
+  }, []);
+
   return (
-    <div className="mx-auto grid min-h-dvh w-full min-w-0 max-w-6xl grid-cols-1 pb-[5.75rem] md:h-dvh md:max-h-dvh md:grid-cols-12 md:overflow-hidden md:pb-0">
-      <audio ref={audioRef} className="hidden" playsInline loop preload="auto" />
-
-      <section className="flex min-w-0 flex-col gap-6 px-4 pb-6 pt-safe md:col-span-5 md:min-h-0 md:max-h-[calc(100dvh-5.75rem)] md:overflow-y-auto md:overscroll-contain md:px-6 md:pb-4">
-        <header className="flex items-center justify-between gap-3">
-          <div>
-            <p className="text-xs font-medium tracking-widest text-muted-foreground uppercase">
-              Remote
-            </p>
-            <h1 className="text-xl font-semibold tracking-tight">PlayerCTL</h1>
-          </div>
-          <div className="flex items-center gap-2">
-            <PlayerSwitcher
-              value={selectedPlayer as PlayerId}
-              players={availablePlayers}
-              statuses={statuses}
-              onChange={selectPlayer}
-            />
-            <Button
-              type="button"
-              variant="secondary"
-              size="icon"
-              aria-label="Settings"
-              onClick={() => setSettingsOpen(true)}
-            >
-              <Settings className="size-4" />
-            </Button>
-          </div>
-        </header>
-
-        {!backendOnline ? (
-          <p className="rounded-lg bg-secondary px-3 py-2 text-xs text-muted-foreground">
-            Backend offline — is PlayerCTL-Web running on port 5000? Set{" "}
-            <code className="font-mono">VITE_PLAYERCTL_API</code> if needed.
-          </p>
+    <>
+      <div
+        inert={!backendOnline}
+        className={
+          isLocal
+            ? "mx-auto grid min-h-dvh w-full min-w-0 max-w-6xl grid-cols-1 md:h-dvh md:max-h-dvh md:grid-cols-12 md:overflow-hidden"
+            : "mx-auto grid min-h-dvh w-full min-w-0 max-w-6xl grid-cols-1 pb-[5.75rem] md:h-dvh md:max-h-dvh md:grid-cols-12 md:overflow-hidden md:pb-0"
+        }
+      >
+        {!isLocal ? (
+          <audio ref={audioRef} className="hidden" playsInline loop preload="auto" />
         ) : null}
 
-        <NowPlaying
-          track={track}
-          thumbnail={
-            liveRuntime.thumbnail ||
-            playerctlApi.pendingThumb(selectedPlayer)
+        <section
+          className={
+            isLocal
+              ? "flex min-w-0 flex-col gap-6 px-4 pb-6 pt-safe md:col-span-5 md:min-h-0 md:max-h-dvh md:overflow-hidden md:px-6 md:pb-4"
+              : "flex min-w-0 flex-col gap-6 px-4 pb-6 pt-safe md:col-span-5 md:min-h-0 md:max-h-[calc(100dvh-5.75rem)] md:overflow-hidden md:px-6 md:pb-4"
           }
-          status={liveRuntime.status}
-          volume={liveRuntime.volume}
-          muted={liveRuntime.muted}
-          showRemaining={showRemaining}
-          selectedPlayer={selectedPlayer}
-          onSeek={seekAbsolute}
-          onVolume={setVolume}
-          onToggleMute={toggleMute}
-          onToggleRemaining={toggleRemaining}
-        />
-      </section>
-
-      <section
-        data-playlist-root
-        className="flex flex-col px-4 pb-4 pt-0 [overflow-anchor:none] md:col-span-7 md:min-h-0 md:max-h-[calc(100dvh-5.75rem)] md:overflow-y-auto md:overscroll-contain md:border-l md:border-border md:px-6 md:pb-4 md:pt-0"
-      >
-        {/*
-          Top padding lives ON the sticky header (not the scroll section).
-          Section pt-* left a gap above sticky top-0 so rows scrolled through
-          and stayed visible above the title/Add chrome.
-        */}
-        <div className="sticky top-0 z-20 -mx-4 mb-3 flex items-end justify-between gap-2 border-b border-border/40 bg-background px-4 pt-4 pb-2.5 md:-mx-6 md:px-6 md:pt-4">
-          <div className="min-w-0 flex-1">
-            <h2 className="text-base font-medium tracking-tight text-muted-foreground">
-              Syncplay Playlist
-              <span className="ml-2 font-mono text-sm font-normal tabular-nums opacity-80">
-                {playlist.length}
-              </span>
-            </h2>
-          </div>
-          {playlistSelecting ? (
-            <div
-              className="flex shrink-0 flex-wrap items-center justify-end gap-1.5"
-              data-playlist-selection-actions
-            >
+        >
+          <header className="flex shrink-0 items-center justify-between gap-3">
+            <div>
+              <p className="text-xs font-medium tracking-widest text-muted-foreground uppercase">
+                Remote
+              </p>
+              <h1 className="text-xl font-semibold tracking-tight">PlayerCTL</h1>
+            </div>
+            <div className="flex items-center gap-2">
+              <PlayerSwitcher
+                value={selectedPlayer as PlayerId}
+                players={availablePlayers}
+                statuses={statuses}
+                onChange={selectPlayer}
+              />
+              <AnilistPill
+                loggedIn={anilist.loggedIn}
+                username={anilist.accountName}
+                sync={anilist.syncState}
+                watchEnabled={anilist.watchEnabled}
+                isLocal={isLocal}
+                notice={anilist.notice}
+                onChanged={() => void anilist.refresh()}
+                onOpenSettings={openSettings}
+              />
               <Button
                 type="button"
                 variant="secondary"
-                size="sm"
-                disabled={playlistSelectedIds.length === 0}
-                onClick={() => {
-                  const n = playlistSelectedIds.length;
-                  const paths = playlist.map((it) => it.source);
-                  const indices = playlistSelectedIds
-                    .map((id) => playlist.findIndex((it) => it.id === id))
-                    .filter((i) => i >= 0);
-                  const queue = isQueueAboveSeparatorActionMany(indices, paths);
-                  playNextMany(playlistSelectedIds);
-                  toast(
-                    n === 1
-                      ? queue
-                        ? "Queued"
-                        : "Play next"
-                      : queue
-                        ? `Queued ${n}`
-                        : `${n} play next`,
-                  );
-                  setSelectionClearEpoch((e) => e + 1);
-                }}
+                size="icon"
+                aria-label="Settings"
+                onClick={openSettings}
               >
-                <ListPlus className="size-4" />
-                {(() => {
-                  const paths = playlist.map((it) => it.source);
-                  const indices = playlistSelectedIds
-                    .map((id) => playlist.findIndex((it) => it.id === id))
-                    .filter((i) => i >= 0);
-                  return isQueueAboveSeparatorActionMany(indices, paths)
-                    ? "Queue"
-                    : "Next";
-                })()}
-                {playlistSelectedIds.length > 0 ? (
-                  <span className="font-mono text-xs tabular-nums opacity-70">
-                    {playlistSelectedIds.length}
-                  </span>
-                ) : null}
-              </Button>
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                className="text-destructive hover:text-destructive"
-                disabled={playlistSelectedIds.length === 0}
-                onClick={() => {
-                  const n = playlistSelectedIds.length;
-                  removeMany(playlistSelectedIds);
-                  toast(n === 1 ? "Removed from playlist" : `Removed ${n} items`);
-                  setSelectionClearEpoch((e) => e + 1);
-                }}
-              >
-                <Trash2 className="size-4" />
-                Delete
-              </Button>
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                onClick={() => setSelectionClearEpoch((e) => e + 1)}
-                aria-label="Clear selection"
-              >
-                <X className="size-4" />
-                Clear
+                <Settings className="size-4" />
               </Button>
             </div>
+          </header>
+
+          {isLocal ? (
+            <LocalRoomPanel />
           ) : (
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              className="shrink-0"
-              onClick={() => setAddOpen(true)}
-            >
-              <Plus className="size-4" />
-              Add
-            </Button>
+            <NowPlaying
+              track={track}
+              thumbnail={liveRuntime.thumbnail || playerctlApi.pendingThumb(selectedPlayer)}
+              status={liveRuntime.status}
+              volume={liveRuntime.volume}
+              muted={liveRuntime.muted}
+              showRemaining={showRemaining}
+              selectedPlayer={selectedPlayer}
+              onSeek={seekAbsolute}
+              onVolume={setVolume}
+              onToggleMute={toggleMute}
+              onToggleRemaining={toggleRemaining}
+            />
           )}
-        </div>
-        <Playlist
-          items={playlist}
-          currentId={currentId}
-          playing={
-            (selectedPlayer === "mpv" || selectedPlayer.startsWith("mpv")) &&
-            liveRuntime.status === "Playing"
-          }
-          onPlay={(index) => {
-            setPlaylistIndex(index);
-            if (typeof navigator !== "undefined" && "vibrate" in navigator) {
-              navigator.vibrate(10);
-            }
-          }}
-          onRemove={(id) => {
-            removeFromPlaylist(id);
-            toast("Removed from playlist");
-          }}
-          onReorder={reorderPlaylist}
-          onPlayNext={(id) => {
-            const paths = playlist.map((it) => it.source);
-            const idx = playlist.findIndex((it) => it.id === id);
-            const queue = isQueueAboveSeparatorAction(idx, paths);
-            playNext(id);
-            toast(queue ? "Queued" : "Play next");
-          }}
-          onMoveToEnd={(id) => {
-            moveToEnd(id);
-            toast("Moved to end");
-          }}
-          onPlayNextMany={playNextMany}
-          onMoveToEndMany={moveToEndMany}
-          onRemoveMany={removeMany}
-          onReorderMany={reorderMany}
-          selectionClearEpoch={selectionClearEpoch}
-          onSelectionChange={useCallback(({ selecting, selectedIds }) => {
-            setPlaylistSelecting(selecting);
-            setPlaylistSelectedIds(selectedIds);
-          }, [])}
-          onUpdateItem={(id, next) => {
-            updatePlaylistItem(id, next);
-            toast("Updated");
-          }}
-          anilistUsername={anilistUsername}
-          anilistLoggedIn={anilistLoggedIn}
-          onAddPath={(path) => Boolean(addToPlaylist(path))}
-        />
-      </section>
+        </section>
 
-      <AddSheet
-        open={addOpen}
-        onOpenChange={setAddOpen}
-        onAdd={(value) => addToPlaylist(value)}
-        anilistUsername={anilistUsername}
-        anilistLoggedIn={anilistLoggedIn}
-      />
-      <SettingsSheet
-        open={settingsOpen}
-        onOpenChange={setSettingsOpen}
-        theme={theme}
-        skipSeconds={skipSeconds}
-        keepAwake={keepAwake}
-        mediaSessionEnabled={mediaSessionEnabled}
-        mediaSessionReady={mediaSessionReady}
-        autoplay={autoplay}
-        onTheme={setTheme}
-        onSkip={setSkipSeconds}
-        onKeepAwake={setKeepAwake}
-        onMediaSessionEnabled={setMediaSessionEnabled}
-        onAutoplay={setAutoplay}
-        anilistUsername={anilistUsername}
-        anilistLoggedIn={anilistLoggedIn}
-        onAnilistUsername={(v) => {
-          setAnilistUsername(v);
-          try {
-            if (v) localStorage.setItem(ANILIST_USER_KEY, v);
-            else localStorage.removeItem(ANILIST_USER_KEY);
-          } catch {
-            /* ignore */
+        <section
+          data-playlist-root
+          className={
+            isLocal
+              ? "flex flex-col px-4 pb-4 pt-0 [overflow-anchor:none] md:col-span-7 md:min-h-0 md:max-h-dvh md:overflow-y-auto md:overscroll-contain md:border-l md:border-border md:px-6 md:pb-4 md:pt-0"
+              : "flex flex-col px-4 pb-4 pt-0 [overflow-anchor:none] md:col-span-7 md:min-h-0 md:max-h-[calc(100dvh-5.75rem)] md:overflow-y-auto md:overscroll-contain md:border-l md:border-border md:px-6 md:pb-4 md:pt-0"
           }
-        }}
-        onAnilistAuthChange={({ loggedIn, username }) => {
-          setAnilistLoggedIn(loggedIn);
-          writeAnilistLoggedIn(loggedIn);
-          if (username) {
-            setAnilistUsername(username);
-            try {
-              localStorage.setItem(ANILIST_USER_KEY, username);
-            } catch {
-              /* ignore */
-            }
-          }
-        }}
-      />
-
-      {/* Always-reachable transport — centered on the viewport on every breakpoint */}
-      <div
-        className="fixed inset-x-0 bottom-0 z-50 border-t border-border bg-background pb-safe"
-        style={{ transform: "translateZ(0)" }}
-      >
-        <div className="flex w-full justify-center px-4 py-2.5">
-          <Transport
-            status={liveRuntime.status}
-            skipSeconds={skipSeconds}
-            disabled={!track}
-            previousLabel={
-              chapters.length > 0 && (chapterIndex == null || chapterIndex > 0)
-                ? "Previous chapter"
-                : "Previous playlist item"
-            }
-            nextLabel={
-              chapters.length > 0 &&
-              (chapterIndex == null || chapterIndex < chapters.length - 1)
-                ? "Next chapter"
-                : "Next playlist item"
-            }
-            onPlayPause={playPause}
-            onPrevious={previous}
-            onNext={next}
-            onPlaylistPrevious={playlistPrevious}
-            onPlaylistNext={playlistNext}
-            onSkipBack={() => seekRelative(-skipSeconds)}
-            onSkipForward={() => seekRelative(skipSeconds)}
+        >
+          <PlaylistHeader
+            selecting={playlistSelecting}
+            selectedIds={playlistSelectedIds}
+            onAdd={() => setAddOpen(true)}
+            onDeleteSelection={deleteSelected}
+            onClearSelection={clearSelection}
           />
-        </div>
+          {pendingDeleteIds ? (
+            <ConfirmDialog
+              title={`Remove ${pendingDeleteIds.length} items?`}
+              message="The selected items are removed from the playlist."
+              confirmLabel="Remove"
+              onConfirm={() => removeItems(pendingDeleteIds)}
+              onClose={() => setPendingDeleteIds(null)}
+            />
+          ) : null}
+          <Playlist
+            items={playlist}
+            currentId={currentId}
+            playing={
+              (selectedPlayer === "mpv" || selectedPlayer.startsWith("mpv")) &&
+              liveRuntime.status === "Playing"
+            }
+            onPlay={(index) => {
+              setPlaylistIndex(index);
+              vibrate(10);
+            }}
+            onRemove={(id) => {
+              removeFromPlaylist(id);
+              toast("Removed from playlist");
+            }}
+            onPlayNext={(id) => {
+              const paths = playlist.map((it) => it.source);
+              const idx = playlist.findIndex((it) => it.id === id);
+              const queue = isQueueAboveSeparatorAction(idx, paths);
+              playNext(id);
+              toast(queue ? "Queued" : "Play next");
+            }}
+            onPlayNextMany={playNextMany}
+            onRemoveMany={removeMany}
+            onReorderMany={reorderMany}
+            selectionClearEpoch={selectionClearEpoch}
+            onSelectionChange={onSelectionChange}
+            onUpdateItem={(id, next) => {
+              updatePlaylistItem(id, next);
+              toast("Updated");
+            }}
+            anilistUsername={anilist.username}
+            anilistLoggedIn={anilist.loggedIn}
+            onAddPath={(path) => Boolean(addToPlaylist(path))}
+          />
+        </section>
+
+        <AddSheet
+          open={addOpen}
+          onOpenChange={setAddOpen}
+          onAdd={(value) => addToPlaylist(value)}
+          anilistUsername={anilist.username}
+          anilistLoggedIn={anilist.loggedIn}
+        />
+        <SettingsSheet
+          open={settingsOpen}
+          onOpenChange={setSettingsOpen}
+          theme={theme}
+          skipSeconds={skipSeconds}
+          keepAwake={keepAwake}
+          mediaSessionEnabled={mediaSessionEnabled}
+          mediaSessionReady={mediaSessionReady}
+          autoplay={autoplay}
+          onTheme={setTheme}
+          onSkip={setSkipSeconds}
+          onKeepAwake={setKeepAwake}
+          onMediaSessionEnabled={setMediaSessionEnabled}
+          onAutoplay={setAutoplay}
+          anilistUsername={anilist.username}
+          anilistLoggedIn={anilist.loggedIn}
+          anilistNotice={anilist.notice}
+          onAnilistUsername={anilist.changeUsername}
+          onAnilistAuthChange={anilist.applyAuthChange}
+        />
+
+        {!isLocal ? <TransportBar status={liveRuntime.status} disabled={!track} /> : null}
       </div>
-    </div>
+      {!backendOnline ? <ConnectionOverlay /> : null}
+    </>
   );
 }

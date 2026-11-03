@@ -2,7 +2,7 @@
 node_modules/
 
 # build
-.output/
+dist-spa/
 
 # Local SSL Certificates & Keys (CRITICAL to keep out of Git)
 *.key
@@ -10,13 +10,8 @@ node_modules/
 *.pem
 
 # Build & Tooling Artifacts
-/artifacts/
-/dist/
-/build/
-/.vercel/
-/.tanstack/
 /screenshots/
-.grok/
+*.tsbuildinfo
 
 # Logs & Temp Files
 *.log

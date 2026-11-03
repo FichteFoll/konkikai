@@ -1,6 +1,7 @@
 import { useRef, useState, type ReactNode } from "react";
 import { Pause, Play, SkipBack, SkipForward, RotateCcw, RotateCw } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { vibrate } from "@/lib/player/feedback";
 import type { PlaybackStatus } from "@/lib/player/types";
 
 const LONG_PRESS_MS = 450;
@@ -66,9 +67,7 @@ function TransportButton({
           longFiredRef.current = true;
           setShowRing(false);
           onLongPress();
-          if (typeof navigator !== "undefined" && "vibrate" in navigator) {
-            navigator.vibrate(12);
-          }
+          vibrate(12);
         }, LONG_PRESS_MS);
       }}
       onPointerUp={clearTimer}

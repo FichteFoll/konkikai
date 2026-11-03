@@ -4,6 +4,11 @@ export function clamp(n: number, min: number, max: number) {
   return Math.min(max, Math.max(min, n));
 }
 
+export function formatFileSize(bytes: number) {
+  const mib = bytes / 1024 ** 2;
+  return mib < 1024 ? `${Math.round(mib)} MiB` : `${(mib / 1024).toFixed(2)} GiB`;
+}
+
 export function formatTime(totalSeconds: number) {
   if (!Number.isFinite(totalSeconds) || totalSeconds < 0) return "0:00";
   const s = Math.floor(totalSeconds % 60);
@@ -116,21 +121,21 @@ export function extractEpisode(name: string): string | undefined {
   }
 
   // Underscore/dot fansubs: _05_ or -05- not part of a long hex hash
-  m = s.match(/(?:^|[\s\[(])[_.,-]+(\d{2,3})[_.,-]+(?:[\s\])\-]|$)/);
+  m = s.match(/(?:^|[\s[(])[_.,-]+(\d{2,3})[_.,-]+(?:[\s\])-]|$)/);
   if (m) {
     const n = Number(m[1]);
     if (n >= 1 && n <= 999) return formatEpisodeLabel(n);
   }
 
   // "Show 07v2" / "Show_07v2" (versioned episode, not 1080p)
-  m = s.match(/(?:^|[\s._-])(\d{1,3})v\d{1,2}(?:[\s._\-\[]|$)/i);
+  m = s.match(/(?:^|[\s._-])(\d{1,3})v\d{1,2}(?:[\s._\-[]|$)/i);
   if (m) {
     const n = Number(m[1]);
     if (n >= 1 && n <= 999) return formatEpisodeLabel(n);
   }
 
   // "Show 05 (1280x720…)" or "Show 05 [480p]" — number before bracket tag
-  m = s.match(/(?:^|[\s._-])(\d{1,3})(?=\s*[\[(])/);
+  m = s.match(/(?:^|[\s._-])(\d{1,3})(?=\s*[[(])/);
   if (m) {
     const n = Number(m[1]);
     // reject typical resolutions mistaken as episode
@@ -140,7 +145,7 @@ export function extractEpisode(name: string): string | undefined {
   }
 
   // Coalgirls-style: _Phantom_-_…_05_(1280x720
-  m = s.match(/_(\d{2,3})_(?=[\[(])/);
+  m = s.match(/_(\d{2,3})_(?=[[(])/);
   if (m) {
     const n = Number(m[1]);
     if (n >= 1 && n <= 999) return formatEpisodeLabel(n);
@@ -151,7 +156,7 @@ export function extractEpisode(name: string): string | undefined {
 
 export function extractYear(name: string): string | undefined {
   // Prefer (2010) or [2010]; avoid matching resolution like 1080
-  const paren = name.match(/[(\[]((?:19|20)\d{2})[)\]]/);
+  const paren = name.match(/[([]((?:19|20)\d{2})[)\]]/);
   if (paren) return paren[1];
   // Bare year only if clearly bounded (not part of 1080p / 2160p)
   const bare = name.match(/(?:^|[^\d])((?:19|20)\d{2})(?=[^\d]|$)/);
@@ -165,10 +170,7 @@ export function extractYear(name: string): string | undefined {
 }
 
 /** Secondary-line bits when there is no stronger signal (e.g. URL host). */
-export function formatFileMetaLine(opts: {
-  episode?: string;
-  year?: string;
-}): string | undefined {
+export function formatFileMetaLine(opts: { episode?: string; year?: string }): string | undefined {
   const parts = [opts.episode, opts.year].filter(Boolean);
   return parts.length ? parts.join(" · ") : undefined;
 }
@@ -194,7 +196,6 @@ function hostLabel(hostname: string): string {
   return hostname.replace(/^www\./i, "");
 }
 
-
 /**
  * Filename segment for display / aniparse. Never pass a full URL to aniparse —
  * it only understands release-style basenames (Show.S01E02.mkv).
@@ -206,9 +207,7 @@ export function mediaBasename(input: string): string {
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(s)) {
     try {
       const u = new URL(s);
-      const parts = decodeURIComponent(u.pathname.replace(/\/+$/, ""))
-        .split("/")
-        .filter(Boolean);
+      const parts = decodeURIComponent(u.pathname.replace(/\/+$/, "")).split("/").filter(Boolean);
       const last = parts.pop() ?? "";
       return last || s;
     } catch {
@@ -216,12 +215,31 @@ export function mediaBasename(input: string): string {
       return tail.split("/").filter(Boolean).pop() || s;
     }
   }
-  // user:pass@host/dir/file.mkv (common Syncplay playlist form, no scheme)
+  // Local paths and user:pass@host/dir/file.mkv (common Syncplay playlist form, no scheme)
   const norm = s.split("?")[0].split("#")[0].replace(/\\/g, "/");
-  if (norm.includes("@") || (norm.includes("/") && !/^[A-Za-z]:[\\/]/.test(norm) && !norm.startsWith("/"))) {
-    return norm.split("/").filter(Boolean).pop() || s;
+  return lastPathSegment(norm) || s;
+}
+
+/**
+ * Last non-empty segment, ignoring slashes inside square brackets.
+ * Separator entries such as `-----[/nano]-----` are not paths,
+ * and no real file or directory name can contain a slash.
+ */
+function lastPathSegment(path: string): string {
+  let depth = 0;
+  let last = "";
+  let current = "";
+  for (const ch of path) {
+    if (ch === "[") depth++;
+    else if (ch === "]" && depth > 0) depth--;
+    if (ch === "/" && depth === 0) {
+      if (current) last = current;
+      current = "";
+    } else {
+      current += ch;
+    }
   }
-  return norm.split("/").filter(Boolean).pop() || s;
+  return current || last;
 }
 
 /** Remote / authenticated path — not a local filesystem path. */

@@ -12,14 +12,7 @@ function posterIndex(title: string) {
   return Math.abs(hash) % 8;
 }
 
-
-function PlaceholderArt({
-  item,
-  className,
-}: {
-  item: MediaItem;
-  className?: string;
-}) {
+function PlaceholderArt({ item, className }: { item: MediaItem; className?: string }) {
   const { idx, initial } = useMemo(() => {
     const title = item.title || "?";
     return {
@@ -69,7 +62,9 @@ export function Cover({
   playing?: boolean;
   className?: string;
 }) {
-  const src = (thumbnail || item?.thumbnail || "").trim();
+  const rawSrc = (thumbnail || item?.thumbnail || "").trim();
+  const src =
+    !rawSrc || rawSrc.includes("/thumb/_pending") || rawSrc.includes("_pending.webp") ? "" : rawSrc;
   const [imgOk, setImgOk] = useState(false);
 
   useEffect(() => {

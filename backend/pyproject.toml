@@ -1,0 +1,30 @@
+[project]
+name = "playerctl-web"
+version = "0.1.0"
+description = "Web interface for mpv and Syncplay"
+readme = "README.md"
+requires-python = ">=3.14"
+dependencies = [
+    "aniparse>=2.0",
+    "cryptography>=50.0",
+    "flask>=3.1",
+    "flask-caching>=2.5",
+    "paramiko>=5.1",
+    "rapidfuzz>=3.14",
+    "werkzeug>=3.1",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2",
+]
+
+[project.scripts]
+playerctl-web = "playerctl_web.__main__:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

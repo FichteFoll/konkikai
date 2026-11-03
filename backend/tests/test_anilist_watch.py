@@ -1,0 +1,471 @@
+"""Tests of the server-side AniList watch tracker and its routes."""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import time
+import urllib.error
+from types import SimpleNamespace
+
+import pytest
+
+import playerctl_web
+from playerctl_web.anilist import resolve as anilist_resolve
+from playerctl_web.anilist import sessions
+from playerctl_web.anilist import sync as anilist_sync
+from playerctl_web.anilist.sync import WatchSettings
+from playerctl_web.web import events, server
+from playerctl_web.web.dual_server import ENV_KEY
+
+DEFAULTS = WatchSettings(enabled=True, position_percent=50.0, played_percent=25.0)
+
+
+def test_progress_route_is_gone():
+    response = server.app.test_client().post(
+        "/api/anilist/progress",
+        json={"title": "Show", "episode": 1, "source": "x.mkv"},
+        environ_base={ENV_KEY: "local"},
+    )
+
+    assert response.status_code in (404, 405)
+
+
+def _use_ini(monkeypatch, tmp_path, text: str | None):
+    ini = tmp_path / "syncplay.ini"
+    if text is not None:
+        ini.write_text(text)
+    monkeypatch.setenv("SYNCPLAY_CONFIG_PATH", str(ini))
+
+
+def test_read_watch_settings_defaults(monkeypatch, tmp_path):
+    _use_ini(monkeypatch, tmp_path, None)
+    assert anilist_sync.read_watch_settings() == DEFAULTS
+
+    _use_ini(
+        monkeypatch,
+        tmp_path,
+        "[simulplay]\nanilistSync =\nanilistPositionPercent =\nanilistPlayedPercent =\n",
+    )
+    assert anilist_sync.read_watch_settings() == DEFAULTS
+
+
+def test_read_watch_settings_values(monkeypatch, tmp_path):
+    _use_ini(
+        monkeypatch,
+        tmp_path,
+        "[simulplay]\nanilistSync = 0\nanilistPositionPercent = 40\nanilistPlayedPercent = 10\n",
+    )
+    assert anilist_sync.read_watch_settings() == WatchSettings(
+        enabled=False, position_percent=40.0, played_percent=10.0
+    )
+
+    _use_ini(monkeypatch, tmp_path, "[simulplay]\nanilistSync = OFF\n")
+    assert anilist_sync.read_watch_settings().enabled is False
+
+
+@pytest.mark.parametrize("value", ["abc", "0", "150"])
+def test_read_watch_settings_invalid_percentages(monkeypatch, tmp_path, value):
+    _use_ini(
+        monkeypatch,
+        tmp_path,
+        f"[simulplay]\nanilistPositionPercent = {value}\nanilistPlayedPercent = {value}\n",
+    )
+
+    assert anilist_sync.read_watch_settings() == DEFAULTS
+
+
+@pytest.mark.parametrize(
+    ("position", "played", "duration", "settings", "expected"),
+    [
+        (49.0, 25.0, 100.0, DEFAULTS, False),
+        (50.0, 25.0, 100.0, DEFAULTS, True),
+        (50.0, 24.0, 100.0, DEFAULTS, False),
+        (80.0, 30.0, 100.0, DEFAULTS, True),
+        (50.0, 25.0, 0.0, DEFAULTS, False),
+        (None, 25.0, 100.0, DEFAULTS, False),
+        (
+            30.0,
+            10.0,
+            100.0,
+            WatchSettings(enabled=True, position_percent=30.0, played_percent=10.0),
+            True,
+        ),
+        (
+            29.0,
+            10.0,
+            100.0,
+            WatchSettings(enabled=True, position_percent=30.0, played_percent=10.0),
+            False,
+        ),
+    ],
+)
+def test_progress_threshold_met(position, played, duration, settings, expected):
+    assert anilist_sync.progress_threshold_met(position, played, duration, settings) is expected
+
+
+@pytest.fixture
+def watch(monkeypatch):
+    """Drive ``_watch_tick`` with a fake clock, playback snapshot and AniList."""
+    state = SimpleNamespace(now=0.0, position=0.0, snapshots=0, calls=[], settings=DEFAULTS)
+
+    def snapshot():
+        state.snapshots += 1
+        return "[Grp] Show - 03.mkv", True, 8.0, state.position
+
+    def record(**kwargs):
+        state.calls.append(kwargs)
+        return {"updated": True}
+
+    # Replace only the module's reference: patching time.monotonic itself
+    # would change the clock of every thread in the process.
+    monkeypatch.setattr(
+        anilist_sync,
+        "time",
+        SimpleNamespace(monotonic=lambda: state.now, time=time.time, sleep=time.sleep),
+    )
+    monkeypatch.setattr(anilist_sync, "_playback_snapshot", snapshot)
+    monkeypatch.setattr(anilist_sync, "_sync_session_keys", lambda: ["k"])
+    monkeypatch.setattr(anilist_sync, "_get_session", lambda key=None: {"user_id": 1})
+    monkeypatch.setattr(anilist_sync, "try_update_progress", record)
+    monkeypatch.setattr(anilist_sync, "read_watch_settings", lambda: state.settings)
+    monkeypatch.setattr(anilist_sync, "_watch_source", None)
+    monkeypatch.setattr(anilist_sync, "_watch_accum", 0.0)
+    monkeypatch.setattr(anilist_sync, "_watch_last_tick", None)
+    monkeypatch.setattr(anilist_sync, "_watch_logged_no_ep", set())
+    monkeypatch.setattr(anilist_sync, "_watch_logged_threshold", set())
+    monkeypatch.setattr(anilist_sync, "_watch_settings_error", None)
+    monkeypatch.setattr(anilist_sync, "_watch_enabled", None)
+    state.notified = []
+    hub = SimpleNamespace(notify=lambda *topics: state.notified.extend(topics))
+    monkeypatch.setattr(events, "get_hub", lambda: hub)
+    return state
+
+
+def _tick(watch, now: float, position: float) -> None:
+    watch.now = now
+    watch.position = position
+    anilist_sync._watch_tick()
+
+
+def test_watch_tick_updates_after_thresholds(watch):
+    # 8 s long: position 4 s and 2 s of playing time are needed.
+    _tick(watch, 0.0, 0.0)
+    _tick(watch, 1.0, 4.0)
+    assert watch.calls == []
+    _tick(watch, 2.0, 3.9)
+    assert watch.calls == []
+
+    _tick(watch, 3.0, 4.0)
+
+    assert len(watch.calls) == 1
+    assert watch.calls[0]["episode"] == 3
+
+
+def test_disabled_sync_never_updates(watch):
+    watch.settings = WatchSettings(enabled=False, position_percent=50.0, played_percent=25.0)
+
+    for now, position in [(0.0, 0.0), (1.0, 4.0), (2.0, 3.9), (3.0, 4.0)]:
+        _tick(watch, now, position)
+
+    assert watch.calls == []
+    assert watch.snapshots == 0
+
+
+def test_switching_sync_logs_and_notifies_once_per_change(watch, caplog):
+    off = WatchSettings(enabled=False, position_percent=50.0, played_percent=25.0)
+
+    with caplog.at_level("INFO", logger="playerctl_web.anilist.sync"):
+        for settings in [off, off, DEFAULTS, DEFAULTS, off]:
+            watch.settings = settings
+            _tick(watch, 0.0, 0.0)
+
+    assert watch.notified == ["anilist"] * 3
+    messages = [r.getMessage() for r in caplog.records if r.getMessage().startswith("AniList watch: o")]
+    assert messages == [
+        "AniList watch: off (anilistSync in syncplay.ini)",
+        "AniList watch: on",
+        "AniList watch: off (anilistSync in syncplay.ini)",
+    ]
+
+
+def test_unreadable_settings_warn_once_and_pause(watch, monkeypatch, caplog):
+    def unreadable():
+        raise PermissionError("syncplay.ini")
+
+    monkeypatch.setattr(anilist_sync, "read_watch_settings", unreadable)
+
+    with caplog.at_level("WARNING", logger="playerctl_web.anilist.sync"):
+        for now, position in [(0.0, 0.0), (1.0, 4.0), (2.0, 3.9), (3.0, 4.0)]:
+            _tick(watch, now, position)
+
+    assert watch.calls == []
+    assert watch.snapshots == 0
+    assert len(caplog.records) == 1
+    assert "cannot read settings" in caplog.records[0].getMessage()
+
+
+def test_watch_tick_drops_rejected_token(watch, monkeypatch):
+    dropped = []
+
+    def rejected(**kwargs):
+        raise anilist_sync.TokenRejected("t")
+
+    monkeypatch.setattr(anilist_sync, "try_update_progress", rejected)
+    monkeypatch.setattr(
+        sessions, "drop_token", lambda token, reason: dropped.append((token, reason)) or []
+    )
+
+    for now, position in [(0.0, 0.0), (1.0, 4.0), (3.0, 4.0)]:
+        _tick(watch, now, position)
+
+    assert dropped == [("t", "revoked")]
+
+
+def test_graphql_raises_token_rejected(monkeypatch):
+    monkeypatch.setattr(anilist_resolve, "is_rate_limited", lambda: False)
+    monkeypatch.setattr(anilist_resolve, "_wait_turn", lambda: True)
+    answer = SimpleNamespace(code=401, body=b"")
+
+    def urlopen(req, timeout=None):
+        if answer.code == 200:
+            response = io.BytesIO(answer.body)
+            response.headers = {}
+            return contextlib.nullcontext(response)
+        raise urllib.error.HTTPError(req.full_url, answer.code, "error", {}, io.BytesIO(answer.body))
+
+    monkeypatch.setattr(anilist_sync.urllib.request, "urlopen", urlopen)
+
+    with pytest.raises(anilist_sync.TokenRejected) as unauthorized:
+        anilist_sync._graphql(anilist_sync.VIEWER_QUERY, token="tok")
+    assert unauthorized.value.token == "tok"
+    assert anilist_sync._graphql(anilist_sync.VIEWER_QUERY) is None
+
+    answer.code = 400
+    answer.body = json.dumps({"errors": [{"message": "Invalid token", "status": 400}]}).encode()
+    with pytest.raises(anilist_sync.TokenRejected) as invalid:
+        anilist_sync._graphql(anilist_sync.VIEWER_QUERY, token="tok")
+    assert invalid.value.token == "tok"
+
+    answer.body = json.dumps({"errors": [{"message": "Validation error", "status": 400}]}).encode()
+    assert anilist_sync._graphql(anilist_sync.VIEWER_QUERY, token="tok") is None
+
+    answer.code = 200
+    answer.body = json.dumps({"errors": [{"message": "Unauthorized", "status": 401}], "data": None}).encode()
+    with pytest.raises(anilist_sync.TokenRejected) as in_body:
+        anilist_sync._graphql(anilist_sync.VIEWER_QUERY, token="tok")
+    assert in_body.value.token == "tok"
+
+
+def _browser(user_id: int, *, saved_at: float = 0) -> dict:
+    return {
+        "access_token": f"token-{user_id}",
+        "user_id": user_id,
+        "username": f"user{user_id}",
+        "saved_at": saved_at,
+        "local": False,
+        "device": f"device {user_id}",
+    }
+
+
+def test_watch_tick_updates_enabled_accounts_only():
+    sessions.set_browser("b1", _browser(1))
+    sessions.set_browser("b2", _browser(2))
+    sessions.hold(1, "b1", "t1")
+
+    assert anilist_sync._sync_session_keys() == ["b1"]
+
+
+def test_simulplay_settings_roundtrip_anilist_keys(monkeypatch, tmp_path):
+    _use_ini(monkeypatch, tmp_path, "[simulplay]\nftpHost = h\n")
+    client = server.app.test_client()
+    env = {ENV_KEY: "local"}
+
+    client.post(
+        "/api/simulplay_settings",
+        json={"anilistSync": "0", "anilistPositionPercent": "60", "anilistPlayedPercent": "30"},
+        environ_base=env,
+    )
+    settings = client.get("/api/simulplay_settings", environ_base=env).json
+
+    assert settings["anilistSync"] == "0"
+    assert settings["anilistPositionPercent"] == "60"
+    assert settings["anilistPlayedPercent"] == "30"
+    assert settings["ftpHost"] == "h"
+
+    client.post("/api/simulplay_settings", json={"anilistSync": False}, environ_base=env)
+    settings = client.get("/api/simulplay_settings", environ_base=env).json
+
+    assert settings["anilistSync"] == "0"
+
+
+def test_simulplay_settings_switch_anilist_sync_from_the_host_only(monkeypatch, tmp_path):
+    _use_ini(monkeypatch, tmp_path, "[simulplay]\nanilistSync = 1\n")
+    client = server.app.test_client()
+    lan = {ENV_KEY: "lan"}
+
+    response = client.post(
+        "/api/simulplay_settings",
+        json={"anilistSync": "0", "anilistPositionPercent": "60"},
+        environ_base=lan,
+    )
+
+    assert response.status_code == 403
+    settings = client.get("/api/simulplay_settings", environ_base=lan).json
+    assert settings["anilistSync"] == "1"
+    assert settings["anilistPositionPercent"] == ""
+    response = client.post(
+        "/api/simulplay_settings", json={"anilistPositionPercent": "60"}, environ_base=lan
+    )
+    assert response.status_code == 200
+
+
+@pytest.fixture
+def progress(monkeypatch):
+    """Drive ``try_update_progress`` against a scripted MediaList GraphQL answer."""
+    state = SimpleNamespace(media_list=None, rate_limited=False, saves=[])
+
+    def graphql(query, variables=None, token=None):
+        if query is anilist_sync.MEDIA_LIST_QUERY:
+            return state.media_list
+        state.saves.append(variables)
+        return {"SaveMediaListEntry": {"progress": variables["progress"], "media": {}}}
+
+    monkeypatch.setattr(
+        anilist_sync, "_get_session", lambda key=None: {"user_id": 1, "access_token": "t"}
+    )
+    monkeypatch.setattr(
+        anilist_sync.anilist_resolve, "_resolve", lambda title: {"id": 42, "title": title}
+    )
+    monkeypatch.setattr(
+        anilist_sync.anilist_resolve, "is_rate_limited", lambda: state.rate_limited
+    )
+    monkeypatch.setattr(anilist_sync.anime_relations, "redirect", lambda mid, ep: (mid, ep))
+    monkeypatch.setattr(anilist_sync, "_graphql", graphql)
+    monkeypatch.setattr(anilist_sync, "_list_cache", {})
+    monkeypatch.setattr(anilist_sync, "_reported", {})
+    monkeypatch.setattr(anilist_sync, "_pending_toasts", {})
+    return state
+
+
+def _update(episode: int) -> dict:
+    return anilist_sync.try_update_progress(
+        client_key="k", title="Show", episode=episode, source="show-ep.mkv"
+    )
+
+
+@pytest.mark.parametrize("rate_limited", [False, True])
+def test_failed_list_fetch_defers_progress_update(progress, rate_limited):
+    progress.rate_limited = rate_limited
+
+    result = _update(3)
+
+    assert result["skipped"] == "list_unavailable"
+    assert result["rateLimited"] is rate_limited
+    assert result["mode"] == ("rate_limited" if rate_limited else "unavailable")
+    assert anilist_sync._reported == {}
+    assert anilist_sync._list_cache == {}
+
+    progress.rate_limited = False
+    progress.media_list = {"MediaList": {"progress": 2, "status": "CURRENT", "media": {}}}
+
+    assert _update(3).get("updated") is True
+    assert progress.saves == [{"mediaId": 42, "progress": 3, "status": "CURRENT"}]
+
+
+def test_progress_toast_reaches_every_browser_of_the_account(progress, monkeypatch):
+    monkeypatch.setattr(anilist_sync.sessions, "browsers_of", lambda uid: ["k", "k2"])
+    progress.media_list = {"MediaList": {"progress": 2, "status": "CURRENT", "media": {}}}
+
+    assert _update(3).get("updated") is True
+    assert len(anilist_sync._pending_toasts["k"]) == 1
+    assert len(anilist_sync._pending_toasts["k2"]) == 1
+
+
+def test_progress_update_is_added_to_the_room_log(progress, monkeypatch):
+    lines: list[str] = []
+    monkeypatch.setattr(
+        playerctl_web, "syncplay_connection", SimpleNamespace(add_log_line=lines.append)
+    )
+    progress.media_list = {"MediaList": {"progress": 2, "status": "CURRENT", "media": {}}}
+
+    assert _update(3).get("updated") is True
+    assert lines == ["AniList: user set Anime to ep 3"]
+
+
+def test_missing_list_entry_is_not_next_episode(progress):
+    progress.media_list = {"MediaList": None}
+
+    result = _update(3)
+
+    assert result["skipped"] == "not_next_episode"
+    assert anilist_sync._reported == {(1, "show-ep.mkv"): 3}
+
+
+def test_list_status_batch_skips_failed_fetches(progress, monkeypatch):
+    monkeypatch.setattr(anilist_sync, "_cover_for_media_id", lambda mid, entry=None: None)
+    monkeypatch.setattr(
+        anilist_sync, "time", SimpleNamespace(monotonic=time.monotonic, sleep=lambda s: None)
+    )
+
+    assert anilist_sync.fetch_list_status_batch(1, "t", [42]) == {}
+
+    progress.media_list = {"MediaList": None}
+
+    assert anilist_sync.fetch_list_status_batch(1, "t", [42]) == {
+        42: {"inList": False, "progress": None, "status": None, "coverImage": None}
+    }
+
+
+def test_list_status_batch_fetches_covers_outside_list_lock(monkeypatch):
+    def cover(mid, entry=None):
+        assert not anilist_sync._list_lock.locked()
+        return f"https://img/{mid}"
+
+    expires = time.monotonic() + 60
+    monkeypatch.setattr(
+        anilist_sync,
+        "_list_cache",
+        {(1, 7): (expires, None), (1, 8): (expires, {"progress": 3, "status": "CURRENT"})},
+    )
+    monkeypatch.setattr(anilist_sync, "_cover_for_media_id", cover)
+
+    assert anilist_sync.fetch_list_status_batch(1, "t", [7, 8]) == {
+        7: {"inList": False, "progress": None, "status": None, "coverImage": "https://img/7"},
+        8: {"inList": True, "progress": 3, "status": "CURRENT", "coverImage": "https://img/8"},
+    }
+
+
+@pytest.mark.parametrize(
+    ("resolved", "status"),
+    [
+        ({"id": None, "mode": "rate_limited", "rateLimited": True}, 503),
+        ({"id": None, "mode": "unavailable", "rateLimited": False}, 503),
+        ({"id": None, "mode": "search"}, 404),
+    ],
+)
+def test_next_episode_unresolved_title_status(monkeypatch, resolved, status):
+    monkeypatch.setattr(anilist_resolve, "_resolve", lambda title: resolved)
+
+    response = server.app.test_client().post(
+        "/api/anilist_next_episode",
+        json={"username": "u", "title": "Show"},
+        environ_base={ENV_KEY: "local"},
+    )
+
+    assert response.status_code == status
+
+
+def test_resolve_many_prefers_catalog_match(monkeypatch):
+    local = {"id": 7, "mode": "catalog_map", "title": "Show"}
+
+    def no_network(*args, **kwargs):
+        raise AssertionError("catalog match must not query AniList")
+
+    monkeypatch.setattr(anilist_resolve, "_cache", {})
+    monkeypatch.setattr(anilist_resolve.anilist_catalog, "try_match", lambda title: local)
+    monkeypatch.setattr(anilist_resolve, "_graphql_search_batch", no_network)
+
+    assert anilist_resolve.resolve_many(["Show"]) == {"Show": local}
+    assert anilist_resolve._resolve("Show") == local

@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { AudioLines, Captions } from "lucide-react";
 import { playerctlApi, type MpvTrack } from "@/lib/player/api";
+import {
+  isStreamOpen,
+  streamHasTopic,
+  subscribeOpen,
+  subscribeTopic,
+} from "@/lib/player/event-stream";
 import { cn } from "@/lib/utils";
 
 function TrackSelect({
@@ -20,7 +26,10 @@ function TrackSelect({
 }) {
   return (
     <label className="flex min-w-0 flex-1 items-center gap-2">
-      <span className="inline-flex size-8 shrink-0 items-center justify-center text-muted-foreground" title={label}>
+      <span
+        className="inline-flex size-8 shrink-0 items-center justify-center text-muted-foreground"
+        title={label}
+      >
         {icon}
         <span className="sr-only">{label}</span>
       </span>
@@ -102,12 +111,31 @@ export function TrackSelects({
     void refresh();
   }, [refresh, refreshKey]);
 
-  // Light polling while visible — track lists change on file load
+  // Streamed `tracks` events replace the light polling (track lists change on
+  // file load) while the stream is open and lists the topic.
   useEffect(() => {
     if (!enabled) return;
-    const id = window.setInterval(() => void refresh(), 8000);
-    return () => window.clearInterval(id);
-  }, [enabled, refresh]);
+    let intervalId: number | undefined;
+    const syncPolling = () => {
+      const streamed = isStreamOpen() && streamHasTopic("tracks");
+      if (streamed && intervalId !== undefined) {
+        window.clearInterval(intervalId);
+        intervalId = undefined;
+      } else if (!streamed && intervalId === undefined) {
+        intervalId = window.setInterval(() => void refresh(), 8000);
+      }
+    };
+    syncPolling();
+    const unsubscribeTopic = subscribeTopic("tracks", (data) =>
+      applyPayload(data as Parameters<typeof applyPayload>[0]),
+    );
+    const unsubscribeOpen = subscribeOpen(syncPolling);
+    return () => {
+      unsubscribeTopic();
+      unsubscribeOpen();
+      window.clearInterval(intervalId);
+    };
+  }, [enabled, refresh, applyPayload]);
 
   const setTrack = async (type: "audio" | "sub", id: number | null) => {
     // Optimistic

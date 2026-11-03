@@ -1,0 +1,404 @@
+import { memo, useCallback, useRef, useState } from "react";
+import { toast } from "sonner";
+import { ConfirmDialog } from "@/components/player/confirm-dialog";
+import { MarkerDialog } from "@/components/player/marker-dialog";
+import { DragGhost } from "@/components/player/playlist/drag-ghost";
+import { EditPathDialog } from "@/components/player/playlist/edit-path-dialog";
+import { SectionEndRow } from "@/components/player/playlist/marker-rows";
+import { PlaylistRow } from "@/components/player/playlist/playlist-row";
+import { useAnilistRowInfo } from "@/components/player/playlist/use-anilist-row-info";
+import { useCollapsedSections } from "@/components/player/playlist/use-collapsed-sections";
+import { useMissingLocalSources } from "@/components/player/playlist/use-missing-local-sources";
+import { usePlaylistDrag } from "@/components/player/playlist/use-playlist-drag";
+import {
+  usePlaylistSelection,
+  type PlaylistSelectionChange,
+} from "@/components/player/playlist/use-playlist-selection";
+import {
+  anilistEpisodeTone,
+  anilistTitleTone,
+  episodeNumberFromLabel,
+  episodeOrderWarningIds,
+  episodePositionsByMedia,
+  type EpisodePosition,
+} from "@/lib/player/anilist-tones";
+import {
+  formatPlaylistMarker,
+  isQueueAboveSeparatorAction,
+  isQueueAboveSeparatorActionMany,
+  markerInsertIndex,
+  parsePlaylistMarker,
+  playlistSections,
+  sectionEnds as findSectionEnds,
+} from "@/lib/player/playlist-markers";
+import { usePlayerStore } from "@/lib/player/store";
+import type { MediaItem } from "@/lib/player/types";
+
+/**
+ * The Syncplay playlist with sections, multi-select, swipe actions,
+ * pointer reordering and AniList color hints.
+ */
+export const Playlist = memo(function Playlist({
+  items,
+  currentId,
+  playing,
+  onPlay,
+  onRemove,
+  onPlayNext,
+  onPlayNextMany,
+  onRemoveMany,
+  onReorderMany,
+  onUpdateItem,
+  onSelectionChange,
+  selectionClearEpoch = 0,
+  anilistUsername = "",
+  anilistLoggedIn = false,
+  onAddPath,
+}: {
+  items: MediaItem[];
+  currentId: string | null;
+  playing: boolean;
+  onPlay: (index: number) => void;
+  onRemove: (id: string) => void;
+  onPlayNext: (id: string) => void;
+  onPlayNextMany: (ids: string[]) => void;
+  onRemoveMany: (ids: string[]) => void;
+  onReorderMany: (ids: string[], to: number) => void;
+  onUpdateItem: (id: string, nextRaw: string) => void;
+  onSelectionChange?: (state: PlaylistSelectionChange) => void;
+  /** Increment to force-exit multi-select (e.g. after header Next/Delete). */
+  selectionClearEpoch?: number;
+  anilistUsername?: string;
+  anilistLoggedIn?: boolean;
+  onAddPath?: (path: string) => boolean;
+}) {
+  const [editing, setEditing] = useState<MediaItem | null>(null);
+  /** Row index the new marker goes below, while the add-marker dialog is open. */
+  const [markerAfter, setMarkerAfter] = useState<number | null>(null);
+  const { collapsedSections, toggleSection, renameCollapsedSection } = useCollapsedSections(items);
+  /** Non-empty section whose removal awaits a choice: with or without its rows. */
+  const [sectionRemoval, setSectionRemoval] = useState<{
+    id: string;
+    name: string;
+    memberIds: string[];
+  } | null>(null);
+  const removeRow = useCallback(
+    (id: string) => {
+      const index = items.findIndex((it) => it.id === id);
+      const marker = parsePlaylistMarker(items[index]?.source ?? "");
+      if (marker?.kind !== "section") {
+        onRemove(id);
+        return;
+      }
+      const sections = playlistSections(items.map((it) => it.source));
+      const members = items.filter((_, i) => sections[i] === index).map((it) => it.id);
+      if (members.length === 0) {
+        onRemove(id);
+        return;
+      }
+      setSectionRemoval({ id, name: marker.name, memberIds: members });
+    },
+    [items, onRemove],
+  );
+  const anilistInfo = useAnilistRowInfo(items, anilistLoggedIn);
+  const selection = usePlaylistSelection(items, { onSelectionChange, selectionClearEpoch });
+  const {
+    selecting,
+    selectedIds,
+    enterSelect,
+    exitSelect,
+    toggleSelect,
+    shiftSelect,
+    bulkSwipeOffset,
+    bulkSwiping,
+    onSharedSwipeOffset,
+  } = selection;
+
+  const listRef = useRef<HTMLUListElement>(null);
+  const isMissingLocal = useMissingLocalSources(items, currentId);
+  const insertIntoPlaylist = usePlayerStore((s) => s.insertIntoPlaylist);
+  const insertSection = usePlayerStore((s) => s.insertSection);
+  const renameSection = usePlayerStore((s) => s.renameSection);
+  const onFileDragOver = useCallback((e: React.DragEvent) => {
+    if (![...e.dataTransfer.types].includes("Files")) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+  }, []);
+
+  const onFileDrop = useCallback(
+    (e: React.DragEvent) => {
+      if (![...e.dataTransfer.types].includes("Files")) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const files = e.dataTransfer.files;
+      if (!files?.length) return;
+      const root = listRef.current;
+      let insertAt = items.length;
+      if (root) {
+        const y = e.clientY;
+        const rows = root.querySelectorAll<HTMLElement>("[data-playlist-index]");
+        insertAt = rows.length;
+        rows.forEach((el) => {
+          const r = el.getBoundingClientRect();
+          const mid = r.top + r.height / 2;
+          if (y < mid) {
+            const idx = Number(el.dataset.playlistIndex);
+            if (Number.isFinite(idx) && idx < insertAt) insertAt = idx;
+          }
+        });
+      }
+      let at = insertAt;
+      for (const f of Array.from(files)) {
+        const name = f.name;
+        if (!name) continue;
+        const item = insertIntoPlaylist(at, name);
+        if (item) at += 1;
+      }
+      if (at > insertAt) {
+        toast.success(
+          at - insertAt === 1 ? `Added ${files[0]?.name}` : `Added ${at - insertAt} files`,
+        );
+      }
+    },
+    [items.length, insertIntoPlaylist],
+  );
+
+  /** Keep playlist scroll position stable across reorder / selection chrome changes. */
+  const preserveScroll = useCallback((fn: () => void) => {
+    const root =
+      (listRef.current?.closest("[data-playlist-root]") as HTMLElement | null) ??
+      (listRef.current?.closest(".overflow-y-auto") as HTMLElement | null);
+    const top = root?.scrollTop ?? 0;
+    fn();
+    const restore = () => {
+      if (root) root.scrollTop = top;
+    };
+    restore();
+    requestAnimationFrame(() => {
+      restore();
+      requestAnimationFrame(restore);
+    });
+  }, []);
+
+  /** Left swipe: play next, or the whole selection when multi-selecting. */
+  const swipePlayNext = useCallback(
+    (id: string) => {
+      // play-next reorders rows; without this the scrollport jumps under the finger.
+      preserveScroll(() => {
+        if (!selecting) {
+          onPlayNext(id);
+          return;
+        }
+        const paths = items.map((it) => it.source);
+        const ids =
+          selectedIds.has(id) && selectedIds.size > 0
+            ? items.filter((i) => selectedIds.has(i.id)).map((i) => i.id)
+            : [id];
+        const indices = ids
+          .map((rowId) => items.findIndex((it) => it.id === rowId))
+          .filter((i) => i >= 0);
+        const queue = isQueueAboveSeparatorActionMany(indices, paths);
+        onPlayNextMany(ids);
+        if (ids.length > 1) {
+          toast(queue ? `Queued ${ids.length}` : `${ids.length} play next`);
+        } else {
+          toast(queue ? "Queued" : "Play next");
+        }
+        onSharedSwipeOffset(0, false);
+        exitSelect();
+      });
+    },
+    [
+      items,
+      selecting,
+      selectedIds,
+      onPlayNext,
+      onPlayNextMany,
+      preserveScroll,
+      onSharedSwipeOffset,
+      exitSelect,
+    ],
+  );
+
+  /** Right swipe: select or deselect this row only, never the whole group. */
+  const swipeToggleSelect = useCallback(
+    (id: string) => {
+      if (!selecting) enterSelect(id);
+      else toggleSelect(id);
+      onSharedSwipeOffset(0, false);
+    },
+    [selecting, enterSelect, toggleSelect, onSharedSwipeOffset],
+  );
+
+  const { overlayRef, onGripPointerDown } = usePlaylistDrag({
+    items,
+    listRef,
+    selection,
+    onReorderMany,
+  });
+
+  if (items.length === 0) {
+    return (
+      <div className="flex flex-1 flex-col items-center justify-center rounded-2xl border border-dashed border-border px-6 py-16 text-center">
+        <p className="text-sm font-medium">Playlist is empty</p>
+        <p className="mt-1 text-xs text-muted-foreground">
+          Add a path or URL to start a Syncplay queue.
+        </p>
+      </div>
+    );
+  }
+
+  const orderWarningIds = episodeOrderWarningIds(items);
+  const editingMarker = editing ? parsePlaylistMarker(editing.source) : null;
+  const editingSection = editingMarker?.kind === "section" ? editingMarker : null;
+  const lines = items.map((it) => it.source);
+  const sections = playlistSections(lines);
+  const sectionEnds = findSectionEnds(lines);
+  const isCollapsed = (start: number | null | undefined) =>
+    start != null && collapsedSections.has(lines[start]!);
+  const sectionSizes = new Map<number, number>();
+  for (const start of sections) {
+    if (start != null) sectionSizes.set(start, (sectionSizes.get(start) ?? 0) + 1);
+  }
+
+  const currentIndex = items.findIndex((it) => it.id === currentId);
+  const epPositionsByMedia = anilistLoggedIn
+    ? episodePositionsByMedia(items, anilistInfo)
+    : new Map<number, EpisodePosition[]>();
+
+  return (
+    <>
+      <ul
+        ref={listRef}
+        className="flex select-none flex-col gap-0.5 [overflow-anchor:none]"
+        onDragOver={onFileDragOver}
+        onDrop={onFileDrop}
+      >
+        {items.map((item, index) => {
+          if (sectionEnds.has(index)) {
+            return (
+              <SectionEndRow
+                key={item.id}
+                index={index}
+                title={item.source}
+                hidden={isCollapsed(sectionEnds.get(index))}
+              />
+            );
+          }
+          const info = anilistInfo[item.source];
+          const epNum = info?.effectiveEpisode ?? episodeNumberFromLabel(item.episodeLabel);
+          const epTone =
+            info && epNum != null && info.inList
+              ? anilistEpisodeTone(epNum, info.progress ?? null, {
+                  aboveCurrent: currentIndex >= 0 && index < currentIndex,
+                  isCurrent: item.id === currentId,
+                  epPositions:
+                    info.mediaId != null ? (epPositionsByMedia.get(info.mediaId) ?? null) : null,
+                  thisIndex: index,
+                  currentIndex,
+                })
+              : null;
+          const titleTone =
+            info != null ? anilistTitleTone(info.inList, info.status, info.matched) : null;
+          return (
+            <PlaylistRow
+              key={item.id}
+              item={item}
+              index={index}
+              active={item.id === currentId}
+              playing={playing}
+              selecting={selecting}
+              selected={selectedIds.has(item.id)}
+              onPlay={onPlay}
+              onRemove={removeRow}
+              onEdit={setEditing}
+              leftActionLabel={isQueueAboveSeparatorAction(index, lines) ? "Queue" : "Next"}
+              anilistUsername={anilistUsername}
+              anilistCoverUrl={info?.coverImage ?? null}
+              anilistTitleToneClass={anilistLoggedIn ? titleTone : null}
+              anilistEpisodeToneClass={anilistLoggedIn ? epTone : null}
+              episodeOrderWarning={orderWarningIds.has(item.id)}
+              missingLocal={isMissingLocal(item.source)}
+              onAddPath={onAddPath}
+              onAddMarker={setMarkerAfter}
+              inSection={sections[index] != null}
+              // The playing row stays visible, so the current position is never hidden
+              hidden={isCollapsed(sections[index]) && item.id !== currentId}
+              collapsed={collapsedSections.has(item.source)}
+              sectionSize={sectionSizes.get(index) ?? 0}
+              onToggleSection={toggleSection}
+              onGripPointerDown={onGripPointerDown}
+              onToggleSelect={toggleSelect}
+              onShiftSelect={shiftSelect}
+              sharedSwipeOffset={bulkSwipeOffset}
+              sharedSwiping={bulkSwiping}
+              onSharedSwipeOffset={onSharedSwipeOffset}
+              onSwipePlayNext={swipePlayNext}
+              onSwipeToggleSelect={swipeToggleSelect}
+            />
+          );
+        })}
+      </ul>
+
+      <DragGhost ref={overlayRef} />
+
+      {markerAfter != null ? (
+        <MarkerDialog
+          title="Add marker"
+          description="Adds an empty section with this name, or a plain separator when left empty."
+          allowSeparator
+          onClose={() => setMarkerAfter(null)}
+          onSave={(name) => {
+            const lines = items.map((it) => it.source);
+            const at = markerInsertIndex(lines, markerAfter);
+            const added = name.trim()
+              ? insertSection(name, [], at)
+              : insertIntoPlaylist(at, formatPlaylistMarker("", lines));
+            if (!added) toast.error("Could not add marker");
+          }}
+        />
+      ) : null}
+
+      {sectionRemoval ? (
+        <ConfirmDialog
+          title={`Remove section ${sectionRemoval.name}?`}
+          message={
+            sectionRemoval.memberIds.length === 1
+              ? "It contains 1 playlist item, which is removed as well unless you keep it."
+              : `It contains ${sectionRemoval.memberIds.length} playlist items, which are removed as well unless you keep them.`
+          }
+          confirmLabel="Remove all"
+          onConfirm={() => {
+            onRemoveMany([sectionRemoval.id, ...sectionRemoval.memberIds]);
+            toast(`Removed section ${sectionRemoval.name}`);
+          }}
+          alternativeLabel="Markers only"
+          onAlternative={() => onRemove(sectionRemoval.id)}
+          onClose={() => setSectionRemoval(null)}
+        />
+      ) : null}
+
+      {editing && editingSection ? (
+        <MarkerDialog
+          title="Rename group"
+          description="Changes the name between the brackets of the section's markers."
+          allowSeparator={false}
+          initialName={editingSection.name}
+          saveLabel="Rename"
+          onClose={() => setEditing(null)}
+          onSave={(name) => {
+            if (!renameSection(editing.id, name)) return;
+            renameCollapsedSection(editing.source, name);
+            toast("Renamed");
+          }}
+        />
+      ) : editing ? (
+        <EditPathDialog
+          item={editing}
+          onClose={() => setEditing(null)}
+          onSave={(next) => onUpdateItem(editing.id, next)}
+        />
+      ) : null}
+    </>
+  );
+});

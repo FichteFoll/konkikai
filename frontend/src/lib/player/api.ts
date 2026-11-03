@@ -37,27 +37,40 @@ function resolveBase(): string {
   return "http://127.0.0.1:5000";
 }
 
-
-const CLIENT_ID_KEY = "pctl-client-id";
+const BROWSER_ID_KEY = "pctl-browser-id";
+const LEGACY_CLIENT_ID_KEY = "pctl-client-id";
 const CLIENT_DEVICE_KEY = "pctl-client-device";
 
+function generateId(): string {
+  return typeof crypto !== "undefined" && "randomUUID" in crypto
+    ? crypto.randomUUID()
+    : `c-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
 function getOrCreateClientId(): string {
-  if (typeof window === "undefined" || !window.sessionStorage) {
+  if (typeof window === "undefined" || !window.localStorage) {
     return "ssr";
   }
   try {
-    let id = sessionStorage.getItem(CLIENT_ID_KEY);
+    let id = localStorage.getItem(BROWSER_ID_KEY);
     if (!id) {
-      id =
-        typeof crypto !== "undefined" && "randomUUID" in crypto
-          ? crypto.randomUUID()
-          : `c-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-      sessionStorage.setItem(CLIENT_ID_KEY, id);
+      // One-time adoption keeps the login of the tab that is open during the upgrade.
+      id = sessionStorage.getItem(LEGACY_CLIENT_ID_KEY) || generateId();
+      localStorage.setItem(BROWSER_ID_KEY, id);
+      sessionStorage.removeItem(LEGACY_CLIENT_ID_KEY);
     }
     return id;
   } catch {
     return "anon";
   }
+}
+
+// Per page load and not in `sessionStorage`: a reload must get a new ID,
+// and "Duplicate tab" copies `sessionStorage`.
+const tabId = generateId();
+
+export function getTabId(): string {
+  return tabId;
 }
 
 /**
@@ -79,7 +92,7 @@ function labelFromUserAgent(ua: string): string {
     if (m) {
       const model = m[2].replace(/\s+/g, " ").trim();
       if (model && !/^(K|wv|Linux|Mobile)$/i.test(model)) {
-        device = `${model} · Android ${m[1]}`;
+        device = `${model} - Android ${m[1]}`;
       } else {
         device = `Android ${m[1]}`;
       }
@@ -88,10 +101,10 @@ function labelFromUserAgent(ua: string): string {
 
   if (!device && /iphone/i.test(raw)) {
     m = raw.match(/iPhone OS (\d+)[._](\d+)/i);
-    device = m ? `iPhone · iOS ${m[1]}.${m[2]}` : "iPhone";
+    device = m ? `iPhone - iOS ${m[1]}.${m[2]}` : "iPhone";
   } else if (!device && /ipad/i.test(raw)) {
     m = raw.match(/CPU OS (\d+)[._](\d+)/i);
-    device = m ? `iPad · iPadOS ${m[1]}.${m[2]}` : "iPad";
+    device = m ? `iPad - iPadOS ${m[1]}.${m[2]}` : "iPad";
   } else if (!device && /windows/i.test(u)) {
     device = "Windows";
   } else if (!device && /mac os x|macintosh/i.test(u)) {
@@ -110,7 +123,7 @@ function labelFromUserAgent(ua: string): string {
   else if (/chromium/i.test(u)) browser = "Chromium";
   else if (/safari/i.test(u) && !/chrome|chromium/i.test(u)) browser = "Safari";
 
-  return [device, browser].filter(Boolean).join(" · ") || "unknown client";
+  return [device, browser].filter(Boolean).join(" - ") || "unknown client";
 }
 
 /** Best-effort device label for X-Client-Device (UA parse + optional Client Hints). */
@@ -118,7 +131,7 @@ export function refreshClientDeviceHint(): void {
   if (typeof window === "undefined" || !window.sessionStorage) return;
   try {
     // Always start from UA — works on Firefox Android (no userAgentData).
-    let label = labelFromUserAgent(navigator.userAgent || "");
+    const label = labelFromUserAgent(navigator.userAgent || "");
     sessionStorage.setItem(CLIENT_DEVICE_KEY, label);
 
     const uaData = (
@@ -126,9 +139,7 @@ export function refreshClientDeviceHint(): void {
         userAgentData?: {
           mobile?: boolean;
           platform?: string;
-          getHighEntropyValues?: (
-            hints: string[],
-          ) => Promise<Record<string, string>>;
+          getHighEntropyValues?: (hints: string[]) => Promise<Record<string, string>>;
         };
       }
     ).userAgentData;
@@ -142,14 +153,10 @@ export function refreshClientDeviceHint(): void {
             ? v.model.trim()
             : "";
         const platform = typeof v.platform === "string" ? v.platform.trim() : "";
-        const ver =
-          typeof v.platformVersion === "string" ? v.platformVersion.trim() : "";
+        const ver = typeof v.platformVersion === "string" ? v.platformVersion.trim() : "";
         // Prefer model + Android version when Client Hints are richer than UA.
         if (model || (platform && ver)) {
-          const os =
-            platform && ver
-              ? `${platform} ${ver.split(".")[0]}`
-              : platform || undefined;
+          const os = platform && ver ? `${platform} ${ver.split(".")[0]}` : platform || undefined;
           const parts = [model || undefined, os].filter(Boolean);
           let browser: string | undefined;
           const u = (navigator.userAgent || "").toLowerCase();
@@ -159,7 +166,7 @@ export function refreshClientDeviceHint(): void {
           else if (u.includes("safari")) browser = "Safari";
           if (browser) parts.push(browser);
           if (parts.length) {
-            sessionStorage.setItem(CLIENT_DEVICE_KEY, parts.join(" · "));
+            sessionStorage.setItem(CLIENT_DEVICE_KEY, parts.join(" - "));
           }
         }
       })
@@ -171,30 +178,72 @@ export function refreshClientDeviceHint(): void {
   }
 }
 
-function clientIdentityHeaders(): Record<string, string> {
-  const headers: Record<string, string> = {};
-  if (typeof window === "undefined") return headers;
-  headers["X-Client-Id"] = getOrCreateClientId();
+type ClientIdentity = {
+  clientId?: string;
+  tabId?: string;
+  device?: string;
+  pageHost?: string;
+};
+
+function clientIdentity(): ClientIdentity {
+  if (typeof window === "undefined") return {};
+  const identity: ClientIdentity = {
+    clientId: getOrCreateClientId(),
+    tabId: getTabId(),
+  };
   try {
-    const device = sessionStorage.getItem(CLIENT_DEVICE_KEY);
-    if (device) headers["X-Client-Device"] = device;
+    identity.device = sessionStorage.getItem(CLIENT_DEVICE_KEY) || undefined;
   } catch {
     /* ignore */
   }
   // Page host as seen by the browser (LAN IP / hostname user typed).
   try {
-    if (window.location?.host) {
-      headers["X-Client-Page-Host"] = window.location.host;
-    }
+    identity.pageHost = window.location?.host || undefined;
   } catch {
     /* ignore */
   }
+  return identity;
+}
+
+function clientIdentityHeaders(): Record<string, string> {
+  const { clientId, tabId, device, pageHost } = clientIdentity();
+  const headers: Record<string, string> = {};
+  if (clientId) headers["X-Client-Id"] = clientId;
+  if (tabId) headers["X-Tab-Id"] = tabId;
+  if (device) headers["X-Client-Device"] = device;
+  if (pageHost) headers["X-Client-Page-Host"] = pageHost;
   return headers;
 }
 
+export type AnilistSyncState = {
+  enabled: boolean;
+  forced: boolean;
+  heldHere: boolean;
+  offEpoch: number;
+  holders: string[];
+};
+
+export type AnilistNotice = {
+  reason: "expired" | "revoked" | "removed";
+  username: string;
+};
+
+export type AnilistAccount = {
+  userId: number;
+  username: string;
+  avatar?: string | null;
+  host: boolean;
+  enabled: boolean;
+  forced: boolean;
+  devices: { label: string; local: boolean; holding: boolean }[];
+};
+
 function url(path: string, query?: Record<string, string | number | undefined>): string {
   const base = resolveBase();
-  const u = new URL(path.startsWith("/") ? path : `/${path}`, base.endsWith("/") ? base : `${base}/`);
+  const u = new URL(
+    path.startsWith("/") ? path : `/${path}`,
+    base.endsWith("/") ? base : `${base}/`,
+  );
   if (query) {
     for (const [k, v] of Object.entries(query)) {
       if (v !== undefined && v !== "") u.searchParams.set(k, String(v));
@@ -203,7 +252,22 @@ function url(path: string, query?: Record<string, string | number | undefined>):
   return u.toString();
 }
 
-async function getJson<T>(path: string, query?: Record<string, string | number | undefined>): Promise<T> {
+/** For `navigator.sendBeacon` on page unload, which cannot send headers. */
+export function anilistReleaseUrl(): string {
+  const { clientId, tabId } = clientIdentity();
+  return url("/api/anilist/sync/release", { client_id: clientId, tab_id: tabId });
+}
+
+/** `EventSource` cannot send headers, so the identity goes into the query. */
+export function eventsUrl(): string {
+  const { clientId, device, pageHost } = clientIdentity();
+  return url("/api/events", { client_id: clientId, device, page_host: pageHost });
+}
+
+async function getJson<T>(
+  path: string,
+  query?: Record<string, string | number | undefined>,
+): Promise<T> {
   const res = await fetch(url(path, query), {
     headers: { Accept: "application/json", ...clientIdentityHeaders() },
   });
@@ -242,23 +306,122 @@ export type PlayerStatus = {
   length?: number;
   position?: number;
   volume?: number | null;
+  /** Only players with a native mute (the owned mpv) report it. */
+  muted?: boolean | null;
   thumbnail?: string | null;
   error?: string;
 };
-
 
 export const playerctlApi = {
   get base() {
     return resolveBase();
   },
 
+  capabilities: () =>
+    getJson<{
+      ok: boolean;
+      local: boolean;
+      player?: string;
+      lan?: { running: boolean; port: number };
+      loopback_port?: number;
+    }>("/api/capabilities"),
+
+  lanStatus: () => getJson<{ ok: boolean; running?: boolean; port?: number }>("/api/lan"),
+
+  setLan: (enabled: boolean) =>
+    postJson<{ ok: boolean; running?: boolean; error?: string }>("/api/lan", {
+      enabled,
+    }),
+
+  mediaDirectories: () =>
+    getJson<{ ok: boolean; directories: string[]; path?: string }>("/api/media_directories"),
+
+  setMediaDirectories: (directories: string[]) =>
+    postJson<{ ok: boolean; directories?: string[]; error?: string }>("/api/media_directories", {
+      directories,
+    }),
+
+  syncplayRoom: () =>
+    getJson<{ ok: boolean; room: string; name?: string; connected?: boolean }>(
+      "/api/syncplay_room",
+    ),
+
+  syncplayRooms: () => getJson<{ ok?: boolean; rooms?: string[] }>("/api/syncplay_rooms"),
+  setSyncplayRooms: (rooms: string[]) =>
+    postJson<{ ok?: boolean; rooms?: string[] }>("/api/syncplay_rooms", { rooms }),
+  syncplayServers: () =>
+    getJson<{ ok?: boolean; servers?: string[]; current?: string }>("/api/syncplay_servers"),
+  simulplaySettings: () =>
+    getJson<{
+      ok?: boolean;
+      ftpHost?: string;
+      ftpDownloadDir?: string;
+      rcloneRcAddr?: string;
+      searchScript?: string;
+      anilistSync?: string;
+      anilistPositionPercent?: string;
+      anilistPlayedPercent?: string;
+    }>("/api/simulplay_settings"),
+  setSimulplaySettings: (body: {
+    ftpHost?: string;
+    ftpDownloadDir?: string;
+    rcloneRcAddr?: string;
+    searchScript?: string;
+    anilistSync?: string;
+    anilistPositionPercent?: string;
+    anilistPlayedPercent?: string;
+  }) => postJson<{ ok?: boolean }>("/api/simulplay_settings", body),
+  setSyncplayServers: (servers: string[]) =>
+    postJson<{ ok?: boolean; servers?: string[] }>("/api/syncplay_servers", {
+      servers,
+    }),
+  setSyncplayRoom: (room: string) =>
+    postJson<{ ok: boolean; room?: string; connected?: boolean; error?: string }>(
+      "/api/syncplay_room",
+      { room },
+    ),
+
+  room: (logLimit = 100) =>
+    getJson<{
+      ok: boolean;
+      room?: string;
+      self_name?: string;
+      users: Array<{
+        name: string;
+        file?: string | null;
+        file_size?: number | null;
+        /** False when the file is not the current shared playlist item. */
+        file_matches?: boolean | null;
+        /** False when the size differs from that of our own file of the same name. */
+        size_matches?: boolean | null;
+        position?: number | null;
+        paused?: boolean | null;
+        ready?: boolean | null;
+        is_self?: boolean;
+      }>;
+      log: string[];
+      connected?: boolean;
+    }>(`/api/room?log_limit=${logLimit}`),
+
+  /** Room playhead and our reply of the latest Syncplay ping. */
+  roomSync: () =>
+    getJson<{
+      ok: boolean;
+      room_position?: number;
+      room_paused?: boolean;
+      set_by?: string | null;
+      position?: number;
+      paused?: boolean;
+      rtt?: number;
+      /** Seconds since the ping, when the backend answered. */
+      age_s?: number;
+    }>("/api/room/sync"),
+
   players: () => getJson<string[]>("/api/players"),
 
-  status: (player: string) =>
-    getJson<PlayerStatus>("/api/status", { player }),
+  status: (player: string) => getJson<PlayerStatus>("/api/status", { player }),
 
-  metadata: (player: string) =>
-    getJson<PlayerMetadata>("/api/metadata", { player }),
+  metadata: (player: string) => getJson<PlayerMetadata>("/api/metadata", { player }),
 
   volume: (player: string) => getJson<{ volume: number }>("/api/volume", { player }),
 
@@ -266,6 +429,9 @@ export const playerctlApi = {
     getJson<{ result: string }>(`/api/volume/${Math.min(1, Math.max(0, level)).toFixed(2)}`, {
       player,
     }),
+
+  setMute: (player: string, muted: boolean) =>
+    getJson<{ result: string; muted: boolean }>(`/api/mute/${muted ? 1 : 0}`, { player }),
 
   play: (player: string) => getJson<{ result: unknown }>("/api/play", { player }),
   pause: (player: string) => getJson<{ result: unknown }>("/api/pause", { player }),
@@ -288,26 +454,21 @@ export const playerctlApi = {
     getJson<{ current_item: string | null; autoplay?: boolean }>("/api/syncplay_current"),
 
   setSyncplayPlaylist: (playlist: string[]) =>
-    postJson<{ message?: string; error?: string; playlist?: string[] }>(
-      "/api/syncplay_playlist",
-      { playlist },
-    ),
+    postJson<{ message?: string; error?: string; playlist?: string[] }>("/api/syncplay_playlist", {
+      playlist,
+    }),
 
   /** Race-safe playlist mutation — server applies ops to its current list. */
-  applySyncplayPlaylistOps: (
-    ops: Array<Record<string, unknown>>,
-  ) =>
-    postJson<{ message?: string; error?: string; playlist?: string[] }>(
-      "/api/syncplay_playlist",
-      { ops },
-    ),
+  applySyncplayPlaylistOps: (ops: Array<Record<string, unknown>>) =>
+    postJson<{ message?: string; error?: string; playlist?: string[] }>("/api/syncplay_playlist", {
+      ops,
+    }),
 
   setSyncplayIndex: (index: number) =>
     postJson<{ message?: string; error?: string }>("/api/syncplay_set_index", { index }),
 
   /** Shared server setting — Syncplay room autoplay via virtual ready client. */
-  getSyncplayAutoplay: () =>
-    getJson<{ ok?: boolean; autoplay: boolean }>("/api/syncplay_autoplay"),
+  getSyncplayAutoplay: () => getJson<{ ok?: boolean; autoplay: boolean }>("/api/syncplay_autoplay"),
 
   setSyncplayAutoplay: (autoplay: boolean) =>
     postJson<{ ok?: boolean; autoplay: boolean; changed?: boolean; error?: string }>(
@@ -328,7 +489,10 @@ export const playerctlApi = {
           u.protocol = "http:";
         }
         // Prefer same-origin so Vite can proxy /thumb (and phone never hits :5000)
-        if (typeof window !== "undefined" && (u.port === "5000" || u.pathname.startsWith("/thumb"))) {
+        if (
+          typeof window !== "undefined" &&
+          (u.port === "5000" || u.pathname.startsWith("/thumb"))
+        ) {
           return `${window.location.origin}${u.pathname}${u.search}`;
         }
         return u.toString();
@@ -360,6 +524,15 @@ export const playerctlApi = {
     }),
 
   /** Substring search across all media roots (files only, basename match). */
+  mediaRescan: (opts?: { force?: boolean; reason?: string }) =>
+    postJson<{ ok?: boolean; running?: boolean; started?: boolean }>("/api/media/rescan", {
+      force: !!opts?.force,
+      reason: opts?.reason || "ui",
+    }),
+  mediaAvailable: (names: string[]) =>
+    postJson<{ available: Record<string, boolean> }>("/api/media/available", {
+      names,
+    }),
   mediaSearch: (q: string) =>
     getJson<{
       q: string;
@@ -460,6 +633,10 @@ export const playerctlApi = {
       username?: string | null;
       userId?: number | null;
       avatar?: string | null;
+      sync: AnilistSyncState | null;
+      /** False while `anilistSync` in the host's `syncplay.ini` stops updates for every account. */
+      watchEnabled?: boolean;
+      notice: AnilistNotice | null;
     }>("/api/anilist/auth/status"),
 
   anilistAuthorizeUrl: (clientId: string) =>
@@ -501,6 +678,23 @@ export const playerctlApi = {
       error?: string;
     }>("/api/anilist/auth/login", { accessToken }),
 
+  anilistSetSync: (enabled: boolean) =>
+    postJson<{ ok?: boolean; sync?: AnilistSyncState; error?: string }>("/api/anilist/sync", {
+      enabled,
+    }),
+
+  anilistAccounts: () =>
+    getJson<{ ok?: boolean; accounts?: AnilistAccount[] }>("/api/anilist/accounts"),
+
+  anilistAccountSync: (userId: number, enabled: boolean) =>
+    postJson<{ ok?: boolean; sync?: AnilistSyncState; error?: string }>(
+      `/api/anilist/accounts/${userId}/sync`,
+      { enabled },
+    ),
+
+  anilistAccountRemove: (userId: number) =>
+    postJson<{ ok?: boolean; error?: string }>(`/api/anilist/accounts/${userId}/remove`, {}),
+
   anilistLogout: () => postJson<{ ok?: boolean }>("/api/anilist/auth/logout", {}),
 
   anilistScore: (mediaId: number, score: number) =>
@@ -515,27 +709,6 @@ export const playerctlApi = {
       status?: string | null;
       error?: string;
     }>("/api/anilist/score", { mediaId, score }),
-
-  anilistProgress: (body: {
-    title: string;
-    episode: number;
-    source: string;
-    playedSeconds: number;
-    duration?: number;
-  }) =>
-    postJson<{
-      ok?: boolean;
-      updated?: boolean;
-      skipped?: string;
-      error?: string;
-      toast?: {
-        message?: string;
-        title?: string;
-        episode?: number;
-        coverImage?: string | null;
-      };
-      message?: string;
-    }>("/api/anilist/progress", body),
 
   anilistToasts: () =>
     getJson<{
@@ -580,6 +753,8 @@ export const playerctlApi = {
       >;
       rateLimited?: boolean;
       rateLimitedFor?: number;
+      /** Seconds after which deferred titles are worth requesting again. */
+      retryAfter?: number | null;
     }>("/api/anilist/match_batch", { titles }),
 
   /** MediaList progress/status for many media ids (requires login). */
@@ -714,11 +889,7 @@ export const playerctlApi = {
     };
   },
 
-  anilistNextEpisode: async (
-    username: string,
-    title: string,
-    opts?: { afterEpisode?: number },
-  ) => {
+  anilistNextEpisode: async (username: string, title: string, opts?: { afterEpisode?: number }) => {
     const res = await fetch(url("/api/anilist_next_episode"), {
       method: "POST",
       headers: {
@@ -839,4 +1010,19 @@ export type MpvChapter = {
 export type MediaListEntry = {
   name: string;
   type: "dir" | "file";
+};
+
+export type MediaSearchHit = {
+  name: string;
+  type: "file";
+  /** Index into the configured media roots. */
+  root: number;
+  /** Path relative to the media root, with `/` separators. */
+  rel: string;
+};
+
+export type FtpSearchHit = {
+  name: string;
+  path: string;
+  source: string;
 };

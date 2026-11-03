@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
-import { usePlayerStore, getActiveTrack, getDisplayPosition } from "./store";
+import { getActiveTrack, getDisplayPosition } from "./player-runtime";
+import { usePlayerStore } from "./store";
 
 function isFirefox() {
   return typeof navigator !== "undefined" && /firefox/i.test(navigator.userAgent);
@@ -183,7 +184,8 @@ export function useMediaSession() {
     }
 
     audio.loop = true;
-    audio.playsInline = true;
+    // iOS reads the attribute; HTMLAudioElement has no typed property for it.
+    audio.setAttribute("playsinline", "");
     try {
       audio.volume = 0.001;
     } catch {
@@ -271,8 +273,7 @@ export function useMediaSession() {
       });
 
       // Prefer paused over none so the session stays on the lock screen while stopped
-      navigator.mediaSession.playbackState =
-        status === "Playing" ? "playing" : "paused";
+      navigator.mediaSession.playbackState = status === "Playing" ? "playing" : "paused";
     } catch {
       /* privacy mode / unsupported */
     }

@@ -1,4 +1,4 @@
-import { formatEpisodeLabel, extractEpisode } from "./format";
+import { formatEpisodeLabel, extractEpisode } from "./format.ts";
 
 export type AniparsePayload = {
   available: boolean;
@@ -48,6 +48,16 @@ function seasonSuffix(series: SeriesInfo): string {
   return ` S${n}`;
 }
 
+/**
+ * aniparse splits "Pocket Monsters (2023)" into title and year,
+ * but the year tells remakes apart and AniList names those entries the same way.
+ */
+function titleWithYear(seriesTitle: string, series: SeriesInfo): string {
+  const year = series.year?.[0]?.number;
+  if (typeof year !== "number" || !Number.isFinite(year)) return seriesTitle;
+  return `${seriesTitle} (${year})`;
+}
+
 /** series title + " S2"+ when aniparse reports season ≥ 2 (skip if title already ends with S#). */
 function titleWithSeason(seriesTitle: string, series: SeriesInfo): string {
   const suffix = seasonSuffix(series);
@@ -60,12 +70,9 @@ function titleWithSeason(seriesTitle: string, series: SeriesInfo): string {
  * Soft floor only. aniparse scores are not comparable across categories
  * (movies can outscore real TV eps); we mostly just drop near-zero noise.
  */
-export function aniparseLooksReliable(
-  payload: AniparsePayload | null | undefined,
-): boolean {
+export function aniparseLooksReliable(payload: AniparsePayload | null | undefined): boolean {
   if (!payload?.available || !payload.parsed) return false;
-  const conf =
-    payload.confidence ?? (payload.parsed as { _confidence?: number })._confidence;
+  const conf = payload.confidence ?? (payload.parsed as { _confidence?: number })._confidence;
   if (typeof conf === "number" && conf < 0.45) return false;
   return true;
 }
@@ -116,7 +123,7 @@ export function displayFromAniparse(
 
   if (seriesTitle) {
     // Series known → main is series (+ season when present); episode stays grey EP##
-    const main = titleWithSeason(seriesTitle, series!);
+    const main = titleWithSeason(titleWithYear(seriesTitle, series!), series!);
     if (episodeTitle && episodeTitle !== seriesTitle && episodeTitle !== main) {
       subParts.push(episodeTitle);
     }

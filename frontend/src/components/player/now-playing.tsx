@@ -76,11 +76,7 @@ export function NowPlaying({
         onToggleMute={onToggleMute}
       />
       <TrackSelects
-        enabled={
-          !selectedPlayer ||
-          selectedPlayer === "mpv" ||
-          selectedPlayer.startsWith("mpv")
-        }
+        enabled={!selectedPlayer || selectedPlayer === "mpv" || selectedPlayer.startsWith("mpv")}
         refreshKey={`${track?.source ?? ""}|${track?.title ?? ""}|${status}`}
       />
     </div>
