@@ -1271,7 +1271,7 @@ def _watch_tick() -> None:
             if result.get("updated"):
                 pass
             elif result.get("error") and result.get("error") != "not_logged_in":
-                logger.info(
+                logger.warning(
                     "AniList watch: user=%s error %s ep=%s",
                     user,
                     result.get("error"),
@@ -1303,7 +1303,7 @@ def _watch_tick() -> None:
             logger.info("AniList watch: dropped the rejected token of user %s", user)
             sessions.drop_token(e.token, "revoked")
         except Exception as e:
-            logger.info("AniList watch: user=%s progress failed: %s", user, e)
+            logger.warning("AniList watch: user=%s progress failed: %s", user, e)
 
 
 def _watch_loop() -> None:

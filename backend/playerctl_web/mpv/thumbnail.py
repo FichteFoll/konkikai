@@ -122,7 +122,7 @@ def _generate_thumbnail(url):
         if isinstance(e, subprocess.CalledProcessError) and e.stderr:
             err = e.stderr.decode("utf-8", "replace") if isinstance(e.stderr, (bytes, bytearray)) else str(e.stderr)
             last_stderr = e.stderr if isinstance(e.stderr, (bytes, bytearray)) else err.encode()
-        logger.error(
+        logger.warning(
             "thumbnail failed (ffprobe) for %s: %s%s",
             short,
             e,

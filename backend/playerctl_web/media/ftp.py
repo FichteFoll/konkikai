@@ -401,9 +401,9 @@ def _rclone_vfs_refresh_download(local_path: Path | None = None) -> None:
     except FileNotFoundError:
         logger.debug("rclone not available — skip VFS refresh")
     except subprocess.TimeoutExpired:
-        logger.info("rclone vfs/refresh timed out — continuing download")
+        logger.warning("rclone vfs/refresh timed out — continuing download")
     except Exception as e:
-        logger.info("rclone vfs/refresh skipped: %s", e)
+        logger.warning("rclone vfs/refresh skipped: %s", e)
 
 
 def _incomplete_marker(local_path: Path) -> Path:
@@ -723,7 +723,7 @@ def register_ftp_search(app: Flask) -> None:
         try:
             return jsonify(list_ftp_dir(path))
         except Exception as e:
-            logger.info("FTP list failed for %r: %s", path, e)
+            logger.warning("FTP list failed for %r: %s", path, e)
             return jsonify(
                 {
                     "ok": False,

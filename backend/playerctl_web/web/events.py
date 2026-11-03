@@ -185,7 +185,7 @@ class EventHub:
                 try:
                     sub._queue.put_nowait((name, data))
                 except queue.Full:
-                    logger.info("dropping event subscriber with a full queue")
+                    logger.warning("dropping event subscriber with a full queue")
                     self._drop_locked(sub)
 
 

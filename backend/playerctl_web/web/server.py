@@ -284,7 +284,7 @@ def run_playerctl(command, args=[], player=None):
                 interval_s=30.0,
             )
         elif err and command not in ("status", "metadata", "position", "volume", "--list-all"):
-            logutil.rate_limit.info(
+            logutil.rate_limit.warning(
                 f"playerctl-fail:{command}:{player or '*'}",
                 "playerctl %s failed: %s",
                 command,
