@@ -20,10 +20,26 @@ function AnilistIcon() {
   );
 }
 
+/** What the account switch controls, for the tooltip. */
+const INTEGRATION_DESCRIPTION =
+  "Episodes watched here past the configured share of their length set the AniList progress, " +
+  "move the show to Watching or Completed, and ask for a score after the final episode. " +
+  "Covers and playlist colors stay while logged in.";
+
+function syncTitle(username: string, sync: AnilistSyncState) {
+  const state = sync.enabled
+    ? `AniList updates on for ${username}${sync.holders.length ? ` (on via ${sync.holders.join(", ")})` : ""}.`
+    : `AniList updates off for ${username}.`;
+  const action = sync.enabled ? "Click to stop updating your list." : "Click to update your list again.";
+  return `${state}\n${INTEGRATION_DESCRIPTION}\n${action}`;
+}
+
 export function AnilistPill({
   loggedIn,
   username,
   sync,
+  watchEnabled,
+  isLocal,
   notice,
   onChanged,
   onOpenSettings,
@@ -31,6 +47,9 @@ export function AnilistPill({
   loggedIn: boolean;
   username: string;
   sync: AnilistSyncState | null;
+  /** False while the host's settings stop progress updates for every account. */
+  watchEnabled: boolean;
+  isLocal: boolean;
   notice: AnilistNotice | null;
   /** Called after a toggle, to refetch the AniList status. */
   onChanged: () => void;
@@ -51,6 +70,27 @@ export function AnilistPill({
     );
   }
   if (!sync) return null;
+
+  if (!watchEnabled) {
+    // The account switch would change nothing here, so the pill only explains.
+    return (
+      <button
+        type="button"
+        aria-disabled={!isLocal}
+        title={
+          isLocal
+            ? "AniList progress updates are off for every account.\nClick to switch them on under Watching progress in the settings."
+            : "AniList progress updates are switched off on the host, so nothing is written to AniList for any account."
+        }
+        className={`${PILL_BASE} border-amber-500/60 bg-amber-500/10 font-medium text-amber-700 dark:text-amber-300`}
+        onClick={isLocal ? onOpenSettings : undefined}
+      >
+        <span aria-hidden>○</span>
+        <AnilistIcon />
+        <span>{isLocal ? "off in settings" : "off on host"}</span>
+      </button>
+    );
+  }
 
   const toggle = () => {
     setBusy(true);
@@ -73,7 +113,7 @@ export function AnilistPill({
       type="button"
       aria-pressed={sync.enabled}
       disabled={busy}
-      title={sync.holders.length ? `on via ${sync.holders.join(", ")}` : undefined}
+      title={syncTitle(username, sync)}
       className={
         sync.enabled
           ? `${PILL_BASE} border-playing/60 bg-playing/15 font-semibold text-playing`

@@ -644,6 +644,8 @@ export const playerctlApi = {
       userId?: number | null;
       avatar?: string | null;
       sync: AnilistSyncState | null;
+      /** False while `anilistSync` in the host's `syncplay.ini` stops updates for every account. */
+      watchEnabled?: boolean;
       notice: AnilistNotice | null;
     }>("/api/anilist/auth/status"),
 

@@ -45,6 +45,7 @@ export function useAnilistAccount({
   /** The logged-in account; `username` is also an editable lookup name. */
   const [accountName, setAccountName] = useState("");
   const [syncState, setSyncState] = useState<AnilistSyncState | null>(null);
+  const [watchEnabled, setWatchEnabled] = useState(true);
   const [notice, setNotice] = useState<AnilistNotice | null>(null);
   // Read by the `pagehide` handler, which would otherwise see a stale closure.
   const syncRef = useRef<AnilistSyncState | null>(null);
@@ -89,6 +90,7 @@ export function useAnilistAccount({
     if (res.loggedIn && res.username) rememberUsername(res.username);
     setSyncState(sync);
     syncRef.current = sync;
+    setWatchEnabled(res.watchEnabled ?? true);
 
     const notice = res.notice ?? null;
     setNotice(notice);
@@ -226,6 +228,7 @@ export function useAnilistAccount({
     loggedIn,
     accountName,
     syncState,
+    watchEnabled,
     notice,
     refresh,
     changeUsername,

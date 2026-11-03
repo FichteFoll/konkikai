@@ -192,6 +192,8 @@ export function AppShell() {
                 loggedIn={anilist.loggedIn}
                 username={anilist.accountName}
                 sync={anilist.syncState}
+                watchEnabled={anilist.watchEnabled}
+                isLocal={isLocal}
                 notice={anilist.notice}
                 onChanged={() => void anilist.refresh()}
                 onOpenSettings={openSettings}
