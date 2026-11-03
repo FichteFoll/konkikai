@@ -169,3 +169,5 @@ export function usePlaylistSelection(
     onSharedSwipeOffset,
   };
 }
+
+export type PlaylistSelection = ReturnType<typeof usePlaylistSelection>;

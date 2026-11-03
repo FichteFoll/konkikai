@@ -26,10 +26,7 @@ import {
   markerInsertIndex,
   parsePlaylistMarker,
   playlistSections,
-  sectionBlock,
-  sectionDropTargets,
   sectionEnds as findSectionEnds,
-  withSectionBlocks,
   type PlaylistMarker,
 } from "@/lib/player/playlist-markers";
 import { seriesTitleForAnilist } from "@/lib/player/use-anilist-sync";
@@ -40,6 +37,8 @@ import {
   usePlaylistSelection,
   type PlaylistSelectionChange,
 } from "@/components/player/playlist/use-playlist-selection";
+import { usePlaylistDrag } from "@/components/player/playlist/use-playlist-drag";
+import { DragGhost } from "@/components/player/playlist/drag-ghost";
 import {
   anilistEpisodeTone,
   anilistTitleTone,
@@ -59,26 +58,9 @@ const ANILIST_TONE_CLASS: Record<Exclude<AnilistListTone, null>, string> = {
   yellow: "text-blue-600 dark:text-blue-400",
 };
 
-
 const SWIPE_THRESHOLD = 72;
 /** Hold row body this long (without moving): copy title, or range-select when multi-selecting. */
 const COPY_LONG_PRESS_MS = 480;
-
-/** Hold grip this long (without moving) to enter multi-select. */
-const GRIP_LONG_PRESS_MS = 450;
-/** Movement beyond this cancels long-press and starts a normal drag. */
-const GRIP_MOVE_PX = 8;
-
-/** Rows dragged together: the multi-selection, or a section with its rows. */
-type DragBlock = {
-  ids: Set<string>;
-  /** Restricts the drop slots to those in front of these rows. */
-  canDropBefore?: (index: number) => boolean;
-  /** Ghost text instead of the list of dragged rows. */
-  label?: { title: string; detail: string };
-  /** The block contains whole sections, which keep their rows on drop. */
-  keepsSections?: boolean;
-};
 
 const RowMenu = memo(function RowMenu({
   title,
@@ -787,11 +769,8 @@ function EditPathDialog({
 }
 
 /**
- * Pointer-driven reorder (no dnd-kit).
- * Overlay position updates via DOM (no React per-frame); insert index only
- * setState when the slot changes — list length does not affect drag FPS.
- *
- * Multi-select: long-press the grip (without moving) to enter selection mode.
+ * The Syncplay playlist with sections, multi-select, swipe actions,
+ * pointer reordering and AniList color hints.
  */
 export const Playlist = memo(function Playlist({
   items,
@@ -861,10 +840,10 @@ export const Playlist = memo(function Playlist({
     [items, onRemove],
   );
   const anilistInfo = useAnilistRowInfo(items, anilistLoggedIn);
+  const selection = usePlaylistSelection(items, { onSelectionChange, selectionClearEpoch });
   const {
     selecting,
     selectedIds,
-    selectedIdsRef,
     enterSelect,
     exitSelect,
     toggleSelect,
@@ -872,14 +851,13 @@ export const Playlist = memo(function Playlist({
     bulkSwipeOffset,
     bulkSwiping,
     onSharedSwipeOffset,
-  } = usePlaylistSelection(items, { onSelectionChange, selectionClearEpoch });
+  } = selection;
 
   const listRef = useRef<HTMLUListElement>(null);
   const isMissingLocal = useMissingLocalSources(items, currentId);
   const insertIntoPlaylist = usePlayerStore((s) => s.insertIntoPlaylist);
   const insertSection = usePlayerStore((s) => s.insertSection);
   const renameSection = usePlayerStore((s) => s.renameSection);
-  const moveWithSections = usePlayerStore((s) => s.moveWithSections);
   const onFileDragOver = useCallback((e: React.DragEvent) => {
     if (![...e.dataTransfer.types].includes("Files")) return;
     e.preventDefault();
@@ -943,531 +921,12 @@ export const Playlist = memo(function Playlist({
       requestAnimationFrame(restore);
     });
   }, []);
-  const overlayRef = useRef<HTMLDivElement>(null);
-  const dragFromRef = useRef<number | null>(null);
-  const insertRef = useRef<number | null>(null);
-  const longPressTimerRef = useRef<number | null>(null);
-  const longPressFiredRef = useRef(false);
-
-  const clearLongPress = () => {
-    if (longPressTimerRef.current != null) {
-      window.clearTimeout(longPressTimerRef.current);
-      longPressTimerRef.current = null;
-    }
-  };
-
-  /** Rows of the block being dragged. */
-  const dragIdsRef = useRef<Set<string>>(new Set());
-  const canDropBeforeRef = useRef<((index: number) => boolean) | null>(null);
-  const keepsSectionsRef = useRef(false);
-  /** Measured height of the dragged block (rows + gaps), px. */
-  const multiBlockHeightRef = useRef(0);
-
-  const clearRowShifts = () => {
-    const root = listRef.current;
-    if (!root) return;
-    root.querySelectorAll<HTMLElement>("[data-playlist-index]").forEach((el) => {
-      el.style.transform = "";
-      el.style.opacity = "";
-      el.style.transition = "";
-      el.style.height = "";
-      el.style.overflow = "";
-      el.style.margin = "";
-      el.style.padding = "";
-      el.style.borderWidth = "";
-      el.style.minHeight = "";
-      el.style.display = "";
-    });
-  };
-
-  /** Continuous edge auto-scroll while dragging (common list UX). */
-  const autoScrollRafRef = useRef<number | null>(null);
-  const lastPointerYRef = useRef(0);
-  // Ref-based tick avoids stale closures over cacheRowMetrics / insert helpers
-  const autoScrollTickRef = useRef<() => void>(() => {});
-
-  const stopAutoScroll = useCallback(() => {
-    if (autoScrollRafRef.current != null) {
-      cancelAnimationFrame(autoScrollRafRef.current);
-      autoScrollRafRef.current = null;
-    }
-  }, []);
-
-  autoScrollTickRef.current = () => {
-    autoScrollRafRef.current = null;
-    if (dragFromRef.current == null) return;
-
-    // Walk up and use whichever element actually scrolls (column on md+, page on mobile).
-    // Do not match Tailwind class names — "md:overflow-y-auto" ≠ "overflow-y-auto".
-    let scroller: HTMLElement | null = listRef.current;
-    let found: HTMLElement | null = null;
-    while (scroller) {
-      const style = window.getComputedStyle(scroller);
-      const oy = style.overflowY;
-      if (
-        (oy === "auto" || oy === "scroll" || oy === "overlay") &&
-        scroller.scrollHeight > scroller.clientHeight + 1
-      ) {
-        found = scroller;
-        break;
-      }
-      scroller = scroller.parentElement;
-    }
-    const el =
-      found ??
-      ((document.scrollingElement ?? document.documentElement) as HTMLElement);
-
-    const y = lastPointerYRef.current;
-    const isDoc =
-      el === document.scrollingElement ||
-      el === document.documentElement ||
-      el === document.body;
-    const rect = isDoc
-      ? { top: 0, bottom: window.innerHeight }
-      : el.getBoundingClientRect();
-
-    const EDGE = 64;
-    const MAX_PX = 22;
-    let dy = 0;
-    if (y < rect.top + EDGE) {
-      const t = Math.min(1, Math.max(0, (rect.top + EDGE - y) / EDGE));
-      dy = -Math.ceil(MAX_PX * t * t);
-    } else if (y > rect.bottom - EDGE) {
-      const t = Math.min(1, Math.max(0, (y - (rect.bottom - EDGE)) / EDGE));
-      dy = Math.ceil(MAX_PX * t * t);
-    }
-
-    if (dy !== 0) {
-      const prev = el.scrollTop;
-      el.scrollTop = prev + dy;
-      if (el.scrollTop === prev && isDoc) {
-        window.scrollBy(0, dy);
-      }
-      // Layout shifted — refresh hit targets and gap under the pointer
-      const selected = dragIdsRef.current;
-      cacheDropSlots(selected);
-      const next = insertAmongUnselectedFromY(y);
-      if (next !== insertRef.current) {
-        insertRef.current = next;
-        applyMultiRowShifts(selected, next);
-      }
-    }
-
-    autoScrollRafRef.current = requestAnimationFrame(() => autoScrollTickRef.current());
-  };
-
-  const ensureAutoScroll = useCallback((clientY: number) => {
-    lastPointerYRef.current = clientY;
-    if (autoScrollRafRef.current == null) {
-      autoScrollRafRef.current = requestAnimationFrame(() => autoScrollTickRef.current());
-    }
-  }, []);
-
-  const endDrag = useCallback(() => {
-    const indicator = insertRef.current;
-    const keepsSections = keepsSectionsRef.current;
-    const ids = items.filter((i) => dragIdsRef.current.has(i.id)).map((i) => i.id);
-    stopAutoScroll();
-    dragFromRef.current = null;
-    insertRef.current = null;
-    canDropBeforeRef.current = null;
-    keepsSectionsRef.current = false;
-    clearRowShifts();
-    if (overlayRef.current) overlayRef.current.style.display = "none";
-
-    document.documentElement.style.overscrollBehavior = "";
-    document.body.style.overscrollBehavior = "";
-    document.body.style.touchAction = "";
-
-    if (indicator == null || ids.length === 0) return;
-    // `indicator` is an index among the rows that were not dragged
-    if (keepsSections) moveWithSections(ids, indicator);
-    else onReorderMany(ids, indicator);
-  }, [items, moveWithSections, onReorderMany, stopAutoScroll]);
-
-  /**
-   * Multi-drag drop slots: the top edge of each unselected row the block may
-   * drop in front of, and the bottom of the list. The slot nearest to the
-   * pointer wins, so that a block that must not enter a section switches
-   * from in front of it to behind it at its middle.
-   * Measured with transforms cleared so the open gap does not skew targets.
-   */
-  const multiDropSlotsRef = useRef<{ rank: number; y: number }[]>([]);
-  const multiUnselectedCountRef = useRef(0);
-
-  /**
-   * Pixel height freed in the list when the selection is taken out of flow.
-   * Measured as a real before/after layout delta so flex gap, borders, and
-   * subpixels are exact (summing heights + (n-1)×gap under-counts by ~1 gap).
-   */
-  const measureMultiBlockHeight = (selected: Set<string>) => {
-    const root = listRef.current;
-    if (!root || selected.size === 0) return 0;
-    const rows = root.querySelectorAll<HTMLElement>("[data-playlist-index]");
-    const targets: HTMLElement[] = [];
-    rows.forEach((el) => {
-      const i = Number(el.dataset.playlistIndex);
-      if (selected.has(items[i]?.id ?? "")) targets.push(el);
-    });
-    if (targets.length === 0) return 0;
-    const before = root.getBoundingClientRect().height;
-    for (const el of targets) el.style.display = "none";
-    const after = root.getBoundingClientRect().height;
-    for (const el of targets) el.style.display = "";
-    return Math.max(0, before - after);
-  };
-
-  const cacheDropSlots = (selected: Set<string>) => {
-    const root = listRef.current;
-    if (!root) return;
-    const slots: { rank: number; y: number }[] = [];
-    // Rank counts collapsed rows too, as it is an index among all unselected rows.
-    let rank = 0;
-    let bottom: number | null = null;
-    root.querySelectorAll<HTMLElement>("[data-playlist-index]").forEach((el) => {
-      const i = Number(el.dataset.playlistIndex);
-      if (selected.has(items[i]?.id ?? "")) return;
-      const prevT = el.style.transform;
-      el.style.transform = "";
-      const r = el.getBoundingClientRect();
-      if (r.height > 0) {
-        if (canDropBeforeRef.current?.(i) ?? true) slots.push({ rank, y: r.top });
-        bottom = r.bottom;
-      }
-      el.style.transform = prevT;
-      rank += 1;
-    });
-    if (bottom != null) slots.push({ rank, y: bottom });
-    multiDropSlotsRef.current = slots;
-    multiUnselectedCountRef.current = rank;
-  };
-
-  const insertAmongUnselectedFromY = (clientY: number) => {
-    let best: { rank: number; y: number } | undefined;
-    for (const slot of multiDropSlotsRef.current) {
-      if (!best || Math.abs(clientY - slot.y) < Math.abs(clientY - best.y)) best = slot;
-    }
-    return best?.rank ?? multiUnselectedCountRef.current;
-  };
-
-  /**
-   * Hide selected rows with display:none (drops them from flex + gap), then
-   * open exactly the measured block height among the remaining rows.
-   */
-  const applyMultiRowShifts = (selected: Set<string>, insertAmong: number) => {
-    const root = listRef.current;
-    if (!root) return;
-    const blockH = multiBlockHeightRef.current;
-    const rows = root.querySelectorAll<HTMLElement>("[data-playlist-index]");
-    let keptRank = 0;
-    const ranks: number[] = [];
-    for (let i = 0; i < items.length; i++) {
-      if (selected.has(items[i]!.id)) ranks[i] = -1;
-      else {
-        ranks[i] = keptRank;
-        keptRank += 1;
-      }
-    }
-    rows.forEach((el) => {
-      const i = Number(el.dataset.playlistIndex);
-      if (selected.has(items[i]?.id ?? "")) {
-        el.style.display = "none";
-        el.style.transform = "";
-        el.style.opacity = "";
-        return;
-      }
-      const rank = ranks[i] ?? 0;
-      const y = rank >= insertAmong ? blockH : 0;
-      el.style.display = "";
-      el.style.opacity = "";
-      el.style.transition = "transform 140ms ease";
-      el.style.transform = y ? `translate3d(0, ${y}px, 0)` : "";
-    });
-  };
-
-  const fillMultiOverlay = (selected: Set<string>) => {
-    const overlay = overlayRef.current;
-    if (!overlay) return;
-    const host = overlay.querySelector("[data-overlay-rows]");
-    if (!host) return;
-    host.replaceChildren();
-    for (const item of items) {
-      if (!selected.has(item.id)) continue;
-      const row = document.createElement("div");
-      row.className = "flex min-w-0 items-baseline gap-1.5";
-      const title = document.createElement("span");
-      title.className = "min-w-0 truncate text-sm font-medium";
-      title.textContent = item.title;
-      row.appendChild(title);
-      if (item.episodeLabel) {
-        const ep = document.createElement("span");
-        ep.className =
-          "shrink-0 font-mono text-xs font-semibold text-muted-foreground";
-        ep.textContent = item.episodeLabel;
-        row.appendChild(ep);
-      }
-      host.appendChild(row);
-    }
-  };
-
-  const beginDrag = useCallback(
-    (
-      index: number,
-      event: ReactPointerEvent<HTMLButtonElement> | PointerEvent,
-      block: DragBlock,
-    ) => {
-      dragFromRef.current = index;
-      const selected = block.ids;
-      dragIdsRef.current = selected;
-      canDropBeforeRef.current = block.canDropBefore ?? null;
-      keepsSectionsRef.current = !!block.keepsSections;
-      const clientX = "clientX" in event ? event.clientX : 0;
-      const clientY = "clientY" in event ? event.clientY : 0;
-
-      // Measure real block size while rows are still fully laid out
-      multiBlockHeightRef.current = measureMultiBlockHeight(selected);
-      // Hide selected (display:none → no flex gap ghosts), pack unselected, open gap
-      applyMultiRowShifts(selected, 0);
-      cacheDropSlots(selected);
-      const among = insertAmongUnselectedFromY(clientY);
-      insertRef.current = among;
-      applyMultiRowShifts(selected, among);
-
-      // Prevent pull-to-refresh / swipe navigation, but do NOT lock body
-      // overflow — on mobile the document is the playlist scroller, and
-      // overflow:hidden would make edge auto-scroll impossible.
-      document.documentElement.style.overscrollBehavior = "none";
-      document.body.style.overscrollBehavior = "none";
-      document.body.style.touchAction = "none";
-
-      const overlay = overlayRef.current;
-      if (overlay) {
-        overlay.style.display = "flex";
-        overlay.style.transform = `translate3d(${clientX + 8}px, ${clientY - 20}px, 0)`;
-        const single = overlay.querySelector("[data-overlay-single]") as HTMLElement | null;
-        const multiHost = overlay.querySelector("[data-overlay-rows]") as HTMLElement | null;
-        const label = block.label;
-        if (label) {
-          if (multiHost) {
-            multiHost.style.display = "none";
-            multiHost.replaceChildren();
-          }
-          if (single) single.style.display = "flex";
-          const titleEl = overlay.querySelector("[data-overlay-title]");
-          const epEl = overlay.querySelector("[data-overlay-ep]");
-          if (titleEl) titleEl.textContent = label.title;
-          if (epEl) epEl.textContent = label.detail;
-        } else {
-          if (single) single.style.display = "none";
-          if (multiHost) multiHost.style.display = "flex";
-          fillMultiOverlay(selected);
-        }
-      }
-
-      vibrate(8);
-      // Kick the auto-scroll loop immediately (pointer may already be at an edge)
-      lastPointerYRef.current = clientY;
-      if (autoScrollRafRef.current == null) {
-        autoScrollRafRef.current = requestAnimationFrame(() => autoScrollTickRef.current());
-      }
-    },
-    [items],
-  );
-
-  /** A section start marker drags its rows and closing marker along. */
-  const sectionDragBlock = useCallback(
-    (index: number): DragBlock | null => {
-      const marker = parsePlaylistMarker(items[index]?.source ?? "");
-      if (marker?.kind !== "section") return null;
-      const lines = items.map((it) => it.source);
-      const block = sectionBlock(lines, index);
-      const size = block.filter((i) => !parsePlaylistMarker(lines[i]!)).length;
-      return {
-        ids: new Set(block.map((i) => items[i]!.id)),
-        canDropBefore: sectionDropTargets(lines),
-        label: { title: marker.name, detail: String(size) },
-        keepsSections: true,
-      };
-    },
-    [items],
-  );
-
-  /** A single row; a separator drops only outside of sections, which it would split. */
-  const rowDragBlock = useCallback(
-    (index: number): DragBlock => {
-      const item = items[index]!;
-      return {
-        ids: new Set([item.id]),
-        canDropBefore: parsePlaylistMarker(item.source)
-          ? sectionDropTargets(items.map((it) => it.source))
-          : undefined,
-        label: { title: item.title, detail: item.episodeLabel ?? "" },
-      };
-    },
-    [items],
-  );
-
-  /**
-   * The selection, with the rows of its sections. With a section or a separator,
-   * it drops only outside of sections.
-   */
-  const selectionDragBlock = useCallback((): DragBlock => {
-    const selected = selectedIdsRef.current;
-    const lines = items.map((it) => it.source);
-    const indices = new Set<number>();
-    items.forEach((it, i) => {
-      if (selected.has(it.id)) indices.add(i);
-    });
-    const markers = [...indices].map((i) => parsePlaylistMarker(lines[i]!)?.kind);
-    if (!markers.includes("section")) {
-      return {
-        ids: selected,
-        canDropBefore: markers.includes("separator") ? sectionDropTargets(lines) : undefined,
-      };
-    }
-    return {
-      ids: new Set([...withSectionBlocks(lines, indices)].map((i) => items[i]!.id)),
-      canDropBefore: sectionDropTargets(lines),
-      keepsSections: true,
-    };
-  }, [items, selectedIdsRef]);
-
-  const onGripPointerDown = useCallback(
-    (index: number, event: ReactPointerEvent<HTMLButtonElement>) => {
-      if (event.button !== 0) return;
-      event.preventDefault();
-      event.stopPropagation();
-
-      const pointerId = event.pointerId;
-      const target = event.currentTarget;
-      const startX = event.clientX;
-      const startY = event.clientY;
-      let dragging = false;
-      let moved = false;
-      let finished = false;
-      longPressFiredRef.current = false;
-      const item = items[index];
-      const inSelectMode = selecting;
-      const rangeSelect = event.shiftKey;
-      const grippedSelected = !!(item && selectedIdsRef.current.has(item.id));
-
-      clearLongPress();
-      if (!inSelectMode) {
-        longPressTimerRef.current = window.setTimeout(() => {
-          longPressTimerRef.current = null;
-          longPressFiredRef.current = true;
-          if (item) enterSelect(item.id);
-        }, GRIP_LONG_PRESS_MS);
-      }
-
-      // Prefer capture, but never rely on the grip remaining in the DOM —
-      // multi-drag sets display:none on selected rows, which makes Firefox
-      // drop capture without always delivering pointerup to the target.
-      try {
-        target.setPointerCapture(pointerId);
-      } catch {
-        /* ignore */
-      }
-
-      const cleanup = () => {
-        document.removeEventListener("pointermove", onMove);
-        document.removeEventListener("pointerup", onUp);
-        document.removeEventListener("pointercancel", onUp);
-        target.removeEventListener("lostpointercapture", onLostCapture);
-        try {
-          if (target.hasPointerCapture?.(pointerId)) {
-            target.releasePointerCapture(pointerId);
-          }
-        } catch {
-          /* ignore */
-        }
-      };
-
-      const finish = () => {
-        if (finished) return;
-        finished = true;
-        clearLongPress();
-        cleanup();
-        if (dragging) {
-          endDrag();
-          return;
-        }
-        // Multi-select only: zero-movement grip click toggles that row,
-        // or selects the range from the anchor with Shift.
-        if (inSelectMode && !moved && !longPressFiredRef.current && item) {
-          if (rangeSelect) shiftSelect(item.id);
-          else toggleSelect(item.id);
-        }
-      };
-
-      const onMove = (e: PointerEvent) => {
-        if (e.pointerId !== pointerId) return;
-        if (longPressFiredRef.current && !dragging) return;
-        const dx = e.clientX - startX;
-        const dy = e.clientY - startY;
-        if (Math.abs(dx) > GRIP_MOVE_PX || Math.abs(dy) > GRIP_MOVE_PX) {
-          moved = true;
-        }
-        if (!dragging && moved) {
-          clearLongPress();
-          // In select mode, only selected grips start a multi-drag; unselected
-          // grips stay clickable for toggle (handled on pointerup).
-          if (inSelectMode && !grippedSelected) return;
-          dragging = true;
-          beginDrag(
-            index,
-            e,
-            inSelectMode ? selectionDragBlock() : (sectionDragBlock(index) ?? rowDragBlock(index)),
-          );
-        }
-        if (!dragging) return;
-
-        if (overlayRef.current) {
-          overlayRef.current.style.transform = `translate3d(${e.clientX + 8}px, ${e.clientY - 20}px, 0)`;
-        }
-        // Edge auto-scroll of the playlist column (viewport-relative scroller edges)
-        ensureAutoScroll(e.clientY);
-
-        const next = insertAmongUnselectedFromY(e.clientY);
-        if (next !== insertRef.current) {
-          insertRef.current = next;
-          applyMultiRowShifts(dragIdsRef.current, next);
-        }
-      };
-
-      const onUp = (e: PointerEvent) => {
-        if (e.pointerId !== pointerId) return;
-        finish();
-      };
-
-      const onLostCapture = (e: PointerEvent) => {
-        if (e.pointerId !== pointerId) return;
-        // Firefox: display:none on the capturing grip drops capture mid-drag.
-        // Document listeners still receive move/up; only finish if the pointer
-        // is already up (buttons === 0). Otherwise keep going via document.
-        if (e.buttons === 0) finish();
-      };
-
-      document.addEventListener("pointermove", onMove);
-      document.addEventListener("pointerup", onUp);
-      document.addEventListener("pointercancel", onUp);
-      target.addEventListener("lostpointercapture", onLostCapture);
-    },
-    [
-      items,
-      selecting,
-      selectedIdsRef,
-      enterSelect,
-      beginDrag,
-      endDrag,
-      toggleSelect,
-      shiftSelect,
-      ensureAutoScroll,
-      sectionDragBlock,
-      selectionDragBlock,
-      rowDragBlock,
-    ],
-  );
+  const { overlayRef, onGripPointerDown } = usePlaylistDrag({
+    items,
+    listRef,
+    selection,
+    onReorderMany,
+  });
 
   if (items.length === 0) {
     return (
@@ -1622,28 +1081,7 @@ export const Playlist = memo(function Playlist({
         })}
       </ul>
 
-      {/* Drag ghost — positioned via transform only, no React re-renders on move */}
-      <div
-        ref={overlayRef}
-        className="pointer-events-none fixed top-0 left-0 z-[100] hidden max-w-sm items-start gap-2 rounded-xl border border-border bg-background px-3 py-2.5 shadow-lg will-change-transform"
-        style={{ transform: "translate3d(-9999px,-9999px,0)" }}
-        aria-hidden
-      >
-        <GripVertical className="mt-0.5 size-5 shrink-0 text-muted-foreground" />
-        <div className="min-w-0 flex-1">
-          <div data-overlay-single className="flex min-w-0 items-baseline gap-1.5">
-            <span data-overlay-title className="min-w-0 truncate text-sm font-medium" />
-            <span
-              data-overlay-ep
-              className="shrink-0 font-mono text-xs font-semibold text-muted-foreground"
-            />
-          </div>
-          <div
-            data-overlay-rows
-            className="hidden max-h-[40vh] min-w-0 flex-col gap-0.5 overflow-hidden"
-          />
-        </div>
-      </div>
+      <DragGhost ref={overlayRef} />
 
       {markerAfter != null ? (
         <MarkerDialog
