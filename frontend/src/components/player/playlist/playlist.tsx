@@ -9,7 +9,6 @@ import {
 } from "react";
 import { Check, ChevronDown, GripVertical, ListPlus } from "lucide-react";
 import {
-  isPlaylistSeparator,
   isQueueAboveSeparatorAction,
   isQueueAboveSeparatorActionMany,
   usePlayerStore,
@@ -27,15 +26,16 @@ import {
   markerInsertIndex,
   parsePlaylistMarker,
   playlistSections,
-  renameSectionMarker,
   sectionBlock,
   sectionDropTargets,
   sectionEnds as findSectionEnds,
   withSectionBlocks,
   type PlaylistMarker,
 } from "@/lib/player/playlist-markers";
-import { playerctlApi } from "@/lib/player/api";
 import { seriesTitleForAnilist } from "@/lib/player/use-anilist-sync";
+import { useAnilistRowInfo } from "@/components/player/playlist/use-anilist-row-info";
+import { useCollapsedSections } from "@/components/player/playlist/use-collapsed-sections";
+import { useMissingLocalSources } from "@/components/player/playlist/use-missing-local-sources";
 import {
   anilistEpisodeTone,
   anilistTitleTone,
@@ -782,28 +782,6 @@ function EditPathDialog({
   );
 }
 
-/** Upper bound of the doubling delay between lookups of deferred AniList titles. */
-const ANILIST_RETRY_MAX_S = 120;
-
-const COLLAPSED_SECTIONS_KEY = "pctl-collapsed-sections";
-
-function loadCollapsedSections(): Set<string> {
-  try {
-    const raw = JSON.parse(localStorage.getItem(COLLAPSED_SECTIONS_KEY) ?? "[]");
-    return new Set(Array.isArray(raw) ? raw.filter((v) => typeof v === "string") : []);
-  } catch {
-    return new Set();
-  }
-}
-
-function saveCollapsedSections(lines: Set<string>) {
-  try {
-    localStorage.setItem(COLLAPSED_SECTIONS_KEY, JSON.stringify([...lines]));
-  } catch {
-    /* private mode / quota: collapse state just is not remembered */
-  }
-}
-
 /**
  * Pointer-driven reorder (no dnd-kit).
  * Overlay position updates via DOM (no React per-frame); insert index only
@@ -852,21 +830,8 @@ export const Playlist = memo(function Playlist({
   const [editing, setEditing] = useState<MediaItem | null>(null);
   /** Row index the new marker goes below, while the add-marker dialog is open. */
   const [markerAfter, setMarkerAfter] = useState<number | null>(null);
-  /** Marker lines of collapsed sections, remembered across reloads. */
-  const [collapsedSections, setCollapsedSections] = useState(loadCollapsedSections);
-  const toggleSection = useCallback(
-    (index: number) => {
-      const line = items[index]?.source;
-      if (!line) return;
-      setCollapsedSections((prev) => {
-        const next = new Set(prev);
-        if (!next.delete(line)) next.add(line);
-        saveCollapsedSections(next);
-        return next;
-      });
-    },
-    [items],
-  );
+  const { collapsedSections, toggleSection, renameCollapsedSection } =
+    useCollapsedSections(items);
   /** Non-empty section whose removal awaits a choice: with or without its rows. */
   const [sectionRemoval, setSectionRemoval] = useState<{
     id: string;
@@ -891,266 +856,24 @@ export const Playlist = memo(function Playlist({
     },
     [items, onRemove],
   );
-  /** source → AniList match (server-side, cached there) + list status (logged in only) */
-  type AnilistRowInfo = {
-    mediaId?: number;
-    coverImage?: string;
-    matched: boolean;
-    inList?: boolean;
-    progress?: number | null;
-    status?: string | null;
-    /** Episode after anime-relations (continuous → cour-local). */
-    effectiveEpisode?: number;
-  };
-  const [anilistInfo, setAnilistInfo] = useState<Record<string, AnilistRowInfo>>({});
-  /** Bumped when user flushes AniList list cache from settings. */
-  const [anilistRefreshTick, setAnilistRefreshTick] = useState(0);
-  const anilistForceFreshRef = useRef(false);
-  /** Bumped to look up titles the backend deferred (rate limit, AniList down). */
-  const [anilistRetryTick, setAnilistRetryTick] = useState(0);
-  const anilistRetryAttemptRef = useRef(0);
-  /** Titles the last lookup deferred; a retry run asks only for these. */
-  const anilistDeferredRef = useRef<Set<string>>(new Set());
-  const anilistRetryOnlyRef = useRef(false);
-  useEffect(() => {
-    const onFlush = () => {
-      anilistForceFreshRef.current = true;
-      setAnilistInfo({});
-      setAnilistRefreshTick((n) => n + 1);
-    };
-    window.addEventListener("pctl-anilist-cache-flushed", onFlush);
-    return () => window.removeEventListener("pctl-anilist-cache-flushed", onFlush);
-  }, []);
+  const anilistInfo = useAnilistRowInfo(items, anilistLoggedIn);
   const [selecting, setSelecting] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   /** Shared horizontal swipe offset for all selected rows while multi-selecting. */
   const [bulkSwipeOffset, setBulkSwipeOffset] = useState(0);
   const [bulkSwiping, setBulkSwiping] = useState(false);
 
-  // Match titles → covers; when logged in also MediaList progress/status for color hints.
-  // Covers are shown as soon as the match answers; titles the backend deferred
-  // are retried on their own, without asking again for the ones it answered.
-  useEffect(() => {
-    let cancelled = false;
-    let retryTimer: ReturnType<typeof setTimeout> | undefined;
-    const scheduleRetry = (retryAfter: number | null | undefined, progressed: boolean) => {
-      if (retryAfter == null) {
-        anilistRetryAttemptRef.current = 0;
-        return;
-      }
-      if (progressed) anilistRetryAttemptRef.current = 0;
-      const attempt = anilistRetryAttemptRef.current++;
-      const backoff = Math.min(ANILIST_RETRY_MAX_S, 2 ** attempt * 2);
-      const delay = Math.max(retryAfter, backoff) * 1000;
-      retryTimer = setTimeout(() => {
-        anilistRetryOnlyRef.current = true;
-        setAnilistRetryTick((n) => n + 1);
-      }, delay);
-    };
-    const run = async () => {
-      const retryOnly = anilistRetryOnlyRef.current;
-      anilistRetryOnlyRef.current = false;
-      const pending = items.filter((it) => !/^\s*-{10,}/.test(it.source));
-      const titleBySource = new Map<string, string>();
-      for (const it of pending) {
-        const title = seriesTitleForAnilist(it);
-        if (!title || title.length < 2) continue;
-        if (retryOnly && !anilistDeferredRef.current.has(title)) continue;
-        titleBySource.set(it.source, title);
-      }
-      if (titleBySource.size === 0) return;
-
-      const next: Record<string, AnilistRowInfo> = {};
-      let retryAfter: number | null | undefined;
-      let withStatus = false;
-      try {
-        const batch = await playerctlApi.anilistMatchBatch([
-          ...new Set(titleBySource.values()),
-        ]);
-        if (cancelled) return;
-        retryAfter = batch.retryAfter;
-
-        const mediaIds: number[] = [];
-        const sourceByMedia = new Map<number, string[]>();
-        const deferred = new Set<string>();
-        for (const [source, title] of titleBySource) {
-          const res = batch.results?.[title];
-          if (
-            !res ||
-            res.rateLimited ||
-            res.mode === "rate_limited" ||
-            res.mode === "unavailable"
-          ) {
-            deferred.add(title);
-            continue;
-          }
-          const mid = typeof res.id === "number" ? res.id : undefined;
-          next[source] = {
-            matched: Boolean(res.matched),
-            mediaId: mid,
-            coverImage: res.coverImage || undefined,
-          };
-          if (res.matched && mid != null) {
-            mediaIds.push(mid);
-            const arr = sourceByMedia.get(mid) || [];
-            arr.push(source);
-            sourceByMedia.set(mid, arr);
-          }
-        }
-        anilistDeferredRef.current = deferred;
-        if (Object.keys(next).length) {
-          const covers = { ...next };
-          setAnilistInfo((prev) => ({ ...prev, ...covers }));
-        }
-
-        if (anilistLoggedIn && mediaIds.length > 0) {
-          try {
-            const fresh = anilistForceFreshRef.current;
-            anilistForceFreshRef.current = false;
-            const episodes: Record<number, number> = {};
-            const items: { mediaId: number; episode: number }[] = [];
-            for (const it of pending) {
-              const mid = next[it.source]?.mediaId;
-              const ep = episodeNumberFromLabel(it.episodeLabel);
-              if (mid != null && ep != null) {
-                episodes[mid] = ep;
-                items.push({ mediaId: mid, episode: ep });
-              }
-            }
-            const st = await playerctlApi.anilistListStatus(
-              [...new Set(mediaIds)],
-              { bypassCache: fresh, episodes, items },
-            );
-            if (cancelled) return;
-            withStatus = true;
-            for (const [midStr, info] of Object.entries(st.results || {})) {
-              const mid = Number(midStr);
-              for (const source of sourceByMedia.get(mid) || []) {
-                const prev = next[source] || { matched: true, mediaId: mid };
-                next[source] = {
-                  ...prev,
-                  inList: info.inList,
-                  progress: info.progress,
-                  status: info.status,
-                };
-              }
-            }
-            // Continuous → local episode (Teekyuu 79 → 7) for coloring
-            const redirects = st.redirects || {};
-            for (const it of pending) {
-              const mid = next[it.source]?.mediaId;
-              const ep = episodeNumberFromLabel(it.episodeLabel);
-              if (mid == null || ep == null) continue;
-              const r = redirects[`${mid}:${ep}`];
-              if (!r) continue;
-              const prev = next[it.source] || { matched: true, mediaId: mid };
-              next[it.source] = {
-                ...prev,
-                mediaId: r.mediaId ?? prev.mediaId,
-                effectiveEpisode: r.episode,
-                inList: r.inList ?? prev.inList,
-                progress: r.progress ?? prev.progress,
-                status: r.status ?? prev.status,
-                coverImage: r.coverImage || prev.coverImage,
-              };
-            }
-          } catch {
-            /* covers still useful */
-          }
-        }
-      } catch {
-        /* ignore */
-      }
-      if (cancelled) return;
-      if (withStatus) setAnilistInfo((prev) => ({ ...prev, ...next }));
-      // Scheduled only now, so a retry does not cancel the list status request.
-      scheduleRetry(retryAfter, Object.keys(next).length > 0);
-    };
-    void run();
-    return () => {
-      cancelled = true;
-      clearTimeout(retryTimer);
-    };
-  }, [anilistLoggedIn, items, anilistRefreshTick, anilistRetryTick]);
   const onSharedSwipeOffset = useCallback((offset: number, swiping: boolean) => {
     setBulkSwipeOffset(offset);
     setBulkSwiping(swiping);
   }, []);
 
   const listRef = useRef<HTMLUListElement>(null);
-  const [missingLocalSources, setMissingLocalSources] = useState<Set<string>>(
-    () => new Set(),
-  );
+  const isMissingLocal = useMissingLocalSources(items, currentId);
   const insertIntoPlaylist = usePlayerStore((s) => s.insertIntoPlaylist);
   const insertSection = usePlayerStore((s) => s.insertSection);
   const renameSection = usePlayerStore((s) => s.renameSection);
   const moveWithSections = usePlayerStore((s) => s.moveWithSections);
-  /** Keeps a renamed section collapsed, as the state is keyed by its marker line. */
-  const renameCollapsedSection = useCallback((line: string, name: string) => {
-    setCollapsedSections((prev) => {
-      if (!prev.has(line)) return prev;
-      const next = new Set(prev);
-      next.delete(line);
-      next.add(renameSectionMarker(line, name));
-      saveCollapsedSections(next);
-      return next;
-    });
-  }, []);
-
-  // Red text for local files not found under mediaSearchDirectories
-  useEffect(() => {
-    let cancelled = false;
-    const paths = items
-      .map((it) => it.source)
-      .filter(
-        (s) =>
-          s &&
-          !isPlaylistSeparator(s) &&
-          !isResolvableVideoUrl(s) &&
-          !isNetworkMediaPath(s),
-      );
-    if (paths.length === 0) {
-      setMissingLocalSources(new Set());
-      return;
-    }
-    // Interval, event and effect checks overlap; only the newest may apply,
-    // or a slow older answer would restore rows that turned white meanwhile.
-    let latest = 0;
-    const check = () => {
-      const seq = ++latest;
-      void playerctlApi.mediaAvailable(paths).then(
-        (r) => {
-          if (cancelled || seq !== latest || !r?.available) return;
-          const miss = new Set<string>();
-          for (const p of paths) {
-            const base = p.replace(/\\/g, "/").split("/").pop() || p;
-            const av = r.available[p] ?? r.available[base];
-            if (av === false) {
-              miss.add(p);
-              miss.add(base);
-              miss.add(base.toLowerCase());
-            }
-          }
-          setMissingLocalSources(miss);
-        },
-        () => {},
-      );
-    };
-    check();
-    const onAvail = () => check();
-    window.addEventListener("simulplay-media-available", onAvail);
-    // Availability check only — full media-dir rescan is throttled to 10min
-    // server-side and force-triggered on switch to a missing item.
-    // currentId re-runs the check on every switch, so a row that mpv just
-    // opened turns white right away.
-    const id = window.setInterval(check, 30000);
-    return () => {
-      cancelled = true;
-      window.clearInterval(id);
-      window.removeEventListener("simulplay-media-available", onAvail);
-    };
-  }, [items, currentId]);
-
   const onFileDragOver = useCallback((e: React.DragEvent) => {
     if (![...e.dataTransfer.types].includes("Files")) return;
     e.preventDefault();
@@ -1963,15 +1686,7 @@ export const Playlist = memo(function Playlist({
             anilistTitleToneClass={anilistLoggedIn ? titleTone : null}
             anilistEpisodeToneClass={anilistLoggedIn ? epTone : null}
             episodeOrderWarning={orderWarningIds.has(item.id)}
-            missingLocal={(() => {
-              const src = item.source || "";
-              const base = src.replace(/\\/g, "/").split("/").pop() || "";
-              return (
-                missingLocalSources.has(src) ||
-                missingLocalSources.has(base) ||
-                missingLocalSources.has(base.toLowerCase())
-              );
-            })()}
+            missingLocal={isMissingLocal(item.source)}
             onAddPath={onAddPath}
             onAddMarker={setMarkerAfter}
             inSection={sections[index] != null}

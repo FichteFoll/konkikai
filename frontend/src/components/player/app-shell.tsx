@@ -18,7 +18,7 @@ import { AnilistPill } from "@/components/player/anilist-pill";
 import { NowPlaying } from "@/components/player/now-playing";
 import { Transport } from "@/components/player/transport";
 import { PlayerSwitcher } from "@/components/player/player-switcher";
-import { Playlist } from "@/components/player/playlist";
+import { Playlist } from "@/components/player/playlist/playlist";
 import { MarkerDialog } from "@/components/player/marker-dialog";
 import { ConfirmDialog } from "@/components/player/confirm-dialog";
 import { ConnectionOverlay } from "@/components/player/connection-overlay";
