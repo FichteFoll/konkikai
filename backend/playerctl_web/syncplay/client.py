@@ -590,10 +590,7 @@ class SyncplayConnection:
                         self._eof_handled = False
                         # Room-driven switch: follow room head, do not force 0
                         self._start_at_zero = False
-                        who = set_data["playlistIndex"].get("user")
-                        if who:
-                            self._log_line(f"{who} changed the playlist selection")
-                        self._set_current_from_playlist(idx)
+                        self._set_current_from_playlist(idx, who=set_data["playlistIndex"].get("user"))
                 ready = set_data.get("ready")
                 if isinstance(ready, dict) and ready.get("username") in self.room_users:
                     # One user per message: {"username", "isReady", "manuallyInitiated"}
@@ -667,7 +664,7 @@ class SyncplayConnection:
             if item and (meta_dirty or item != adv):
                 self._advertise_file_and_ready(item, force=False)
 
-    def _set_current_from_playlist(self, idx: int) -> None:
+    def _set_current_from_playlist(self, idx: int, who: str | None = None) -> None:
         """Update current_item from playlist index; reset file meta on change."""
         if not (0 <= idx < len(self.playlist)):
             return
@@ -675,6 +672,8 @@ class SyncplayConnection:
         old_base = self._basename(self.current_item or "")
         new_base = self._basename(new_item or "")
         self.current_item = new_item
+        if who:
+            self._log_line(f"{who} changed the playlist selection to {new_base}")
         if new_base and new_base != old_base:
             # New episode — drop duration/size learned for the previous file.
             self._ps_duration = None
@@ -690,7 +689,8 @@ class SyncplayConnection:
                 new_base,
                 old_base or None,
             )
-            self._log_line(f"playlist → {new_base}")
+            if not who:
+                self._log_line(f"playlist → {new_base}")
             # Separators / non-files: select only — do not load into mpv
             if self._is_separator_line(new_item):
                 self._pending_mpv_load = False
