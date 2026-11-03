@@ -37,6 +37,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from playerctl_web.logutil import rate_limit
+
 logger = logging.getLogger(__name__)
 
 OBSERVED_PROPERTIES = (
@@ -211,7 +213,7 @@ class MpvClient:
             try:
                 path = self._provider()
             except Exception:
-                logger.debug("mpv socket discovery failed", exc_info=True)
+                rate_limit.warning("mpv-discovery", "mpv socket discovery failed", exc_info=True, logger=logger)
                 return False
             remaining = deadline - time.monotonic()
             if not path or remaining <= 0:
@@ -264,7 +266,7 @@ class MpvClient:
         try:
             msg = json.loads(line)
         except ValueError:
-            logger.debug("ignoring malformed mpv IPC line: %r", line[:200])
+            rate_limit.warning("mpv-malformed-line", "ignoring malformed mpv IPC line: %r", line[:200], logger=logger)
             return
         if not isinstance(msg, dict):
             return

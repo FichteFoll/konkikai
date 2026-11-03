@@ -23,6 +23,7 @@ from urllib.parse import unquote
 
 from flask import Flask, jsonify, request
 
+from playerctl_web.logutil import rate_limit
 from playerctl_web.web.request_body import json_object
 
 logger = logging.getLogger(__name__)
@@ -88,7 +89,7 @@ def _parse_cached(name: str) -> dict[str, Any] | None:
         if hasattr(result, "__dict__"):
             return dict(result.__dict__)
     except Exception as e:  # noqa: BLE001
-        logger.debug("aniparse failed for %r: %s", name, e)
+        rate_limit.warning("aniparse", "aniparse failed for %r: %s", name, e, logger=logger)
     return None
 
 

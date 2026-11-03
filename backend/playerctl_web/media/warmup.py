@@ -90,10 +90,10 @@ def warm_file(path: Path) -> None:
             try:
                 f.read(min(n, _READ_CHUNK))
             except OSError as e:
-                logger.debug("warmup read failed: %s", e)
+                logger.warning("warmup read failed: %s", e)
         logger.info("warmed %s (%s MB hint)", path.name, max(1, n // (1024 * 1024)))
     except OSError as e:
-        logger.debug("warm_file failed: %s", e)
+        logger.warning("warm_file failed: %s", e)
 
 
 def request_rescan_for(name_or_path: str, *, reason: str = "", force: bool = False) -> None:
@@ -109,7 +109,7 @@ def request_rescan_for(name_or_path: str, *, reason: str = "", force: bool = Fal
         from playerctl_web.media import browser as media_browser
         media_browser.request_rescan(reason=reason or f"missing:{base}", force=force)
     except Exception as e:
-        logger.debug("rescan request failed: %s", e)
+        logger.warning("rescan request failed: %s", e)
 
 
 def on_rescan_finished(index: set[str]) -> None:

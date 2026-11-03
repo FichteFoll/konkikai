@@ -24,7 +24,7 @@ from typing import Any
 
 from flask import Flask, jsonify
 
-from playerctl_web.logutil import fmt_duration
+from playerctl_web.logutil import fmt_duration, rate_limit
 from playerctl_web.mpv import client as mpv_client
 from playerctl_web.web.request_body import json_object
 
@@ -345,7 +345,7 @@ def register_mpv_ipc(app: Flask) -> None:
         except FileNotFoundError:
             return jsonify(TRACKS_UNAVAILABLE)
         except Exception as e:
-            logger.debug("mpv tracks failed: %s", e)
+            rate_limit.warning("mpv-tracks", "mpv tracks failed: %s", e, logger=logger)
             return jsonify({**TRACKS_UNAVAILABLE, "error": str(e)}), 503
 
     @app.post("/api/mpv/track")
@@ -386,7 +386,7 @@ def register_mpv_ipc(app: Flask) -> None:
         except FileNotFoundError:
             return jsonify({"error": "mpv IPC socket not found", "available": False}), 503
         except Exception as e:
-            logger.debug("mpv set track failed: %s", e)
+            logger.warning("mpv set track failed: %s", e)
             return jsonify({"error": str(e)}), 503
 
     @app.get("/api/mpv/chapters")
@@ -396,7 +396,7 @@ def register_mpv_ipc(app: Flask) -> None:
         except FileNotFoundError:
             return jsonify(CHAPTERS_UNAVAILABLE)
         except Exception as e:
-            logger.debug("mpv chapters failed: %s", e)
+            rate_limit.warning("mpv-chapters", "mpv chapters failed: %s", e, logger=logger)
             return jsonify({**CHAPTERS_UNAVAILABLE, "error": str(e)}), 503
 
     @app.post("/api/mpv/chapter")
@@ -418,7 +418,7 @@ def register_mpv_ipc(app: Flask) -> None:
             except FileNotFoundError:
                 return jsonify({"error": "mpv IPC socket not found", "available": False}), 503
             except Exception as e:
-                logger.debug("mpv step chapter failed: %s", e)
+                logger.warning("mpv step chapter failed: %s", e)
                 return jsonify({"error": str(e)}), 503
 
         raw = body.get("index", body.get("chapter", "__missing__"))
@@ -436,7 +436,7 @@ def register_mpv_ipc(app: Flask) -> None:
         except FileNotFoundError:
             return jsonify({"error": "mpv IPC socket not found", "available": False}), 503
         except Exception as e:
-            logger.debug("mpv set chapter failed: %s", e)
+            logger.warning("mpv set chapter failed: %s", e)
             return jsonify({"error": str(e)}), 503
 
 
@@ -549,7 +549,7 @@ def load_file(
         try:
             seek_absolute(float(start))
         except Exception as e:
-            logger.debug("post-load seek to %s failed: %s", fmt_duration(float(start)), e)
+            logger.warning("post-load seek to %s failed: %s", fmt_duration(float(start)), e)
     try:
         set_pause(want_pause)
     except Exception:

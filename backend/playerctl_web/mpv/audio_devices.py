@@ -168,7 +168,7 @@ def _move_all_inputs_to_sink(sink: str) -> int:
         if c == 0:
             moved += 1
         else:
-            logger.debug("move-sink-input %s → %s failed: %s", input_id, sink, err)
+            logger.warning("move-sink-input %s → %s failed: %s", input_id, sink, err)
     return moved
 
 

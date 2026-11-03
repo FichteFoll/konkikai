@@ -882,6 +882,7 @@ _watch_thread_started = False
 _watch_logged_no_ep: set[str] = set()
 _watch_logged_threshold: set[str] = set()
 _watch_settings_error: str | None = None
+_watch_logged_disabled = False
 
 DEFAULT_POSITION_PERCENT = 50.0
 DEFAULT_PLAYED_PERCENT = 25.0
@@ -1135,7 +1136,7 @@ def _sync_session_keys() -> list[str]:
 
 
 def _watch_tick() -> None:
-    global _watch_source, _watch_accum, _watch_last_tick, _watch_settings_error
+    global _watch_source, _watch_accum, _watch_last_tick, _watch_settings_error, _watch_logged_disabled
     try:
         settings = read_watch_settings()
     except OSError as e:
@@ -1147,9 +1148,13 @@ def _watch_tick() -> None:
     else:
         _watch_settings_error = None
     if settings is None or not settings.enabled:
+        if settings is not None and not _watch_logged_disabled:
+            logger.info("AniList watch: off (anilistSync in syncplay.ini)")
+            _watch_logged_disabled = True
         with _watch_lock:
             _watch_last_tick = None
         return
+    _watch_logged_disabled = False
 
     source_raw, is_playing, duration, position = _playback_snapshot()
     now = time.monotonic()
@@ -1287,7 +1292,9 @@ def _watch_loop() -> None:
         try:
             _watch_tick()
         except Exception as e:
-            logger.debug("AniList watch tick error: %s", e)
+            logutil.rate_limit.warning(
+                "anilist-watch-tick", "AniList watch tick error: %s", e, exc_info=True, logger=logger
+            )
         time.sleep(2.0)
 
 
@@ -1903,7 +1910,7 @@ def register_anilist_sync(app: Flask) -> None:
         try:
             anime_relations.ensure_loaded(force=True)
         except Exception as e:
-            logger.debug("anime-relations refresh on flush: %s", e)
+            logger.warning("anime-relations refresh on flush failed: %s", e)
 
         ingest = {"entries": 0, "media": 0}
         if token:

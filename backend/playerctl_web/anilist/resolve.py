@@ -869,7 +869,7 @@ def _catalog_match(title: str, cache_key: str) -> dict[str, Any] | None:
     try:
         local = anilist_catalog.try_match(title)
     except Exception as e:
-        logger.debug("catalog match failed: %s", e)
+        logger.warning("catalog match failed: %s", e)
         return None
     if not local or not isinstance(local.get("id"), int):
         return None

@@ -648,7 +648,7 @@ def _mpv_errors_as_503(view):
             return jsonify({"error": "mpv IPC socket not found", "available": False}), 503
         # RuntimeError is an mpv error reply; other OSErrors are failed connections.
         except (RuntimeError, OSError) as e:
-            logger.debug("mpv command failed: %s", e)
+            logutil.rate_limit.warning("mpv-command", "mpv command failed: %s", e, logger=logger)
             return jsonify({"error": str(e)}), 503
     return wrapper
 
@@ -759,7 +759,7 @@ def get_thumbnail(hash_):
         response.headers.set('Content-Type', 'image/webp')
         return response
     except Exception as e:
-        app.logger.debug("thumbnail error: %s", e)
+        logutil.rate_limit.warning("thumbnail", "thumbnail error: %s", e, logger=logger)
         return ("", 204)
 
 @app.route('/api/metadata')

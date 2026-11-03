@@ -282,7 +282,7 @@ def request_rescan(*, reason: str = "", force: bool = False) -> bool:
                 from playerctl_web.media.warmup import on_rescan_finished
                 on_rescan_finished(index)
             except Exception as e:
-                log.debug("post-rescan warmup: %s", e)
+                log.warning("post-rescan warmup failed: %s", e)
             log.info("media rescan finished (%s names)", len(index))
         finally:
             _BASENAME_SCANNING = False

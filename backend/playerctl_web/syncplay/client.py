@@ -557,7 +557,7 @@ class SyncplayConnection:
                         try:
                             self._send({"Set": {"playlistChange": {"files": files}}})
                         except Exception as e:
-                            logger.debug("normalized playlist publish failed: %s", e)
+                            logger.warning("normalized playlist publish failed: %s", e)
                     # Do not invent index 0 / first file before playlistIndex —
                     # that advertised the wrong episode and doSeek'd peers to 0.
                     if self.playlist_index is not None and self.current_item:
@@ -799,7 +799,7 @@ class SyncplayConnection:
                         self._meta_dirty = True
                         logger.info("file meta: learned duration=%s from mpv", fmt_duration(df))
         except Exception as e:
-            logger.debug("file meta: mpv duration unavailable: %s", e)
+            logger.warning("file meta: mpv duration unavailable: %s", e)
         try:
             if self._ps_size is None or self._ps_size <= 0:
                 s = client.get("file-size")
@@ -810,7 +810,7 @@ class SyncplayConnection:
                         self._meta_dirty = True
                         logger.info("file meta: learned size=%d from mpv", si)
         except Exception as e:
-            logger.debug("file meta: mpv file-size unavailable: %s", e)
+            logger.warning("file meta: mpv file-size unavailable: %s", e)
 
     def _effective_duration(self) -> float:
         if self._ps_duration is not None and self._ps_duration > 0:
@@ -1294,7 +1294,7 @@ class SyncplayConnection:
                 mpv_ipc.set_rate(rate)
                 self._ps_rate = float(rate)
             except Exception as e:
-                logger.debug("mpv set rate failed: %s", e)
+                logger.warning("mpv set rate failed: %s", e)
 
     def _can_send_modifications(
         self, pos: float | None, paused: bool
@@ -1521,7 +1521,7 @@ class SyncplayConnection:
                 paused=bool(client.get("pause", True)),
             )
         except Exception as e:
-            logger.debug("next-item warmup failed: %s", e)
+            logger.warning("next-item warmup failed: %s", e)
 
     def _push_local_change(self) -> None:
         """Send a State right after a local pause or seek, as vanilla Syncplay does."""
@@ -1789,7 +1789,7 @@ class SyncplayConnection:
         try:
             mpv_ipc.show_text(text)
         except Exception as e:
-            logger.debug("OSD message %r failed: %s", text, e)
+            logger.warning("OSD message %r failed: %s", text, e)
 
     def _seek_mpv_to_room(self, target: float, pos: float, *, what: str) -> float:
         """Seek mpv to the room head; return the position to report.
@@ -2122,7 +2122,7 @@ class SyncplayConnection:
             )
             return False
         except Exception as e:
-            logger.debug("seek-to-room failed: %s", e)
+            logger.warning("seek-to-room failed: %s", e)
             return False
 
     def _mpv_load_current(self) -> None:
@@ -2282,7 +2282,7 @@ class SyncplayConnection:
                 mark_basename_present(self._basename(s))
                 return hit
         except Exception as e:
-            logger.debug("media resolve failed: %s", e)
+            logger.warning("media resolve failed: %s", e)
         return s if os.path.isfile(s) else None
 
 
