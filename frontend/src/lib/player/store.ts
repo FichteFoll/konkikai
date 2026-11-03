@@ -39,6 +39,7 @@ import {
   getDisplayPosition,
   isMpvPlayer,
   normalizeStatus,
+  patchRuntime,
   type PlayerRuntime,
 } from "./player-runtime";
 import { enrichPlaylistTitles, forgetParsedTitle } from "./playlist-titles";
@@ -47,6 +48,7 @@ import { confirmsBackwardSample, type BackwardSample } from "./backward-sample";
 import { PLAYERS, PREFERRED_PLAYERS } from "./library";
 import type {
   MediaItem,
+  PlaybackStatus,
   SkipSeconds,
   ThemePreference,
 } from "./types";
@@ -529,6 +531,122 @@ function applyRowsMove(move: RowsMove | null): void {
   ]);
 }
 
+function refreshSelectedAfterTrust(): void {
+  window.setTimeout(
+    () => void usePlayerStore.getState().refreshSelected(),
+    LOCAL_TRUST_MS + 50,
+  );
+}
+
+/** Runtime patch that moves the playback clock to `position`, playing on if it was. */
+function atPosition(position: number) {
+  return (r: PlayerRuntime): Partial<PlayerRuntime> => ({
+    position,
+    basePosition: position,
+    startedAt: r.status === "Playing" ? Date.now() : null,
+  });
+}
+
+/** Optimistically show `status` for the selected player, then send `command`. */
+function sendPlaybackStatus(
+  status: PlaybackStatus,
+  command: (id: string) => Promise<unknown>,
+): void {
+  const state = usePlayerStore.getState();
+  const id = state.selectedPlayer;
+  const position = getDisplayPosition(state);
+  grantLocalTrust();
+  usePlayerStore.setState((s) =>
+    patchRuntime(s.players, id, () => ({
+      status,
+      position,
+      basePosition: position,
+      startedAt: status === "Playing" ? Date.now() : null,
+    })),
+  );
+  void command(id).finally(refreshSelectedAfterTrust);
+}
+
+/** Optimistically move the selected player to `position`, then send `command`. */
+function sendSeek(position: number, command: (id: string) => Promise<unknown>): void {
+  const id = usePlayerStore.getState().selectedPlayer;
+  grantLocalTrust();
+  usePlayerStore.setState((s) => patchRuntime(s.players, id, atPosition(position)));
+  void command(id).finally(refreshSelectedAfterTrust);
+}
+
+function seekToChapter(id: string, target: Chapter): void {
+  // Optimistic UI first so double-taps can chain without waiting for poll.
+  const seq = ++chapterSeekSeq;
+  grantLocalTrust(LOCAL_TRUST_MS + 500);
+  usePlayerStore.setState((s) => ({
+    chapterIndex: target.index,
+    ...patchRuntime(s.players, id, atPosition(target.time)),
+  }));
+  // Absolute chapter index (not delta) so concurrent taps do not race.
+  void playerctlApi.mpvSetChapter({ index: target.index }).then(
+    (res) => {
+      if (seq !== chapterSeekSeq) return;
+      applyChapterPayload(res);
+      refreshSelectedAfterTrust();
+    },
+    () => {
+      if (seq !== chapterSeekSeq) return;
+      void usePlayerStore.getState().refreshChapters();
+    },
+  );
+}
+
+function jumpToPlaylistIndex(index: number): void {
+  grantPlaylistIndexTrust(index);
+  usePlayerStore.setState({
+    currentIndex: index,
+    selectedPlayer: "mpv",
+    chapters: [],
+    chapterIndex: null,
+    chaptersPath: null,
+  });
+  void playerctlApi.setSyncplayIndex(index).finally(() => {
+    const state = usePlayerStore.getState();
+    void state.refreshSelected();
+    void state.refreshPlaylist();
+    void state.refreshChapters();
+  });
+}
+
+/** Previous or next playlist item for mpv (wrapping around), else track of the player. */
+function stepPlaylist(delta: 1 | -1): void {
+  const state = usePlayerStore.getState();
+  const id = state.selectedPlayer;
+  if (!isMpvPlayer(id)) {
+    const command = delta < 0 ? playerctlApi.previous : playerctlApi.next;
+    void command(id).then(() => usePlayerStore.getState().refreshSelected());
+    return;
+  }
+  const length = state.playlistPaths.length;
+  if (length === 0) return;
+  jumpToPlaylistIndex((state.currentIndex + delta + length) % length);
+}
+
+/** Previous or next mpv chapter, past the first or last one the playlist item. */
+function stepTrack(delta: 1 | -1): void {
+  const state = usePlayerStore.getState();
+  const id = state.selectedPlayer;
+  const { chapters } = state;
+  if (isMpvPlayer(id) && chapters.length > 0) {
+    const idx =
+      state.chapterIndex != null && state.chapterIndex >= 0
+        ? state.chapterIndex
+        : chapterIndexAt(getDisplayPosition(state), chapters);
+    const target = chapters[idx + delta];
+    if (target) {
+      seekToChapter(id, target);
+      return;
+    }
+  }
+  stepPlaylist(delta);
+}
+
 function enrichTitles(): void {
   enrichPlaylistTitles(usePlayerStore.getState().playlist, patchPlaylistRows);
 }
@@ -556,349 +674,47 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
   ) as Record<string, PlayerRuntime>,
 
   selectPlayer: (id) => {
-    set((s) => {
-      const players = ensureRuntime(s.players, id);
-      const runtime = players[id]!;
-      return {
-        selectedPlayer: id,
-        players: {
-          ...players,
-          [id]: {
-            ...runtime,
-            thumbnail: runtime.thumbnail ?? playerctlApi.pendingThumb(id),
-          },
-        },
-      };
-    });
+    set((s) => ({
+      selectedPlayer: id,
+      ...patchRuntime(s.players, id, (r) => ({
+        thumbnail: r.thumbnail ?? playerctlApi.pendingThumb(id),
+      })),
+    }));
     persistSettings({ selectedPlayer: id });
     void get().refreshSelected();
   },
 
   playPause: () => {
-    const id = get().selectedPlayer;
-    const cur = get().players[id];
-    const nextStatus = cur?.status === "Playing" ? "Paused" : "Playing";
-    const pos = getDisplayPosition(get());
-    grantLocalTrust();
-    set((s) => {
-      const players = ensureRuntime(s.players, id);
-      const r = players[id]!;
-      return {
-        players: {
-          ...players,
-          [id]: {
-            ...r,
-            status: nextStatus,
-            position: pos,
-            basePosition: pos,
-            startedAt: nextStatus === "Playing" ? Date.now() : null,
-          },
-        },
-      };
-    });
-    void playerctlApi.playPause(id).finally(() => {
-      window.setTimeout(() => void get().refreshSelected(), LOCAL_TRUST_MS + 50);
-    });
-  },
-
-  play: () => {
-    const id = get().selectedPlayer;
-    const pos = getDisplayPosition(get());
-    grantLocalTrust();
-    set((s) => {
-      const players = ensureRuntime(s.players, id);
-      const r = players[id]!;
-      return {
-        players: {
-          ...players,
-          [id]: {
-            ...r,
-            status: "Playing",
-            position: pos,
-            basePosition: pos,
-            startedAt: Date.now(),
-          },
-        },
-      };
-    });
-    void playerctlApi.play(id).finally(() => {
-      window.setTimeout(() => void get().refreshSelected(), LOCAL_TRUST_MS + 50);
-    });
-  },
-
-  pause: () => {
-    const id = get().selectedPlayer;
-    const pos = getDisplayPosition(get());
-    grantLocalTrust();
-    set((s) => {
-      const players = ensureRuntime(s.players, id);
-      const r = players[id]!;
-      return {
-        players: {
-          ...players,
-          [id]: {
-            ...r,
-            status: "Paused",
-            position: pos,
-            basePosition: pos,
-            startedAt: null,
-          },
-        },
-      };
-    });
-    void playerctlApi.pause(id).finally(() => {
-      window.setTimeout(() => void get().refreshSelected(), LOCAL_TRUST_MS + 50);
-    });
-  },
-
-  previous: () => {
     const state = get();
-    const id = state.selectedPlayer;
-    if (isMpvPlayer(id)) {
-      const chapters = state.chapters;
-      if (chapters.length > 0) {
-        const pos = getDisplayPosition(state);
-        const idx =
-          state.chapterIndex != null && state.chapterIndex >= 0
-            ? state.chapterIndex
-            : chapterIndexAt(pos, chapters);
-        if (idx > 0) {
-          const target = chapters[idx - 1]!;
-          // Optimistic UI first so double-taps can chain without waiting for poll.
-          const seq = ++chapterSeekSeq;
-          grantLocalTrust(LOCAL_TRUST_MS + 500);
-          set((s) => {
-            const players = ensureRuntime(s.players, id);
-            const r = players[id]!;
-            return {
-              chapterIndex: target.index,
-              players: {
-                ...players,
-                [id]: {
-                  ...r,
-                  position: target.time,
-                  basePosition: target.time,
-                  startedAt: r.status === "Playing" ? Date.now() : null,
-                },
-              },
-            };
-          });
-          // Absolute chapter index (not delta) so concurrent taps do not race.
-          void playerctlApi.mpvSetChapter({ index: target.index }).then(
-            (res) => {
-              if (seq !== chapterSeekSeq) return;
-              applyChapterPayload(res);
-              window.setTimeout(
-                () => void get().refreshSelected(),
-                LOCAL_TRUST_MS + 50,
-              );
-            },
-            () => {
-              if (seq !== chapterSeekSeq) return;
-              void get().refreshChapters();
-            },
-          );
-          return;
-        }
-        // First chapter → previous playlist item
-      }
-      if (state.playlistPaths.length === 0) return;
-      const nextIndex =
-        state.currentIndex <= 0
-          ? state.playlistPaths.length - 1
-          : state.currentIndex - 1;
-      grantPlaylistIndexTrust(nextIndex);
-      set({
-        currentIndex: nextIndex,
-        selectedPlayer: "mpv",
-        chapters: [],
-        chapterIndex: null,
-        chaptersPath: null,
-      });
-      void playerctlApi.setSyncplayIndex(nextIndex).finally(() => {
-        void get().refreshSelected();
-        void get().refreshPlaylist();
-        void get().refreshChapters();
-      });
-      return;
-    }
-    void playerctlApi.previous(id).then(() => get().refreshSelected());
+    const playing = state.players[state.selectedPlayer]?.status === "Playing";
+    sendPlaybackStatus(playing ? "Paused" : "Playing", (id) => playerctlApi.playPause(id));
   },
 
-  next: () => {
-    const state = get();
-    const id = state.selectedPlayer;
-    if (isMpvPlayer(id)) {
-      const chapters = state.chapters;
-      if (chapters.length > 0) {
-        const pos = getDisplayPosition(state);
-        const idx =
-          state.chapterIndex != null && state.chapterIndex >= 0
-            ? state.chapterIndex
-            : chapterIndexAt(pos, chapters);
-        if (idx < chapters.length - 1) {
-          const target = chapters[idx + 1]!;
-          const seq = ++chapterSeekSeq;
-          grantLocalTrust(LOCAL_TRUST_MS + 500);
-          set((s) => {
-            const players = ensureRuntime(s.players, id);
-            const r = players[id]!;
-            return {
-              chapterIndex: target.index,
-              players: {
-                ...players,
-                [id]: {
-                  ...r,
-                  position: target.time,
-                  basePosition: target.time,
-                  startedAt: r.status === "Playing" ? Date.now() : null,
-                },
-              },
-            };
-          });
-          void playerctlApi.mpvSetChapter({ index: target.index }).then(
-            (res) => {
-              if (seq !== chapterSeekSeq) return;
-              applyChapterPayload(res);
-              window.setTimeout(
-                () => void get().refreshSelected(),
-                LOCAL_TRUST_MS + 50,
-              );
-            },
-            () => {
-              if (seq !== chapterSeekSeq) return;
-              void get().refreshChapters();
-            },
-          );
-          return;
-        }
-        // Last chapter → next playlist item
-      }
-      if (state.playlistPaths.length === 0) return;
-      const nextIndex = (state.currentIndex + 1) % state.playlistPaths.length;
-      grantPlaylistIndexTrust(nextIndex);
-      set({
-        currentIndex: nextIndex,
-        selectedPlayer: "mpv",
-        chapters: [],
-        chapterIndex: null,
-        chaptersPath: null,
-      });
-      void playerctlApi.setSyncplayIndex(nextIndex).finally(() => {
-        void get().refreshSelected();
-        void get().refreshPlaylist();
-        void get().refreshChapters();
-      });
-      return;
-    }
-    void playerctlApi.next(id).then(() => get().refreshSelected());
-  },
+  play: () => sendPlaybackStatus("Playing", (id) => playerctlApi.play(id)),
 
-  playlistPrevious: () => {
-    const state = get();
-    const id = state.selectedPlayer;
-    if (isMpvPlayer(id)) {
-      if (state.playlistPaths.length === 0) return;
-      const nextIndex =
-        state.currentIndex <= 0
-          ? state.playlistPaths.length - 1
-          : state.currentIndex - 1;
-      grantPlaylistIndexTrust(nextIndex);
-      set({
-        currentIndex: nextIndex,
-        selectedPlayer: "mpv",
-        chapters: [],
-        chapterIndex: null,
-        chaptersPath: null,
-      });
-      void playerctlApi.setSyncplayIndex(nextIndex).finally(() => {
-        void get().refreshSelected();
-        void get().refreshPlaylist();
-        void get().refreshChapters();
-      });
-      return;
-    }
-    void playerctlApi.previous(id).then(() => get().refreshSelected());
-  },
+  pause: () => sendPlaybackStatus("Paused", (id) => playerctlApi.pause(id)),
 
-  playlistNext: () => {
-    const state = get();
-    const id = state.selectedPlayer;
-    if (isMpvPlayer(id)) {
-      if (state.playlistPaths.length === 0) return;
-      const nextIndex = (state.currentIndex + 1) % state.playlistPaths.length;
-      grantPlaylistIndexTrust(nextIndex);
-      set({
-        currentIndex: nextIndex,
-        selectedPlayer: "mpv",
-        chapters: [],
-        chapterIndex: null,
-        chaptersPath: null,
-      });
-      void playerctlApi.setSyncplayIndex(nextIndex).finally(() => {
-        void get().refreshSelected();
-        void get().refreshPlaylist();
-        void get().refreshChapters();
-      });
-      return;
-    }
-    void playerctlApi.next(id).then(() => get().refreshSelected());
-  },
+  previous: () => stepTrack(-1),
+
+  next: () => stepTrack(1),
+
+  playlistPrevious: () => stepPlaylist(-1),
+
+  playlistNext: () => stepPlaylist(1),
 
   seekRelative: (delta) => {
-    const id = get().selectedPlayer;
-    const cur = getDisplayPosition(get());
-    const dur = get().players[id]?.duration ?? 0;
-    let next = cur + delta;
-    if (dur > 0) next = Math.min(dur, Math.max(0, next));
-    else next = Math.max(0, next);
-    grantLocalTrust();
-    set((s) => {
-      const players = ensureRuntime(s.players, id);
-      const r = players[id]!;
-      return {
-        players: {
-          ...players,
-          [id]: {
-            ...r,
-            position: next,
-            basePosition: next,
-            startedAt: r.status === "Playing" ? Date.now() : null,
-          },
-        },
-      };
-    });
-    void playerctlApi.seek(id, Math.trunc(delta)).finally(() => {
-      window.setTimeout(() => void get().refreshSelected(), LOCAL_TRUST_MS + 50);
-    });
+    const state = get();
+    const dur = state.players[state.selectedPlayer]?.duration ?? 0;
+    const target = getDisplayPosition(state) + delta;
+    const position = dur > 0 ? clamp(target, 0, dur) : Math.max(0, target);
+    sendSeek(position, (id) => playerctlApi.seek(id, Math.trunc(delta)));
   },
 
   seekAbsolute: (seconds) => {
-    const id = get().selectedPlayer;
-    const dur = get().players[id]?.duration ?? 0;
-    let next = Math.max(0, seconds);
-    if (dur > 0) next = Math.min(dur, next);
-    grantLocalTrust();
-    set((s) => {
-      const players = ensureRuntime(s.players, id);
-      const r = players[id]!;
-      return {
-        players: {
-          ...players,
-          [id]: {
-            ...r,
-            position: next,
-            basePosition: next,
-            startedAt: r.status === "Playing" ? Date.now() : null,
-          },
-        },
-      };
-    });
-    void playerctlApi
-      .seekAbsolute(id, Math.max(0, Math.floor(next)))
-      .finally(() => {
-        window.setTimeout(() => void get().refreshSelected(), LOCAL_TRUST_MS + 50);
-      });
+    const state = get();
+    const dur = state.players[state.selectedPlayer]?.duration ?? 0;
+    const position = dur > 0 ? clamp(seconds, 0, dur) : Math.max(0, seconds);
+    sendSeek(position, (id) => playerctlApi.seekAbsolute(id, Math.max(0, Math.floor(position))));
   },
 
   setVolume: (value) => {
@@ -908,21 +724,13 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     // Moving the slider of a natively muted player unmutes it, as in mpv's own OSC.
     const unmute = before.nativeMute && before.muted && level > 0;
     grantVolumeTrust();
-    set((s) => {
-      const players = ensureRuntime(s.players, id);
-      const runtime = players[id]!;
-      return {
-        players: {
-          ...players,
-          [id]: {
-            ...runtime,
-            volume: level,
-            muted: runtime.nativeMute ? runtime.muted && !unmute : level <= 0,
-            volumeBeforeMute: level > 0 ? level : runtime.volumeBeforeMute,
-          },
-        },
-      };
-    });
+    set((s) =>
+      patchRuntime(s.players, id, (r) => ({
+        volume: level,
+        muted: r.nativeMute ? r.muted && !unmute : level <= 0,
+        volumeBeforeMute: level > 0 ? level : r.volumeBeforeMute,
+      })),
+    );
     void playerctlApi.setVolume(id, level);
     if (unmute) void playerctlApi.setMute(id, false);
   },
@@ -934,10 +742,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     if (runtime.nativeMute) {
       const muted = !runtime.muted;
       grantVolumeTrust();
-      set((s) => {
-        const players = ensureRuntime(s.players, id);
-        return { players: { ...players, [id]: { ...players[id]!, muted } } };
-      });
+      set((s) => patchRuntime(s.players, id, () => ({ muted })));
       void playerctlApi
         .setMute(id, muted)
         .catch(() => undefined)
@@ -949,37 +754,15 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
       get().setVolume(restore);
     } else {
       grantVolumeTrust();
-      set((s) => {
-        const players = ensureRuntime(s.players, id);
-        const r = players[id]!;
-        return {
-          players: {
-            ...players,
-            [id]: { ...r, muted: true, volumeBeforeMute: r.volume },
-          },
-        };
-      });
+      set((s) => patchRuntime(s.players, id, (r) => ({ muted: true, volumeBeforeMute: r.volume })));
       void playerctlApi.setVolume(id, 0);
     }
   },
 
   setPlaylistIndex: (index) => {
-    const state = get();
-    if (state.playlistPaths.length === 0) return;
-    const nextIndex = clamp(index, 0, state.playlistPaths.length - 1);
-    grantPlaylistIndexTrust(nextIndex);
-    set({
-      currentIndex: nextIndex,
-      selectedPlayer: "mpv",
-      chapters: [],
-      chapterIndex: null,
-      chaptersPath: null,
-    });
-    void playerctlApi.setSyncplayIndex(nextIndex).finally(() => {
-      void get().refreshSelected();
-      void get().refreshPlaylist();
-      void get().refreshChapters();
-    });
+    const length = get().playlistPaths.length;
+    if (length === 0) return;
+    jumpToPlaylistIndex(clamp(index, 0, length - 1));
   },
 
   reorderPlaylist: (from, to) => {

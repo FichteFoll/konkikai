@@ -48,6 +48,17 @@ export function ensureRuntime(
   return { ...players, [id]: emptyRuntime() };
 }
 
+/** `players` with the runtime of `id` updated by `patch`, as a store update. */
+export function patchRuntime(
+  players: Record<string, PlayerRuntime>,
+  id: string,
+  patch: (runtime: PlayerRuntime) => Partial<PlayerRuntime>,
+): { players: Record<string, PlayerRuntime> } {
+  const ensured = ensureRuntime(players, id);
+  const runtime = ensured[id]!;
+  return { players: { ...ensured, [id]: { ...runtime, ...patch(runtime) } } };
+}
+
 export function isMpvPlayer(id: string): boolean {
   return id === "mpv" || id.startsWith("mpv");
 }
