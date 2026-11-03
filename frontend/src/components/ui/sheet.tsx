@@ -8,6 +8,7 @@ import {
   type HTMLAttributes,
   type ReactNode,
 } from "react";
+import { useEscapeKey } from "@/lib/use-escape-key";
 import { cn } from "@/lib/utils";
 
 type SheetCtx = {
@@ -41,15 +42,11 @@ export function Sheet({
     if (!open) return;
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onOpenChange(false);
-    };
-    window.addEventListener("keydown", onKey);
     return () => {
       document.body.style.overflow = prev;
-      window.removeEventListener("keydown", onKey);
     };
-  }, [open, onOpenChange]);
+  }, [open]);
+  useEscapeKey(() => onOpenChange(false), open);
 
   if (!open) return null;
 

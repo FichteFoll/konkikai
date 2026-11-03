@@ -1,3 +1,5 @@
+import { useEscapeKey } from "@/lib/use-escape-key";
+
 /** Yes/no question before a destructive action. Layering matches EditPathDialog. */
 export function ConfirmDialog({
   title,
@@ -17,6 +19,8 @@ export function ConfirmDialog({
   onAlternative?: () => void;
   onClose: () => void;
 }) {
+  useEscapeKey(onClose);
+
   return (
     <div className="fixed inset-0 z-[70] flex items-end justify-center sm:items-center">
       <button

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { MediaItem } from "@/lib/player/types";
+import { useEscapeKey } from "@/lib/use-escape-key";
 
 export function EditPathDialog({
   item,
@@ -14,6 +15,7 @@ export function EditPathDialog({
   useEffect(() => {
     setValue(item.source);
   }, [item]);
+  useEscapeKey(onClose);
 
   return (
     // z-[70]: above fixed transport (z-50) and settings sheet (z-60)

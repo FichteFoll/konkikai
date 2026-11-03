@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { playerctlApi } from "@/lib/player/api";
 import type { MediaItem } from "@/lib/player/types";
+import { useEscapeKey } from "@/lib/use-escape-key";
 
 const WATCHING_EXTRAS_KEY = "pctl-anilist-watching-extras";
 
@@ -47,6 +48,9 @@ export function AddFromWatchingDialog({
   const [busy, setBusy] = useState(false);
   const [extras, setExtras] = useState(loadWatchingExtras);
   const [extraInput, setExtraInput] = useState("");
+  useEscapeKey(() => {
+    if (!busy) onClose();
+  });
 
   const updateExtras = (update: (prev: string[]) => string[]) => {
     setExtras((prev) => {

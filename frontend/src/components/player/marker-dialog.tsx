@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useEscapeKey } from "@/lib/use-escape-key";
 
 /**
  * Asks for a section name, for "Add marker below", for grouping the
@@ -26,6 +27,7 @@ export function MarkerDialog({
 }) {
   const [name, setName] = useState(initialName);
   const blank = !name.trim();
+  useEscapeKey(onClose);
 
   return (
     <div className="fixed inset-0 z-[70] flex items-end justify-center sm:items-center">
