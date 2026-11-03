@@ -10,6 +10,10 @@ from typing import Any
 
 logger = logging.getLogger("playerctl_web")
 
+# Below DEBUG, for messages that repeat on every Syncplay ping (about once per second).
+TRACE = 5
+logging.addLevelName(TRACE, "TRACE")
+
 # How long without an API poll before we consider a browser session gone.
 # Frontend status poll is ~3s. With an open /api/events stream it polls only
 # every 30s or more, but the stream touches its session at least once per

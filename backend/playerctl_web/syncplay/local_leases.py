@@ -15,6 +15,8 @@ import time
 from dataclasses import dataclass, field
 from typing import Any
 
+from playerctl_web.logutil import TRACE
+
 logger = logging.getLogger(__name__)
 
 # Domains we protect
@@ -106,7 +108,8 @@ class LocalChangeGate:
                 )
                 del self._leases[domain]
                 return True
-            logger.debug(
+            logger.log(
+                TRACE,
                 "lease block domain=%s inbound passive (seq=%s)",
                 domain,
                 self._leases[domain].seq,

@@ -1,7 +1,7 @@
 import functools
 import json
 import logging
-from playerctl_web.logutil import fmt_duration
+from playerctl_web.logutil import TRACE, fmt_duration
 from playerctl_web.media import warmup as media_warmup
 from playerctl_web.mpv import client as mpv_client
 from playerctl_web.mpv import ipc as mpv_ipc
@@ -456,7 +456,8 @@ class SyncplayConnection:
                         state_data = msg["State"]
                         if "ping" in state_data:
                             ps = state_data.get("playstate") or {}
-                            logger.debug(
+                            logger.log(
+                                TRACE,
                                 "State/ping in pos=%s paused=%s doSeek=%s setBy=%r",
                                 ps.get("position"),
                                 ps.get("paused"),
@@ -518,7 +519,7 @@ class SyncplayConnection:
         """
         if not isinstance(msg, dict):
             return
-        logger.debug("process_message keys=%s", list(msg.keys()))
+        logger.log(TRACE, "process_message keys=%s", list(msg.keys()))
 
         # --- Hello ---
         if "Hello" in msg:
@@ -1707,7 +1708,8 @@ class SyncplayConnection:
             and self._leases.should_apply_inbound(POSITION, forced=False)
         ):
             diff = pos - aged
-            logger.debug(
+            logger.log(
+                TRACE,
                 "owned drift local=%s room=%s Δ=%+.3f setBy=%r",
                 fmt_duration(pos),
                 fmt_duration(aged),
@@ -1918,7 +1920,8 @@ class SyncplayConnection:
                 logger.debug("State reply skipped — no connection")
                 return
             try:
-                logger.debug(
+                logger.log(
+                    TRACE,
                     "State reply pos=%s paused=%s doSeek=%s",
                     fmt_duration(float(out_ps.get("position") or 0)),
                     out_ps.get("paused"),

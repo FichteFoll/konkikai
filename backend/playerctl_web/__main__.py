@@ -17,7 +17,7 @@ def main() -> int:
         "--verbose",
         action="count",
         default=0,
-        help="Verbose logs (-v = DEBUG for playerctl_web.*)",
+        help="Verbose logs (-v = DEBUG, -vv = TRACE for playerctl_web.*)",
     )
     parser.add_argument(
         "--port",
@@ -35,7 +35,12 @@ def main() -> int:
 
     from playerctl_web import logutil
 
-    level = logging.DEBUG if args.verbose else logging.INFO
+    if args.verbose >= 2:
+        level = logutil.TRACE
+    elif args.verbose:
+        level = logging.DEBUG
+    else:
+        level = logging.INFO
     logutil.configure_logging(level)
 
     from playerctl_web.backend import Backend, BackendStartError
