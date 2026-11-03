@@ -18,8 +18,8 @@ run = "pytest"
 
 [tasks."dev:backend"]
 description = "Start Flask on 127.0.0.1:5000 (the loopback port expected by the Vite proxy)"
-depends = ["install"]
-# LAN clients get the last SPA build, since Vite only listens on loopback.
+# LAN clients get the SPA as built at startup, since Vite only listens on loopback.
+depends = ["install", "build"]
 # mise pipes task output to prefix it, so colored logs must be forced.
 env = { PLAYERCTL_WEB_WWW = "{{env.FRONTEND_DIR}}/dist-spa", FORCE_COLOR = "1" }
 # mise stops the sibling tasks only when one fails,
@@ -28,6 +28,8 @@ run = "playerctl-web -v --port 5000 && exit 1"
 
 [tasks."dev:frontend"]
 description = "Start the Vite dev server of the frontend checkout on 127.0.0.1:5173"
+# Waits for the build so that both nested mise runs don't `npm ci` concurrently.
+depends = ["build"]
 run = "mise -C \"$FRONTEND_DIR\" run dev"
 
 [tasks.dev]
