@@ -37,6 +37,7 @@ import { useStickToBottom } from "@/lib/player/use-stick-to-bottom";
 import { readStoredTheme, useThemeEffect } from "@/lib/player/use-theme";
 import { formatFileSize } from "@/lib/player/format";
 import { cn } from "@/lib/utils";
+import { vibrate } from "@/lib/player/feedback";
 import { useWakeLock } from "@/lib/player/use-wake-lock";
 import type { PlayerId } from "@/lib/player/types";
 import {
@@ -870,9 +871,7 @@ export function AppShell() {
             }
             onPlay={(index) => {
               setPlaylistIndex(index);
-              if (typeof navigator !== "undefined" && "vibrate" in navigator) {
-                navigator.vibrate(10);
-              }
+              vibrate(10);
             }}
             onRemove={(id) => {
               removeFromPlaylist(id);

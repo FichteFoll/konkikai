@@ -19,6 +19,7 @@ import { MediaLinksMenu } from "@/components/player/media-links-menu";
 import { MarkerDialog } from "@/components/player/marker-dialog";
 import { ConfirmDialog } from "@/components/player/confirm-dialog";
 import { cn } from "@/lib/utils";
+import { copyToClipboard, vibrate } from "@/lib/player/feedback";
 import { formatTime, isNetworkMediaPath, isResolvableVideoUrl } from "@/lib/player/format";
 import type { MediaItem } from "@/lib/player/types";
 import {
@@ -405,24 +406,12 @@ const PlaylistRow = memo(function PlaylistRow({
       lastTapRef.current = null;
       if (selecting) {
         onShiftSelect(item.id);
-        if (typeof navigator !== "undefined" && "vibrate" in navigator) {
-          navigator.vibrate(12);
-        }
+        vibrate(12);
         return;
       }
       const text = copyLabel.trim();
       if (!text) return;
-      void (async () => {
-        try {
-          await navigator.clipboard.writeText(text);
-          toast("Copied to clipboard");
-          if (typeof navigator !== "undefined" && "vibrate" in navigator) {
-            navigator.vibrate(10);
-          }
-        } catch {
-          toast.error("Could not copy");
-        }
-      })();
+      void copyToClipboard(text);
     }, COPY_LONG_PRESS_MS);
   };
 
@@ -495,10 +484,10 @@ const PlaylistRow = memo(function PlaylistRow({
       const finalOffset = lastOffsetRef.current;
       if (finalOffset <= -SWIPE_THRESHOLD) {
         onSwipePlayNext();
-        if (typeof navigator !== "undefined" && "vibrate" in navigator) navigator.vibrate(12);
+        vibrate(12);
       } else if (finalOffset >= SWIPE_THRESHOLD) {
         onSwipeToggleSelect();
-        if (typeof navigator !== "undefined" && "vibrate" in navigator) navigator.vibrate(12);
+        vibrate(12);
       }
       lastTapRef.current = null;
     } else if (
@@ -1381,7 +1370,7 @@ export const Playlist = memo(function Playlist({
     setSelecting(true);
     setSelectedIds(new Set([seedId]));
     selectAnchorRef.current = seedId;
-    if (typeof navigator !== "undefined" && "vibrate" in navigator) navigator.vibrate(14);
+    vibrate(14);
   }, []);
 
   const toggleSelect = useCallback((id: string) => {
@@ -1803,7 +1792,7 @@ export const Playlist = memo(function Playlist({
         }
       }
 
-      if (typeof navigator !== "undefined" && "vibrate" in navigator) navigator.vibrate(8);
+      vibrate(8);
       // Kick the auto-scroll loop immediately (pointer may already be at an edge)
       lastPointerYRef.current = clientY;
       if (autoScrollRafRef.current == null) {

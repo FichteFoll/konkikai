@@ -28,6 +28,7 @@ import {
 import { playlistHasSeparator, usePlayerStore } from "@/lib/player/store";
 import type { MediaItem } from "@/lib/player/types";
 import { cn } from "@/lib/utils";
+import { copyToClipboard, vibrate } from "@/lib/player/feedback";
 import { AniListIcon, MediaLinksMenu } from "@/components/player/media-links-menu";
 import { lookupQueryFromFilename } from "@/lib/player/lookup-query";
 
@@ -122,18 +123,6 @@ export function AddSheet({
       copyTimerRef.current = null;
     }
     copyStartRef.current = null;
-  }, []);
-
-  const copyName = useCallback(async (name: string) => {
-    try {
-      await navigator.clipboard.writeText(name);
-      toast("Copied to clipboard");
-      if (typeof navigator !== "undefined" && "vibrate" in navigator) {
-        navigator.vibrate(10);
-      }
-    } catch {
-      toast.error("Could not copy");
-    }
   }, []);
 
   useEffect(() => {
@@ -347,9 +336,7 @@ export function AddSheet({
           ? `${verb} in Syncplay playlist`
           : `${verb} ${added.length} items`) + extra,
       );
-      if (typeof navigator !== "undefined" && "vibrate" in navigator) {
-        navigator.vibrate(10);
-      }
+      vibrate(10);
       setSelected(new Set());
       setFtpSelected(new Map());
       onOpenChange(false);
@@ -392,9 +379,7 @@ export function AddSheet({
     if (!next) return;
     if (submitOne(next)) {
       toast("Added to Syncplay playlist");
-      if (typeof navigator !== "undefined" && "vibrate" in navigator) {
-        navigator.vibrate(10);
-      }
+      vibrate(10);
       onOpenChange(false);
     } else {
       toast.error("Already in playlist");
@@ -461,7 +446,7 @@ export function AddSheet({
       copyTimerRef.current = null;
       const start = copyStartRef.current;
       copyStartRef.current = null;
-      if (start) void copyName(start.name);
+      if (start) void copyToClipboard(start.name);
     }, COPY_HOLD_MS);
   };
 
