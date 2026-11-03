@@ -1887,6 +1887,7 @@ export const Playlist = memo(function Playlist({
       longPressFiredRef.current = false;
       const item = items[index];
       const inSelectMode = selecting;
+      const rangeSelect = event.shiftKey;
       const grippedSelected = !!(item && selectedIdsRef.current.has(item.id));
 
       clearLongPress();
@@ -1930,9 +1931,11 @@ export const Playlist = memo(function Playlist({
           endDrag();
           return;
         }
-        // Multi-select only: zero-movement grip click toggles that row.
+        // Multi-select only: zero-movement grip click toggles that row,
+        // or selects the range from the anchor with Shift.
         if (inSelectMode && !moved && !longPressFiredRef.current && item) {
-          toggleSelect(item.id);
+          if (rangeSelect) shiftSelect(item.id);
+          else toggleSelect(item.id);
         }
       };
 
@@ -1996,6 +1999,7 @@ export const Playlist = memo(function Playlist({
       beginDrag,
       endDrag,
       toggleSelect,
+      shiftSelect,
       ensureAutoScroll,
       sectionDragBlock,
       selectionDragBlock,
