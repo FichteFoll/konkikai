@@ -11,14 +11,14 @@ export function ConnectionOverlay() {
       role="alertdialog"
       aria-modal="true"
       aria-labelledby="connection-overlay-title"
-      className="fixed inset-0 z-[90] flex items-center justify-center bg-black/25 p-4"
+      className="fixed inset-0 z-[90] flex items-center justify-center bg-black/60 p-4"
     >
       <div className="flex max-w-sm flex-col items-center gap-3 text-center">
-        <Loader2 className="size-8 animate-spin text-muted-foreground" aria-hidden />
-        <p id="connection-overlay-title" className="text-sm font-medium">
+        <Loader2 className="size-8 animate-spin text-white/80" aria-hidden />
+        <p id="connection-overlay-title" className="text-sm font-medium text-white">
           Reconnecting to backend...
         </p>
-        <p className="text-xs text-muted-foreground">
+        <p className="text-xs text-white/70">
           Is PlayerCTL-Web running on port 5000? Set{" "}
           <code className="font-mono">VITE_PLAYERCTL_API</code> if needed.
         </p>
