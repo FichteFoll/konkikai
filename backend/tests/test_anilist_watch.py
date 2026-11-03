@@ -300,6 +300,27 @@ def test_simulplay_settings_roundtrip_anilist_keys(monkeypatch, tmp_path):
     assert settings["anilistSync"] == "0"
 
 
+def test_simulplay_settings_switch_anilist_sync_from_the_host_only(monkeypatch, tmp_path):
+    _use_ini(monkeypatch, tmp_path, "[simulplay]\nanilistSync = 1\n")
+    client = server.app.test_client()
+    lan = {ENV_KEY: "lan"}
+
+    response = client.post(
+        "/api/simulplay_settings",
+        json={"anilistSync": "0", "anilistPositionPercent": "60"},
+        environ_base=lan,
+    )
+
+    assert response.status_code == 403
+    settings = client.get("/api/simulplay_settings", environ_base=lan).json
+    assert settings["anilistSync"] == "1"
+    assert settings["anilistPositionPercent"] == ""
+    response = client.post(
+        "/api/simulplay_settings", json={"anilistPositionPercent": "60"}, environ_base=lan
+    )
+    assert response.status_code == 200
+
+
 @pytest.fixture
 def progress(monkeypatch):
     """Drive ``try_update_progress`` against a scripted MediaList GraphQL answer."""

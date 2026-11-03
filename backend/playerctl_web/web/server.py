@@ -941,6 +941,9 @@ def api_simulplay_settings_set():
         write_simulplay_settings,
     )
     body = json_object()
+    # Switches progress updates for every account; remote clients use the per-account switch.
+    if "anilistSync" in body and not is_local_request():
+        return jsonify({"ok": False, "error": "only the host can switch AniList progress updates"}), 403
     # The ini stores strings and `false` would be written as empty,
     # which reads back as the default (enabled).
     updates = {
