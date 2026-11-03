@@ -14,6 +14,7 @@ import queue
 import socket
 import threading
 import time
+from collections import Counter
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
@@ -80,6 +81,23 @@ def _env_flag_default_on(name: str) -> bool:
     if v in ("0", "false", "no", "off"):
         return False
     return v in ("1", "true", "yes", "on")
+
+
+def _meta_number(value, kind):
+    """Positive duration or size from a peer's file, or None (sizes may be hashed)."""
+    try:
+        number = kind(float(value))
+    except (TypeError, ValueError):
+        return None
+    return number if number > 1 else None
+
+
+def _vote_file_meta(values: list, current):
+    """Keep `current` while any peer has it; else the most common value, ties to the largest."""
+    counts = Counter(v for v in values if v is not None)
+    if not counts or current in counts:
+        return current
+    return max(counts.items(), key=lambda item: (item[1], item[0]))[0]
 
 
 class SyncplayConnection:
@@ -871,63 +889,38 @@ class SyncplayConnection:
             if isinstance(file_, dict) and file_.get("name"):
                 self._remember_peer_filename(str(file_["name"]))
         if self.pretend_playing:
-            self._ingest_peer_durations(users)
+            self._vote_peer_file_meta()
 
-    def _ingest_peer_durations(self, users: dict) -> None:
-        """Learn duration + size from other room members (prefer same basename)."""
-        if not isinstance(users, dict):
-            return
+    def _vote_peer_file_meta(self) -> None:
+        """Adopt the duration and size that most room members announce for our file.
+
+        Considers every member, not only those in the last update, and keeps
+        the current values while any peer still announces them, so that
+        clients doing the same cannot keep copying each other.
+        Members playing another file only count when none plays ours.
+        """
         want = self._basename(self.current_item or self._advertised_file or "")
-        matched_dur = None
-        matched_size = None
-        any_dur = None
-        any_size = None
-        for uname, entry in users.items():
+        matched, others = [], []
+        for uname, entry in self.room_users.items():
             if uname == self.name or not isinstance(entry, dict):
                 continue
-            file_ = entry.get("file") or {}
+            file_ = entry.get("file")
             if not isinstance(file_, dict) or not file_:
                 continue
-            name = file_.get("name")
-            same = bool(
-                want
-                and name
-                and self._basename(str(name)) == want
-            )
-            dur = file_.get("duration")
-            try:
-                dur_f = float(dur)
-            except (TypeError, ValueError):
-                dur_f = 0.0
-            size = file_.get("size")
-            try:
-                size_i = int(float(size))
-            except (TypeError, ValueError):
-                size_i = 0
-            if dur_f > 1:
-                if same and (matched_dur is None or dur_f > matched_dur):
-                    matched_dur = dur_f
-                if any_dur is None or dur_f > any_dur:
-                    any_dur = dur_f
-            if size_i > 1:
-                if same and (matched_size is None or size_i > matched_size):
-                    matched_size = size_i
-                if any_size is None or size_i > any_size:
-                    any_size = size_i
-        best_dur = matched_dur if matched_dur is not None else any_dur
-        best_size = matched_size if matched_size is not None else any_size
-        changed = False
-        if best_dur is not None and best_dur != self._ps_duration:
-            self._ps_duration = best_dur
+            same = bool(want and self._basename(str(file_.get("name") or "")) == want)
+            (matched if same else others).append(file_)
+        files = matched or others
+        duration = _vote_file_meta([_meta_number(f.get("duration"), float) for f in files], self._ps_duration)
+        size = _vote_file_meta([_meta_number(f.get("size"), int) for f in files], self._ps_size)
+        if duration != self._ps_duration:
+            self._ps_duration = duration
             self._ps_duration_source = "peer"
-            changed = True
-            logger.info("file meta: learned duration=%s from peers", fmt_duration(best_dur))
-        if best_size is not None and best_size != self._ps_size:
-            self._ps_size = best_size
-            changed = True
-            logger.info("file meta: learned size=%d bytes from peers", best_size)
-        if changed:
             self._meta_dirty = True
+            logger.info("file meta: learned duration=%s from peers", fmt_duration(duration))
+        if size != self._ps_size:
+            self._ps_size = size
+            self._meta_dirty = True
+            logger.info("file meta: learned size=%d bytes from peers", size)
 
     def _snap_playhead(self, position: float, paused: bool, rate: float = 1.0) -> None:
         self._ps_pos = max(0.0, float(position))

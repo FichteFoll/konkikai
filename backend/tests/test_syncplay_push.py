@@ -374,6 +374,41 @@ def test_owned_mpv_keeps_its_file_meta_against_peers(conn, stub):
     assert conn._peer_names_by_base["Show - 01.mkv"] == "Show - 01.mkv"
 
 
+def _peer_file(name: str, duration: float, size: int) -> dict:
+    return {"room": {"name": "room"}, "file": {"name": name, "duration": duration, "size": size}}
+
+
+def test_pretend_mode_takes_the_room_majority_and_keeps_a_value_a_peer_still_has(conn):
+    conn._owns_player, conn.pretend_playing = False, True
+    conn.current_item = "Show - 01.mkv"
+    conn._process_message({"Set": {"user": {
+        "amy": _peer_file("Show - 01.mkv", 1420.0, 1000),
+        "bob": _peer_file("Show - 01.mkv", 1420.0, 1000),
+        "eve": _peer_file("Show - 02.mkv", 1500.0, 3000),
+    }}})
+    assert (conn._ps_duration, conn._ps_size) == (1420.0, 1000)
+
+    # A single update of a minority peer neither replaces the majority value
+    # nor, once the majority switches, the value one peer still announces.
+    conn._process_message({"Set": {"user": {"zed": _peer_file("Show - 01.mkv", 1420.0, 2000)}}})
+    assert conn._ps_size == 1000
+    conn._process_message({"Set": {"user": {"amy": _peer_file("Show - 01.mkv", 1420.0, 2000)}}})
+    assert conn._ps_size == 1000
+
+    conn._process_message({"Set": {"user": {"bob": _peer_file("Show - 01.mkv", 1420.0, 1500)}}})
+    assert conn._ps_size == 2000
+
+
+def test_pretend_mode_breaks_ties_with_the_largest_value(conn):
+    conn._owns_player, conn.pretend_playing = False, True
+    conn.current_item = "Show - 01.mkv"
+    conn._process_message({"Set": {"user": {
+        "amy": _peer_file("Show - 01.mkv", 1420.0, 1000),
+        "bob": _peer_file("Show - 01.mkv", 1421.0, 2000),
+    }}})
+    assert (conn._ps_duration, conn._ps_size) == (1421.0, 2000)
+
+
 def test_set_user_and_ready_update_only_our_room(conn):
     conn.room_users = {"me": {}, "bob": {"isReady": False}}
     conn._process_message({"Set": {"ready": {"username": "bob", "isReady": True, "manuallyInitiated": True}}})
