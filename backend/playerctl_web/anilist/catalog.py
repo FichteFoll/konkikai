@@ -168,6 +168,13 @@ def _aniparse_title(raw: str) -> tuple[str, int | None]:
                 if isinstance(parsed.get("series"), list) and parsed["series"]:
                     s0 = parsed["series"][0]
                     if isinstance(s0, dict):
+                        # aniparse splits "Pocket Monsters (2023)" into title and year,
+                        # but AniList names remakes with the year, too
+                        years = s0.get("year")
+                        if series and isinstance(years, list) and years:
+                            y = years[0].get("number") if isinstance(years[0], dict) else None
+                            if isinstance(y, int):
+                                series = f"{series} ({y})"
                         seasons = s0.get("season")
                         if isinstance(seasons, list) and seasons:
                             n = seasons[0].get("number") if isinstance(seasons[0], dict) else None
