@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-strip-types --test src/lib/player/event-stream.test.ts src/lib/player/backward-sample.test.ts src/lib/player/playlist-markers.test.ts src/lib/player/anilist-hold.test.ts src/lib/player/lookup-query.test.ts src/lib/player/anilist-tones.test.ts",
+    "test": "node --experimental-strip-types --test src/lib/player/event-stream.test.ts src/lib/player/backward-sample.test.ts src/lib/player/playlist-markers.test.ts src/lib/player/anilist-hold.test.ts src/lib/player/lookup-query.test.ts src/lib/player/anilist-tones.test.ts src/lib/player/chapters.test.ts",
     "lint": "eslint .",
     "format": "prettier --write ."
   },

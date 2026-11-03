@@ -38,32 +38,24 @@ import {
   pickSelectedPlayer,
 } from "./player-discovery";
 import { loadPersistedSettings, persistSettings } from "./persisted-settings";
+import { currentChapterIndex, chapterIndexAt, parseChapters, type Chapter } from "./chapters";
+import {
+  emptyRuntime,
+  ensureRuntime,
+  getDisplayPosition,
+  isMpvPlayer,
+  normalizeStatus,
+  type PlayerRuntime,
+} from "./player-runtime";
 import { confirmsBackwardSample, type BackwardSample } from "./backward-sample";
 
 import { PLAYERS, PREFERRED_PLAYERS } from "./library";
 import type {
   MediaItem,
-  PlaybackStatus,
   SkipSeconds,
   ThemePreference,
 } from "./types";
 
-export interface PlayerRuntime {
-  status: PlaybackStatus;
-  position: number;
-  volume: number;
-  muted: boolean;
-  /** The player reports and sets mute itself; otherwise mute is emulated with volume 0. */
-  nativeMute: boolean;
-  /** Volume before an emulated mute, for unmute. */
-  volumeBeforeMute: number;
-  title: string;
-  artist: string;
-  duration: number;
-  thumbnail?: string;
-  startedAt: number | null;
-  basePosition: number;
-}
 
 export interface PlayerStoreState {
   selectedPlayer: string;
@@ -92,7 +84,7 @@ export interface PlayerStoreState {
    */
   autoplay: boolean;
   /** mpv chapter markers for the current file (empty when unavailable). */
-  chapters: { index: number; time: number; title?: string | null }[];
+  chapters: Chapter[];
   /** Current mpv chapter index, or null if unknown / no chapters. */
   chapterIndex: number | null;
   /** mpv `path` the chapters list belongs to — drop markers when it changes. */
@@ -175,27 +167,7 @@ export interface PlayerStoreState {
   refreshPlaylist: () => Promise<void>;
 }
 
-function emptyRuntime(): PlayerRuntime {
-  return {
-    status: "Stopped",
-    position: 0,
-    volume: 0.7,
-    muted: false,
-    nativeMute: false,
-    volumeBeforeMute: 0.7,
-    title: "",
-    artist: "",
-    duration: 0,
-    thumbnail: undefined,
-    startedAt: null,
-    basePosition: 0,
-  };
-}
 
-function normalizeStatus(raw: string | null | undefined): PlaybackStatus {
-  if (raw === "Playing" || raw === "Paused" || raw === "Stopped") return raw;
-  return "Stopped";
-}
 
 /** Failed resolve attempts — do not retry until process reload. */
 const failedTitleKeys = new Set<string>();
@@ -442,68 +414,13 @@ async function resolvePlaylistTitles() {
 
 const persisted = loadPersistedSettings();
 
-function ensureRuntime(
-  players: Record<string, PlayerRuntime>,
-  id: string,
-): Record<string, PlayerRuntime> {
-  if (players[id]) return players;
-  return { ...players, [id]: emptyRuntime() };
-}
 
 let pollInFlight = false;
 let playlistInFlight = false;
 let playersInFlight = false;
 let pollFailures = 0;
 
-export function getActiveTrack(args: {
-  selectedPlayer: string;
-  playlist: MediaItem[];
-  currentIndex: number;
-  players: Record<string, PlayerRuntime>;
-}): MediaItem | null {
-  const { selectedPlayer, playlist, currentIndex, players } = args;
-  const runtime = players[selectedPlayer];
-  // Always surface live metadata (incl. thumbnail) when the backend has any of it
-  if (runtime && (runtime.title || runtime.artist || runtime.thumbnail)) {
-    const fromPlaylist =
-      playlist.length > 0
-        ? playlist[clamp(currentIndex, 0, Math.max(0, playlist.length - 1))]
-        : null;
-    return {
-      id: fromPlaylist?.id ?? `live-${selectedPlayer}`,
-      title: runtime.title || fromPlaylist?.title || "Unknown Title",
-      artist: runtime.artist || fromPlaylist?.artist || "Unknown Artist",
-      duration: runtime.duration || fromPlaylist?.duration || 0,
-      source: fromPlaylist?.source || runtime.title || selectedPlayer,
-      kind: fromPlaylist?.kind ?? (selectedPlayer.startsWith("spotify") ? "audio" : "video"),
-      year: fromPlaylist?.year,
-      thumbnail: runtime.thumbnail || fromPlaylist?.thumbnail,
-    };
-  }
-  if (selectedPlayer === "mpv" || selectedPlayer.startsWith("mpv")) {
-    if (playlist.length === 0) return null;
-    const idx = clamp(currentIndex, 0, playlist.length - 1);
-    const item = playlist[idx] ?? null;
-    if (!item) return null;
-    if (runtime?.thumbnail) return { ...item, thumbnail: runtime.thumbnail };
-    return item;
-  }
-  return null;
-}
 
-/** Index of the chapter that contains `position` (last chapter with time <= pos). */
-function chapterIndexAt(
-  position: number,
-  chapters: { index: number; time: number }[],
-): number {
-  if (chapters.length === 0) return 0;
-  let idx = 0;
-  for (let i = 0; i < chapters.length; i++) {
-    if (position + 0.05 >= chapters[i]!.time) idx = i;
-    else break;
-  }
-  return idx;
-}
 
 /** Apply a chapter list payload from /api/mpv/chapters or chapter seek. */
 function applyChapterPayload(data: {
@@ -517,25 +434,15 @@ function applyChapterPayload(data: {
     return;
   }
   const path = typeof data.path === "string" && data.path ? data.path : null;
-  const chapters = data.chapters
-    .filter((c) => c && typeof c.time === "number" && Number(c.time) >= 0)
-    .map((c, i) => ({
-      index: typeof c.index === "number" ? c.index : i,
-      time: Number(c.time),
-      title: c.title ?? null,
-    }));
-  const chapterIndex =
-    typeof data.chapter === "number" && data.chapter >= 0
-      ? data.chapter
-      : chapters.length
-        ? chapterIndexAt(getDisplayPosition(usePlayerStore.getState()), chapters)
-        : null;
+  const chapters = parseChapters(data.chapters);
+  const chapterIndex = currentChapterIndex(
+    data.chapter,
+    chapters,
+    getDisplayPosition(usePlayerStore.getState()),
+  );
   usePlayerStore.setState({ chapters, chapterIndex, chaptersPath: path });
 }
 
-function isMpvPlayer(id: string): boolean {
-  return id === "mpv" || id.startsWith("mpv");
-}
 
 function notePollFailure(): void {
   pollFailures += 1;
@@ -784,13 +691,7 @@ function applyChapterListPayload(id: string, data: MpvChaptersPayload): void {
   if (path && prev.chaptersPath && path !== prev.chaptersPath) {
     usePlayerStore.setState({ chapters: [], chapterIndex: null, chaptersPath: path });
   }
-  const chapters = data.chapters
-    .filter((c) => c && typeof c.time === "number" && Number.isFinite(c.time) && c.time >= 0)
-    .map((c, i) => ({
-      index: typeof c.index === "number" ? c.index : i,
-      time: Number(c.time),
-      title: c.title ?? null,
-    }));
+  const chapters = parseChapters(data.chapters);
   // Only drop out-of-range markers when duration is trustworthy and chapters
   // would clearly belong to a longer/other file (avoid wiping during load).
   const dur = prev.players[id]?.duration ?? 0;
@@ -799,12 +700,7 @@ function applyChapterListPayload(id: string, data: MpvChaptersPayload): void {
     dur > 30 && maxT > dur + 5
       ? chapters.filter((c) => c.time <= dur + 1.0)
       : chapters;
-  const chapterIndex =
-    typeof data.chapter === "number" && data.chapter >= 0
-      ? data.chapter
-      : filtered.length
-        ? chapterIndexAt(getDisplayPosition(prev), filtered)
-        : null;
+  const chapterIndex = currentChapterIndex(data.chapter, filtered, getDisplayPosition(prev));
   const same =
     prev.chaptersPath === path &&
     prev.chapterIndex === chapterIndex &&
@@ -816,25 +712,6 @@ function applyChapterListPayload(id: string, data: MpvChaptersPayload): void {
   if (!same) usePlayerStore.setState({ chapters: filtered, chapterIndex, chaptersPath: path });
 }
 
-export function getDisplayPosition(
-  state: Pick<PlayerStoreState, "players" | "selectedPlayer">,
-  now = Date.now(),
-): number {
-  const runtime = state.players[state.selectedPlayer];
-  if (!runtime) return 0;
-  if (runtime.status !== "Playing") {
-    return runtime.position;
-  }
-  // Playing without a clock base — fall back to last known position (poll should
-  // re-anchor on the next status). Avoid appearing frozen at 0 after long runs.
-  if (runtime.startedAt == null) {
-    return runtime.position || runtime.basePosition || 0;
-  }
-  const elapsed = (now - runtime.startedAt) / 1000;
-  const pos = runtime.basePosition + elapsed;
-  if (runtime.duration > 0) return Math.min(runtime.duration, Math.max(0, pos));
-  return Math.max(0, pos);
-}
 
 export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
   selectedPlayer: persisted.selectedPlayer ?? "mpv",
@@ -957,7 +834,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
   previous: () => {
     const state = get();
     const id = state.selectedPlayer;
-    if (id === "mpv" || id.startsWith("mpv")) {
+    if (isMpvPlayer(id)) {
       const chapters = state.chapters;
       if (chapters.length > 0) {
         const pos = getDisplayPosition(state);
@@ -1031,7 +908,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
   next: () => {
     const state = get();
     const id = state.selectedPlayer;
-    if (id === "mpv" || id.startsWith("mpv")) {
+    if (isMpvPlayer(id)) {
       const chapters = state.chapters;
       if (chapters.length > 0) {
         const pos = getDisplayPosition(state);
@@ -1100,7 +977,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
   playlistPrevious: () => {
     const state = get();
     const id = state.selectedPlayer;
-    if (id === "mpv" || id.startsWith("mpv")) {
+    if (isMpvPlayer(id)) {
       if (state.playlistPaths.length === 0) return;
       const nextIndex =
         state.currentIndex <= 0
@@ -1127,7 +1004,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
   playlistNext: () => {
     const state = get();
     const id = state.selectedPlayer;
-    if (id === "mpv" || id.startsWith("mpv")) {
+    if (isMpvPlayer(id)) {
       if (state.playlistPaths.length === 0) return;
       const nextIndex = (state.currentIndex + 1) % state.playlistPaths.length;
       grantPlaylistIndexTrust(nextIndex);
@@ -1758,7 +1635,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
 
   refreshChapters: async () => {
     const id = get().selectedPlayer;
-    if (!(id === "mpv" || id.startsWith("mpv"))) {
+    if (!isMpvPlayer(id)) {
       if (get().chapters.length || get().chapterIndex != null || get().chaptersPath) {
         set({ chapters: [], chapterIndex: null, chaptersPath: null });
       }

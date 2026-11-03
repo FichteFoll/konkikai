@@ -17,11 +17,8 @@ import { Button } from "@/components/ui/button";
 import { playerctlApi } from "@/lib/player/api";
 import { vibrate } from "@/lib/player/feedback";
 import { isQueueAboveSeparatorAction } from "@/lib/player/playlist-markers";
-import {
-  getActiveTrack,
-  startPlayerBackendSync,
-  usePlayerStore,
-} from "@/lib/player/store";
+import { getActiveTrack } from "@/lib/player/player-runtime";
+import { startPlayerBackendSync, usePlayerStore } from "@/lib/player/store";
 import type { PlayerId } from "@/lib/player/types";
 import { useAnilistAccount } from "@/lib/player/use-anilist-account";
 import { useKeyboardShortcuts } from "@/lib/player/use-keyboard-shortcuts";
