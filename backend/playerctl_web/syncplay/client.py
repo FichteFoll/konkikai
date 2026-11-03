@@ -588,7 +588,7 @@ class SyncplayConnection:
                     if isinstance(users, dict):
                         users = self._merge_user_updates(users)
                         if self.pretend_playing or getattr(self, "_owns_player", False):
-                            self._ingest_peer_durations(users)
+                            self._ingest_peer_files(users)
 
         # --- List ---
         if "List" in msg:
@@ -605,7 +605,7 @@ class SyncplayConnection:
                         if n != self.name:
                             self._log_line(f"{n} left")
                     if self.pretend_playing or getattr(self, "_owns_player", False):
-                        self._ingest_peer_durations(room_users)
+                        self._ingest_peer_files(room_users)
                 logger.debug("List users=%s", list(room_users.keys()))
 
         # --- State: ping already answered in receive loop ---
@@ -855,6 +855,24 @@ class SyncplayConnection:
             ours[uname] = entry
         return ours
 
+    def _ingest_peer_files(self, users: dict) -> None:
+        """Remember peers' file names and, without our own mpv, their file metadata.
+
+        With our own mpv, only mpv's duration and size describe our file:
+        copying the peers' values hid real differences and made two such
+        clients keep copying each other's values.
+        """
+        if not isinstance(users, dict):
+            return
+        for uname, entry in users.items():
+            if uname == self.name or not isinstance(entry, dict):
+                continue
+            file_ = entry.get("file")
+            if isinstance(file_, dict) and file_.get("name"):
+                self._remember_peer_filename(str(file_["name"]))
+        if self.pretend_playing:
+            self._ingest_peer_durations(users)
+
     def _ingest_peer_durations(self, users: dict) -> None:
         """Learn duration + size from other room members (prefer same basename)."""
         if not isinstance(users, dict):
@@ -871,8 +889,6 @@ class SyncplayConnection:
             if not isinstance(file_, dict) or not file_:
                 continue
             name = file_.get("name")
-            if name:
-                self._remember_peer_filename(str(name))
             same = bool(
                 want
                 and name

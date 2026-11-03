@@ -360,6 +360,20 @@ def test_file_meta_waits_for_the_loaded_path(conn, stub):
     assert conn._ps_duration == 1400.0
 
 
+def test_owned_mpv_keeps_its_file_meta_against_peers(conn, stub):
+    conn.current_item = "Show - 01.mkv"
+    stub.set("duration", 1420.0)
+    stub.set("file-size", 1000)
+    conn._try_mpv_file_meta()
+
+    conn._process_message({"Set": {"user": {"bob": {
+        "room": {"name": "room"},
+        "file": {"name": "Show - 01.mkv", "duration": 1500.0, "size": 2000},
+    }}}})
+    assert (conn._ps_duration, conn._ps_size) == (1420.0, 1000)
+    assert conn._peer_names_by_base["Show - 01.mkv"] == "Show - 01.mkv"
+
+
 def test_set_user_and_ready_update_only_our_room(conn):
     conn.room_users = {"me": {}, "bob": {"isReady": False}}
     conn._process_message({"Set": {"ready": {"username": "bob", "isReady": True, "manuallyInitiated": True}}})
