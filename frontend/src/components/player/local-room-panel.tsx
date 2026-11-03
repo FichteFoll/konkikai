@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { AnilistAccounts } from "@/components/player/anilist-accounts";
+import { RoomSyncStatus } from "@/components/player/room-sync-status";
 import { RoomUsers, type RoomUser } from "@/components/player/room-users";
 import { playerctlApi } from "@/lib/player/api";
 import { isStreamOpen, streamHasTopic, subscribeOpen, subscribeTopic } from "@/lib/player/event-stream";
@@ -152,6 +153,7 @@ export function LocalRoomPanel() {
         >
           {roomLog.length ? roomLog.join("\n") : "—"}
         </pre>
+        <RoomSyncStatus />
       </div>
     </div>
   );

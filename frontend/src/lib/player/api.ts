@@ -409,6 +409,20 @@ export const playerctlApi = {
       connected?: boolean;
     }>(`/api/room?log_limit=${logLimit}`),
 
+  /** Room playhead and our reply of the latest Syncplay ping. */
+  roomSync: () =>
+    getJson<{
+      ok: boolean;
+      room_position?: number;
+      room_paused?: boolean;
+      set_by?: string | null;
+      position?: number;
+      paused?: boolean;
+      rtt?: number;
+      /** Seconds since the ping, when the backend answered. */
+      age_s?: number;
+    }>("/api/room/sync"),
+
   players: () => getJson<string[]>("/api/players"),
 
   status: (player: string) =>

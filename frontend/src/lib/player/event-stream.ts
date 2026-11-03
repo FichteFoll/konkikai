@@ -6,7 +6,7 @@
  * Kept free of `@/` imports so that it runs under `node --experimental-strip-types`.
  */
 export type StreamTopic =
-  "status" | "playlist" | "chapters" | "tracks" | "room" | "anilist";
+  "status" | "playlist" | "chapters" | "tracks" | "room" | "sync" | "anilist";
 
 const STREAM_TOPICS: readonly StreamTopic[] = [
   "status",
@@ -14,6 +14,7 @@ const STREAM_TOPICS: readonly StreamTopic[] = [
   "chapters",
   "tracks",
   "room",
+  "sync",
   "anilist",
 ];
 
