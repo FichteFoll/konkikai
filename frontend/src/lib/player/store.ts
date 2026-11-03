@@ -32,6 +32,12 @@ import {
   pathToMediaItem,
   playlistFromPaths,
 } from "./playlist-items";
+import {
+  filterReachablePlayers,
+  looksLikeOurMediaSession,
+  pickSelectedPlayer,
+} from "./player-discovery";
+import { loadPersistedSettings, persistSettings } from "./persisted-settings";
 import { confirmsBackwardSample, type BackwardSample } from "./backward-sample";
 
 import { PLAYERS, PREFERRED_PLAYERS } from "./library";
@@ -289,7 +295,6 @@ async function enrichPlaylistWithAniparse() {
       pending.push({ key, basename });
     }
 
-
     if (pending.length === 0) return;
 
     for (const p of pending) aniparseInFlight.add(p.key);
@@ -435,91 +440,6 @@ async function resolvePlaylistTitles() {
   return titleResolveInFlight;
 }
 
-
-/**
- * playerctl --list-all includes dormant Chromium MPRIS stubs that error on
- * `playerctl metadata`. Real tabs (YouTube, ARTE, …) succeed once media is active.
- * We only show players that currently answer metadata — re-probed on each refresh.
- */
-function pickSelectedPlayer(names: string[], current: string): string {
-  if (names.includes(current)) return current;
-  if (names.includes("mpv")) return "mpv";
-  const mpvLike = names.find((n) => n === "mpv" || n.startsWith("mpv."));
-  if (mpvLike) return mpvLike;
-  if (names.length) return names[0]!;
-  return current || "mpv";
-}
-
-function looksLikeOurMediaSession(meta: {
-  title?: string | null;
-  artist?: string | null;
-  album?: string | null;
-} | null): boolean {
-  if (!meta) return false;
-  const album = (meta.album || "").trim();
-  if (album === "PlayerCTL Remote") return true;
-  const title = (meta.title || "").trim();
-  const artist = (meta.artist || "").trim();
-  return title === "PlayerCTL" && (artist === "PlayerCTL" || artist === "");
-}
-
-/** true if combined /api/status succeeds (same 400 gate as old metadata). */
-async function playerReachable(name: string): Promise<boolean> {
-  try {
-    const snap = await playerctlApi.status(name);
-    if (!snap || typeof snap !== "object") return false;
-    if (snap.error) return false;
-    if (looksLikeOurMediaSession(snap)) return false;
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-async function filterReachablePlayers(names: string[]): Promise<string[]> {
-  const flags = await Promise.all(names.map((n) => playerReachable(n)));
-  return names.filter((_, i) => flags[i]);
-}
-
-const SETTINGS_KEY = "playerctl-web-settings-v1";
-
-type PersistedSettings = {
-  skipSeconds?: SkipSeconds;
-  theme?: ThemePreference;
-  keepAwake?: boolean;
-  mediaSessionEnabled?: boolean;
-  showRemaining?: boolean;
-  selectedPlayer?: string;
-};
-
-let settingsCache: PersistedSettings | null = null;
-
-function loadPersistedSettings(): PersistedSettings {
-  if (settingsCache) return settingsCache;
-  if (typeof window === "undefined") {
-    settingsCache = {};
-    return settingsCache;
-  }
-  try {
-    const raw = localStorage.getItem(SETTINGS_KEY);
-    settingsCache = raw ? (JSON.parse(raw) as PersistedSettings) : {};
-  } catch {
-    settingsCache = {};
-  }
-  return settingsCache;
-}
-
-function persistSettings(patch: PersistedSettings) {
-  if (typeof window === "undefined") return;
-  try {
-    const next = { ...loadPersistedSettings(), ...patch };
-    settingsCache = next;
-    localStorage.setItem(SETTINGS_KEY, JSON.stringify(next));
-  } catch {
-    /* private mode / quota */
-  }
-}
-
 const persisted = loadPersistedSettings();
 
 function ensureRuntime(
@@ -612,7 +532,6 @@ function applyChapterPayload(data: {
         : null;
   usePlayerStore.setState({ chapters, chapterIndex, chaptersPath: path });
 }
-
 
 function isMpvPlayer(id: string): boolean {
   return id === "mpv" || id.startsWith("mpv");
@@ -1677,7 +1596,6 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     void enrichPlaylistWithAniparse();
     return item;
   },
-
 
   insertIntoPlaylist: (index, input) => {
     const trimmed = input.trim();
