@@ -156,11 +156,21 @@ def _room_payload(limit: int) -> dict:
     }
 
 
+def _sync_payload() -> dict:
+    """``/api/room/sync`` body; also the ``sync`` event stream topic."""
+    sp = _sp()
+    status = sp.get_sync_status() if sp else None
+    if status is None:
+        return {"ok": False}
+    return {"ok": True, **status}
+
+
 def _register_event_topics() -> None:
     hub = events.get_hub()
     hub.register("playlist", _playlist_event)
     hub.register("anilist", lambda: {"rev": anilist_sessions.revision()})
     hub.register("room", lambda: _room_payload(80), local_only=True)
+    hub.register("sync", _sync_payload, local_only=True)
     if not mpv_ipc.owns_mpv():
         return
     hub.register("status", _status_event, dedupe=False)
@@ -543,6 +553,12 @@ def room_status():
         limit = 100
     payload = _room_payload(limit)
     return jsonify(payload), 200 if payload["ok"] else 503
+
+
+@app.route("/api/room/sync", methods=["GET"])
+def room_sync_status():
+    """Room playhead and our reply of the latest Syncplay ping."""
+    return jsonify(_sync_payload())
 
 @app.route('/api/players')
 def get_players():

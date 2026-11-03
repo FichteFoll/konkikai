@@ -133,8 +133,9 @@ def test_syncplay_topics_match_their_routes(monkeypatch):
 
     server._register_event_topics()
 
-    assert list(registering.producers) == ["playlist", "anilist", "room"]
+    assert list(registering.producers) == ["playlist", "anilist", "room", "sync"]
     assert registering.options["room"] == {"local_only": True}
+    assert registering.options["sync"] == {"local_only": True}
     assert registering.options["anilist"] == {}
     assert registering.producers["anilist"]() == {"rev": anilist_sessions.revision()}
     client = server.app.test_client()
@@ -145,6 +146,7 @@ def test_syncplay_topics_match_their_routes(monkeypatch):
     assert registering.producers["playlist"]()["playlist"] == ["a.mkv", "b.mkv"]
     assert registering.producers["room"]() == room
     assert len(room["log"]) == 80
+    assert registering.producers["sync"]() == client.get("/api/room/sync").get_json() == {"ok": False}
 
 
 def test_setting_the_room_before_syncplay_is_initialized_notifies(monkeypatch):
@@ -221,7 +223,7 @@ def test_mpv_topics_match_their_routes(monkeypatch, state):
 
     server._register_event_topics()
 
-    assert list(registering.producers) == ["playlist", "anilist", "room", "status", "tracks", "chapters"]
+    assert list(registering.producers) == ["playlist", "anilist", "room", "sync", "status", "tracks", "chapters"]
     assert registering.options["status"] == {"dedupe": False}
     client = server.app.test_client()
     status = client.get("/api/status")

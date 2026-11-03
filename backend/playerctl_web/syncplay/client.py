@@ -121,6 +121,8 @@ class SyncplayConnection:
         # before a push can never be sent after it.
         self._mpv_state_lock = threading.RLock()
         self._last_client_rtt = 0.05
+        # Latest ping exchange, replaced as a whole so that readers need no lock.
+        self._sync_status: dict | None = None
         self._mpv_unsubscribe = None
         self._warmup_timer: threading.Timer | None = None
         self._warmup_lock = threading.Lock()
@@ -1932,6 +1934,36 @@ class SyncplayConnection:
                 logger.warning("Failed to send State reply: %s", e)
                 logger.debug("State send failure", exc_info=True)
                 self._teardown_connection()
+                return
+            self._record_sync_status(playstate, out_ps, client_rtt)
+
+    def _record_sync_status(self, playstate: dict, out_ps: dict, client_rtt: float) -> None:
+        """Keep the room playhead and our reply of the latest ping for the frontend."""
+        try:
+            room_pos = float(playstate.get("position") or 0)
+            our_pos = float(out_ps.get("position") or 0)
+        except (TypeError, ValueError):
+            return
+        set_by = playstate.get("setBy")
+        self._sync_status = {
+            "room_position": room_pos,
+            "room_paused": bool(playstate.get("paused", True)),
+            "set_by": set_by if isinstance(set_by, str) and set_by else None,
+            "position": our_pos,
+            "paused": bool(out_ps.get("paused", True)),
+            "rtt": client_rtt,
+            "mono": time.monotonic(),
+        }
+        self._notify_ui("sync")
+
+    def get_sync_status(self) -> dict | None:
+        """Latest ping exchange with its age in seconds, or None before the first ping."""
+        status = self._sync_status
+        if status is None:
+            return None
+        out = {k: v for k, v in status.items() if k != "mono"}
+        out["age_s"] = max(0.0, time.monotonic() - status["mono"])
+        return out
 
     def _parse_ignoring_on_the_fly(self, state_data: dict) -> None:
         """Apply the server's ignoringOnTheFly (vanilla protocols.py handleState)."""

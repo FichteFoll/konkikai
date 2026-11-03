@@ -186,6 +186,27 @@ def test_ping_reply_content(conn, monkeypatch):
     ]
 
 
+def test_ping_records_the_sync_status(conn, monkeypatch):
+    conn._handle_ping(
+        {
+            "playstate": {"position": 100.0, "paused": True, "setBy": "other", "doSeek": False},
+            "ping": {"latencyCalculation": 1.0, "serverRtt": 0.1},
+        }
+    )
+    sent_at = conn._sync_status["mono"]
+    monkeypatch.setattr(syncplay_client.time, "monotonic", lambda: sent_at + 2.5)
+
+    assert conn.get_sync_status() == {
+        "room_position": 100.0,
+        "room_paused": True,
+        "set_by": "other",
+        "position": 100.0,
+        "paused": True,
+        "rtt": 0.1,
+        "age_s": 2.5,
+    }
+
+
 class InlineThread:
     """Replaces ``threading.Thread``: runs the target synchronously on ``start()``."""
 
