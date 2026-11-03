@@ -1085,6 +1085,7 @@ class SyncplayConnection:
                 }
             )
             self._advertised_file = path_or_name
+            self._meta_dirty = False
             logger.info(
                 "advertised file name=%r duration=%s size=%s (dur_src=%s owns=%s)",
                 name,
