@@ -24,16 +24,14 @@ import {
 } from "@/lib/player/anilist-tones";
 import {
   formatPlaylistMarker,
+  isQueueAboveSeparatorAction,
+  isQueueAboveSeparatorActionMany,
   markerInsertIndex,
   parsePlaylistMarker,
   playlistSections,
   sectionEnds as findSectionEnds,
 } from "@/lib/player/playlist-markers";
-import {
-  isQueueAboveSeparatorAction,
-  isQueueAboveSeparatorActionMany,
-  usePlayerStore,
-} from "@/lib/player/store";
+import { usePlayerStore } from "@/lib/player/store";
 import type { MediaItem } from "@/lib/player/types";
 
 /**

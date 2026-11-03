@@ -12,18 +12,14 @@ import {
 } from "./event-stream";
 import {
   clamp,
-  parseMediaInput,
   isResolvableVideoUrl,
   mediaBasename,
   isNetworkMediaPath,
 } from "./format";
+import { displayFromAniparse, joinSubParts } from "./aniparse-display";
 import {
-  displayFromAniparse,
-  displayFromRegex,
-  joinSubParts,
-  type AniparsePayload,
-} from "./aniparse-display";
-import {
+  findUppermostSeparatorIndex,
+  isPlaylistSeparator,
   parsePlaylistMarker,
   renameSectionMarker,
   sanitizeSectionName,
@@ -31,13 +27,17 @@ import {
   moveWithSections,
   wrapInSection,
 } from "./playlist-markers";
+import {
+  mergeResolvedTitles,
+  pathToMediaItem,
+  playlistFromPaths,
+} from "./playlist-items";
 import { confirmsBackwardSample, type BackwardSample } from "./backward-sample";
 
-import { PLAYERS, PREFERRED_PLAYERS, newItemId } from "./library";
+import { PLAYERS, PREFERRED_PLAYERS } from "./library";
 import type {
   MediaItem,
   PlaybackStatus,
-  PlayerId,
   SkipSeconds,
   ThemePreference,
 } from "./types";
@@ -191,124 +191,6 @@ function normalizeStatus(raw: string | null | undefined): PlaybackStatus {
   return "Stopped";
 }
 
-const AUDIO_EXT_RE = /\.(mp3|flac|m4a|aac|ogg|opus|wav)(\?|$)/i;
-/** Soft cap so long-running sessions cannot grow the cache without bound. */
-const PATH_ITEM_CACHE_MAX = 500;
-const pathItemCache = new Map<string, MediaItem>();
-
-function pathToMediaItem(path: string, _index?: number): MediaItem {
-  const cached = pathItemCache.get(path);
-  if (cached) return cached;
-
-  const parsed = parseMediaInput(path);
-  const base = mediaBasename(path);
-  const audio = AUDIO_EXT_RE.test(base) || AUDIO_EXT_RE.test(path);
-  // Platform URLs (YouTube…): keep parseMediaInput title — never aniparse.
-  // Local paths and direct media URLs: regex on basename only.
-  let title = parsed.title || base || path;
-  let subtitle = parsed.subtitle;
-  let episodeLabel: string | undefined;
-  if (!isResolvableVideoUrl(path)) {
-    const local = displayFromRegex(base);
-    if (local.title) title = local.title;
-    episodeLabel = local.episodeLabel;
-    const regexSub = joinSubParts(local.subParts) || undefined;
-    subtitle = parsed.isUrl ? parsed.subtitle || regexSub : regexSub;
-  }
-  const item: MediaItem = {
-    id: path,
-    title,
-    artist: subtitle || "",
-    duration: 0,
-    source: path,
-    kind: audio ? "audio" : "video",
-    year: parsed.year,
-    episodeLabel,
-    subtitle,
-  };
-  if (pathItemCache.size >= PATH_ITEM_CACHE_MAX) {
-    // Map keeps insertion order — drop oldest entry.
-    const oldest = pathItemCache.keys().next().value;
-    if (oldest != null) pathItemCache.delete(oldest);
-  }
-  pathItemCache.set(path, item);
-  return item;
-}
-
-/**
- * Playlist line treated as a section separator: starts with at least ten '-'.
- * Typical Syncplay room lines look like "--------------------------------------------------------".
- */
-export function isPlaylistSeparator(path: string): boolean {
-  return /^\s*-{10,}/.test(path);
-}
-
-
-/**
- * Index of the uppermost (first) separator among `paths`, skipping any indices
- * listed in `excludeIndices`. Returns -1 when none are present.
- */
-function findUppermostSeparatorIndex(
-  paths: string[],
-  excludeIndices?: ReadonlySet<number>,
-): number {
-  for (let i = 0; i < paths.length; i++) {
-    if (excludeIndices?.has(i)) continue;
-    if (isPlaylistSeparator(paths[i]!)) return i;
-  }
-  return -1;
-}
-
-/** True when the playlist has a separator line (append lands in the queue zone). */
-export function playlistHasSeparator(paths: string[]): boolean {
-  return findUppermostSeparatorIndex(paths) >= 0;
-}
-
-/**
- * True when "play next" parks above the uppermost separator (queue), not
- * immediately after the playing item. Items already above the separator use
- * true play-next instead.
- */
-export function isQueueAboveSeparatorAction(
-  fromIndex: number,
-  paths: string[],
-): boolean {
-  if (fromIndex < 0 || fromIndex >= paths.length) return false;
-  const sep = findUppermostSeparatorIndex(paths, new Set([fromIndex]));
-  if (sep < 0) return false;
-  // Already above the separator → real play-next, not queue.
-  return fromIndex >= sep;
-}
-
-/** Multi-select: queue if any selected row is at/below the separator. */
-export function isQueueAboveSeparatorActionMany(
-  indices: number[],
-  paths: string[],
-): boolean {
-  if (indices.length === 0) return false;
-  const exclude = new Set(indices);
-  const sep = findUppermostSeparatorIndex(paths, exclude);
-  if (sep < 0) return false;
-  return indices.some((i) => i >= sep);
-}
-
-/**
- * Rebuild playlist rows from Syncplay paths, reusing previous MediaItem
- * objects (and their aniparse / yt-dlp titles) whenever the path is unchanged.
- * Only brand-new paths pay for parseMediaInput / regex.
- */
-function playlistFromPaths(paths: string[], prev: MediaItem[]): MediaItem[] {
-  if (paths.length === 0) return [];
-  const prevBySource = new Map<string, MediaItem>();
-  for (const item of prev) prevBySource.set(item.source, item);
-  const out: MediaItem[] = new Array(paths.length);
-  for (let i = 0; i < paths.length; i++) {
-    const p = paths[i]!;
-    out[i] = prevBySource.get(p) ?? pathToMediaItem(p, i);
-  }
-  return out;
-}
-
 /** Failed resolve attempts — do not retry until process reload. */
 const failedTitleKeys = new Set<string>();
 const inFlightTitleKeys = new Set<string>();
@@ -320,46 +202,6 @@ function titleResolveKey(source: string) {
 
 function isPlaceholderTitle(title: string) {
   return /^(YouTube|Vimeo|X|Reddit) video$/i.test(title);
-}
-
-/**
- * Preserve yt-dlp / aniparse titles when a caller still builds rows via
- * pathToMediaItem (add/update). Prefer playlistFromPaths for full rebuilds.
- */
-function mergeResolvedTitles(
-  next: MediaItem[],
-  prev: MediaItem[],
-): MediaItem[] {
-  if (prev.length === 0) return next;
-  const prevBySource = new Map(prev.map((i) => [i.source, i]));
-  let changed = false;
-  const out = next.map((item) => {
-    const was = prevBySource.get(item.source);
-    if (!was) return item;
-    const basename = mediaBasename(item.source);
-    let title = item.title;
-    let episodeLabel = item.episodeLabel;
-    let subtitle = item.subtitle;
-    let artist = item.artist;
-    if (was.title && was.title !== basename) title = was.title;
-    if (was.episodeLabel) episodeLabel = was.episodeLabel;
-    if (was.subtitle) {
-      subtitle = was.subtitle;
-      artist = was.subtitle;
-    }
-    if (
-      title === item.title &&
-      episodeLabel === item.episodeLabel &&
-      subtitle === item.subtitle &&
-      artist === item.artist
-    ) {
-      // Prefer the previous object identity when nothing changed.
-      return was.source === item.source && was.title === title ? was : item;
-    }
-    changed = true;
-    return { ...item, title, episodeLabel, subtitle, artist };
-  });
-  return changed ? out : next;
 }
 
 /** Resolve allowlisted http(s) titles once via Flask → yt-dlp -J. */
@@ -1823,7 +1665,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     const paths = [...state.playlistPaths, trimmed];
     // Preserve aniparse / yt-dlp titles on existing rows
     const playlist = mergeResolvedTitles(
-      paths.map((p, i) => pathToMediaItem(p, i)),
+      paths.map((p) => pathToMediaItem(p)),
       state.playlist,
     );
     const item = playlist[playlist.length - 1]!;
@@ -1859,7 +1701,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
       ...state.playlistPaths.slice(at),
     ];
     const playlist = mergeResolvedTitles(
-      paths.map((p, i) => pathToMediaItem(p, i)),
+      paths.map((p) => pathToMediaItem(p)),
       state.playlist,
     );
     const item = playlist[at]!;
@@ -1882,7 +1724,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     const paths = [...state.playlistPaths];
     paths[index] = trimmed;
     const playlist = mergeResolvedTitles(
-      paths.map((p, i) => pathToMediaItem(p, i)),
+      paths.map((p) => pathToMediaItem(p)),
       state.playlist,
     );
     // Edited row must re-parse
@@ -1915,7 +1757,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     }
     if (ops.length === 0) return false;
     const playlist = mergeResolvedTitles(
-      paths.map((p, i) => pathToMediaItem(p, i)),
+      paths.map((p) => pathToMediaItem(p)),
       state.playlist,
     );
     set({ playlistPaths: paths, playlist });

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { playerctlApi } from "@/lib/player/api";
 import { isNetworkMediaPath, isResolvableVideoUrl } from "@/lib/player/format";
-import { isPlaylistSeparator } from "@/lib/player/store";
+import { isPlaylistSeparator } from "@/lib/player/playlist-markers";
 import type { MediaItem } from "@/lib/player/types";
 
 /** Whether a row is a local file that is not found under the media directories. */

@@ -23,6 +23,62 @@ export function parsePlaylistMarker(line: string): PlaylistMarker | null {
 }
 
 /**
+ * Playlist line treated as a separator by "play next": any marker line.
+ * Typical Syncplay room lines look like "--------------------------------------------------------".
+ */
+export function isPlaylistSeparator(path: string): boolean {
+  return MARKER.test(path);
+}
+
+/**
+ * Index of the uppermost (first) separator among `paths`, skipping any indices
+ * listed in `excludeIndices`. Returns -1 when none are present.
+ */
+export function findUppermostSeparatorIndex(
+  paths: readonly string[],
+  excludeIndices?: ReadonlySet<number>,
+): number {
+  for (let i = 0; i < paths.length; i++) {
+    if (excludeIndices?.has(i)) continue;
+    if (isPlaylistSeparator(paths[i]!)) return i;
+  }
+  return -1;
+}
+
+/** True when the playlist has a separator line (append lands in the queue zone). */
+export function playlistHasSeparator(paths: readonly string[]): boolean {
+  return findUppermostSeparatorIndex(paths) >= 0;
+}
+
+/**
+ * True when "play next" parks above the uppermost separator (queue), not
+ * immediately after the playing item. Items already above the separator use
+ * true play-next instead.
+ */
+export function isQueueAboveSeparatorAction(
+  fromIndex: number,
+  paths: readonly string[],
+): boolean {
+  if (fromIndex < 0 || fromIndex >= paths.length) return false;
+  const sep = findUppermostSeparatorIndex(paths, new Set([fromIndex]));
+  if (sep < 0) return false;
+  // Already above the separator → real play-next, not queue.
+  return fromIndex >= sep;
+}
+
+/** Multi-select: queue if any selected row is at/below the separator. */
+export function isQueueAboveSeparatorActionMany(
+  indices: number[],
+  paths: readonly string[],
+): boolean {
+  if (indices.length === 0) return false;
+  const exclude = new Set(indices);
+  const sep = findUppermostSeparatorIndex(paths, exclude);
+  if (sep < 0) return false;
+  return indices.some((i) => i >= sep);
+}
+
+/**
  * `name` without the brackets and leading slashes that would make it end
  * the marker early or turn it into a closing marker.
  */

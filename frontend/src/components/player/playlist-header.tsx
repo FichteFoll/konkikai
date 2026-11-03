@@ -3,7 +3,8 @@ import { Group, ListPlus, Plus, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { MarkerDialog } from "@/components/player/marker-dialog";
 import { Button } from "@/components/ui/button";
-import { isQueueAboveSeparatorActionMany, usePlayerStore } from "@/lib/player/store";
+import { isQueueAboveSeparatorActionMany } from "@/lib/player/playlist-markers";
+import { usePlayerStore } from "@/lib/player/store";
 
 /**
  * Sticky playlist title with the Add button, or the actions for the

@@ -16,9 +16,9 @@ import { TransportBar } from "@/components/player/transport-bar";
 import { Button } from "@/components/ui/button";
 import { playerctlApi } from "@/lib/player/api";
 import { vibrate } from "@/lib/player/feedback";
+import { isQueueAboveSeparatorAction } from "@/lib/player/playlist-markers";
 import {
   getActiveTrack,
-  isQueueAboveSeparatorAction,
   startPlayerBackendSync,
   usePlayerStore,
 } from "@/lib/player/store";

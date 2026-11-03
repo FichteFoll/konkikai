@@ -15,7 +15,8 @@ import { useFileSelection } from "@/components/player/add-sheet/use-file-selecti
 import { AniListIcon } from "@/components/player/media-links-menu";
 import { playerctlApi } from "@/lib/player/api";
 import { vibrate } from "@/lib/player/feedback";
-import { playlistHasSeparator, usePlayerStore } from "@/lib/player/store";
+import { playlistHasSeparator } from "@/lib/player/playlist-markers";
+import { usePlayerStore } from "@/lib/player/store";
 import type { MediaItem } from "@/lib/player/types";
 
 type AddSheetProps = {
