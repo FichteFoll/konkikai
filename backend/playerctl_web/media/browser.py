@@ -544,7 +544,7 @@ def register_media_browser(app: Flask) -> None:
             out[raw] = ok
         missing = sum(1 for v in out.values() if not v)
         if missing:
-            log.info(
+            log.debug(
                 "media available: %s keys missing of %s (index=%s)",
                 missing,
                 len(out),

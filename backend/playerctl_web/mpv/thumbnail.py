@@ -112,7 +112,7 @@ def _generate_thumbnail(url):
         infile = url
 
     short = infile if len(infile) < 80 else ("…" + infile[-72:])
-    logger.info("thumbnail start %s", short)
+    logger.debug("thumbnail start %s", short)
     last_stderr = b""
 
     try:

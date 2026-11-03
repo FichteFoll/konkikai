@@ -1279,7 +1279,7 @@ def _find_episode_file(
     for hit in hits:
         if _file_resolves_to_media(hit["name"], int(media_id)):
             return hit
-    logger.info(
+    logger.debug(
         "episode file: no candidate for media_id=%s ep=%s among %s title-hits",
         media_id,
         episode,
@@ -1508,7 +1508,7 @@ def _watching_next_batch(
                 if int(media["id"]) in required_ids:
                     filtered.append(ent)
         entries = filtered
-        logger.info(
+        logger.debug(
             "watching_next intersect primary=%s extras=%s shows %s → %s",
             username,
             extras,
@@ -1616,7 +1616,7 @@ def _watching_next_batch(
                     pick = r
                     break
             if not pick:
-                logger.info(
+                logger.debug(
                     "watching_next no FTP hit for %r (episode %d): "
                     "%d result(s), none matched the episode%s",
                     q,

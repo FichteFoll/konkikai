@@ -387,7 +387,7 @@ class SyncplayConnection:
                 raise
             if isinstance(msg, dict) and "Error" in msg:
                 last_err = msg.get("Error") or {}
-                logger.warning("Hello rejected for %r: %s", uname, last_err)
+                logger.info("Hello rejected for %r: %s", uname, last_err)
                 conn.close()
                 continue
             self.name = uname
@@ -817,9 +817,9 @@ class SyncplayConnection:
                         self._ps_duration = df
                         self._ps_duration_source = "mpv"
                         self._meta_dirty = True
-                        logger.info("file meta: learned duration=%s from mpv", fmt_duration(df))
+                        logger.debug("file meta: learned duration=%s from mpv", fmt_duration(df))
         except Exception as e:
-            logger.warning("file meta: mpv duration unavailable: %s", e)
+            logger.debug("file meta: mpv duration unavailable: %s", e)
         try:
             if self._ps_size is None or self._ps_size <= 0:
                 s = client.get("file-size")
@@ -828,9 +828,9 @@ class SyncplayConnection:
                     if si > 1:
                         self._ps_size = si
                         self._meta_dirty = True
-                        logger.info("file meta: learned size=%d from mpv", si)
+                        logger.debug("file meta: learned size=%d from mpv", si)
         except Exception as e:
-            logger.warning("file meta: mpv file-size unavailable: %s", e)
+            logger.debug("file meta: mpv file-size unavailable: %s", e)
 
     def _effective_duration(self) -> float:
         if self._ps_duration is not None and self._ps_duration > 0:
@@ -916,11 +916,11 @@ class SyncplayConnection:
             self._ps_duration = duration
             self._ps_duration_source = "peer"
             self._meta_dirty = True
-            logger.info("file meta: learned duration=%s from peers", fmt_duration(duration))
+            logger.debug("file meta: learned duration=%s from peers", fmt_duration(duration))
         if size != self._ps_size:
             self._ps_size = size
             self._meta_dirty = True
-            logger.info("file meta: learned size=%d bytes from peers", size)
+            logger.debug("file meta: learned size=%d bytes from peers", size)
 
     def _snap_playhead(self, position: float, paused: bool, rate: float = 1.0) -> None:
         self._ps_pos = max(0.0, float(position))
@@ -1791,7 +1791,7 @@ class SyncplayConnection:
         try:
             mpv_ipc.show_text(text)
         except Exception as e:
-            logger.warning("OSD message %r failed: %s", text, e)
+            logger.debug("OSD message %r failed: %s", text, e)
 
     def _seek_mpv_to_room(self, target: float, pos: float, *, what: str) -> float:
         """Seek mpv to the room head; return the position to report.
@@ -2145,7 +2145,7 @@ class SyncplayConnection:
                 )
                 self._log_line(msg)
                 return True
-            logger.info(
+            logger.debug(
                 "seek-to-room pending target=%s mpv=%s [%s]",
                 fmt_duration(target),
                 fmt_duration(cur),
@@ -2169,7 +2169,7 @@ class SyncplayConnection:
         if not item:
             return
         if self._is_separator_line(item):
-            logger.info("mpv load skipped — separator item")
+            logger.debug("mpv load skipped — separator item")
             return
         path = self._resolve_media_path(item)
         if not path:

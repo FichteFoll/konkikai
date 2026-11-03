@@ -142,7 +142,7 @@ class LocalChangeGate:
             dead = [d for d, L in self._leases.items() if now >= L.deadline]
             for d in dead:
                 L = self._leases.pop(d)
-                logger.info(
+                logger.debug(
                     "lease expired domain=%s seq=%s expected=%r reason=%s",
                     d,
                     L.seq,

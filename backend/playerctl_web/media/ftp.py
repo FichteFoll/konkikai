@@ -95,7 +95,7 @@ def unified_search(q: str) -> dict[str, Any]:
     """Search via the configured searchScript."""
     q = " ".join((q or "").split())
     if len(q) < 2:
-        logger.info("FTP search skipped, query too short: %r", q)
+        logger.debug("FTP search skipped, query too short: %r", q)
         return {"ok": False, "error": "query_too_short", "results": []}
 
     if not _search_script():
@@ -322,7 +322,7 @@ def list_ftp_dir(path: str = "/") -> dict:
         combined = dirs + files
         truncated = len(combined) > MAX_LIST
         combined = combined[:MAX_LIST]
-        logger.info("SFTP list ok path=%s entries=%d", target, len(combined))
+        logger.debug("SFTP list ok path=%s entries=%d", target, len(combined))
         return {
             "ok": True,
             "path": target,
