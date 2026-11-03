@@ -32,6 +32,7 @@ import {
   isQueueAboveSeparatorActionMany,
 } from "@/lib/player/store";
 import { useMediaSession } from "@/lib/player/use-media-session";
+import { useStickToBottom } from "@/lib/player/use-stick-to-bottom";
 import { readStoredTheme, useThemeEffect } from "@/lib/player/use-theme";
 import { formatFileSize } from "@/lib/player/format";
 import { cn } from "@/lib/utils";
@@ -65,6 +66,7 @@ export function AppShell() {
   const [pendingDeleteIds, setPendingDeleteIds] = useState<string[] | null>(null);
   const [roomUsers, setRoomUsers] = useState<RoomPayload["users"]>([]);
   const [roomLog, setRoomLog] = useState<string[]>([]);
+  const roomLogRef = useStickToBottom<HTMLPreElement>(roomLog);
   const [roomName, setRoomName] = useState<string>("");
   const [lanRunning, setLanRunning] = useState(false);
   const [roomList, setRoomList] = useState<string[]>([]);
@@ -695,7 +697,9 @@ export function AppShell() {
             <AnilistAccounts />
             <div className="flex min-h-0 flex-1 flex-col rounded-xl border border-border bg-secondary/40 p-4">
               <h3 className="mb-2 shrink-0 text-sm font-medium">Log</h3>
-              <pre className="min-h-0 flex-1 overflow-y-auto whitespace-pre-wrap font-mono text-[11px] leading-relaxed text-muted-foreground">
+              <pre
+                ref={roomLogRef}
+                className="min-h-0 flex-1 overflow-y-auto whitespace-pre-wrap font-mono text-[11px] leading-relaxed text-muted-foreground">
                 {roomLog.length ? roomLog.join("\n") : "—"}
               </pre>
             </div>
