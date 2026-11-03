@@ -255,9 +255,7 @@ export function AppShell() {
   const toggleMute = usePlayerStore((s) => s.toggleMute);
   const setPlaylistIndex = usePlayerStore((s) => s.setPlaylistIndex);
   const playNext = usePlayerStore((s) => s.playNext);
-  const moveToEnd = usePlayerStore((s) => s.moveToEnd);
   const playNextMany = usePlayerStore((s) => s.playNextMany);
-  const moveToEndMany = usePlayerStore((s) => s.moveToEndMany);
   const removeMany = usePlayerStore((s) => s.removeMany);
   const insertSection = usePlayerStore((s) => s.insertSection);
   const reorderMany = usePlayerStore((s) => s.reorderMany);
@@ -884,12 +882,7 @@ export function AppShell() {
               playNext(id);
               toast(queue ? "Queued" : "Play next");
             }}
-            onMoveToEnd={(id) => {
-              moveToEnd(id);
-              toast("Moved to end");
-            }}
             onPlayNextMany={playNextMany}
-            onMoveToEndMany={moveToEndMany}
             onRemoveMany={removeMany}
             onReorderMany={reorderMany}
             selectionClearEpoch={selectionClearEpoch}

@@ -1,0 +1,387 @@
+import { memo, useCallback, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
+import { Check, GripVertical, ListPlus } from "lucide-react";
+import { MediaLinksMenu } from "@/components/player/media-links-menu";
+import { MarkerLine } from "@/components/player/playlist/marker-rows";
+import { SWIPE_THRESHOLD, useRowGestures } from "@/components/player/playlist/use-row-gestures";
+import { episodeNumberFromLabel, type AnilistListTone } from "@/lib/player/anilist-tones";
+import { formatTime, isNetworkMediaPath, isResolvableVideoUrl } from "@/lib/player/format";
+import { parsePlaylistMarker } from "@/lib/player/playlist-markers";
+import type { MediaItem } from "@/lib/player/types";
+import { seriesTitleForAnilist } from "@/lib/player/use-anilist-sync";
+import { cn } from "@/lib/utils";
+
+const ANILIST_TONE_CLASS: Record<Exclude<AnilistListTone, null>, string> = {
+  red: "text-rose-400 dark:text-rose-300",  // AniList not-on-list (not the same as missing-local)
+  // Gap / order warnings (formerly orange) — yellow for clearer contrast vs blue
+  orange: "text-yellow-500 dark:text-yellow-300",
+  green: "text-emerald-600 dark:text-emerald-400",
+  // Already watched / paused / planning (formerly yellow) → blue
+  yellow: "text-blue-600 dark:text-blue-400",
+};
+
+const RowMenu = memo(function RowMenu({
+  title,
+  anilistQuery,
+  anilistUsername,
+  afterEpisode,
+  onEdit,
+  onRemove,
+  onResetSwipe,
+  onAddPath,
+  onAddMarker,
+  isMarker,
+  isSection,
+  missingLocal,
+  sourceName,
+}: {
+  title: string;
+  anilistQuery: string;
+  anilistUsername?: string;
+  afterEpisode?: number | null;
+  onEdit: () => void;
+  onRemove: () => void;
+  onResetSwipe: () => void;
+  onAddPath?: (path: string) => boolean;
+  onAddMarker: () => void;
+  isMarker: boolean;
+  isSection: boolean;
+  missingLocal: boolean;
+  sourceName: string;
+}) {
+  return (
+    <MediaLinksMenu
+      label={title}
+      anilistQuery={anilistQuery}
+      anilistUsername={anilistUsername}
+      afterEpisode={afterEpisode}
+      onAddPath={onAddPath}
+      onAddMarker={onAddMarker}
+      onEdit={onEdit}
+      editLabel={isSection ? "Rename group" : undefined}
+      onRemove={onRemove}
+      onResetSwipe={onResetSwipe}
+      showLookups={!isMarker}
+      triggerClassName={
+        isMarker
+          ? "inline-flex h-7 w-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground opacity-80 transition-opacity hover:bg-secondary hover:text-foreground"
+          : undefined
+      }
+      missingLocal={missingLocal}
+      sourceName={sourceName}
+    />
+  );
+});
+
+export const PlaylistRow = memo(function PlaylistRow({
+  item,
+  index,
+  active,
+  playing,
+  selecting,
+  selected,
+  onPlay,
+  onRemove,
+  onEdit,
+  onGripPointerDown,
+  onToggleSelect,
+  onShiftSelect,
+  onSwipePlayNext,
+  onSwipeToggleSelect,
+  /** When set, this row follows a shared multi-select swipe offset (left only). */
+  sharedSwipeOffset,
+  sharedSwiping,
+  onSharedSwipeOffset,
+  /** Left-swipe reveal label: "Next" (play next) or "Queue" (above separator). */
+  leftActionLabel = "Next",
+  anilistUsername = "",
+  anilistCoverUrl = null,
+  anilistTitleToneClass = null as AnilistListTone,
+  anilistEpisodeToneClass = null as AnilistListTone,
+  episodeOrderWarning = false,
+  missingLocal = false,
+  onAddPath,
+  onAddMarker,
+  inSection = false,
+  hidden = false,
+  collapsed = false,
+  sectionSize = 0,
+  onToggleSection,
+}: {
+  item: MediaItem;
+  index: number;
+  active: boolean;
+  playing: boolean;
+  selecting: boolean;
+  selected: boolean;
+  onPlay: (index: number) => void;
+  onRemove: (id: string) => void;
+  onEdit: (item: MediaItem) => void;
+  onGripPointerDown: (index: number, event: ReactPointerEvent<HTMLButtonElement>) => void;
+  onToggleSelect: (id: string) => void;
+  /** Shift+click — enter multi-select or extend a range. */
+  onShiftSelect: (id: string) => void;
+  /** Left swipe: Next (whole selection when multi-selected). */
+  onSwipePlayNext: (id: string) => void;
+  /** Right swipe: select/deselect this row only. */
+  onSwipeToggleSelect: (id: string) => void;
+  sharedSwipeOffset?: number;
+  sharedSwiping?: boolean;
+  onSharedSwipeOffset?: (offset: number, swiping: boolean) => void;
+  leftActionLabel?: string;
+  anilistUsername?: string;
+  anilistCoverUrl?: string | null;
+  anilistTitleToneClass?: AnilistListTone;
+  anilistEpisodeToneClass?: AnilistListTone;
+  /** Same-show episode appears out of order relative to others in the playlist. */
+  episodeOrderWarning?: boolean;
+  /** True when basename is not under mediaSearchDirectories (local only). */
+  missingLocal?: boolean;
+  onAddPath?: (path: string) => boolean;
+  /** Open the add-marker dialog for the slot below `index`. */
+  onAddMarker: (index: number) => void;
+  /** Row sits inside a named playlist section. */
+  inSection?: boolean;
+  /** Row belongs to a collapsed section. */
+  hidden?: boolean;
+  /** Section marker rows: whether their section is collapsed. */
+  collapsed?: boolean;
+  /** Section marker rows: number of rows in their section. */
+  sectionSize?: number;
+  onToggleSection?: (index: number) => void;
+}) {
+  const copyLabel = [item.title, item.episodeLabel].filter(Boolean).join(" · ");
+
+  const handleEdit = useCallback(() => onEdit(item), [onEdit, item]);
+  const handleRemove = useCallback(() => onRemove(item.id), [onRemove, item.id]);
+  const handleAddMarker = useCallback(() => onAddMarker(index), [onAddMarker, index]);
+  const marker = parsePlaylistMarker(item.source);
+  const handleToggleSection = useCallback(
+    () => onToggleSection?.(index),
+    [onToggleSection, index],
+  );
+
+  const { handlers, resetSwipe, offset, animating } = useRowGestures({
+    id: item.id,
+    copyLabel,
+    playable: !marker,
+    selecting,
+    selected,
+    sharedSwipeOffset,
+    sharedSwiping,
+    onSharedSwipeOffset,
+    onPlay: () => onPlay(index),
+    onToggleSelect: () => onToggleSelect(item.id),
+    onShiftSelect: () => onShiftSelect(item.id),
+    onSwipeLeft: () => onSwipePlayNext(item.id),
+    onSwipeRight: () => onSwipeToggleSelect(item.id),
+  });
+
+  const sheetStyle: CSSProperties = {
+    transform: offset ? `translate3d(${offset}px, 0, 0)` : undefined,
+    transition: animating ? "transform 160ms ease" : undefined,
+  };
+
+  const showPlayNext = offset < -24;
+  const showToggleSelect = offset > 24;
+  const meta = item.subtitle || item.artist || "";
+  const dur = item.duration > 0 ? formatTime(item.duration) : "";
+  const sub = [meta, dur].filter(Boolean).join(" · ");
+
+  return (
+    <li
+      data-playlist-index={index}
+      className={cn(
+        "group relative overflow-hidden rounded-xl bg-background select-none",
+        hidden && "hidden",
+        selecting && selected && "ring-1 ring-inset ring-playing/50",
+      )}
+    >
+      <div
+        className={cn(
+          "pointer-events-none absolute inset-y-0 left-0 z-0 flex w-16 flex-col items-center justify-center gap-0.5",
+          selected ? "bg-muted text-muted-foreground" : "bg-playing/40 text-playing",
+        )}
+        aria-hidden
+        style={{
+          opacity: showToggleSelect
+            ? Math.min(1, Math.abs(offset) / SWIPE_THRESHOLD)
+            : 0,
+        }}
+      >
+        <Check className="size-4" />
+        <span className="text-[9px] font-semibold tracking-wide uppercase">
+          {selected ? "Unpick" : "Select"}
+        </span>
+      </div>
+      <div
+        className="pointer-events-none absolute inset-y-0 right-0 z-0 flex w-16 flex-col items-center justify-center gap-0.5 bg-playing/40 text-playing"
+        aria-hidden
+        style={{
+          opacity: showPlayNext
+            ? Math.min(1, Math.abs(offset) / SWIPE_THRESHOLD)
+            : 0,
+        }}
+      >
+        <ListPlus className="size-4" />
+        <span className="text-[9px] font-semibold tracking-wide uppercase">{leftActionLabel}</span>
+      </div>
+
+      <div
+        style={sheetStyle}
+        className={cn(
+          "relative z-10 flex items-center gap-1 overflow-hidden pr-1",
+          inSection ? "pl-4" : "pl-1",
+          marker ? "py-0.5" : "py-1.5",
+          selecting && selected
+            ? "bg-playing/10"
+            : active
+              ? "bg-secondary"
+              : "bg-background",
+        )}
+      >
+        {inSection ? (
+          <span
+            aria-hidden
+            className="pointer-events-none absolute inset-y-1.5 left-1.5 z-[1] w-0.5 rounded-full bg-playing/50"
+          />
+        ) : null}
+        {anilistCoverUrl ? (
+          <span
+            aria-hidden
+            className="pointer-events-none absolute inset-y-0 left-0 right-0 z-0 overflow-hidden"
+          >
+            <span
+              className="absolute inset-y-0 right-0 w-[min(50%,9rem)] bg-cover bg-center opacity-[0.28] dark:opacity-[0.34]"
+              style={{
+                backgroundImage: `url(${anilistCoverUrl})`,
+                WebkitMaskImage:
+                  "linear-gradient(to left, black 55%, transparent 100%)",
+                maskImage:
+                  "linear-gradient(to left, black 55%, transparent 100%)",
+              }}
+            />
+          </span>
+        ) : null}
+        <button
+          type="button"
+          className={cn(
+            "relative z-[1] inline-flex w-11 shrink-0 touch-none items-center justify-center rounded-lg text-muted-foreground active:bg-secondary/80",
+            marker ? "h-7" : "h-11",
+            selecting && selected && "text-playing",
+          )}
+          aria-label={
+            selecting
+              ? "Drag selected items to reorder"
+              : marker?.kind === "section"
+                ? "Drag to move the section with its items. Long-press to select multiple."
+                : "Drag to reorder. Long-press to select multiple."
+          }
+          style={{ touchAction: "none" }}
+          onPointerDown={(e) => onGripPointerDown(index, e)}
+        >
+          <GripVertical className={marker ? "size-4" : "size-5"} />
+        </button>
+
+        <div
+          className="relative z-[1] flex min-w-0 flex-1 touch-pan-y select-none items-center gap-1"
+          {...handlers}
+          title={
+            marker
+              ? item.source
+              : selecting
+                ? `Tap row to toggle · Long-press for range select · Swipe left for ${leftActionLabel} · Clear exits multi-select`
+                : `Double-click to play · Swipe right to select · Swipe left for ${leftActionLabel} · Long-press to copy title · Shift+click to multi-select`
+          }
+        >
+          {marker ? (
+            <MarkerLine
+              marker={marker}
+              collapsed={collapsed}
+              sectionSize={sectionSize}
+              onToggle={handleToggleSection}
+            />
+          ) : (
+            <div className="min-w-0 flex-1 py-1.5 text-left">
+              <div className="flex min-w-0 items-baseline gap-1.5 overflow-hidden">
+                <span
+                  className={cn(
+                    "min-w-0 truncate text-sm font-medium",
+                    // Priority: missing local (red) > network purple > anilist > default
+                    missingLocal
+                      ? "text-red-500 underline decoration-red-500/60 decoration-2 underline-offset-2 dark:text-red-400"
+                      : isNetworkMediaPath(item.source) &&
+                          !isResolvableVideoUrl(item.source)
+                        ? "text-purple-400"
+                        : anilistTitleToneClass
+                          ? ANILIST_TONE_CLASS[anilistTitleToneClass]
+                          : active
+                            ? "text-foreground"
+                            : "text-foreground/90",
+                  )}
+                  title={
+                    missingLocal
+                      ? `${item.title} — not found under media directories (⋯ → Download)`
+                      : item.title
+                  }
+                >
+                  {item.title}
+                </span>
+                {item.episodeLabel ? (
+                  <span
+                    className={cn(
+                      "shrink-0 font-mono text-xs font-semibold tabular-nums",
+                      anilistEpisodeToneClass
+                        ? ANILIST_TONE_CLASS[anilistEpisodeToneClass]
+                        : "text-muted-foreground",
+                    )}
+                    title={
+                      episodeOrderWarning
+                        ? "Episode order for this show looks wrong in the playlist"
+                        : undefined
+                    }
+                  >
+                    {item.episodeLabel}
+                    {episodeOrderWarning ? (
+                      <span className="ml-0.5 font-sans" aria-label="out of order">
+                        ⚠️
+                      </span>
+                    ) : null}
+                  </span>
+                ) : null}
+                {playing && active ? (
+                  <span className="shrink-0 text-[10px] font-medium tracking-widest text-playing uppercase">
+                    Now
+                  </span>
+                ) : null}
+              </div>
+              {sub ? (
+                <p className="truncate text-xs text-muted-foreground" title={item.source}>
+                  {sub}
+                </p>
+              ) : null}
+            </div>
+          )}
+
+          {!selecting ? (
+            <RowMenu
+              key={`rm-${item.id}-${missingLocal ? "miss" : "ok"}`}
+              title={item.title}
+              anilistQuery={seriesTitleForAnilist(item)}
+              afterEpisode={episodeNumberFromLabel(item.episodeLabel)}
+              onEdit={handleEdit}
+              onRemove={handleRemove}
+              onResetSwipe={resetSwipe}
+              anilistUsername={anilistUsername}
+              onAddPath={onAddPath}
+              onAddMarker={handleAddMarker}
+              isMarker={marker != null}
+              isSection={marker?.kind === "section"}
+              missingLocal={missingLocal}
+              sourceName={item.source}
+            />
+          ) : null}
+        </div>
+      </div>
+    </li>
+  );
+});
