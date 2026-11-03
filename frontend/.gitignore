@@ -11,6 +11,7 @@ dist-spa/
 
 # Build & Tooling Artifacts
 /screenshots/
+*.tsbuildinfo
 
 # Logs & Temp Files
 *.log
