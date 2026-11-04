@@ -49,6 +49,9 @@ OBSERVED_PROPERTIES = (
 
 _RECONNECT_INTERVAL_S = 0.5
 
+# Positional arguments, or named ones such as {"name": "loadfile", "url": ...}.
+MpvCommand = list[Any] | dict[str, Any]
+
 
 @dataclass(frozen=True)
 class MpvEvent:
@@ -58,7 +61,7 @@ class MpvEvent:
 
 
 class _PendingRequest:
-    def __init__(self, command: list[Any]) -> None:
+    def __init__(self, command: MpvCommand) -> None:
         self.command = command
         self.done = threading.Event()
         self.reply: dict[str, Any] | None = None
@@ -125,7 +128,8 @@ class MpvClient:
     def ensure_connected(self, timeout: float = 1.0) -> bool:
         return self._ensure_connected_by(time.monotonic() + timeout)
 
-    def command(self, command: list[Any], timeout: float = 1.5) -> dict[str, Any]:
+    def command(self, command: MpvCommand, timeout: float = 1.5) -> dict[str, Any]:
+        """Run ``command``, a list of positional arguments or a dict of named ones."""
         deadline = time.monotonic() + timeout
         if not self._ensure_connected_by(deadline):
             raise FileNotFoundError("no mpv IPC socket")
@@ -148,7 +152,8 @@ class MpvClient:
             return request.reply
         if request.error is not None:
             raise request.error
-        raise TimeoutError(f"no reply from mpv to {command[:1]} within {timeout}s")
+        name = command.get("name") if isinstance(command, dict) else command[0]
+        raise TimeoutError(f"no reply from mpv to {name!r} within {timeout}s")
 
     def send(self, command: list[Any]) -> None:
         """Send ``command`` without waiting for the reply, which is dropped.
@@ -292,6 +297,7 @@ class MpvClient:
             # which arrives after this reply, still overwrites it in order.
             if (
                 reply.get("error") == "success"
+                and isinstance(command, list)
                 and len(command) == 3
                 and command[0] == "set_property"
                 and command[1] in OBSERVED_PROPERTIES

@@ -2205,9 +2205,6 @@ class SyncplayConnection:
             start = 0.0 if start_zero else (
                 float(self._room_pos) if self._room_pos is not None else None
             )
-            want_paused = True if start_zero else (
-                bool(self._room_paused) if self._room_pos is not None else True
-            )
             # Only the writes hold the lock: path resolution above
             # and the meta wait below must not delay ping replies.
             with self._mpv_state_lock:
@@ -2220,12 +2217,10 @@ class SyncplayConnection:
                     self._last_reported_pos = 0.0
                     self._last_reported_paused = True
                     self._ps_mono = time.monotonic()
-                mpv_ipc.load_file(
-                    path,
-                    replace=True,
-                    start=start if start is not None and start > 0.05 else None,
-                    pause=True,
-                )
+                # Opens paused at the room head. A seek or unpause sent now would
+                # reach the outgoing file, so the join sync of the ping replies
+                # verifies the position and applies the room's pause state.
+                mpv_ipc.load_file(path, replace=True, start=start, pause=True)
                 logger.info(
                     "mpv loadfile %s start=%s pause=True start_at_zero=%s",
                     path,
@@ -2233,15 +2228,7 @@ class SyncplayConnection:
                     start_zero,
                 )
                 logger.debug("mpv loadfile issued path=%s item=%r", path, item)
-                try:
-                    mpv_ipc.set_pause(True)
-                except Exception:
-                    pass
                 if start_zero:
-                    try:
-                        mpv_ipc.seek_absolute(0.0)
-                    except Exception:
-                        pass
                     self._room_pos = 0.0
                     self._room_paused = True
                     self._room_set_by = self.name
@@ -2252,14 +2239,6 @@ class SyncplayConnection:
                     self._ps_pos = 0.0
                     self._ps_paused = True
                     self._ps_initialized = True
-                else:
-                    if not self._maybe_seek_to_room(reason="post-load", force=True):
-                        pass
-                    if not want_paused and self._join_synced:
-                        try:
-                            mpv_ipc.set_pause(False)
-                        except Exception:
-                            pass
         except Exception as e:
             logger.warning("mpv loadfile failed: %s (path=%r)", e, path)
             return

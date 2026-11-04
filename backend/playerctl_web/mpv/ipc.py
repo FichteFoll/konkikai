@@ -24,7 +24,7 @@ from typing import Any
 
 from flask import Flask, jsonify
 
-from playerctl_web.logutil import fmt_duration, rate_limit
+from playerctl_web.logutil import rate_limit
 from playerctl_web.mpv import client as mpv_client
 from playerctl_web.web.request_body import json_object
 
@@ -133,7 +133,7 @@ def discover_mpv_socket(*, force: bool = False) -> str | None:
     return None
 
 
-def _command(command: list[Any]) -> dict[str, Any]:
+def _command(command: mpv_client.MpvCommand) -> dict[str, Any]:
     """Send ``command`` to mpv over the persistent connection: one attempt, bounded by
     the command timeout. A resend could repeat a non-idempotent command such as a
     relative seek, and callers holding ``SyncplayConnection._mpv_state_lock``
@@ -534,25 +534,20 @@ def load_file(
     start: float | None = None,
     pause: bool | None = None,
 ) -> dict[str, Any]:
-    """Load a file; apply start/pause via properties (loadfile 4th arg is fragile)."""
+    """Load a file, opening it at ``start`` and paused unless ``pause`` is False.
+
+    Both are per-file options of ``loadfile``, applied when the file opens:
+    ``loadfile`` only queues the load, so a ``time-pos`` write right after it
+    would fail on an idle mpv or seek the outgoing file. The command uses named
+    arguments, since mpv 0.38 inserted an index argument before the options.
+    """
     mode = "replace" if replace else "append"
-    reply = _command(["loadfile", path, mode])
+    want_pause = True if pause is None else bool(pause)
+    options = {"pause": "yes" if want_pause else "no"}
+    if start is not None:
+        options["start"] = str(max(0.0, float(start)))
+    reply = _command({"name": "loadfile", "url": path, "flags": mode, "options": options})
     err = reply.get("error")
     if err not in (None, "success"):
         raise RuntimeError(err or "mpv error")
-    want_pause = True if pause is None else bool(pause)
-    try:
-        set_pause(True)
-    except Exception:
-        pass
-    if start is not None and float(start) > 0.05:
-        try:
-            seek_absolute(float(start))
-        except Exception as e:
-            logger.warning("post-load seek to %s failed: %s", fmt_duration(float(start)), e)
-    try:
-        set_pause(want_pause)
-    except Exception:
-        pass
     return {"ok": True, "path": path, "mode": mode, "start": start, "pause": want_pause}
-

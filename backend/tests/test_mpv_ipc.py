@@ -230,3 +230,27 @@ def test_snapshot_links_the_thumbnail_of_the_playing_file(fake, monkeypatch):
     assert link == f"/thumb/{server.generate_thumbnail_hash('/a.mkv')}.webp?player=mpv"
     assert response.status_code == 200
     assert response.data == b"webp:/a.mkv"
+
+
+class _RecordingClient:
+    def __init__(self) -> None:
+        self.commands: list = []
+
+    def command(self, command, timeout: float = 1.5) -> dict:
+        self.commands.append(command)
+        return {"error": "success"}
+
+
+def test_load_file_opens_at_start_paused_through_per_file_options(monkeypatch):
+    client = _RecordingClient()
+    monkeypatch.setattr(mpv_client, "get_mpv_client", lambda: client)
+
+    mpv_ipc.load_file("/a.mkv", start=90.5)
+    mpv_ipc.load_file("/b.mkv", replace=False, start=0.0, pause=False)
+    mpv_ipc.load_file("/c.mkv")
+
+    assert client.commands == [
+        {"name": "loadfile", "url": "/a.mkv", "flags": "replace", "options": {"pause": "yes", "start": "90.5"}},
+        {"name": "loadfile", "url": "/b.mkv", "flags": "append", "options": {"pause": "no", "start": "0.0"}},
+        {"name": "loadfile", "url": "/c.mkv", "flags": "replace", "options": {"pause": "yes"}},
+    ]
