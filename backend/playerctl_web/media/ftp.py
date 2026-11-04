@@ -121,16 +121,11 @@ def _parse_sftp_endpoint() -> tuple[str, int]:
     """Parse configured FTP/SFTP host into (hostname, port).
 
     Accepts host, host:port, or sftp://host:port. No built-in default host.
+    SFTP_PORT/FTP_PORT win over a port in the host,
+    which counts only when it is an SFTP port (22):
+    the host may be a web URL such as https://host:8443.
     """
-    raw = _ftp_host()
-    port = 22
-    for key in ("SFTP_PORT", "FTP_PORT"):
-        env_port = (os.environ.get(key) or "").strip()
-        if env_port.isdigit():
-            port = int(env_port)
-            break
-
-    host = raw
+    host = _ftp_host()
     for prefix in ("sftp://", "ftp://", "ftps://", "https://", "http://"):
         if host.lower().startswith(prefix):
             host = host[len(prefix) :]
@@ -141,30 +136,34 @@ def _parse_sftp_endpoint() -> tuple[str, int]:
     if "@" in host:
         host = host.rsplit("@", 1)[-1]
 
+    host_port = ""
     if host.startswith("[") and "]" in host:
         # [ipv6]:port
         bracket, _, rest = host[1:].partition("]")
         host = bracket
-        if rest.startswith(":") and rest[1:].isdigit():
-            port = int(rest[1:])
+        if rest.startswith(":"):
+            host_port = rest[1:]
     elif ":" in host:
         h, _, p = host.rpartition(":")
         if p.isdigit():
-            # Ignore web ports — SFTP is 22 unless explicitly SFTP_PORT/FTP_PORT
-            if p in ("22",) or (
-                (os.environ.get("SFTP_PORT") or os.environ.get("FTP_PORT") or "").strip()
-            ):
-                host, port = h, int(p)
-            else:
-                host = h
-                # port stays 22 (or env override already applied)
+            host, host_port = h, p
         else:
             host = h if h else host
 
     host = host.strip().strip(".")
     if not host or host.lower() in ("https", "http", "sftp", "ftp"):
         host = ""
-    return host, port
+    return host, _sftp_port(host_port)
+
+
+def _sftp_port(host_port: str) -> int:
+    for key in ("SFTP_PORT", "FTP_PORT"):
+        env_port = (os.environ.get(key) or "").strip()
+        if env_port.isdigit():
+            return int(env_port)
+    if host_port in ("22",):
+        return int(host_port)
+    return 22
 
 
 def _ftp_port() -> int:

@@ -79,3 +79,25 @@ def test_finished_download_drops_marker_and_is_reported_done(downloads, monkeypa
     result = ftp_search.start_download("/dir/Show - 01.mkv")
     assert result["status"] == "done"
     assert result["message"] == "Already downloaded"
+
+
+@pytest.mark.parametrize(
+    ("ftp_host", "env", "expected"),
+    [
+        ("host", {}, ("host", 22)),
+        ("sftp://host:22", {}, ("host", 22)),
+        ("https://host:8443/api", {}, ("host", 22)),
+        ("https://host:8443", {"SFTP_PORT": "2200"}, ("host", 2200)),
+        ("sftp://host:22", {"FTP_PORT": "2200"}, ("host", 2200)),
+        ("user@[::1]:22", {}, ("::1", 22)),
+        ("[::1]:443", {}, ("::1", 22)),
+    ],
+)
+def test_sftp_endpoint_prefers_the_env_port_and_ignores_web_ports(monkeypatch, ftp_host, env, expected):
+    monkeypatch.delenv("SFTP_PORT", raising=False)
+    monkeypatch.delenv("FTP_PORT", raising=False)
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setattr(ftp_search, "_ftp_host", lambda: ftp_host)
+
+    assert ftp_search._parse_sftp_endpoint() == expected
