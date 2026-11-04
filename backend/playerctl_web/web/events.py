@@ -26,6 +26,10 @@ Design notes:
 - Each subscription has a bounded queue. A subscriber that falls behind is
   closed instead of blocking the publisher; ``EventSource`` reconnects and
   receives a fresh snapshot.
+- Each stream holds a werkzeug thread until a keepalive write fails, so a
+  remote address gets at most ``MAX_STREAMS_PER_REMOTE`` streams. A new one
+  closes the oldest, which is most likely one whose tab is already gone.
+  The address and not the client id is the key, since the client picks its id.
 """
 
 from __future__ import annotations
@@ -43,6 +47,8 @@ from playerctl_web.mpv.client import MpvEvent
 logger = logging.getLogger(__name__)
 
 KEEPALIVE_S = 15.0
+# Above the about six HTTP/1.1 connections a browser opens per origin.
+MAX_STREAMS_PER_REMOTE = 8
 _QUEUE_SIZE = 64
 
 MPV_TOPICS = ("status", "tracks", "chapters")
@@ -62,8 +68,9 @@ class _Topic:
 
 
 class Subscription:
-    def __init__(self, *, local: bool) -> None:
+    def __init__(self, *, local: bool, remote: str | None = None) -> None:
         self.local = local
+        self.remote = remote
         self.closed = False
         self._queue: queue.Queue[tuple[str, str] | None] = queue.Queue(maxsize=_QUEUE_SIZE)
 
@@ -119,10 +126,12 @@ class EventHub:
             if self._dirty:
                 self._dirty_cond.notify()
 
-    def subscribe(self, *, local: bool) -> Subscription:
-        sub = Subscription(local=local)
+    def subscribe(self, *, local: bool, remote: str | None = None) -> Subscription:
+        sub = Subscription(local=local, remote=remote)
         stale: list[str] = []
         with self._lock:
+            if remote is not None:
+                self._evict_streams_of_locked(remote)
             topics = self._topics_for_locked(local)
             sub._queue.put_nowait(("topics", json.dumps({"topics": topics})))
             for topic in topics:
@@ -153,6 +162,13 @@ class EventHub:
 
     def _topics_for_locked(self, local: bool) -> list[str]:
         return [name for name, t in self._topics.items() if local or not t.local_only]
+
+    def _evict_streams_of_locked(self, remote: str) -> None:
+        """Close the oldest streams of ``remote`` to make room for one more."""
+        streams = [s for s in self._subscriptions if s.remote == remote]
+        for sub in streams[: max(0, len(streams) - MAX_STREAMS_PER_REMOTE + 1)]:
+            logger.info("closing the oldest event stream of %s (limit %d)", remote, MAX_STREAMS_PER_REMOTE)
+            self._drop_locked(sub)
 
     def _drop_locked(self, sub: Subscription) -> None:
         if sub in self._subscriptions:

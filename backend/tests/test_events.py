@@ -199,3 +199,16 @@ def test_syncplay_playlist_change_notifies_playlist(syncplay, ui_hub):
     syncplay._process_message({"Set": {"playlistChange": {"files": ["a.mkv"]}}})
 
     assert "playlist" in ui_hub.notified
+
+
+def test_a_remote_over_its_stream_limit_loses_its_oldest_stream(hub, monkeypatch):
+    monkeypatch.setattr(events, "MAX_STREAMS_PER_REMOTE", 2)
+    first = hub.subscribe(local=False, remote="10.0.0.2")
+    other = hub.subscribe(local=False, remote="10.0.0.3")
+    second = hub.subscribe(local=False, remote="10.0.0.2")
+    unkeyed = [hub.subscribe(local=True) for _ in range(3)]
+
+    third = hub.subscribe(local=False, remote="10.0.0.2")
+
+    assert first.closed
+    assert not any(s.closed for s in (other, second, third, *unkeyed))

@@ -632,10 +632,12 @@ def event_stream():
     """Server-Sent Events stream of the hub's topics (see ``events``)."""
     local = is_local_request()
     session_args = _client_session_args()
+    # The socket peer, not the proxy headers of the session's address, which a client can set.
+    remote = request.remote_addr
 
     def gen():
         hub = events.get_hub()
-        sub = hub.subscribe(local=local)
+        sub = hub.subscribe(local=local, remote=remote)
         try:
             yield "retry: 2000\n\n"
             while True:

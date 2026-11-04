@@ -78,6 +78,28 @@ def test_event_stream_sends_topics_and_values(hub, environ, expected_topics):
     assert hub._subscriptions == []
 
 
+def test_a_new_stream_over_the_limit_ends_the_oldest_of_its_address(hub, monkeypatch):
+    monkeypatch.setattr(events, "MAX_STREAMS_PER_REMOTE", 1)
+    client = server.app.test_client()
+    # Proxy headers must not dodge the limit.
+    first = client.get(
+        "/api/events", buffered=False, headers={"X-Real-IP": "10.0.0.7"},
+        environ_base={"REMOTE_ADDR": "10.0.0.2"},
+    )
+    try:
+        _read_stream(first, {"topics"})
+        [oldest] = hub._subscriptions
+        second = client.get("/api/events", buffered=False, environ_base={"REMOTE_ADDR": "10.0.0.2"})
+        try:
+            _read_stream(second, {"topics"})
+            assert oldest.closed
+            assert [s.remote for s in hub._subscriptions] == ["10.0.0.2"]
+        finally:
+            second.close()
+    finally:
+        first.close()
+
+
 class _RecordingSessions:
     def __init__(self) -> None:
         self.touches = 0
