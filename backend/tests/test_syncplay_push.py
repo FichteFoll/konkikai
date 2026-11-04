@@ -701,3 +701,26 @@ def test_a_room_head_arriving_before_the_loader_ran_loads_once(conn, loads):
     conn._mpv_load_current()
 
     assert loads["loaded"] == [("/media/b.mkv", 50.0, True)]
+
+
+def test_a_late_join_reply_echoes_the_room_head_as_of_the_reply(conn, monkeypatch):
+    monkeypatch.setattr(mpv_ipc, "get_playback_state", lambda: {"available": False})
+    conn._join_synced = conn._mpv_aligned = False
+
+    out_ps = conn._handle_ping_owned_player(
+        {"position": 100.0, "paused": False, "setBy": "bob", "doSeek": False},
+        received=time.monotonic() - 2.0,
+    )
+
+    assert out_ps["position"] == pytest.approx(102.0 + conn._fwd_delay, abs=0.1)
+
+
+def test_a_late_load_opens_at_the_room_head_as_of_the_load(conn, loads):
+    conn._process_message({"Set": {"playlistIndex": {"user": "bob", "index": 1}}})
+    conn._ingest_room_playstate({"position": 50.0, "paused": False, "setBy": "bob", "doSeek": False})
+    conn._room_pos_mono -= 3.0  # the media walk of the loader took 3s
+
+    conn._mpv_load_current()
+
+    [(_path, start, _pause)] = loads["loaded"]
+    assert start == pytest.approx(53.0 + conn._fwd_delay, abs=0.1)

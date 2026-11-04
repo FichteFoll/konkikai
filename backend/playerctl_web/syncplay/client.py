@@ -113,6 +113,7 @@ class SyncplayConnection:
         self._owned_nudge_hits = 0
         # Last room playhead from server State (for join mid-playback).
         self._room_pos: float | None = None
+        self._room_pos_mono = 0.0  # when _room_pos was recorded from a ping
         self._room_paused: bool = True
         self._room_set_by: str | None = None  # who set _room_pos (State setBy)
         self._join_synced = False  # True after we've seeked mpv to room pos
@@ -1392,6 +1393,19 @@ class SyncplayConnection:
         age = max(0.0, float(getattr(self, "_fwd_delay", 0.05) or 0.0))
         return srv_paused, srv_pos + (0.0 if srv_paused else age)
 
+    def _room_head_now(self) -> float | None:
+        """The last known room head, advanced by the time since its ping while playing.
+
+        A load or seek can run seconds after the ping, after resolving the media
+        path or waiting for _mpv_state_lock: the head as of the ping would put
+        mpv behind the room, and the server's minimum rule would drag the room
+        back to us with us as its setter.
+        """
+        pos = self._room_pos
+        if pos is None or self._room_paused:
+            return pos
+        return pos + max(0.0, time.monotonic() - self._room_pos_mono)
+
     def _ingest_room_playstate(self, playstate: dict) -> None:
         """Record the room head of a ping and request a load that waited for it."""
         srv_paused, aged = self._room_head(playstate)
@@ -1402,6 +1416,7 @@ class SyncplayConnection:
         with self._load_lock:
             if aged is not None:
                 self._room_pos = aged
+                self._room_pos_mono = time.monotonic()
                 self._room_paused = srv_paused
                 set_by = playstate.get("setBy")
                 self._room_set_by = set_by if isinstance(set_by, str) and set_by else None
@@ -1623,7 +1638,7 @@ class SyncplayConnection:
             else f"{self.name} unpaused"
         )
 
-    def _handle_ping_owned_player(self, playstate: dict) -> dict:
+    def _handle_ping_owned_player(self, playstate: dict, received: float | None = None) -> dict:
         """
         Local mpv is authority. Room updates pass through LocalChangeGate.
 
@@ -1634,6 +1649,10 @@ class SyncplayConnection:
         """
         self._leases.expire()
         srv_paused, aged = self._room_head(playstate)
+        if aged is not None and not srv_paused and received is not None:
+            # Echoing the head as of the ping's arrival, after waiting for the lock,
+            # would report us behind the room (see _room_head_now).
+            aged += max(0.0, time.monotonic() - received)
 
         do_seek = playstate.get("doSeek") is True
         set_by = playstate.get("setBy")
@@ -1901,6 +1920,7 @@ class SyncplayConnection:
         With pretend_playing on: polite virtual playhead — always ≥ room global,
         silent adjustment jumps, never doSeek true (we never lead seeks).
         """
+        received = time.monotonic()
         server_ping = state_data.get("ping") or {}
         playstate = state_data.get("playstate") or {}
 
@@ -1927,7 +1947,7 @@ class SyncplayConnection:
                 # Real player: report mpv truth; only follow explicit remote seeks /
                 # pause changes from other users. Never use polite-lead virtual playhead
                 # (that caused 1s stutter and play→pause-at-0 loops).
-                out_ps = self._handle_ping_owned_player(playstate)
+                out_ps = self._handle_ping_owned_player(playstate, received=received)
             elif self.pretend_playing:
                 # messageAge ≈ one-way delay; official clients add this to unpaused pos.
                 self._adopt_server_playstate(playstate, message_age=self._fwd_delay)
@@ -2143,10 +2163,10 @@ class SyncplayConnection:
             return False
         if self._join_synced and not force and reason != "realign":
             return False
-        pos = self._room_pos
-        if pos is None:
-            return False
         with self._mpv_state_lock:
+            pos = self._room_head_now()
+            if pos is None:
+                return False
             return self._seek_to_room_locked(float(pos), reason=reason)
 
     def _seek_to_room_locked(self, target: float, *, reason: str) -> bool:
@@ -2248,12 +2268,10 @@ class SyncplayConnection:
             self._advertised_file = None
             self._ready_advertised = False
             start_zero = bool(getattr(self, "_start_at_zero", False))
-            start = 0.0 if start_zero else (
-                float(self._room_pos) if self._room_pos is not None else None
-            )
             # Only the writes hold the lock: path resolution above
             # and the meta wait below must not delay ping replies.
             with self._mpv_state_lock:
+                start = 0.0 if start_zero else self._room_head_now()
                 self._join_synced = False
                 self._mpv_aligned = False
                 self._load_generation = int(getattr(self, "_load_generation", 0)) + 1
