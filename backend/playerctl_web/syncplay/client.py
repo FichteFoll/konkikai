@@ -150,6 +150,10 @@ class SyncplayConnection:
         # Latest ping exchange, replaced as a whole so that readers need no lock.
         self._sync_status: dict | None = None
         self._mpv_unsubscribe = None
+        # mpv events are handled off the mpv client's dispatch thread: handling
+        # waits for _mpv_state_lock, which would delay every other subscriber.
+        self._mpv_events: queue.Queue[MpvEvent | None] = queue.Queue()
+        self._mpv_event_thread = None
         self._warmup_timer: threading.Timer | None = None
         self._warmup_lock = threading.Lock()
         self._warmup_generation = 0
@@ -322,8 +326,12 @@ class SyncplayConnection:
             self.running = False
             return
         self.running = True
-        if self._owns_player and self._mpv_unsubscribe is None:
-            self._mpv_unsubscribe = mpv_client.get_mpv_client().subscribe(self._on_mpv_event)
+        if self._owns_player:
+            self._mpv_event_thread = self._ensure_thread(
+                self._mpv_event_thread, self._mpv_event_loop, "syncplay-mpv"
+            )
+            if self._mpv_unsubscribe is None:
+                self._mpv_unsubscribe = mpv_client.get_mpv_client().subscribe(self._mpv_events.put)
         self._list_refresh_stop.clear()
         self._recv_thread = self._ensure_thread(
             self._recv_thread, self._receive_loop, "syncplay-recv"
@@ -354,6 +362,7 @@ class SyncplayConnection:
         unsubscribe, self._mpv_unsubscribe = self._mpv_unsubscribe, None
         if unsubscribe is not None:
             unsubscribe()
+        self._mpv_events.put(None)
         self._cancel_warmup_timer()
         try:
             self._list_refresh_stop.set()
@@ -1437,8 +1446,18 @@ class SyncplayConnection:
         ("event", "playback-restart"), ("event", "file-loaded"),
     })
 
+    def _mpv_event_loop(self) -> None:
+        while self.running:
+            ev = self._mpv_events.get()
+            if ev is None:
+                continue
+            try:
+                self._on_mpv_event(ev)
+            except Exception as e:
+                logger.warning("mpv event %s/%s failed: %s", ev.kind, ev.name, e)
+
     def _on_mpv_event(self, ev: MpvEvent) -> None:
-        """mpv client subscriber; runs on its dispatch thread, so nothing slow inline."""
+        """Handle an mpv event on the syncplay-mpv thread, so nothing slow inline."""
         if not self._owns_player:
             return
         key = (ev.kind, ev.name)
@@ -1465,7 +1484,7 @@ class SyncplayConnection:
         Also called after every owned-player ping reply (under _mpv_state_lock),
         so an EOF reached before mpv was aligned with the room advances once it is.
         """
-        # The lock makes check-and-set atomic between the ping and dispatch threads.
+        # The lock makes check-and-set atomic between the ping and mpv event threads.
         with self._mpv_state_lock:
             if not (self._owns_player and self._mpv_aligned) or self._eof_handled:
                 return
@@ -1510,7 +1529,7 @@ class SyncplayConnection:
             return
         delay, position = timing
         if delay <= 0:
-            # maybe_prepare_next may walk the media directories: keep it off the dispatch thread.
+            # maybe_prepare_next may walk the media directories: keep it off the mpv event thread.
             threading.Thread(
                 target=self._prepare_next_item,
                 kwargs={"position": position},

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 import time
 from typing import Any
 
@@ -132,6 +133,27 @@ def test_local_seek_is_pushed_with_do_seek(conn, stub):
     assert len(states) == 1
     assert states[0]["playstate"] == {"position": 300.0, "paused": False, "doSeek": True}
     assert states[0]["ignoringOnTheFly"] == {"client": 1}
+
+
+def test_queued_mpv_events_are_pushed_once_the_lock_is_free(conn, stub):
+    conn.running = True
+    worker = threading.Thread(target=conn._mpv_event_loop, daemon=True)
+    worker.start()
+    stub.set("pause", True)
+
+    with conn._mpv_state_lock:
+        conn._mpv_events.put(MpvEvent("property", "pause", True))
+        time.sleep(0.05)
+        assert conn.connection.states() == []
+
+    deadline = time.monotonic() + 2.0
+    while not conn.connection.states() and time.monotonic() < deadline:
+        time.sleep(0.01)
+    conn.running = False
+    conn._mpv_events.put(None)
+    worker.join(2.0)
+
+    assert [s["playstate"]["paused"] for s in conn.connection.states()] == [True]
 
 
 def test_remote_pause_is_not_echoed_as_local_intent(conn, stub, mpv_writes):
@@ -489,11 +511,11 @@ def test_switch_room_restarts_threads_and_subscribes(monkeypatch, stub):
 
     c.switch_room("room")
     assert c.running
-    assert sorted(t.name for t in IdleThread.started) == ["syncplay-list", "syncplay-load", "syncplay-proc", "syncplay-recv"]
-    assert subscriptions == [c._on_mpv_event]
+    assert sorted(t.name for t in IdleThread.started) == ["syncplay-list", "syncplay-load", "syncplay-mpv", "syncplay-proc", "syncplay-recv"]
+    assert subscriptions == [c._mpv_events.put]
 
     c.switch_room("other")
-    assert len(IdleThread.started) == 4
+    assert len(IdleThread.started) == 5
 
     c.switch_room("")
     assert not c.running
@@ -502,7 +524,7 @@ def test_switch_room_restarts_threads_and_subscribes(monkeypatch, stub):
 
     c.switch_room("room")
     assert c.running
-    assert len([t for t in IdleThread.started if t.alive]) == 4
+    assert len([t for t in IdleThread.started if t.alive]) == 5
     assert len(subscriptions) == 1
 
 
