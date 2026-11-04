@@ -489,11 +489,11 @@ def test_switch_room_restarts_threads_and_subscribes(monkeypatch, stub):
 
     c.switch_room("room")
     assert c.running
-    assert sorted(t.name for t in IdleThread.started) == ["syncplay-list", "syncplay-proc", "syncplay-recv"]
+    assert sorted(t.name for t in IdleThread.started) == ["syncplay-list", "syncplay-load", "syncplay-proc", "syncplay-recv"]
     assert subscriptions == [c._on_mpv_event]
 
     c.switch_room("other")
-    assert len(IdleThread.started) == 3
+    assert len(IdleThread.started) == 4
 
     c.switch_room("")
     assert not c.running
@@ -502,14 +502,14 @@ def test_switch_room_restarts_threads_and_subscribes(monkeypatch, stub):
 
     c.switch_room("room")
     assert c.running
-    assert len([t for t in IdleThread.started if t.alive]) == 3
+    assert len([t for t in IdleThread.started if t.alive]) == 4
     assert len(subscriptions) == 1
 
 
 def test_eof_advance_opens_the_next_file_at_zero(conn, monkeypatch):
     loads: list[tuple[str, bool, float | None, bool]] = []
     monkeypatch.setattr(
-        conn, "_mpv_load_current",
+        conn, "_request_mpv_load",
         lambda: loads.append((conn.current_item, conn._start_at_zero, conn._room_pos, conn._room_paused)),
     )
     monkeypatch.setattr(conn, "_notify_ui", lambda *topics: None)
@@ -637,3 +637,45 @@ def test_room_switch_during_hello_drops_the_new_connection(conn, scripted_socket
     assert sock.sent[0]["Hello"]["room"] == {"name": "room"}
     assert sock.closed
     assert conn.connection is None
+
+
+@pytest.fixture
+def loads(conn, monkeypatch) -> dict[str, list]:
+    """Record media path resolutions and ``load_file`` calls of ``_mpv_load_current``."""
+    calls: dict[str, list] = {"resolved": [], "loaded": []}
+    monkeypatch.setattr(
+        conn, "_resolve_media_path", lambda item: calls["resolved"].append(item) or f"/media/{item}"
+    )
+    monkeypatch.setattr(
+        mpv_ipc, "load_file", lambda path, **kw: calls["loaded"].append((path, kw["start"], kw["pause"]))
+    )
+    # Discards the post-load meta thread and the select warmup.
+    monkeypatch.setattr(syncplay_client.threading, "Thread", IdleThread)
+    monkeypatch.setattr(conn, "_notify_ui", lambda *topics: None)
+    conn.playlist = ["a.mkv", "b.mkv"]
+    return calls
+
+
+def test_a_load_waiting_for_the_room_head_resolves_off_the_receive_thread(conn, loads):
+    conn._process_message({"Set": {"playlistIndex": {"user": "bob", "index": 1}}})
+    loads["resolved"].clear()  # the advertise check of the process thread
+    conn._mpv_load_current()
+    assert loads == {"resolved": [], "loaded": []}
+
+    conn._ingest_room_playstate({"position": 50.0, "paused": True, "setBy": "bob", "doSeek": False})
+    assert loads == {"resolved": [], "loaded": []}
+
+    conn._mpv_load_current()
+    assert loads == {"resolved": ["b.mkv"], "loaded": [("/media/b.mkv", 50.0, True)]}
+
+
+def test_a_room_head_arriving_before_the_loader_ran_loads_once(conn, loads):
+    conn._process_message({"Set": {"playlistIndex": {"user": "bob", "index": 1}}})
+    conn._ingest_room_playstate({"position": 50.0, "paused": True, "setBy": "bob", "doSeek": False})
+
+    conn._mpv_load_current()
+    conn._mpv_load_current()
+    conn._ingest_room_playstate({"position": 51.0, "paused": True, "setBy": "bob", "doSeek": False})
+    conn._mpv_load_current()
+
+    assert loads["loaded"] == [("/media/b.mkv", 50.0, True)]

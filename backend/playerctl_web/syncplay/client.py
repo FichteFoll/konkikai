@@ -124,6 +124,14 @@ class SyncplayConnection:
         # do not open at 0:00 and yank the room (join / peer index change).
         self._awaiting_room_head = False
         self._load_generation = 0
+        # All loads run on one loader thread, which coalesces requests: a request
+        # counts as served once a run decided on the state it was made for.
+        # The lock makes that decision atomic with the room head arriving
+        # (_room_pos and _awaiting_room_head), so a deferred load runs exactly once.
+        self._load_lock = threading.Lock()
+        self._load_wanted = threading.Event()
+        self._load_requested = 0
+        self._load_served = 0
         self._suppress_local_seek_until = 0.0
         self._last_local_playlist_index_change = 0.0  # mono
         self._allow_autoplay_ready = False
@@ -164,6 +172,7 @@ class SyncplayConnection:
         self._recv_thread = None
         self._proc_thread = None
         self._list_refresh_thread = None
+        self._load_thread = None
         # Syncplay autoplay: claim current file loaded + ready so the room can
         # start with a single real viewer. Runtime toggle: /api/syncplay_autoplay
         # (UI "Autoplay"); env PLAYERCTL_SYNCPLAY_PRETEND_PLAYING sets process default.
@@ -266,10 +275,7 @@ class SyncplayConnection:
         if is_sep:
             logger.info("eof: next item is separator — not loading into mpv")
             return
-        try:
-            self._mpv_load_current()
-        except Exception as e:
-            logger.warning("eof load next failed: %s", e)
+        self._request_mpv_load()
 
     @staticmethod
     def _is_separator_line(path: str) -> bool:
@@ -283,6 +289,27 @@ class SyncplayConnection:
                     self._send({"List": None})
             except Exception:
                 pass
+
+    def _request_mpv_load(self) -> None:
+        """Have the loader thread load the current item into mpv; returns at once.
+
+        Resolving the media path can walk the media directories,
+        which must not delay the ping replies of the receive thread.
+        """
+        with self._load_lock:
+            self._load_requested += 1
+        self._load_wanted.set()
+
+    def _load_loop(self) -> None:
+        while self.running:
+            self._load_wanted.wait()
+            self._load_wanted.clear()
+            if not self.running:
+                return
+            try:
+                self._mpv_load_current()
+            except Exception as e:
+                logger.warning("mpv load failed: %s", e)
 
     def start(self):
         """Start whichever worker threads are not alive; safe to call repeatedly.
@@ -307,6 +334,9 @@ class SyncplayConnection:
         self._list_refresh_thread = self._ensure_thread(
             self._list_refresh_thread, self._list_refresh_loop, "syncplay-list"
         )
+        self._load_thread = self._ensure_thread(
+            self._load_thread, self._load_loop, "syncplay-load"
+        )
 
     @staticmethod
     def _ensure_thread(thread, target, name):
@@ -329,6 +359,7 @@ class SyncplayConnection:
             self._list_refresh_stop.set()
         except Exception:
             pass
+        self._load_wanted.set()
         self._teardown_connection()
 
     def _teardown_connection(self):
@@ -444,10 +475,7 @@ class SyncplayConnection:
                 item = self.current_item
             if item and getattr(self, "_owns_player", False):
                 # Load first (will seek to room pos once State arrives); advertise after meta.
-                try:
-                    self._mpv_load_current()
-                except Exception as e:
-                    logger.warning("mpv load after connect: %s", e)
+                self._request_mpv_load()
             elif item:
                 self._advertise_file_and_ready(item)
 
@@ -649,10 +677,7 @@ class SyncplayConnection:
         # After handling: load mpv when playlist identity changed
         if getattr(self, "_pending_mpv_load", False):
             self._pending_mpv_load = False
-            try:
-                self._mpv_load_current()
-            except Exception as e:
-                logger.warning("pending mpv load failed: %s", e)
+            self._request_mpv_load()
 
         if self.pretend_playing or getattr(self, "_owns_player", False):
             with self.lock:
@@ -696,28 +721,33 @@ class SyncplayConnection:
                 self._pending_mpv_load = False
             else:
                 self._pending_mpv_load = True
-                # Manual switch / room selection: rescan if missing, else warm
-                try:
-                    from playerctl_web.media.warmup import prepare_playlist_item
-                    prepare_playlist_item(new_item, reason="select")
-                except Exception:
-                    pass
+                # Manual switch / room selection: rescan if missing, else warm.
+                # Off the caller's thread, which holds self.lock: both walk the media directories.
+                from playerctl_web.media.warmup import prepare_playlist_item
+                threading.Thread(
+                    target=prepare_playlist_item,
+                    args=(new_item,),
+                    kwargs={"reason": "select"},
+                    name="syncplay-warmup",
+                    daemon=True,
+                ).start()
             # IMPORTANT (join / peer index change):
             # Do NOT blindly wipe _room_pos here. A State message may already
             # have set the room head for this session; clearing it caused load
             # at 0:00 and doSeek 0 that yanked peers.
             # - Local switch (start_at_zero): explicit 0
             # - Network switch: await next State playhead before loadfile
-            if getattr(self, "_start_at_zero", False):
-                self._room_pos = 0.0
-                self._room_paused = True
-                self._room_set_by = self.name
-                self._awaiting_room_head = False
-            else:
-                # Drop only if it belonged to the previous basename; require
-                # a fresh State for the new file before we trust a head.
-                self._room_pos = None
-                self._awaiting_room_head = True
+            with self._load_lock:
+                if getattr(self, "_start_at_zero", False):
+                    self._room_pos = 0.0
+                    self._room_paused = True
+                    self._room_set_by = self.name
+                    self._awaiting_room_head = False
+                else:
+                    # Drop only if it belonged to the previous basename; require
+                    # a fresh State for the new file before we trust a head.
+                    self._room_pos = None
+                    self._awaiting_room_head = True
                 self._room_state_seen = False
 
     def _basename(self, path_or_name: str) -> str:
@@ -1354,32 +1384,27 @@ class SyncplayConnection:
         return srv_paused, srv_pos + (0.0 if srv_paused else age)
 
     def _ingest_room_playstate(self, playstate: dict) -> None:
-        """Record the room head of a ping and run a load that waited for it.
-
-        Runs before the ping reply takes _mpv_state_lock: the load resolves
-        media paths and may start mpv, and takes the lock only for its writes.
-        """
+        """Record the room head of a ping and request a load that waited for it."""
         srv_paused, aged = self._room_head(playstate)
         if aged is not None:
             self._snap_global(aged, srv_paused)
-            self._room_pos = aged
-            self._room_paused = srv_paused
-            set_by = playstate.get("setBy")
-            self._room_set_by = set_by if isinstance(set_by, str) and set_by else None
-
         if aged is not None or playstate.get("paused") is not None:
             self._room_state_seen = True
-        if getattr(self, "_awaiting_room_head", False) and self._room_pos is not None:
+        with self._load_lock:
+            if aged is not None:
+                self._room_pos = aged
+                self._room_paused = srv_paused
+                set_by = playstate.get("setBy")
+                self._room_set_by = set_by if isinstance(set_by, str) and set_by else None
+            if not (self._awaiting_room_head and self._room_pos is not None):
+                return
             self._awaiting_room_head = False
-            if getattr(self, "_pending_mpv_load", False) or (
-                getattr(self, "_owns_player", False)
-                and self.current_item
-            ):
-                self._pending_mpv_load = False
-                try:
-                    self._mpv_load_current()
-                except Exception as e:
-                    logger.warning("deferred mpv load after room head: %s", e)
+            want_load = self._pending_mpv_load or (self._owns_player and self.current_item)
+            self._pending_mpv_load = False
+            if want_load:
+                self._load_requested += 1
+        if want_load:
+            self._load_wanted.set()
 
     def _detect_local_intent(
         self, pos: float, paused: bool, *, other_name: str | None, do_seek: bool
@@ -2158,7 +2183,7 @@ class SyncplayConnection:
             return False
 
     def _mpv_load_current(self) -> None:
-        """Load current playlist item into mpv without blocking the Syncplay loops.
+        """Load current playlist item into mpv; runs on the loader thread only.
 
         Waiting for demuxer meta on the process thread delayed State replies and
         got us kicked by the server. loadfile is quick; meta + re-advertise runs
@@ -2166,12 +2191,26 @@ class SyncplayConnection:
         """
         if not getattr(self, "_owns_player", False):
             return
-        item = self.current_item
-        if not item:
-            return
-        if self._is_separator_line(item):
-            logger.debug("mpv load skipped — separator item")
-            return
+        with self._load_lock:
+            if self._load_served == self._load_requested:
+                return
+            self._load_served = self._load_requested
+            item = self.current_item
+            if not item:
+                return
+            if self._is_separator_line(item):
+                logger.debug("mpv load skipped — separator item")
+                return
+            # Join/network file change: do not loadfile at 0 before we know room head.
+            # The room head arriving requests the load again.
+            if self._awaiting_room_head and not self._start_at_zero and self._room_pos is None:
+                logger.info(
+                    "mpv load deferred — waiting for room playhead before opening %r",
+                    self._basename(item),
+                )
+                return
+            # A local switch opens at 0:00 instead; no later room head may load it again.
+            self._awaiting_room_head = False
         path = self._resolve_media_path(item)
         if not path:
             logger.warning("mpv load: could not resolve path for %r", item)
@@ -2180,18 +2219,6 @@ class SyncplayConnection:
                 prepare_playlist_item(item, reason="load-miss")
             except Exception:
                 pass
-            return
-        # Join/network file change: do not loadfile at 0 before we know room head
-        if (
-            getattr(self, "_awaiting_room_head", False)
-            and not getattr(self, "_start_at_zero", False)
-            and self._room_pos is None
-        ):
-            logger.info(
-                "mpv load deferred — waiting for room playhead before opening %r",
-                self._basename(item),
-            )
-            self._pending_mpv_load = True
             return
         try:
             from playerctl_web.mpv import ipc as mpv_ipc
@@ -2520,13 +2547,8 @@ class SyncplayConnection:
         self._notify_ui("playlist", "room")
         self._send({"Set": {"playlistIndex": {"index": index}}})
         if item and (self.pretend_playing or getattr(self, "_owns_player", False)):
-            self._pending_mpv_load = True
             if getattr(self, "_owns_player", False):
-                try:
-                    self._mpv_load_current()
-                    self._pending_mpv_load = False
-                except Exception as e:
-                    logger.warning("mpv load on index change: %s", e)
+                self._request_mpv_load()
             else:
                 self._advertise_file_and_ready(item)
 
