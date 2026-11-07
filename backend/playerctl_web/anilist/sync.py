@@ -44,6 +44,7 @@ from playerctl_web.anilist import resolve as anilist_resolve
 from playerctl_web.anilist import catalog as anilist_catalog
 from playerctl_web.anilist import relations as anime_relations
 from playerctl_web.anilist import sessions
+from playerctl_web.anilist import user_lists
 from playerctl_web.media import parse as _parse_media
 from playerctl_web.syncplay import ini as syncplay_ini
 from playerctl_web.web.dual_server import is_local_request
@@ -69,6 +70,9 @@ _TOAST_MAX = 200
 
 # Every title of a playlist is answered; most come from the local caches.
 MATCH_BATCH_MAX = 1000
+# The list status of a playlist comes from one cached collection, so a large
+# playlist costs no more AniList requests than a small one.
+LIST_STATUS_MAX_IDS = 500
 
 # (anilist_user_id, source) → last reported episode (shared across devices)
 _reported: dict[tuple[int, str], int] = {}
@@ -394,27 +398,6 @@ query ($userId: Int, $mediaId: Int) {
 }
 """.strip()
 
-# One request for the user's whole anime list — used to colour the playlist
-# without one MediaList round-trip per title.
-MEDIA_LIST_COLLECTION = """
-query ($userId: Int) {
-  MediaListCollection(userId: $userId, type: ANIME) {
-    lists {
-      entries {
-        mediaId
-        status
-        progress
-        score
-        media {
-          id
-          coverImage { medium large }
-        }
-      }
-    }
-  }
-}
-""".strip()
-
 MEDIA_BY_ID = """
 query ($id: Int) {
   Media(id: $id) {
@@ -503,6 +486,7 @@ def get_user_media_list(
         if len(_list_cache) > 2048:
             for k in list(_list_cache.keys())[:256]:
                 _list_cache.pop(k, None)
+    user_lists.patch(user_id, media_id, entry)
     return entry
 
 
@@ -832,6 +816,8 @@ def try_update_progress(
             time.monotonic() + _LIST_TTL,
             saved if isinstance(saved, dict) else None,
         )
+    if isinstance(saved, dict):
+        user_lists.patch(user_id, media_id, saved)
 
     with _reported_lock:
         _reported[(user_id, source)] = episode
@@ -858,13 +844,6 @@ def try_update_progress(
     }
     for browser in sessions.browsers_of(user_id):
         _push_toast(browser, toast)
-    # Wake host UI so playlist colors pick up the new progress without waiting
-    # for the 60s toast poll alone.
-    try:
-        from playerctl_web.web import events
-        events.get_hub().notify("anilist")
-    except Exception:
-        pass
     if toast.get("needsScore"):
         logger.debug(
             "AniList score toast queued media=%s ep=%s title=%r client=%s "
@@ -1370,114 +1349,39 @@ def _list_status(media_id: int, entry: dict[str, Any] | None) -> dict[str, Any]:
             "inList": False,
             "progress": None,
             "status": None,
+            "episodes": None,
             "coverImage": _cover_for_media_id(media_id, None),
         }
     prog = entry.get("progress")
+    media = entry.get("media")
+    episodes = media.get("episodes") if isinstance(media, dict) else None
     return {
         "inList": True,
         "progress": int(prog) if isinstance(prog, int) else 0,
         "status": entry.get("status"),
+        "episodes": episodes if isinstance(episodes, int) else None,
         "coverImage": _cover_for_media_id(media_id, entry),
     }
 
 
-def _ingest_media_list_collection(
-    user_id: int, token: str
-) -> dict[int, dict[str, Any] | None] | None:
-    """Fetch the user's full anime MediaList in one GraphQL request.
-
-    Returns mediaId → entry (or None for "known missing" is not used here —
-    only entries that appear on the list are present). None on transport failure.
-    """
-    data = _graphql(MEDIA_LIST_COLLECTION, {"userId": user_id}, token=token)
-    if data is None:
-        return None
-    coll = data.get("MediaListCollection")
-    if not isinstance(coll, dict):
-        return None
-    by_mid: dict[int, dict[str, Any] | None] = {}
-    lists = coll.get("lists")
-    if not isinstance(lists, list):
-        return by_mid
-    for lst in lists:
-        if not isinstance(lst, dict):
-            continue
-        entries = lst.get("entries")
-        if not isinstance(entries, list):
-            continue
-        for entry in entries:
-            if not isinstance(entry, dict):
-                continue
-            mid = entry.get("mediaId")
-            if not isinstance(mid, int):
-                media = entry.get("media")
-                if isinstance(media, dict) and isinstance(media.get("id"), int):
-                    mid = media["id"]
-            if isinstance(mid, int):
-                by_mid[mid] = entry
-    # Cache every entry we received; requested ids absent from the map are
-    # treated as not-on-list by the caller and cached as None.
-    exp = time.monotonic() + _LIST_TTL
-    with _list_lock:
-        for mid, entry in by_mid.items():
-            _list_cache[(user_id, mid)] = (exp, entry)
-        if len(_list_cache) > 2048:
-            for k in list(_list_cache.keys())[:256]:
-                _list_cache.pop(k, None)
-    return by_mid
-
-
 def fetch_list_status_batch(
-    user_id: int, token: str, media_ids: list[int]
-) -> dict[int, dict[str, Any]]:
-    """Resolve MediaList progress/status for many media ids.
+    user_id: int, token: str, media_ids: list[int], *, fresh: bool = False
+) -> dict[int, dict[str, Any]] | None:
+    """List progress/status for many media ids from the user's shared collection.
 
-    Prefer a single MediaListCollection request for the whole user list when
-    anything is missing from cache. Never issue a storm of per-id MediaList
-    queries — if the collection call fails, leave unfilled so the UI keeps
-    prior colours (no not-on-list flash).
+    ``fresh`` accepts only a collection fetched moments ago. A show absent from
+    the collection is not on the list. ``None`` when the collection could not
+    be fetched and nothing is cached, so no show is reported as not on the list.
     """
-    out: dict[int, dict[str, Any]] = {}
-    if not media_ids:
-        return out
-
-    unique = list(dict.fromkeys(media_ids))
-    cached: dict[int, dict[str, Any] | None] = {}
-    missing: list[int] = []
-    now = time.monotonic()
-    with _list_lock:
-        for mid in unique:
-            hit = _list_cache.get((user_id, mid))
-            if hit is not None and now < hit[0]:
-                cached[mid] = hit[1]
-            else:
-                missing.append(mid)
-
-    for mid, entry in cached.items():
-        out[mid] = _list_status(mid, entry)
-
-    if not missing:
-        return out
-    if anilist_resolve.is_rate_limited():
-        return out
-
-    collection = _ingest_media_list_collection(user_id, token)
-    if collection is None:
-        # One request only — do not fall back to N single MediaList calls.
+    max_age = user_lists.FRESH_MAX_AGE_S if fresh else user_lists.MAX_AGE_S
+    rows = user_lists.rows(user_id, token, _graphql, max_age=max_age)
+    if rows is None:
         logger.warning(
             "AniList MediaListCollection failed; leaving %s list statuses unfilled",
-            len(missing),
+            len(media_ids),
         )
-        return out
-
-    exp = time.monotonic() + _LIST_TTL
-    with _list_lock:
-        for mid in missing:
-            entry = collection.get(mid)  # None → not on list
-            _list_cache[(user_id, mid)] = (exp, entry)
-            out[mid] = _list_status(mid, entry)
-    return out
-
+        return None
+    return {mid: _list_status(mid, rows.get(mid)) for mid in dict.fromkeys(media_ids)}
 
 
 def _host_only():
@@ -1864,7 +1768,7 @@ def register_anilist_sync(app: Flask) -> None:
                 continue
             seen.add(mid)
             ids.append(mid)
-            if len(ids) >= 50:
+            if len(ids) >= LIST_STATUS_MAX_IDS:
                 break
         if isinstance(raw_items, list):
             for it in raw_items:
@@ -1877,7 +1781,7 @@ def register_anilist_sync(app: Flask) -> None:
                 if mid < 1:
                     continue
                 if mid not in seen:
-                    if len(ids) >= 50:
+                    if len(ids) >= LIST_STATUS_MAX_IDS:
                         continue
                     seen.add(mid)
                     ids.append(mid)
@@ -1956,11 +1860,14 @@ def register_anilist_sync(app: Flask) -> None:
         if not token:
             return jsonify({"ok": False, "error": "not_logged_in"}), 401
         bypass = bool(body.get("bypassCache") or body.get("fresh"))
-        if bypass:
-            with _list_lock:
-                for mid in ids:
-                    _list_cache.pop((user_id, mid), None)
-        status_map = fetch_list_status_batch(user_id, token, ids)
+        status_map = fetch_list_status_batch(user_id, token, ids, fresh=bypass)
+        retry_after = None
+        if status_map is None:
+            status_map = {}
+            retry_after = round(
+                max(5.0, anilist_resolve.rate_limited_remaining(), anilist_resolve.next_turn_in()),
+                1,
+            )
         # Key results by the caller's original mediaId (pre-relation)
         results: dict[str, Any] = {}
         for orig, dest in redirect_map.items():
@@ -1986,6 +1893,7 @@ def register_anilist_sync(app: Flask) -> None:
                 "inList": row.get("inList"),
                 "progress": row.get("progress"),
                 "status": row.get("status"),
+                "episodes": row.get("episodes"),
                 "coverImage": cover,
             }
         return jsonify(
@@ -1995,6 +1903,7 @@ def register_anilist_sync(app: Flask) -> None:
                 "redirects": redirects_out,
                 "rateLimited": anilist_resolve.is_rate_limited(),
                 "rateLimitedFor": round(anilist_resolve.rate_limited_remaining(), 1),
+                "retryAfter": retry_after,
             }
         )
 
@@ -2044,6 +1953,10 @@ def register_anilist_sync(app: Flask) -> None:
                             time.monotonic() + _LIST_TTL,
                             row,
                         )
+                # A failed fetch also yields no rows; seeding them would mark
+                # every show as not on the list.
+                if ingest.get("ok"):
+                    user_lists.seed(user_id, rows)
             except TokenRejected:
                 raise
             except Exception as e:
@@ -2132,6 +2045,8 @@ def register_anilist_sync(app: Flask) -> None:
                     time.monotonic() + _LIST_TTL,
                     saved if isinstance(saved, dict) else None,
                 )
+            if isinstance(saved, dict):
+                user_lists.patch(user_id, media_id, saved)
         except (KeyError, TypeError, ValueError):
             pass
         return jsonify(
