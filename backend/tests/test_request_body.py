@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from playerctl_web.web import server
+from playerctl_web.web.dual_server import ENV_KEY
 from playerctl_web.web.request_body import json_object
 
 
@@ -47,4 +48,7 @@ def test_playlist_rejects_array_body(client, monkeypatch):
 
 
 def test_servers_rejects_array_body(client):
-    assert client.post("/api/syncplay_servers", json=["host:8999"]).status_code == 400
+    response = client.post(
+        "/api/syncplay_servers", json=["host:8999"], environ_base={ENV_KEY: "local"}
+    )
+    assert response.status_code == 400

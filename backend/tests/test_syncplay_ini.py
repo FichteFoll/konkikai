@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from playerctl_web.web import server
+from playerctl_web.web.dual_server import ENV_KEY
 from playerctl_web.syncplay import ini as ini_module
 from playerctl_web.syncplay.ini import (
     format_media_search_directories,
@@ -145,7 +146,11 @@ def test_room_route_rejects_line_breaks(ini_client):
 def test_simulplay_route_rejects_line_breaks(ini_client):
     client, ini = ini_client
     before = ini.read_text(encoding="utf-8")
-    response = client.post("/api/simulplay_settings", json={"searchScript": "a\nb"})
+    response = client.post(
+        "/api/simulplay_settings",
+        json={"searchScript": "a\nb"},
+        environ_base={ENV_KEY: "local"},
+    )
     assert response.status_code == 400
     assert ini.read_text(encoding="utf-8") == before
 

@@ -478,6 +478,13 @@ def get_media_directories():
     return jsonify({"ok": True, "directories": dirs, "path": str(syncplay_ini.config_path())})
 
 
+LIBRARY_KEYS = ("ftpHost", "ftpDownloadDir", "rcloneRcAddr", "searchScript")
+
+
+def _host_only(what: str):
+    return jsonify({"ok": False, "error": f"only the host can change {what}"}), 403
+
+
 @app.route("/api/media_directories", methods=["POST"])
 def set_media_directories():
     """
@@ -485,6 +492,8 @@ def set_media_directories():
 
     Body: { "directories": ["/path/a", "/path/b"] }
     """
+    if not is_local_request():
+        return _host_only("media folders")
     from playerctl_web.syncplay import ini as syncplay_ini
     data = request.json if request.is_json else None
     if not isinstance(data, dict) or "directories" not in data:
@@ -912,6 +921,8 @@ def api_syncplay_servers():
 
 @app.post("/api/syncplay_servers")
 def api_syncplay_servers_set():
+    if not is_local_request():
+        return _host_only("saved servers")
     from playerctl_web.syncplay.ini import write_public_servers, read_public_servers
     body = json_object()
     servers = body.get("servers")
@@ -929,6 +940,8 @@ def api_syncplay_rooms():
 
 @app.post("/api/syncplay_rooms")
 def api_syncplay_rooms_set():
+    if not is_local_request():
+        return _host_only("saved rooms")
     from playerctl_web.syncplay.ini import write_room_list, read_room_list
     body = json_object()
     rooms = body.get("rooms")
@@ -955,6 +968,8 @@ def api_simulplay_settings_set():
     # Switches progress updates for every account; remote clients use the per-account switch.
     if "anilistSync" in body and not is_local_request():
         return jsonify({"ok": False, "error": "only the host can switch AniList progress updates"}), 403
+    if not is_local_request() and any(k in body for k in LIBRARY_KEYS):
+        return _host_only("library settings")
     # The ini stores strings and `false` would be written as empty,
     # which reads back as the default (enabled).
     updates = {
