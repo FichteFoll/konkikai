@@ -220,3 +220,28 @@ def test_parse_server_address_accepts_host_and_port():
 def test_parse_server_address_rejects(raw: str):
     with pytest.raises(ValueError):
         parse_server_address(raw)
+
+
+@pytest.mark.parametrize(
+    ("path", "body"),
+    [
+        ("/api/media_directories", {"directories": ["/x"]}),
+        ("/api/syncplay_rooms", {"rooms": ["r"]}),
+        ("/api/syncplay_servers", {"servers": ["h:1"]}),
+        ("/api/simulplay_settings", {"searchScript": "s"}),
+    ],
+)
+def test_failed_save_answers_json_error(tmp_path: Path, monkeypatch, path, body):
+    # A directory in place of the ini makes every write raise an OSError.
+    unwritable = tmp_path / "syncplay.ini"
+    unwritable.mkdir()
+    monkeypatch.setenv("SYNCPLAY_CONFIG_PATH", str(unwritable))
+
+    response = server.app.test_client().post(
+        path, json=body, environ_base={ENV_KEY: "local"}
+    )
+
+    assert response.status_code == 500
+    payload = response.get_json()
+    assert payload["ok"] is False
+    assert payload["error"]

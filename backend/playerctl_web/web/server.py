@@ -486,6 +486,13 @@ def _host_only(what: str):
     return jsonify({"ok": False, "error": f"only the host can change {what}"}), 403
 
 
+def _save_failed(e: OSError):
+    # The settings sheet shows `error` under the field,
+    # so a failed write must not end as Flask's HTML 500.
+    logger.warning("could not write syncplay.ini: %s", e)
+    return jsonify({"ok": False, "error": f"could not save syncplay.ini: {e}"}), 500
+
+
 @app.route("/api/media_directories", methods=["POST"])
 def set_media_directories():
     """
@@ -506,7 +513,7 @@ def set_media_directories():
     try:
         result = syncplay_ini.write_media_directories(paths)
     except OSError as e:
-        return jsonify({"ok": False, "error": str(e)}), 500
+        return _save_failed(e)
     return jsonify(result)
 
 
@@ -956,7 +963,10 @@ def api_syncplay_servers_set():
     servers = body.get("servers")
     if not isinstance(servers, list):
         return jsonify({"ok": False, "error": "servers must be a list"}), 400
-    write_public_servers([str(s).strip() for s in servers if str(s).strip()])
+    try:
+        write_public_servers([str(s).strip() for s in servers if str(s).strip()])
+    except OSError as e:
+        return _save_failed(e)
     return jsonify({"ok": True, "servers": read_public_servers()})
 
 
@@ -980,7 +990,10 @@ def api_syncplay_rooms_set():
     rooms = body.get("rooms")
     if not isinstance(rooms, list):
         return jsonify({"ok": False, "error": "rooms must be a list"}), 400
-    write_room_list([str(r).strip() for r in rooms if str(r).strip()])
+    try:
+        write_room_list([str(r).strip() for r in rooms if str(r).strip()])
+    except OSError as e:
+        return _save_failed(e)
     return jsonify({"ok": True, "rooms": read_room_list()})
 
 
@@ -1014,4 +1027,6 @@ def api_simulplay_settings_set():
         write_simulplay_settings(updates)
     except ValueError as e:
         return jsonify({"ok": False, "error": str(e)}), 400
+    except OSError as e:
+        return _save_failed(e)
     return jsonify({"ok": True, **read_simulplay_settings()})
