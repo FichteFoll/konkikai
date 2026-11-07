@@ -84,6 +84,12 @@ export interface PlayerStoreState {
   /** mpv `path` the chapters list belongs to — drop markers when it changes. */
   chaptersPath: string | null;
   players: Record<string, PlayerRuntime>;
+  /** Playlist filter query; not persisted. */
+  playlistFilter: string;
+  /** Whether the playlist filter input is shown. */
+  playlistFilterOpen: boolean;
+  /** Incremented by `openPlaylistFilter` so the input focuses and selects its text. */
+  playlistFilterFocusEpoch: number;
 
   selectPlayer: (id: string) => void;
   playPause: () => void;
@@ -159,6 +165,12 @@ export interface PlayerStoreState {
   refreshSelected: () => Promise<void>;
   refreshPlayers: () => Promise<void>;
   refreshPlaylist: () => Promise<void>;
+  /** Show the playlist filter input and focus it. */
+  openPlaylistFilter: () => void;
+  /** Set the playlist filter query. */
+  setPlaylistFilter: (query: string) => void;
+  /** Clear the playlist filter query and hide its input. */
+  closePlaylistFilter: () => void;
 }
 
 const persisted = loadPersistedSettings();
@@ -327,6 +339,9 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     string,
     PlayerRuntime
   >,
+  playlistFilter: "",
+  playlistFilterOpen: false,
+  playlistFilterFocusEpoch: 0,
 
   selectPlayer: (id) => {
     set((s) => ({
@@ -671,4 +686,12 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
   tick: () => {
     // Intentionally empty — position is derived in the seek bar via getDisplayPosition.
   },
+
+  openPlaylistFilter: () =>
+    set((s) => ({
+      playlistFilterOpen: true,
+      playlistFilterFocusEpoch: s.playlistFilterFocusEpoch + 1,
+    })),
+  setPlaylistFilter: (query) => set({ playlistFilter: query }),
+  closePlaylistFilter: () => set({ playlistFilter: "", playlistFilterOpen: false }),
 }));
