@@ -105,16 +105,33 @@ export function extractEpisode(name: string): string | undefined {
   let m = s.match(/\b[Ss](\d{1,2})[.\s_-]?[Ee](\d{1,3})\b/);
   if (m) return formatEpisodeLabel(Number(m[2]));
 
-  // 1x09
-  m = s.match(/\b(\d{1,2})x(\d{1,3})\b/i);
-  if (m) return formatEpisodeLabel(Number(m[2]));
+  // 1x09 / 12x03 — not channel layouts like 2.0x2 / AC3x2
+  m = s.match(/(?<![\d.])\b([1-9]\d?)x(\d{1,3})\b/i);
+  if (m) {
+    const season = Number(m[1]);
+    const ep = Number(m[2]);
+    if (season >= 1 && season <= 40 && ep >= 1 && ep <= 999) {
+      return formatEpisodeLabel(ep);
+    }
+  }
 
   // Episode 9 / Ep09 / EP 09 / E09
   m = s.match(/\b(?:Episodes?|EP|Ep|E)\s*0*(\d{1,3})\b/i);
   if (m) return formatEpisodeLabel(Number(m[1]));
 
-  // " - 04 - Title" / " - 04 -" (very common fansub style)
+  // " - 04 - Title" / " - 04 -" / " - 04 (" (very common fansub style)
   m = s.match(/[-–—]\s*(\d{1,3})\s*[-–—]/);
+  if (m) {
+    const n = Number(m[1]);
+    if (n >= 1 && n <= 1899) return formatEpisodeLabel(n);
+  }
+  m = s.match(/[-–—]\s*(\d{1,3})\s*[(\[]/);
+  if (m) {
+    const n = Number(m[1]);
+    if (n >= 1 && n <= 1899) return formatEpisodeLabel(n);
+  }
+  // " - 04 END (" / " - 12 Final ("
+  m = s.match(/[-–—]\s*(\d{1,3})\s+(?:END|Final|FIN)\b/i);
   if (m) {
     const n = Number(m[1]);
     if (n >= 1 && n <= 1899) return formatEpisodeLabel(n);

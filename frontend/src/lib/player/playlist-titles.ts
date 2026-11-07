@@ -151,6 +151,18 @@ async function enrichPlaylistWithAniparse(items: MediaItem[], patchRows: RowPatc
     }
   })().finally(() => {
     aniparseBatch = null;
+    // A drop of several files queues one enrich per insert; only the first ran
+    // while the batch lock was held. Drain anything still unparsed.
+    const latest = store.getState().playlist;
+    const still = latest.some((item) => {
+      if (isResolvableVideoUrl(item.source)) return false;
+      if (aniparseDone.has(item.source) || aniparseInFlight.has(item.source)) return false;
+      const basename = mediaBasename(item.source);
+      if (!basename) return false;
+      if (item.title && item.title !== basename && item.episodeLabel) return false;
+      return true;
+    });
+    if (still) enrichPlaylistWithAniparse(latest, patchRows);
   });
   return aniparseBatch;
 }
