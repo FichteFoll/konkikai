@@ -43,17 +43,23 @@ type ProgressDetail = {
   status?: string | null;
 };
 
-type AnilistTopicPayload = { rev: unknown; watchEnabled: unknown; listRev: unknown };
+type AnilistTopicPayload = {
+  rev: unknown;
+  watchEnabled: unknown;
+  listRev: unknown;
+  mappingRev: unknown;
+};
 
 function anilistTopicPayload(data: unknown): AnilistTopicPayload {
   const d = typeof data === "object" && data !== null ? (data as Record<string, unknown>) : {};
-  return { rev: d.rev, watchEnabled: d.watchEnabled, listRev: d.listRev };
+  return { rev: d.rev, watchEnabled: d.watchEnabled, listRev: d.listRev, mappingRev: d.mappingRev };
 }
 
 function anilistTopicChanged(prev: AnilistTopicPayload | null, next: AnilistTopicPayload): boolean {
   return (
     prev === null
     || prev.listRev !== next.listRev
+    || prev.mappingRev !== next.mappingRev
     || prev.rev !== next.rev
     || prev.watchEnabled !== next.watchEnabled
   );
@@ -90,6 +96,8 @@ export function useAnilistRowInfo(items: MediaItem[], anilistLoggedIn: boolean) 
   /** Bumped when user flushes AniList list cache from settings. */
   const [anilistRefreshTick, setAnilistRefreshTick] = useState(0);
   const anilistForceFreshRef = useRef(false);
+  /** A manual mapping changed: rematch every row, keeping the shown info meanwhile. */
+  const anilistRematchRef = useRef(false);
   /** Bumped to look up titles the backend deferred (rate limit, AniList down). */
   const [anilistRetryTick, setAnilistRetryTick] = useState(0);
   const anilistRetryAttemptRef = useRef(0);
@@ -150,7 +158,9 @@ export function useAnilistRowInfo(items: MediaItem[], anilistLoggedIn: boolean) 
     // The stream does not replay the last value, so the first message counts as a change.
     const unsub = subscribeTopic("anilist", (data) => {
       const next = anilistTopicPayload(data);
-      if (!anilistTopicChanged(lastAnilistTopicRef.current, next)) return;
+      const prev = lastAnilistTopicRef.current;
+      if (!anilistTopicChanged(prev, next)) return;
+      if (prev !== null && prev.mappingRev !== next.mappingRev) anilistRematchRef.current = true;
       lastAnilistTopicRef.current = next;
       setListStatusTick((n) => n + 1);
     });
@@ -212,6 +222,7 @@ export function useAnilistRowInfo(items: MediaItem[], anilistLoggedIn: boolean) 
 
     const run = async (retryOnly: boolean) => {
       const forceFresh = anilistForceFreshRef.current;
+      const rematch = anilistRematchRef.current;
       const pending = items.filter((it) => !/^\s*-{10,}/.test(it.source));
       const cached = infoRef.current;
 
@@ -224,6 +235,7 @@ export function useAnilistRowInfo(items: MediaItem[], anilistLoggedIn: boolean) 
         const prior = cached[it.source];
         if (
           !forceFresh &&
+          !rematch &&
           !retryOnly &&
           prior &&
           typeof prior.matched === "boolean" &&
@@ -286,6 +298,7 @@ export function useAnilistRowInfo(items: MediaItem[], anilistLoggedIn: boolean) 
       // --- List status: all matched media currently in the playlist ---
       if (!anilistLoggedIn) {
         if (forceFresh) anilistForceFreshRef.current = false;
+        anilistRematchRef.current = false;
         scheduleRetry(retryAfter, Object.keys(nextMatches).length > 0);
         return;
       }
@@ -308,6 +321,7 @@ export function useAnilistRowInfo(items: MediaItem[], anilistLoggedIn: boolean) 
       }
       if (sourceByMedia.size === 0) {
         if (forceFresh) anilistForceFreshRef.current = false;
+        anilistRematchRef.current = false;
         scheduleRetry(retryAfter, Object.keys(nextMatches).length > 0);
         return;
       }
@@ -315,6 +329,7 @@ export function useAnilistRowInfo(items: MediaItem[], anilistLoggedIn: boolean) 
       const statusTickFired = listStatusTick !== lastStatusTickRef.current;
       const needsStatus =
         forceFresh
+        || rematch
         || statusTickFired
         || statusRetryRef.current
         || [...sourceByMedia.keys()].some((mid) => {
@@ -322,6 +337,7 @@ export function useAnilistRowInfo(items: MediaItem[], anilistLoggedIn: boolean) 
           return sources.some((s) => cached[s]?.progress === undefined);
         });
       if (!needsStatus && Object.keys(nextMatches).length === 0) {
+        anilistRematchRef.current = false;
         scheduleRetry(retryAfter, false);
         return;
       }
@@ -330,6 +346,7 @@ export function useAnilistRowInfo(items: MediaItem[], anilistLoggedIn: boolean) 
       // leaves them set, so the next run still re-reads status (bypassing after a flush).
       const consumeStatusMarkers = () => {
         anilistForceFreshRef.current = false;
+        anilistRematchRef.current = false;
         statusRetryRef.current = false;
         lastStatusTickRef.current = listStatusTick;
       };

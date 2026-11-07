@@ -296,6 +296,50 @@ async function postJson<T>(path: string, body: unknown): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+export type AnilistSearchCard = {
+  id: number;
+  title: string | null;
+  coverImage: string | null;
+  format: string | null;
+  episodes: number | null;
+  seasonYear: number | null;
+  synopsis: string;
+  siteUrl: string;
+};
+
+export type AnilistMappingEntry = {
+  id: number;
+  mode: "manual";
+  title: string | null;
+  url: string | null;
+  coverImage: string | null;
+  episodes: number | null;
+};
+
+/** Mapping writes report failures in the body, which the dialog shows itself. */
+export type AnilistMappingWriteResult = {
+  ok: boolean;
+  key?: string;
+  error?: string;
+  mapping?: AnilistMappingEntry;
+  cleared?: boolean;
+  rateLimitedFor?: number;
+};
+
+/** Like `postJson`, but a 4xx/5xx response with a JSON body is returned, not thrown. */
+async function postJsonResult<T>(path: string, body: unknown): Promise<T> {
+  const res = await fetch(url(path), {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      ...clientIdentityHeaders(),
+    },
+    body: JSON.stringify(body),
+  });
+  return res.json() as Promise<T>;
+}
+
 export type PlayerMetadata = {
   title?: string;
   artist?: string;
@@ -763,6 +807,37 @@ export const playerctlApi = {
       /** Seconds after which deferred titles are worth requesting again. */
       retryAfter?: number | null;
     }>("/api/anilist/match_batch", { titles }),
+
+  anilistSearch: (params: { q: string; page?: number } | { id: number }) =>
+    getJson<{
+      ok: boolean;
+      page?: number;
+      hasNextPage?: boolean;
+      error?: "rate_limited" | "unavailable";
+      rateLimited?: boolean;
+      rateLimitedFor?: number;
+      results: AnilistSearchCard[];
+    }>("/api/anilist/search", params),
+  anilistMapping: (source: string) =>
+    getJson<{
+      ok: boolean;
+      key: string;
+      mapping: AnilistMappingEntry | null;
+      current: {
+        matched: boolean;
+        id?: number | null;
+        title?: string | null;
+        mode?: string;
+        url?: string;
+        coverImage?: string | null;
+        rateLimited?: boolean;
+        rateLimitedFor?: number;
+      };
+    }>("/api/anilist/mapping", { source }),
+  anilistSetMapping: (source: string, mediaId: number) =>
+    postJsonResult<AnilistMappingWriteResult>("/api/anilist/mapping", { source, mediaId }),
+  anilistClearMapping: (source: string) =>
+    postJsonResult<AnilistMappingWriteResult>("/api/anilist/mapping/clear", { source }),
 
   /** MediaList progress/status for many media ids (requires login). */
   anilistListStatus: (
