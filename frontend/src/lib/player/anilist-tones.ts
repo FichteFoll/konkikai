@@ -50,6 +50,32 @@ export function episodeOrderWarningIds(items: MediaItem[]): Set<string> {
 
 export type AnilistListTone = "red" | "orange" | "green" | "yellow" | "muted" | null;
 
+export const ANILIST_TONE_CLASS: Record<Exclude<AnilistListTone, null>, string> = {
+  // Episode-order / gap tones (titles use muted for not-on-list)
+  red: "text-rose-400 dark:text-rose-300",
+  orange: "text-yellow-500 dark:text-yellow-300",
+  green: "text-emerald-600 dark:text-emerald-400",
+  yellow: "text-blue-600 dark:text-blue-400",
+  // Matched on AniList but not on the user's list — greyed, still readable
+  muted: "text-muted-foreground/75 dark:text-muted-foreground/70",
+};
+
+export const ANILIST_EPISODE_TONE_MEANING: Record<"red" | "orange" | "green" | "yellow", string> = {
+  red: "Above the current item, but earlier unwatched episodes are not queued before it",
+  orange: "Playing it skips unwatched episodes that are not queued before it",
+  green: "Next episode for AniList, or the current item when it is already counted",
+  yellow: "Already watched",
+};
+
+export const ANILIST_TITLE_TONE_MEANING: Record<"muted" | "orange" | "green" | "yellow", string> = {
+  muted: "Not on your list",
+  orange: "Dropped",
+  green: "Completed",
+  yellow: "Paused or planning",
+};
+
+export const ANILIST_TITLE_DEFAULT_MEANING = "Watching or rewatching";
+
 /** Episode number color relative to AniList progress + playlist position. */
 export function anilistEpisodeTone(
   ep: number,
@@ -170,12 +196,43 @@ export type AnilistTooltipInfo = {
   episodes?: number | null;
 };
 
-/** Tooltip text of an episode number: why the AniList hint looks as it does. */
-export function anilistEpisodeTooltip(info: AnilistTooltipInfo | undefined): string {
+function isEpisodeTone(
+  tone: AnilistListTone | undefined,
+): tone is keyof typeof ANILIST_EPISODE_TONE_MEANING {
+  return tone != null && tone in ANILIST_EPISODE_TONE_MEANING;
+}
+
+function anilistEpisodeStatusText(info: AnilistTooltipInfo | undefined): string {
   if (!info) return "AniList: not looked up yet";
   if (info.deferred) return "AniList: lookup deferred, retrying";
   if (!info.matched) return "AniList: no match";
   if (info.inList === undefined) return "AniList: list status not loaded";
   if (!info.inList) return "AniList: not on list";
   return `AniList: ${info.progress ?? 0}/${info.episodes ?? "?"} (${info.status ?? "unknown"})`;
+}
+
+/** Tooltip text of an episode number: why the AniList hint looks as it does. */
+export function anilistEpisodeTooltip(
+  info: AnilistTooltipInfo | undefined,
+  tone?: AnilistListTone,
+): string {
+  const text = anilistEpisodeStatusText(info);
+  return isEpisodeTone(tone) ? `${text}\n${ANILIST_EPISODE_TONE_MEANING[tone]}` : text;
+}
+
+const LIST_STATUS_LABEL: Record<string, string> = {
+  CURRENT: "watching",
+  REPEATING: "rewatching",
+  COMPLETED: "completed",
+  DROPPED: "dropped",
+  PAUSED: "paused",
+  PLANNING: "planning",
+};
+
+/** Tooltip text of a show title: the list status behind its color. */
+export function anilistTitleTooltip(info: AnilistTooltipInfo | undefined): string | undefined {
+  if (!info?.matched || info.inList === undefined) return undefined;
+  if (!info.inList) return "AniList: not on your list";
+  const status = info.status ?? "";
+  return `AniList: ${LIST_STATUS_LABEL[status] ?? (status.toLowerCase() || "unknown")}`;
 }
