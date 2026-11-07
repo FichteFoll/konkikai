@@ -2,6 +2,7 @@ import { memo, useCallback, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/player/confirm-dialog";
 import { MarkerDialog } from "@/components/player/marker-dialog";
+import { AnilistMappingDialog } from "@/components/player/playlist/anilist-mapping-dialog";
 import { DragCancelZone } from "@/components/player/playlist/drag-cancel-zone";
 import { DragGhost } from "@/components/player/playlist/drag-ghost";
 import { EditPathDialog } from "@/components/player/playlist/edit-path-dialog";
@@ -76,6 +77,7 @@ export const Playlist = memo(function Playlist({
   onAddPath?: (path: string) => boolean;
 }) {
   const [editing, setEditing] = useState<MediaItem | null>(null);
+  const [mappingItem, setMappingItem] = useState<MediaItem | null>(null);
   /** Row index the new marker goes below, while the add-marker dialog is open. */
   const [markerAfter, setMarkerAfter] = useState<number | null>(null);
   const { collapsedSections, toggleSection, renameCollapsedSection } = useCollapsedSections(items);
@@ -319,6 +321,7 @@ export const Playlist = memo(function Playlist({
               onPlay={onPlay}
               onRemove={removeRow}
               onEdit={setEditing}
+              onFixMatch={setMappingItem}
               leftActionLabel={isQueueAboveSeparatorAction(index, lines) ? "Queue" : "Next"}
               anilistUsername={anilistUsername}
               anilistCoverUrl={info?.coverImage ?? null}
@@ -405,6 +408,13 @@ export const Playlist = memo(function Playlist({
           item={editing}
           onClose={() => setEditing(null)}
           onSave={(next) => onUpdateItem(editing.id, next)}
+        />
+      ) : null}
+
+      {mappingItem ? (
+        <AnilistMappingDialog
+          source={mappingItem.source}
+          onClose={() => setMappingItem(null)}
         />
       ) : null}
     </>

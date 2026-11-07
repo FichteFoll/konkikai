@@ -31,6 +31,7 @@ const RowMenu = memo(function RowMenu({
   anilistUsername,
   afterEpisode,
   onEdit,
+  onFixMatch,
   onRemove,
   onResetSwipe,
   onAddPath,
@@ -45,6 +46,7 @@ const RowMenu = memo(function RowMenu({
   anilistUsername?: string;
   afterEpisode?: number | null;
   onEdit: () => void;
+  onFixMatch?: () => void;
   onRemove: () => void;
   onResetSwipe: () => void;
   onAddPath?: (path: string) => boolean;
@@ -63,6 +65,7 @@ const RowMenu = memo(function RowMenu({
       onAddPath={onAddPath}
       onAddMarker={onAddMarker}
       onEdit={onEdit}
+      onFixMatch={onFixMatch}
       editLabel={isSection ? "Rename group" : undefined}
       onRemove={onRemove}
       onResetSwipe={onResetSwipe}
@@ -88,6 +91,7 @@ export const PlaylistRow = memo(function PlaylistRow({
   onPlay,
   onRemove,
   onEdit,
+  onFixMatch,
   onGripPointerDown,
   onToggleSelect,
   onShiftSelect,
@@ -123,6 +127,8 @@ export const PlaylistRow = memo(function PlaylistRow({
   onPlay: (index: number) => void;
   onRemove: (id: string) => void;
   onEdit: (item: MediaItem) => void;
+  /** Open the AniList mapping dialog for this entry. */
+  onFixMatch: (item: MediaItem) => void;
   onGripPointerDown: (index: number, event: ReactPointerEvent<HTMLButtonElement>) => void;
   onToggleSelect: (id: string) => void;
   /** Shift+click — enter multi-select or extend a range. */
@@ -167,6 +173,7 @@ export const PlaylistRow = memo(function PlaylistRow({
   const copyLabel = [item.title, item.episodeLabel].filter(Boolean).join(" · ");
 
   const handleEdit = useCallback(() => onEdit(item), [onEdit, item]);
+  const handleFixMatch = useCallback(() => onFixMatch(item), [onFixMatch, item]);
   const handleRemove = useCallback(() => onRemove(item.id), [onRemove, item.id]);
   const handleAddMarker = useCallback(() => onAddMarker(index), [onAddMarker, index]);
   const marker = parsePlaylistMarker(item.source);
@@ -366,6 +373,7 @@ export const PlaylistRow = memo(function PlaylistRow({
               anilistQuery={seriesTitleForAnilist(item)}
               afterEpisode={episodeNumberFromLabel(item.episodeLabel)}
               onEdit={handleEdit}
+              onFixMatch={marker ? undefined : handleFixMatch}
               onRemove={handleRemove}
               onResetSwipe={resetSwipe}
               anilistUsername={anilistUsername}
