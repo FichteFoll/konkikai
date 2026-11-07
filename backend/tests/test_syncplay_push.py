@@ -724,3 +724,60 @@ def test_a_late_load_opens_at_the_room_head_as_of_the_load(conn, loads):
 
     [(_path, start, _pause)] = loads["loaded"]
     assert start == pytest.approx(53.0 + conn._fwd_delay, abs=0.1)
+
+
+def _drift_ping(conn, stub, room_pos: float) -> None:
+    stub.fresh["time-pos"] = 100.0
+    conn._last_reported_pos = 100.0
+    conn._ps_mono = time.monotonic()
+    conn._handle_ping_owned_player(
+        {"position": room_pos, "paused": False, "setBy": "bob", "doSeek": False}
+    )
+
+
+def _rate_writes(mpv_writes) -> list[float]:
+    return [value for name, value, _ in mpv_writes if name == "set_rate"]
+
+
+def test_manual_speed_change_pauses_rate_nudges_but_not_jumps(conn, stub, mpv_writes, osd):
+    _drift_ping(conn, stub, 97.0)
+    _drift_ping(conn, stub, 97.0)
+    assert _rate_writes(mpv_writes) == [0.96]
+    stub.cache["speed"] = 0.96
+    conn._on_mpv_event(MpvEvent("property", "speed", 0.96))
+    assert not conn._rate_nudges_paused()
+
+    stub.set("speed", 1.0)
+    conn._on_mpv_event(MpvEvent("property", "speed", 1.0))
+    _drift_ping(conn, stub, 97.0)
+    _drift_ping(conn, stub, 97.0)
+
+    assert conn._rate_nudges_paused()
+    assert _rate_writes(mpv_writes) == [0.96]
+    assert osd[-1] == "speed set to 1x manually, pausing speed corrections for 120s"
+
+    _drift_ping(conn, stub, 90.0)
+
+    assert mpv_writes[-1][0] == "seek_absolute"
+    assert _rate_writes(mpv_writes) == [0.96]
+
+
+def test_stale_own_speed_change_does_not_pause_rate_nudges(conn, stub):
+    stub.cache["speed"] = 1.0
+    conn._ps_rate = 1.0
+
+    conn._on_mpv_event(MpvEvent("property", "speed", 0.96))
+
+    assert not conn._rate_nudges_paused()
+
+
+def test_rate_nudges_resume_after_the_backoff(conn, stub, mpv_writes, monkeypatch):
+    stub.set("speed", 1.5)
+    conn._on_mpv_event(MpvEvent("property", "speed", 1.5))
+    resumed_at = conn._rate_nudge_paused_until
+    monkeypatch.setattr(syncplay_client.time, "monotonic", lambda: resumed_at)
+
+    _drift_ping(conn, stub, 97.0)
+    _drift_ping(conn, stub, 97.0)
+
+    assert _rate_writes(mpv_writes) == [0.96]

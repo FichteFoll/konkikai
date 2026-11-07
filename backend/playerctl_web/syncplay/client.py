@@ -111,6 +111,8 @@ class SyncplayConnection:
         self._pending_mpv_load = False
         self._owned_nudge_dir = 0  # -1 speedup, +1 slowdown, 0 none
         self._owned_nudge_hits = 0
+        # Monotonic time until which rate nudges stay off after a manual speed change.
+        self._rate_nudge_paused_until = 0.0
         # Last room playhead from server State (for join mid-playback).
         self._room_pos: float | None = None
         self._room_pos_mono = 0.0  # when _room_pos was recorded from a ping
@@ -1353,6 +1355,29 @@ class SyncplayConnection:
     _OWNED_RATE_SLOW = 0.96
     _OWNED_RATE_FAST = 1.04
     _OWNED_NUDGE_HITS = 2        # consecutive pings before rate change
+    _MANUAL_RATE_BACKOFF_S = 120.0  # no rate nudges after the user changes the speed
+
+    def _rate_nudges_paused(self) -> bool:
+        return time.monotonic() < self._rate_nudge_paused_until
+
+    def _note_speed_change(self, speed) -> None:
+        """Back off from rate nudges when the speed was changed in mpv, not by us."""
+        if not isinstance(speed, (int, float)):
+            return
+        with self._mpv_state_lock:
+            # A queued change of an earlier own write no longer matches the cache.
+            if speed != mpv_client.get_mpv_client().get("speed"):
+                return
+            if abs(speed - self._ps_rate) <= 0.001:
+                return
+            self._ps_rate = float(speed)
+            self._owned_nudge_dir = 0
+            self._owned_nudge_hits = 0
+            self._rate_nudge_paused_until = time.monotonic() + self._MANUAL_RATE_BACKOFF_S
+        self._log_and_show(
+            f"speed set to {speed:g}x manually,"
+            f" pausing speed corrections for {self._MANUAL_RATE_BACKOFF_S:.0f}s"
+        )
 
     def _mpv_set_rate(self, rate: float) -> None:
         with self._mpv_state_lock:
@@ -1516,6 +1541,8 @@ class SyncplayConnection:
         key = (ev.kind, ev.name)
         if key in self._LOCAL_INTENT_TRIGGERS:
             self._push_local_change()
+        if key == ("property", "speed"):
+            self._note_speed_change(ev.value)
         if key in self._WARMUP_TRIGGERS:
             self._arm_warmup_timer()
         elif key == ("property", "eof-reached"):
@@ -1841,7 +1868,10 @@ class SyncplayConnection:
                     f" ({-diff:+.1f}s → {fmt_duration(aged)})"
                 )
                 pos = self._seek_mpv_to_room(aged, pos, what="drift jump")
-                self._mpv_set_rate(1.0)
+                if not self._rate_nudges_paused():
+                    self._mpv_set_rate(1.0)
+            elif self._rate_nudges_paused():
+                pass  # the user set the speed: only jump when drift grows too large
             elif diff >= self._OWNED_SLOWDOWN_S:
                 if self._owned_nudge_dir != 1:
                     self._owned_nudge_dir = 1
@@ -1874,7 +1904,7 @@ class SyncplayConnection:
                 if abs(getattr(self, "_ps_rate", 1.0) - 1.0) > 0.001:
                     self._mpv_set_rate(1.0)
         else:
-            if not self._leases.is_open(POSITION):
+            if not self._leases.is_open(POSITION) and not self._rate_nudges_paused():
                 self._owned_nudge_dir = 0
                 self._owned_nudge_hits = 0
                 if abs(getattr(self, "_ps_rate", 1.0) - 1.0) > 0.001:
