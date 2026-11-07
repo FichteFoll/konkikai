@@ -42,6 +42,45 @@ class Backend:
         self._dual = DualServer(app=server_mod.app)
         self._syncplay = None
 
+
+    def _start_loopback_sticky(self) -> int:
+        """Prefer the last successful loopback port so Chromium keeps its origin.
+
+        Random ports each launch wipe origin-scoped localStorage (client id,
+        theme, AniList UI prefs). Fall back to an ephemeral port if the sticky
+        one is taken.
+        """
+        from pathlib import Path
+
+        cfg = Path(
+            __import__("os").environ.get("XDG_CONFIG_HOME")
+            or (Path.home() / ".config")
+        ) / "playerctl-web" / "loopback_port"
+        preferred = self._port
+        if preferred <= 0:
+            try:
+                n = int(cfg.read_text(encoding="utf-8").strip())
+                if 1024 <= n <= 65535:
+                    preferred = n
+            except (OSError, ValueError):
+                preferred = 0
+        try:
+            port = self._dual.start_loopback(preferred if preferred > 0 else 0)
+        except OSError:
+            if preferred > 0:
+                logger.warning(
+                    "sticky loopback port %s busy — picking a free port", preferred
+                )
+                port = self._dual.start_loopback(0)
+            else:
+                raise
+        try:
+            cfg.parent.mkdir(parents=True, exist_ok=True)
+            cfg.write_text(str(port) + chr(10), encoding="utf-8")
+        except OSError:
+            pass
+        return port
+
     def start(self) -> str:
         """Start mpv, Syncplay and the listeners; return the loopback URL.
 
@@ -61,7 +100,7 @@ class Backend:
         self._syncplay = init_syncplay()
 
         server_mod.dual_server = self._dual
-        port = self._dual.start_loopback(self._port)
+        port = self._start_loopback_sticky()
         logger.info(
             "Loopback ready at http://127.0.0.1:%s  (capabilities: /api/capabilities)",
             port,
