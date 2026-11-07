@@ -244,7 +244,7 @@ class SyncplayConnection:
     def _advance_after_eof(self) -> None:
         """Idempotent next-item: only if room index still matches the index we finished.
 
-        Separators are not playable: walk forward to the next non-separator row.
+        Separators are a hard stop: do not select them and do not walk past them.
         Always open the new item at 0:00 (doSeek), never at the previous file's head.
         """
         with self.lock:
@@ -258,18 +258,19 @@ class SyncplayConnection:
                 logger.debug("eof advance suppressed (recent index change)")
                 return
             next_idx = from_idx + 1
-            while next_idx < len(files) and self._is_separator_line(files[next_idx]):
-                logger.debug(
-                    "eof: skipping separator at index %s (%r)",
-                    next_idx,
-                    files[next_idx],
-                )
-                next_idx += 1
             if next_idx >= len(files):
                 logger.debug("eof: end of playlist at index %s", from_idx)
                 self._log_line("End of playlist")
                 return
             nxt = files[next_idx]
+            # Barrier: separator ends the auto-advance run without selecting it.
+            if self._is_separator_line(nxt):
+                logger.info(
+                    "eof: next item is separator at %s — stopping (not selected)",
+                    next_idx,
+                )
+                self._log_line("End of section (separator)")
+                return
             self.playlist_index = next_idx
             self.current_item = nxt
             # Open the next file at 0:00 paused and doSeek the room.
@@ -294,6 +295,7 @@ class SyncplayConnection:
         self._request_mpv_load()
 
 
+    @staticmethod
     def _is_separator_line(path: str) -> bool:
         return bool(path and path.lstrip().startswith("-" * 10))
 
@@ -2619,12 +2621,21 @@ class SyncplayConnection:
         return out
 
     def set_playlist_index(self, index):
-        """Local UI / API: switch item and start at 0:00 (doSeek to room)."""
+        """Local UI / API: switch item and start at 0:00 (doSeek to room).
+
+        Separators are not selectable as the current room item.
+        """
         with self.lock:
-            self.playlist_index = index
             item = None
             if 0 <= index < len(self.playlist):
                 item = self.playlist[index]
+                if self._is_separator_line(item):
+                    logger.info(
+                        "set_playlist_index refused — separator at %s", index
+                    )
+                    return
+            self.playlist_index = index
+            if item is not None:
                 self.current_item = item
             self._start_at_zero = True
             self._hold_room_pos_at_zero = True

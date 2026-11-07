@@ -2,7 +2,7 @@ import { create, type StoreApi } from "zustand";
 import { playerctlApi } from "./api";
 import { streamHasTopic } from "./event-stream";
 import { clamp } from "./format";
-import { moveWithSections, wrapInSection } from "./playlist-markers";
+import { isPlaylistSeparator, moveWithSections, wrapInSection } from "./playlist-markers";
 import {
   insertPath,
   moveRow,
@@ -241,6 +241,10 @@ function seekToChapter(id: string, target: Chapter): void {
 }
 
 function jumpToPlaylistIndex(index: number): void {
+  const paths = usePlayerStore.getState().playlistPaths;
+  const path = paths[index];
+  // Separators are barriers, not playable rows — never select them.
+  if (path != null && isPlaylistSeparator(path)) return;
   grantPlaylistIndexTrust(index);
   usePlayerStore.setState({
     currentIndex: index,
@@ -268,7 +272,16 @@ function stepPlaylist(delta: 1 | -1): void {
   }
   const length = state.playlistPaths.length;
   if (length === 0) return;
-  jumpToPlaylistIndex((state.currentIndex + delta + length) % length);
+  // Walk until a non-separator (or give up after a full loop).
+  let idx = state.currentIndex;
+  for (let n = 0; n < length; n++) {
+    idx = (idx + delta + length) % length;
+    const path = state.playlistPaths[idx];
+    if (path != null && !isPlaylistSeparator(path)) {
+      jumpToPlaylistIndex(idx);
+      return;
+    }
+  }
 }
 
 /** Previous or next mpv chapter, past the first or last one the playlist item. */
