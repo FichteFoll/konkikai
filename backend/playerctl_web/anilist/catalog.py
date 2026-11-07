@@ -211,7 +211,7 @@ def _load() -> None:
                 misses = data.get("misses") or {}
                 if isinstance(misses, dict):
                     _misses = {str(k): v for k, v in misses.items() if isinstance(v, dict)}
-        except (OSError, json.JSONDecodeError, TypeError):
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError, TypeError):
             _catalog = {}
             _title_map = {}
             _misses = {}
