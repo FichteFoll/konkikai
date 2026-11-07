@@ -340,6 +340,41 @@ async function postJsonResult<T>(path: string, body: unknown): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+export type SaveResult<T> = ({ ok: true } & T) | { ok: false; error: string };
+
+/** Like `postJson`, but every failure is returned as `{ ok: false, error }`, never thrown. */
+async function postSave<T>(path: string, body: unknown): Promise<SaveResult<T>> {
+  let res: Response;
+  try {
+    res = await fetch(url(path), {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        ...clientIdentityHeaders(),
+      },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    return { ok: false, error: "Server not reachable" };
+  }
+  const data = (await res.json().catch(() => undefined)) as
+    ({ ok?: boolean; error?: string } & T) | undefined;
+  if (!res.ok) return { ok: false, error: data?.error || `${res.status} ${res.statusText}` };
+  if (!data || data.ok === false) return { ok: false, error: data?.error || "Save failed" };
+  return { ...data, ok: true };
+}
+
+export type SimulplaySettings = {
+  ftpHost?: string;
+  ftpDownloadDir?: string;
+  rcloneRcAddr?: string;
+  searchScript?: string;
+  anilistSync?: string;
+  anilistPositionPercent?: string;
+  anilistPlayedPercent?: string;
+};
+
 export type PlayerMetadata = {
   title?: string;
   artist?: string;
@@ -388,48 +423,34 @@ export const playerctlApi = {
     getJson<{ ok: boolean; directories: string[]; path?: string }>("/api/media_directories"),
 
   setMediaDirectories: (directories: string[]) =>
-    postJson<{ ok: boolean; directories?: string[]; error?: string }>("/api/media_directories", {
-      directories,
-    }),
+    postSave<{ directories: string[] }>("/api/media_directories", { directories }),
 
   syncplayRoom: () =>
-    getJson<{ ok: boolean; room: string; name?: string; connected?: boolean }>(
-      "/api/syncplay_room",
-    ),
-
-  syncplayRooms: () => getJson<{ ok?: boolean; rooms?: string[] }>("/api/syncplay_rooms"),
-  setSyncplayRooms: (rooms: string[]) =>
-    postJson<{ ok?: boolean; rooms?: string[] }>("/api/syncplay_rooms", { rooms }),
-  syncplayServers: () =>
-    getJson<{ ok?: boolean; servers?: string[]; current?: string }>("/api/syncplay_servers"),
-  simulplaySettings: () =>
     getJson<{
-      ok?: boolean;
-      ftpHost?: string;
-      ftpDownloadDir?: string;
-      rcloneRcAddr?: string;
-      searchScript?: string;
-      anilistSync?: string;
-      anilistPositionPercent?: string;
-      anilistPlayedPercent?: string;
-    }>("/api/simulplay_settings"),
-  setSimulplaySettings: (body: {
-    ftpHost?: string;
-    ftpDownloadDir?: string;
-    rcloneRcAddr?: string;
-    searchScript?: string;
-    anilistSync?: string;
-    anilistPositionPercent?: string;
-    anilistPlayedPercent?: string;
-  }) => postJson<{ ok?: boolean }>("/api/simulplay_settings", body),
+      ok: boolean;
+      room: string;
+      name?: string;
+      connected?: boolean;
+      server?: string;
+    }>("/api/syncplay_room"),
+
+  syncplayRooms: () =>
+    getJson<{ ok?: boolean; rooms?: string[]; saved?: string[] }>("/api/syncplay_rooms"),
+  setSyncplayRooms: (rooms: string[]) =>
+    postSave<{ rooms: string[] }>("/api/syncplay_rooms", { rooms }),
+  syncplayServers: () =>
+    getJson<{ ok?: boolean; servers?: string[]; current?: string; saved?: string[] }>(
+      "/api/syncplay_servers",
+    ),
+  simulplaySettings: () => getJson<{ ok?: boolean } & SimulplaySettings>("/api/simulplay_settings"),
+  setSimulplaySettings: (body: SimulplaySettings) =>
+    postSave<SimulplaySettings>("/api/simulplay_settings", body),
   setSyncplayServers: (servers: string[]) =>
-    postJson<{ ok?: boolean; servers?: string[] }>("/api/syncplay_servers", {
-      servers,
-    }),
-  setSyncplayRoom: (room: string) =>
-    postJson<{ ok: boolean; room?: string; connected?: boolean; error?: string }>(
+    postSave<{ servers: string[] }>("/api/syncplay_servers", { servers }),
+  setSyncplayRoom: (room: string, server?: string) =>
+    postSave<{ room: string; connected: boolean; server?: string }>(
       "/api/syncplay_room",
-      { room },
+      server === undefined ? { room } : { room, server },
     ),
 
   room: (logLimit = 100) =>
@@ -452,6 +473,7 @@ export const playerctlApi = {
       }>;
       log: string[];
       connected?: boolean;
+      server?: string;
     }>(`/api/room?log_limit=${logLimit}`),
 
   /** Room playhead and our reply of the latest Syncplay ping. */

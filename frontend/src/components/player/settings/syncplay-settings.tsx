@@ -41,8 +41,7 @@ export function SyncplaySettings({
         }}
         save={async (dirs) => {
           const r = await playerctlApi.setMediaDirectories(dirs);
-          if (r?.ok && Array.isArray(r.directories)) return r.directories;
-          return { error: r?.error || "Failed to save" };
+          return r.ok ? r.directories : { error: r.error };
         }}
       />
       <ListSetting
@@ -58,8 +57,7 @@ export function SyncplaySettings({
         }}
         save={async (rooms) => {
           const r = await playerctlApi.setSyncplayRooms(rooms);
-          if (r?.ok && Array.isArray(r.rooms)) return r.rooms;
-          return { error: "Failed to save rooms" };
+          return r.ok ? r.rooms : { error: r.error };
         }}
       />
       <ListSetting
@@ -76,8 +74,7 @@ export function SyncplaySettings({
         }}
         save={async (servers) => {
           const r = await playerctlApi.setSyncplayServers(servers);
-          if (r?.ok && Array.isArray(r.servers)) return r.servers;
-          return { error: "Failed to save servers" };
+          return r.ok ? r.servers : { error: r.error };
         }}
       />
       <SearchSettings />
@@ -107,15 +104,14 @@ function RoomSetting() {
     void playerctlApi
       .setSyncplayRoom(draft.trim())
       .then((r) => {
-        if (r?.ok) {
-          setDraft(r.room ?? draft.trim());
-          setConnected(Boolean(r.connected));
-          toast.success(r.connected ? `Joined room ${r.room}` : "Left room (offline)");
-        } else {
-          toast.error(r?.error || "Failed to change room");
+        if (!r.ok) {
+          toast.error(r.error);
+          return;
         }
+        setDraft(r.room);
+        setConnected(r.connected);
+        toast.success(r.connected ? `Joined room ${r.room}` : "Left room (offline)");
       })
-      .catch(() => toast.error("Failed to change room"))
       .finally(() => setBusy(false));
   };
 
@@ -167,8 +163,10 @@ function SearchSettings() {
     setBusy(true);
     void playerctlApi
       .setSimulplaySettings({ ftpHost, ftpDownloadDir, rcloneRcAddr, searchScript })
-      .then(() => toast.success("Search settings saved"))
-      .catch(() => toast.error("Failed to save"))
+      .then((r) => {
+        if (r.ok) toast.success("Search settings saved");
+        else toast.error(r.error);
+      })
       .finally(() => setBusy(false));
   };
 

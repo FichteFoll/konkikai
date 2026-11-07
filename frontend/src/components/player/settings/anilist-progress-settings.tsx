@@ -38,8 +38,10 @@ export function AnilistProgressSettings() {
         anilistPositionPercent: positionPercent,
         anilistPlayedPercent: playedPercent,
       })
-      .then(() => toast.success("AniList settings saved"))
-      .catch(() => toast.error("Failed to save"))
+      .then((r) => {
+        if (r.ok) toast.success("AniList settings saved");
+        else toast.error(r.error);
+      })
       .finally(() => setBusy(false));
   };
 

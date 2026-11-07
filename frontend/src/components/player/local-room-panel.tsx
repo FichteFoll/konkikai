@@ -89,11 +89,10 @@ export function LocalRoomPanel() {
     void playerctlApi
       .setSyncplayRoom(room)
       .then((r) => {
-        if (r?.ok && typeof r.room === "string") {
-          setRoomName(r.room);
-          // Keep list complete after join
-          setRoomList((prev) => (r.room && !prev.includes(r.room) ? [...prev, r.room] : prev));
-        }
+        if (!r.ok) return;
+        setRoomName(r.room);
+        // Keep list complete after join
+        setRoomList((prev) => (r.room && !prev.includes(r.room) ? [...prev, r.room] : prev));
       })
       .finally(() => setRoomEditing(false));
   };
