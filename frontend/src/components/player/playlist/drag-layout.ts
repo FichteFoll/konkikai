@@ -1,3 +1,6 @@
+import type { RowHiddenBy } from "@/lib/player/playlist-filter";
+import { resolveDropRank, sectionAppendRank, type DropRow } from "@/lib/player/playlist-drop";
+import { parsePlaylistMarker } from "@/lib/player/playlist-markers";
 import type { MediaItem } from "@/lib/player/types";
 
 /** Rows dragged together: the multi-selection, or a section with its rows. */
@@ -13,6 +16,9 @@ export type DragBlock = {
 
 type DropSlot = { rank: number; y: number };
 
+/** The middle band of a section header row, which appends to the section. */
+type HeaderBand = { el: HTMLElement; rank: number; top: number; bottom: number };
+
 function playlistRows(root: HTMLElement) {
   return root.querySelectorAll<HTMLElement>("[data-playlist-index]");
 }
@@ -23,29 +29,83 @@ function rowIndex(el: HTMLElement) {
 
 /**
  * The list's DOM during a drag: the dragged rows are taken out of flow and
- * a gap of their height opens at the drop slot nearest to the pointer.
+ * a gap of their height opens at the drop slot nearest to the pointer,
+ * or the section header under the pointer is marked as the drop target.
  * Styles are set directly, so a drag does not re-render the list.
  */
 export class DragLayout {
   /** Drop position as an index among the rows that are not dragged. */
   insert: number;
+  /** The section header row marked as the drop target, if any. */
+  private header: HTMLElement | null = null;
   private slots: DropSlot[] = [];
-  private unselectedCount = 0;
+  private headerBands: HeaderBand[] = [];
   private readonly blockHeight: number;
+  /** Rest rank per playlist index; -1 for dragged rows. */
+  private readonly restRanks: number[];
+  /** Rest rank the first dragged row had; nothing moves when dropped there. */
+  private readonly origin: number;
+  /** Drop rank of the slot at the top edge of each visible rest row, by playlist index. */
+  private readonly slotRanks = new Map<number, number>();
+  /** Drop rank of the slot at the list bottom. */
+  private readonly endRank: number | null;
+  /** Playlist indices of the visible rest rows; the bottom of the last one is the end slot. */
+  private readonly visibleRows = new Set<number>();
+  /** Append rank of each visible section header the block may drop onto. */
+  private readonly headerRanks = new Map<number, number>();
 
   constructor(
     private readonly root: HTMLElement,
     readonly items: MediaItem[],
     readonly block: DragBlock,
+    hiddenBy: readonly RowHiddenBy[],
     clientY: number,
   ) {
+    // Everything but the row positions is fixed for the drag, so it is
+    // computed once here instead of on every re-measure during auto-scroll.
+    this.restRanks = [];
+    const rows: DropRow[] = [];
+    const dragged = new Set<number>();
+    let origin: number | null = null;
+    items.forEach((_, i) => {
+      if (this.isDragged(i)) {
+        this.restRanks.push(-1);
+        dragged.add(i);
+        origin ??= rows.length;
+        return;
+      }
+      this.restRanks.push(rows.length);
+      rows.push({
+        visible: hiddenBy[i] === null,
+        collapsed: hiddenBy[i] === "collapse",
+        canDropBefore: block.canDropBefore?.(i) ?? true,
+      });
+    });
+    this.origin = origin ?? rows.length;
+
+    const lines = items.map((it) => it.source);
+    this.restRanks.forEach((rank, i) => {
+      if (rank < 0 || !rows[rank]!.visible) return;
+      this.visibleRows.add(i);
+      const slot = resolveDropRank(rows, rank, this.origin);
+      if (slot != null) this.slotRanks.set(i, slot);
+      // Header targets only for blocks without markers, which may enter sections.
+      if (!block.canDropBefore && parsePlaylistMarker(lines[i]!)?.kind === "section") {
+        this.headerRanks.set(i, sectionAppendRank(lines, i, dragged));
+      }
+    });
+    this.endRank =
+      this.visibleRows.size === 0 ? null : resolveDropRank(rows, rows.length, this.origin);
+
     // Measure real block size while rows are still fully laid out
     this.blockHeight = this.measureBlockHeight();
     // Hide selected (display:none → no flex gap ghosts), pack unselected, open gap
     this.applyRowShifts(0);
     this.cacheDropSlots();
-    this.insert = this.nearestSlot(clientY);
-    this.applyRowShifts(this.insert);
+    const band = this.headerBandAt(clientY);
+    this.insert = band?.rank ?? this.nearestSlot(clientY);
+    this.markHeader(band?.el ?? null);
+    this.applyRowShifts(band ? Infinity : this.insert);
   }
 
   /** Dragged ids in playlist order. */
@@ -53,12 +113,19 @@ export class DragLayout {
     return this.items.filter((i) => this.block.ids.has(i.id)).map((i) => i.id);
   }
 
-  /** Moves the gap to the slot nearest to the pointer. */
+  /**
+   * Marks the section header under the pointer, without a gap,
+   * or moves the gap to the slot nearest to the pointer.
+   */
   update(clientY: number) {
-    const next = this.nearestSlot(clientY);
-    if (next === this.insert) return;
+    const band = this.headerBandAt(clientY);
+    const next = band?.rank ?? this.nearestSlot(clientY);
+    const header = band?.el ?? null;
+    // A header's append rank can equal a slot's rank, so compare both.
+    if (next === this.insert && header === this.header) return;
     this.insert = next;
-    this.applyRowShifts(next);
+    this.markHeader(header);
+    this.applyRowShifts(header ? Infinity : next);
   }
 
   /** Re-measures the slots after the list scrolled under the pointer. */
@@ -79,11 +146,28 @@ export class DragLayout {
       el.style.borderWidth = "";
       el.style.minHeight = "";
       el.style.display = "";
+      el.style.outline = "";
+      el.style.outlineOffset = "";
     });
+    this.header = null;
   }
 
   private isDragged(index: number) {
     return this.block.ids.has(this.items[index]?.id ?? "");
+  }
+
+  private markHeader(el: HTMLElement | null) {
+    if (el === this.header) return;
+    if (this.header) {
+      this.header.style.outline = "";
+      this.header.style.outlineOffset = "";
+    }
+    if (el) {
+      el.style.outline = "2px solid var(--playing)";
+      // Inside the row, so that the scroller does not clip it at the list edges
+      el.style.outlineOffset = "-2px";
+    }
+    this.header = el;
   }
 
   /**
@@ -106,33 +190,48 @@ export class DragLayout {
   }
 
   /**
-   * Drop slots: the top edge of each unselected row the block may
-   * drop in front of, and the bottom of the list. The slot nearest to the
+   * Drop slots: the top edge of each visible row with an allowed position
+   * in the gap above it, and the bottom of the list. The slot nearest to the
    * pointer wins, so that a block that must not enter a section switches
    * from in front of it to behind it at its middle.
+   * Section headers additionally get their middle band as a target.
    * Measured with transforms cleared so the open gap does not skew targets.
    */
   private cacheDropSlots() {
     const slots: DropSlot[] = [];
-    // Rank counts collapsed rows too, as it is an index among all unselected rows.
-    let rank = 0;
+    const bands: HeaderBand[] = [];
     let bottom: number | null = null;
     playlistRows(this.root).forEach((el) => {
       const i = rowIndex(el);
-      if (this.isDragged(i)) return;
+      if (!this.visibleRows.has(i)) return;
       const prevT = el.style.transform;
       el.style.transform = "";
       const r = el.getBoundingClientRect();
-      if (r.height > 0) {
-        if (this.block.canDropBefore?.(i) ?? true) slots.push({ rank, y: r.top });
-        bottom = r.bottom;
-      }
       el.style.transform = prevT;
-      rank += 1;
+      // `hiddenBy` is fixed at drag start, but a row can still get hidden
+      // mid-drag (e.g. the playing row changes inside a collapsed group);
+      // its empty rect at y=0 must not become a target.
+      if (r.height === 0) return;
+      bottom = r.bottom;
+      const slot = this.slotRanks.get(i);
+      const header = this.headerRanks.get(i);
+      if (slot != null) slots.push({ rank: slot, y: r.top });
+      if (header != null) {
+        bands.push({
+          el,
+          rank: header,
+          top: r.top + r.height / 4,
+          bottom: r.bottom - r.height / 4,
+        });
+      }
     });
-    if (bottom != null) slots.push({ rank, y: bottom });
+    if (this.endRank != null && bottom != null) slots.push({ rank: this.endRank, y: bottom });
     this.slots = slots;
-    this.unselectedCount = rank;
+    this.headerBands = bands;
+  }
+
+  private headerBandAt(clientY: number) {
+    return this.headerBands.find((band) => band.top <= clientY && clientY <= band.bottom);
   }
 
   private nearestSlot(clientY: number) {
@@ -140,7 +239,8 @@ export class DragLayout {
     for (const slot of this.slots) {
       if (!best || Math.abs(clientY - slot.y) < Math.abs(clientY - best.y)) best = slot;
     }
-    return best?.rank ?? this.unselectedCount;
+    // Without any target, dropping leaves the block where it was.
+    return best?.rank ?? this.origin;
   }
 
   /**
@@ -148,15 +248,6 @@ export class DragLayout {
    * open exactly the measured block height among the remaining rows.
    */
   private applyRowShifts(insertAmong: number) {
-    let keptRank = 0;
-    const ranks: number[] = [];
-    for (let i = 0; i < this.items.length; i++) {
-      if (this.isDragged(i)) ranks[i] = -1;
-      else {
-        ranks[i] = keptRank;
-        keptRank += 1;
-      }
-    }
     playlistRows(this.root).forEach((el) => {
       const i = rowIndex(el);
       if (this.isDragged(i)) {
@@ -165,7 +256,7 @@ export class DragLayout {
         el.style.opacity = "";
         return;
       }
-      const rank = ranks[i] ?? 0;
+      const rank = this.restRanks[i] ?? 0;
       const y = rank >= insertAmong ? this.blockHeight : 0;
       el.style.display = "";
       el.style.opacity = "";

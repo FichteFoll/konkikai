@@ -147,11 +147,11 @@ export const PlaylistRow = memo(function PlaylistRow({
   onAddMarker: (index: number) => void;
   /** Row sits inside a named playlist section. */
   inSection?: boolean;
-  /** Row belongs to a collapsed section. */
+  /** Row is hidden by the playlist filter or a collapsed section. */
   hidden?: boolean;
   /** Section marker rows: whether their section is collapsed. */
   collapsed?: boolean;
-  /** Section marker rows: number of rows in their section. */
+  /** Section marker rows: number of rows in their section that match the filter. */
   sectionSize?: number;
   onToggleSection?: (index: number) => void;
 }) {

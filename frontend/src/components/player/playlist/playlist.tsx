@@ -1,4 +1,4 @@
-import { memo, useCallback, useRef, useState } from "react";
+import { memo, useCallback, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/player/confirm-dialog";
 import { MarkerDialog } from "@/components/player/marker-dialog";
@@ -22,6 +22,7 @@ import {
   episodePositionsByMedia,
   type EpisodePosition,
 } from "@/lib/player/anilist-tones";
+import { playlistView } from "@/lib/player/playlist-filter";
 import {
   formatPlaylistMarker,
   isQueueAboveSeparatorAction,
@@ -76,6 +77,11 @@ export const Playlist = memo(function Playlist({
   /** Row index the new marker goes below, while the add-marker dialog is open. */
   const [markerAfter, setMarkerAfter] = useState<number | null>(null);
   const { collapsedSections, toggleSection, renameCollapsedSection } = useCollapsedSections(items);
+  const playlistFilter = usePlayerStore((s) => s.playlistFilter);
+  const view = useMemo(
+    () => playlistView(items, { query: playlistFilter, collapsed: collapsedSections, currentId }),
+    [items, playlistFilter, collapsedSections, currentId],
+  );
   /** Non-empty section whose removal awaits a choice: with or without its rows. */
   const [sectionRemoval, setSectionRemoval] = useState<{
     id: string;
@@ -101,7 +107,11 @@ export const Playlist = memo(function Playlist({
     [items, onRemove],
   );
   const anilistInfo = useAnilistRowInfo(items, anilistLoggedIn);
-  const selection = usePlaylistSelection(items, { onSelectionChange, selectionClearEpoch });
+  const selection = usePlaylistSelection(items, {
+    onSelectionChange,
+    selectionClearEpoch,
+    hiddenBy: view.hiddenBy,
+  });
   const {
     selecting,
     selectedIds,
@@ -232,6 +242,7 @@ export const Playlist = memo(function Playlist({
 
   const { overlayRef, onGripPointerDown } = usePlaylistDrag({
     items,
+    hiddenBy: view.hiddenBy,
     listRef,
     selection,
     onReorderMany,
@@ -254,12 +265,6 @@ export const Playlist = memo(function Playlist({
   const lines = items.map((it) => it.source);
   const sections = playlistSections(lines);
   const sectionEnds = findSectionEnds(lines);
-  const isCollapsed = (start: number | null | undefined) =>
-    start != null && collapsedSections.has(lines[start]!);
-  const sectionSizes = new Map<number, number>();
-  for (const start of sections) {
-    if (start != null) sectionSizes.set(start, (sectionSizes.get(start) ?? 0) + 1);
-  }
 
   const currentIndex = items.findIndex((it) => it.id === currentId);
   const epPositionsByMedia = anilistLoggedIn
@@ -281,7 +286,7 @@ export const Playlist = memo(function Playlist({
                 key={item.id}
                 index={index}
                 title={item.source}
-                hidden={isCollapsed(sectionEnds.get(index))}
+                hidden={view.hiddenBy[index] !== null}
               />
             );
           }
@@ -322,10 +327,9 @@ export const Playlist = memo(function Playlist({
               onAddPath={onAddPath}
               onAddMarker={setMarkerAfter}
               inSection={sections[index] != null}
-              // The playing row stays visible, so the current position is never hidden
-              hidden={isCollapsed(sections[index]) && item.id !== currentId}
+              hidden={view.hiddenBy[index] !== null}
               collapsed={collapsedSections.has(item.source)}
-              sectionSize={sectionSizes.get(index) ?? 0}
+              sectionSize={view.sectionSizes.get(index) ?? 0}
               onToggleSection={toggleSection}
               onGripPointerDown={onGripPointerDown}
               onToggleSelect={toggleSelect}

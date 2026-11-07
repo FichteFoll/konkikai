@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { vibrate } from "@/lib/player/feedback";
+import { rangeIds, visibleSelection, type RowHiddenBy } from "@/lib/player/playlist-filter";
 import type { MediaItem } from "@/lib/player/types";
 
 export type PlaylistSelectionChange = { selecting: boolean; selectedIds: string[] };
@@ -13,10 +14,13 @@ export function usePlaylistSelection(
   {
     onSelectionChange,
     selectionClearEpoch,
+    hiddenBy,
   }: {
     onSelectionChange?: (state: PlaylistSelectionChange) => void;
     /** Increment to force-exit multi-select. */
     selectionClearEpoch: number;
+    /** Per-row visibility; hidden rows are never selected. */
+    hiddenBy: readonly RowHiddenBy[];
   },
 ) {
   const [selecting, setSelecting] = useState(false);
@@ -69,30 +73,22 @@ export function usePlaylistSelection(
         return;
       }
       const anchor = selectAnchorRef.current;
-      const a = anchor != null ? items.findIndex((i) => i.id === anchor) : -1;
-      const b = items.findIndex((i) => i.id === id);
-      if (a < 0 || b < 0) {
+      const anchorKnown = anchor != null && items.some((i) => i.id === anchor);
+      if (!anchorKnown || !items.some((i) => i.id === id)) {
         toggleSelect(id);
         return;
       }
-      const lo = Math.min(a, b);
-      const hi = Math.max(a, b);
-      const range = new Set(items.slice(lo, hi + 1).map((i) => i.id));
-      setSelectedIds(range);
+      setSelectedIds(new Set(rangeIds(items, hiddenBy, anchor, id)));
       // Keep original anchor so further Shift+clicks extend from the same end.
     },
-    [selecting, items, enterSelect, toggleSelect],
+    [selecting, items, hiddenBy, enterSelect, toggleSelect],
   );
 
-  // Drop stale ids if the playlist changes under us; exit if none left
+  // Drop stale and hidden ids if the playlist or its view changes under us; exit if none left
   useEffect(() => {
     if (!selecting) return;
-    const live = new Set(items.map((i) => i.id));
     setSelectedIds((prev) => {
-      const next = new Set<string>();
-      for (const id of prev) {
-        if (live.has(id)) next.add(id);
-      }
+      const next = visibleSelection(items, hiddenBy, prev);
       if (next.size === 0) {
         setSelecting(false);
         return next;
@@ -109,7 +105,7 @@ export function usePlaylistSelection(
       }
       return next;
     });
-  }, [items, selecting]);
+  }, [items, hiddenBy, selecting]);
 
   // Click outside the playlist exits multi-select.
   // Important: only clear on a tap (pointerup with almost no movement).

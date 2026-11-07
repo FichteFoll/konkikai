@@ -6,6 +6,7 @@ import {
   sectionDropTargets,
   withSectionBlocks,
 } from "@/lib/player/playlist-markers";
+import type { RowHiddenBy } from "@/lib/player/playlist-filter";
 import { usePlayerStore } from "@/lib/player/store";
 import type { MediaItem } from "@/lib/player/types";
 import type { PlaylistSelection } from "@/components/player/playlist/use-playlist-selection";
@@ -36,11 +37,14 @@ const MAX_PX = 22;
  */
 export function usePlaylistDrag({
   items,
+  hiddenBy,
   listRef,
   selection,
   onReorderMany,
 }: {
   items: MediaItem[];
+  /** Visibility of each row, from the playlist view; drop slots follow it. */
+  hiddenBy: readonly RowHiddenBy[];
   listRef: RefObject<HTMLUListElement | null>;
   selection: PlaylistSelection;
   onReorderMany: (ids: string[], to: number) => void;
@@ -137,7 +141,7 @@ export function usePlaylistDrag({
     (event: PointerEvent, block: DragBlock) => {
       const root = listRef.current;
       if (!root) return false;
-      const layout = new DragLayout(root, items, block, event.clientY);
+      const layout = new DragLayout(root, items, block, hiddenBy, event.clientY);
       layoutRef.current = layout;
 
       // Prevent pull-to-refresh / swipe navigation, but do NOT lock body
@@ -155,7 +159,7 @@ export function usePlaylistDrag({
       ensureAutoScroll(event.clientY);
       return true;
     },
-    [items, listRef, ensureAutoScroll],
+    [items, hiddenBy, listRef, ensureAutoScroll],
   );
 
   /** A section start marker drags its rows and closing marker along. */
