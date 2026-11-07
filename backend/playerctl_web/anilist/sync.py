@@ -42,6 +42,7 @@ from flask import Flask, jsonify, request
 from playerctl_web import logutil
 from playerctl_web.anilist import resolve as anilist_resolve
 from playerctl_web.anilist import catalog as anilist_catalog
+from playerctl_web.anilist import overrides as anilist_overrides
 from playerctl_web.anilist import relations as anime_relations
 from playerctl_web.anilist import sessions
 from playerctl_web.anilist import user_lists
@@ -77,6 +78,60 @@ LIST_STATUS_MAX_IDS = 500
 # (anilist_user_id, source) → last reported episode (shared across devices)
 _reported: dict[tuple[int, str], int] = {}
 _reported_lock = threading.Lock()
+# Bumped whenever entries are forgotten, see `_mark_reported`.
+_reported_generation = 0
+
+
+def forget_reported() -> int:
+    """Forget every handled episode, so the playing one syncs again; returns how many."""
+    global _reported_generation
+    with _reported_lock:
+        dropped = len(_reported)
+        _reported.clear()
+        _reported_generation += 1
+    return dropped
+
+
+def _forget_reported_of(user_id: int) -> int:
+    """Forget the handled episodes of one AniList user; returns how many."""
+    global _reported_generation
+    with _reported_lock:
+        keys = [key for key in _reported if key[0] == user_id]
+        for key in keys:
+            del _reported[key]
+        _reported_generation += 1
+    return len(keys)
+
+
+def _mark_reported(user_id: int, source: str, episode: int, generation: int) -> None:
+    """Remember a handled episode, unless entries were forgotten since `generation`.
+
+    A watch tick that resolved its media before a mapping change must not
+    mark the episode as handled under the old media id.
+    """
+    with _reported_lock:
+        if generation == _reported_generation:
+            _reported[(user_id, source)] = episode
+
+
+def match_result(resolved: dict[str, Any]) -> dict[str, Any]:
+    """One `/api/anilist/match_batch` result for a `_resolve`-shaped dict."""
+    mid = resolved.get("id")
+    rate_limited = bool(
+        resolved.get("rateLimited")
+        or resolved.get("mode") in ("rate_limited", "unavailable")
+    )
+    return {
+        "matched": isinstance(mid, int),
+        "id": mid if isinstance(mid, int) else None,
+        "title": resolved.get("title"),
+        "mode": resolved.get("mode"),
+        "url": resolved.get("url"),
+        "coverImage": resolved.get("coverImage"),
+        "rateLimited": rate_limited,
+        "rateLimitedFor": resolved.get("rateLimitedFor") or 0,
+    }
+
 
 def _client_key() -> str:
     cid = (request.headers.get("X-Client-Id") or "").strip()
@@ -621,11 +676,12 @@ def try_update_progress(
         return {"ok": False, "error": "bad_session"}
 
     with _reported_lock:
+        generation = _reported_generation
         prev = _reported.get((user_id, source))
         if prev is not None and prev >= episode:
             return {"ok": True, "skipped": "already_reported", "episode": episode}
 
-    resolved = anilist_resolve._resolve(title)
+    resolved = anilist_overrides.for_source(source) or anilist_resolve._resolve(title)
     media_id = resolved.get("id")
     if not isinstance(media_id, int):
         rate_limited = bool(
@@ -634,8 +690,7 @@ def try_update_progress(
         )
         if not rate_limited:
             # Permanent: unmatched title for this file
-            with _reported_lock:
-                _reported[(user_id, source)] = episode
+            _mark_reported(user_id, source, episode, generation)
         return {
             "ok": True,
             "skipped": "no_anilist_match",
@@ -666,8 +721,7 @@ def try_update_progress(
         current_progress = int(entry["progress"])
 
     if current_progress >= episode:
-        with _reported_lock:
-            _reported[(user_id, source)] = episode
+        _mark_reported(user_id, source, episode, generation)
         return {
             "ok": True,
             "skipped": "already_at_or_past",
@@ -679,8 +733,7 @@ def try_update_progress(
     if current_progress != episode - 1:
         # Permanent for this file: do not re-query AniList every 2s.
         # (Cour/part mismatches need relations — out of scope for now.)
-        with _reported_lock:
-            _reported[(user_id, source)] = episode
+        _mark_reported(user_id, source, episode, generation)
         return {
             "ok": True,
             "skipped": "not_next_episode",
@@ -735,8 +788,7 @@ def try_update_progress(
 
     total_eps = _episodes_total(entry if isinstance(entry, dict) else None)
     if total_eps is not None and episode > total_eps:
-        with _reported_lock:
-            _reported[(user_id, source)] = episode
+        _mark_reported(user_id, source, episode, generation)
         logger.info(
             "AniList progress skip episode_beyond_total media=%s ep=%s total=%s title=%r",
             media_id,
@@ -763,8 +815,7 @@ def try_update_progress(
     if entry2 and isinstance(entry2.get("progress"), int):
         current_progress = int(entry2["progress"])
         if current_progress >= episode:
-            with _reported_lock:
-                _reported[(user_id, source)] = episode
+            _mark_reported(user_id, source, episode, generation)
             return {
                 "ok": True,
                 "skipped": "already_at_or_past",
@@ -773,8 +824,7 @@ def try_update_progress(
                 "mediaId": media_id,
             }
         if current_progress != episode - 1:
-            with _reported_lock:
-                _reported[(user_id, source)] = episode
+            _mark_reported(user_id, source, episode, generation)
             return {
                 "ok": True,
                 "skipped": "not_next_episode",
@@ -819,8 +869,7 @@ def try_update_progress(
     if isinstance(saved, dict):
         user_lists.patch(user_id, media_id, saved)
 
-    with _reported_lock:
-        _reported[(user_id, source)] = episode
+    _mark_reported(user_id, source, episode, generation)
 
     # Score prompt only when we just completed the real final episode and no score yet
     already_scored = _has_score(entry2 if isinstance(entry2, dict) else None) or _has_score(
@@ -1709,22 +1758,8 @@ def register_anilist_sync(app: Flask) -> None:
         out: dict[str, Any] = {}
         retry_after: float | None = None
         for title, resolved in resolved_map.items():
-            mid = resolved.get("id")
-            rate_limited = bool(
-                resolved.get("rateLimited")
-                or resolved.get("mode") in ("rate_limited", "unavailable")
-            )
-            out[title] = {
-                "matched": isinstance(mid, int),
-                "id": mid if isinstance(mid, int) else None,
-                "title": resolved.get("title"),
-                "mode": resolved.get("mode"),
-                "url": resolved.get("url"),
-                "coverImage": resolved.get("coverImage"),
-                "rateLimited": rate_limited,
-                "rateLimitedFor": resolved.get("rateLimitedFor") or 0,
-            }
-            if rate_limited:
+            out[title] = match_result(resolved)
+            if out[title]["rateLimited"]:
                 wait = max(1.0, float(resolved.get("rateLimitedFor") or 0))
                 retry_after = max(retry_after or 0.0, wait)
         return jsonify(
@@ -1924,12 +1959,7 @@ def register_anilist_sync(app: Flask) -> None:
                 if key[0] == user_id:
                     _list_cache.pop(key, None)
                     n_list += 1
-        n_rep = 0
-        with _reported_lock:
-            for key in list(_reported.keys()):
-                if key[0] == user_id:
-                    _reported.pop(key, None)
-                    n_rep += 1
+        n_rep = _forget_reported_of(user_id)
 
         n_misses = anilist_resolve.forget_misses()
 

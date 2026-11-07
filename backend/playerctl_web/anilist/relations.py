@@ -145,7 +145,7 @@ def ensure_loaded(*, force: bool = False) -> None:
             if age < CACHE_TTL:
                 try:
                     text = path.read_text(encoding="utf-8")
-                except OSError:
+                except (OSError, UnicodeDecodeError):
                     text = None
         if text is None:
             text = _download()
@@ -158,7 +158,7 @@ def ensure_loaded(*, force: bool = False) -> None:
                 try:
                     text = path.read_text(encoding="utf-8")
                     logger.info("anime-relations using stale cache (download failed)")
-                except OSError:
+                except (OSError, UnicodeDecodeError):
                     text = None
         if not text:
             if not _rules:

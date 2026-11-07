@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 
 from playerctl_web import logutil
+from playerctl_web.anilist import overrides as anilist_overrides
 from playerctl_web.anilist import sessions as anilist_sessions
 from playerctl_web.anilist import sync as anilist_sync
 from playerctl_web.anilist import user_lists as anilist_user_lists
@@ -165,6 +166,7 @@ def test_syncplay_topics_match_their_routes(monkeypatch):
         "rev": anilist_sessions.revision(),
         "watchEnabled": anilist_sync.watch_enabled(),
         "listRev": anilist_user_lists.revision(),
+        "mappingRev": anilist_overrides.revision(),
     }
     client = server.app.test_client()
     playlist = client.get("/api/syncplay_playlist").get_json()

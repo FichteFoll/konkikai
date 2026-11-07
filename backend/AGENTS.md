@@ -35,8 +35,8 @@ playerctl_web/
   mpv/               mpv process manager, JSON IPC client, audio devices, thumbnails
   syncplay/          Syncplay protocol client, syncplay.ini read/write, file matching,
                      shared playlist markers, local-intent leases
-  anilist/           AniList OAuth, sessions, title resolution, watch-progress sync,
-                     shared user list collections
+  anilist/           AniList OAuth, sessions, title resolution and manual title mappings,
+                     watch-progress sync, shared user list collections
   media/             local media browser, SFTP/FTP search, title parsing and resolving,
                      next-item warmup
 tests/               pytest suite (`mise run test`)

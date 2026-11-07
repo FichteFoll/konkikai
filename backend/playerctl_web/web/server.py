@@ -9,6 +9,8 @@ from playerctl_web.mpv import thumbnail
 from urllib.parse import unquote
 from flask import Flask, Response, jsonify, request, redirect, make_response, url_for, abort, send_from_directory, stream_with_context
 import playerctl_web as _pctl
+from playerctl_web.anilist import mapping as anilist_mapping
+from playerctl_web.anilist import overrides as anilist_overrides
 from playerctl_web.anilist import resolve as anilist_resolve
 from playerctl_web.anilist import sessions as anilist_sessions
 from playerctl_web.anilist import sync as anilist_sync
@@ -95,6 +97,7 @@ media_browser.register_media_browser(app)
 resolve_title.register_title_resolver(app)
 parse_media.register_parse_media(app)
 anilist_resolve.register_anilist_resolve(app)
+anilist_mapping.register_anilist_mapping(app)
 imdb_resolve.register_imdb_resolve(app)
 mpv_ipc.register_mpv_ipc(app)
 ftp_search.register_ftp_search(app)
@@ -175,6 +178,7 @@ def _register_event_topics() -> None:
             "rev": anilist_sessions.revision(),
             "watchEnabled": anilist_sync.watch_enabled(),
             "listRev": anilist_user_lists.revision(),
+            "mappingRev": anilist_overrides.revision(),
         },
     )
     hub.register("room", lambda: _room_payload(80), local_only=True)

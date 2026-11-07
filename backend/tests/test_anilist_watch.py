@@ -12,6 +12,7 @@ from types import SimpleNamespace
 import pytest
 
 import playerctl_web
+from playerctl_web.anilist import overrides as anilist_overrides
 from playerctl_web.anilist import resolve as anilist_resolve
 from playerctl_web.anilist import sessions
 from playerctl_web.anilist import sync as anilist_sync
@@ -380,6 +381,59 @@ def test_failed_list_fetch_defers_progress_update(progress, rate_limited):
 
     assert _update(3).get("updated") is True
     assert progress.saves == [{"mediaId": 42, "progress": 3, "status": "CURRENT"}]
+
+
+def test_progress_update_goes_to_the_manually_mapped_media(progress):
+    anilist_overrides.set_override("Oshi no Ko S2", {"id": 99, "title": "Oshi no Ko 2nd Season"})
+    progress.media_list = {"MediaList": {"progress": 2, "status": "CURRENT", "media": {}}}
+
+    result = anilist_sync.try_update_progress(
+        client_key="k",
+        title="Oshi no Ko",
+        episode=3,
+        source="[Kumo] Oshi no Ko S2 - 03 (1080p).mkv",
+    )
+
+    assert result.get("updated") is True
+    assert progress.saves == [{"mediaId": 99, "progress": 3, "status": "CURRENT"}]
+
+
+def test_mapping_change_during_a_tick_is_not_undone_by_it(progress, monkeypatch):
+    def resolve_while_the_mapping_changes(title):
+        anilist_sync.forget_reported()
+        return {"id": 42, "title": title}
+
+    monkeypatch.setattr(anilist_sync.anilist_resolve, "_resolve", resolve_while_the_mapping_changes)
+    progress.media_list = {"MediaList": {"progress": 2, "status": "CURRENT", "media": {}}}
+
+    assert _update(3).get("updated") is True
+    assert anilist_sync._reported == {}
+
+
+def test_episode_synced_to_the_wrong_media_syncs_again_after_mapping_it(progress, monkeypatch):
+    source = "[Kumo] Oshi no Ko S2 - 03 (1080p).mkv"
+    progress.media_list = {"MediaList": {"progress": 2, "status": "CURRENT", "media": {}}}
+
+    def update() -> dict:
+        return anilist_sync.try_update_progress(
+            client_key="k", title="Oshi no Ko", episode=3, source=source
+        )
+
+    assert update().get("updated") is True
+    assert update().get("skipped") == "already_reported"
+
+    media = {"id": 99, "siteUrl": "https://anilist.co/anime/99", "title": {"romaji": "Oshi no Ko 2nd Season"}}
+    page = {"data": {"Page": {"pageInfo": {"hasNextPage": False}, "media": [media]}}}
+    monkeypatch.setattr(anilist_resolve, "_graphql", lambda query, variables: page)
+    response = server.app.test_client().post(
+        "/api/anilist/mapping",
+        json={"source": source, "mediaId": 99},
+        environ_base={ENV_KEY: "lan"},
+    )
+    assert response.status_code == 200
+
+    assert update().get("updated") is True
+    assert [save["mediaId"] for save in progress.saves] == [42, 99]
 
 
 def test_progress_toast_reaches_every_browser_of_the_account(progress, monkeypatch):

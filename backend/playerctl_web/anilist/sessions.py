@@ -79,7 +79,7 @@ def _empty() -> dict[str, Any]:
 def _load() -> dict[str, Any]:
     try:
         raw = json.loads(_sessions_path().read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError, TypeError):
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, TypeError):
         return _empty()
     if not isinstance(raw, dict):
         return _empty()

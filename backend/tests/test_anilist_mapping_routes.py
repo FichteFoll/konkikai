@@ -1,0 +1,259 @@
+"""Integration tests of the manual AniList mapping routes, sent from the LAN UI."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+
+from playerctl_web.anilist import catalog as anilist_catalog
+from playerctl_web.anilist import mapping as anilist_mapping
+from playerctl_web.anilist import overrides as anilist_overrides
+from playerctl_web.anilist import resolve as anilist_resolve
+from playerctl_web.anilist import sync as anilist_sync
+from playerctl_web.web import events, server
+from playerctl_web.web.dual_server import ENV_KEY
+
+SRC = "[Kumo] Oshi no Ko S2 - 03 (1080p) [ABCD1234].mkv"
+LAN = {ENV_KEY: "lan"}
+
+AUTOMATIC = {
+    "id": 1,
+    "siteUrl": "https://anilist.co/anime/1",
+    "coverImage": {"large": "https://img/1.jpg"},
+    "title": {"romaji": "Oshi no Ko S2"},
+}
+OSHI_S2 = {
+    "id": 166531,
+    "siteUrl": "https://anilist.co/anime/166531",
+    "format": "TV",
+    "episodes": 13,
+    "seasonYear": 2024,
+    "description": "Second season.",
+    "coverImage": {"large": "https://img/166531.jpg", "medium": "https://img/166531-m.jpg"},
+    "title": {"romaji": "Oshi no Ko 2nd Season", "english": "[Oshi No Ko] Season 2"},
+}
+FRIEREN = {
+    "id": 154587,
+    "siteUrl": "https://anilist.co/anime/154587",
+    "episodes": 28,
+    "coverImage": {"large": "https://img/154587.jpg"},
+    "title": {"romaji": "Sousou no Frieren"},
+}
+
+
+class Hub:
+    def __init__(self) -> None:
+        self.notified: list[str] = []
+
+    def notify(self, *topics: str) -> None:
+        self.notified.extend(topics)
+
+
+@pytest.fixture
+def anilist(monkeypatch):
+    """Empty resolve and catalog state; AniList knows `AUTOMATIC` by search and `media` by id."""
+    monkeypatch.setattr(anilist_resolve, "_cache", {})
+    monkeypatch.setattr(anilist_catalog, "_loaded", True)
+    monkeypatch.setattr(anilist_catalog, "_catalog", {})
+    monkeypatch.setattr(anilist_catalog, "_title_map", {})
+    monkeypatch.setattr(anilist_catalog, "_misses", {})
+    monkeypatch.setattr(anilist_mapping, "_cache", {})
+    monkeypatch.setattr(anilist_sync, "_reported", {})
+    monkeypatch.setattr(anilist_resolve, "is_rate_limited", lambda: False)
+    monkeypatch.setattr(anilist_resolve, "next_turn_in", lambda: 0.0)
+    monkeypatch.setattr(anilist_resolve, "rate_limited_remaining", lambda: 0.0)
+    hub = Hub()
+    monkeypatch.setattr(events, "get_hub", lambda: hub)
+
+    state: dict[str, Any] = {"media": {OSHI_S2["id"]: OSHI_S2, FRIEREN["id"]: FRIEREN}, "down": False}
+
+    def search(q):
+        return [AUTOMATIC] if anilist_catalog._fold(q).startswith("oshi no ko") else []
+
+    def search_batch(searches, **_):
+        return {q: search(q) for q in searches}
+
+    def graphql(query, variables):
+        assert query == anilist_mapping.MEDIA_BY_ID_QUERY
+        if state["down"]:
+            return None
+        known = state["media"].get(variables["id"])
+        return {"data": {"Page": {"pageInfo": {"hasNextPage": False}, "media": [known] if known else []}}}
+
+    monkeypatch.setattr(anilist_resolve, "_graphql_search", search)
+    monkeypatch.setattr(anilist_resolve, "_graphql_search_batch", search_batch)
+    monkeypatch.setattr(anilist_resolve, "_graphql", graphql)
+    state["hub"] = hub
+    return state
+
+
+@pytest.fixture
+def client():
+    return server.app.test_client()
+
+
+def _match(client, title: str) -> dict:
+    return client.get("/api/anilist/match", query_string={"title": title}, environ_base=LAN).json
+
+
+def test_mapping_overrides_the_automatic_match_until_cleared(anilist, client):
+    assert _match(client, "Oshi no Ko S2")["id"] == 1
+
+    before = client.get("/api/anilist/mapping", query_string={"source": SRC}, environ_base=LAN)
+    assert before.status_code == 200
+    assert before.json["ok"] is True
+    assert before.json["key"] == "Oshi no Ko S2"
+    assert before.json["mapping"] is None
+    assert before.json["current"]["id"] == 1
+    assert before.json["current"]["matched"] is True
+
+    anilist_sync._reported[(1, SRC)] = 3
+    response = client.post(
+        "/api/anilist/mapping", json={"source": SRC, "mediaId": 166531}, environ_base=LAN
+    )
+    assert response.status_code == 200
+    assert response.json["ok"] is True
+    assert response.json["key"] == "Oshi no Ko S2"
+    assert response.json["mapping"] == {
+        "url": "https://anilist.co/anime/166531",
+        "mode": "manual",
+        "id": 166531,
+        "title": "Oshi no Ko 2nd Season",
+        "coverImage": "https://img/166531.jpg",
+        "episodes": 13,
+    }
+    assert anilist_sync._reported == {}
+
+    match = _match(client, "Oshi no Ko S2")
+    assert (match["id"], match["mode"]) == (166531, "manual")
+    batch = client.post(
+        "/api/anilist/match_batch", json={"titles": ["Oshi no Ko S2"]}, environ_base=LAN
+    ).json["results"]["Oshi no Ko S2"]
+    assert (batch["id"], batch["mode"]) == (166531, "manual")
+    resolved = client.get(
+        "/api/anilist_resolve", query_string={"title": "Oshi no Ko S2"}, environ_base=LAN
+    ).json
+    assert (resolved["id"], resolved["mode"]) == (166531, "manual")
+    after = client.get("/api/anilist/mapping", query_string={"source": SRC}, environ_base=LAN).json
+    assert after["mapping"]["id"] == 166531
+    assert (after["current"]["id"], after["current"]["mode"]) == (166531, "manual")
+
+    assert "166531" not in anilist_catalog._catalog
+    assert anilist_catalog._title_map["oshi no ko s2"]["id"] == 1
+    assert "anilist" in anilist["hub"].notified
+
+    cleared = client.post("/api/anilist/mapping/clear", json={"source": SRC}, environ_base=LAN)
+    assert cleared.status_code == 200
+    assert cleared.json == {"ok": True, "key": "Oshi no Ko S2", "cleared": True}
+    assert _match(client, "Oshi no Ko S2")["id"] == 1
+    again = client.post("/api/anilist/mapping/clear", json={"source": SRC}, environ_base=LAN)
+    assert again.json == {"ok": True, "key": "Oshi no Ko S2", "cleared": False}
+
+
+def test_mapping_of_a_low_confidence_file_name_covers_the_whole_show(anilist, client):
+    response = client.post(
+        "/api/anilist/mapping", json={"source": "Frieren - 05.mkv", "mediaId": 154587}, environ_base=LAN
+    )
+
+    assert response.status_code == 200
+    assert response.json["key"] == "Frieren"
+    batch = client.post(
+        "/api/anilist/match_batch", json={"titles": ["Frieren - 06.mkv"]}, environ_base=LAN
+    ).json["results"]["Frieren - 06.mkv"]
+    assert (batch["id"], batch["mode"]) == (154587, "manual")
+
+
+def test_unknown_media_id_is_rejected_and_stores_nothing(anilist, client):
+    response = client.post(
+        "/api/anilist/mapping", json={"source": SRC, "mediaId": 999999}, environ_base=LAN
+    )
+
+    assert response.status_code == 404
+    assert response.json == {"ok": False, "error": "unknown_media"}
+    assert anilist_overrides.for_source(SRC) is None
+    assert anilist_overrides.revision() == 0
+
+
+def test_unreachable_anilist_is_a_503(anilist, client):
+    anilist["down"] = True
+
+    response = client.post(
+        "/api/anilist/mapping", json={"source": SRC, "mediaId": 166531}, environ_base=LAN
+    )
+
+    assert response.status_code == 503
+    assert response.json["ok"] is False
+    assert response.json["error"] == "unavailable"
+    assert response.json["rateLimitedFor"] == 0.0
+    assert anilist_overrides.for_source(SRC) is None
+
+
+
+def _fail_saves(monkeypatch):
+    def save(mappings):
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr(anilist_overrides, "_save", save)
+
+
+def test_failed_save_of_a_mapping_is_a_json_error(anilist, client, monkeypatch):
+    anilist_sync._reported[(1, SRC)] = 3
+    _fail_saves(monkeypatch)
+
+    response = client.post(
+        "/api/anilist/mapping", json={"source": SRC, "mediaId": 166531}, environ_base=LAN
+    )
+
+    assert response.status_code == 500
+    assert response.json == {"ok": False, "error": "save_failed"}
+    assert anilist_overrides.for_source(SRC) is None
+    assert anilist_sync._reported == {(1, SRC): 3}
+
+
+def test_failed_save_of_a_clear_is_a_json_error(anilist, client, monkeypatch):
+    client.post("/api/anilist/mapping", json={"source": SRC, "mediaId": 166531}, environ_base=LAN)
+    _fail_saves(monkeypatch)
+
+    response = client.post("/api/anilist/mapping/clear", json={"source": SRC}, environ_base=LAN)
+
+    assert response.status_code == 500
+    assert response.json == {"ok": False, "error": "save_failed"}
+    assert anilist_overrides.for_source(SRC)["id"] == 166531
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"mediaId": 166531},
+        {"source": "", "mediaId": 166531},
+        {"source": "a" * 1001, "mediaId": 166531},
+        {"source": "!!", "mediaId": 166531},
+        {"source": SRC, "mediaId": "5"},
+        {"source": SRC, "mediaId": 0},
+        {"source": SRC, "mediaId": True},
+        {"source": SRC, "mediaId": 2**31},
+        {"source": SRC},
+    ],
+)
+def test_set_mapping_rejects_bad_requests(anilist, client, body):
+    response = client.post("/api/anilist/mapping", json=body, environ_base=LAN)
+
+    assert response.status_code == 400
+    assert response.json["error"] == "bad_request"
+    assert anilist_overrides.revision() == 0
+
+
+@pytest.mark.parametrize("query", [{}, {"source": ""}, {"source": "a" * 1001}])
+def test_get_mapping_rejects_bad_sources(anilist, client, query):
+    response = client.get("/api/anilist/mapping", query_string=query, environ_base=LAN)
+
+    assert response.status_code == 400
+    assert response.json["error"] == "bad_request"
+
+
+@pytest.mark.parametrize("body", [{}, {"source": ""}])
+def test_clear_mapping_requires_a_source(anilist, client, body):
+    response = client.post("/api/anilist/mapping/clear", json=body, environ_base=LAN)
+
+    assert response.status_code == 400
+    assert response.json["error"] == "bad_request"

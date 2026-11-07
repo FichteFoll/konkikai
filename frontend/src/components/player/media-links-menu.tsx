@@ -1,6 +1,7 @@
 import { useState } from "react";
 import {
   Download,
+  Link2,
   ListPlus,
   MoreVertical,
   Pencil,
@@ -46,6 +47,7 @@ function MediaLinksMenuInner({
   onAddPath,
   onAddMarker,
   onEdit,
+  onFixMatch,
   editLabel = "Edit path",
   onRemove,
   onResetSwipe,
@@ -62,6 +64,8 @@ function MediaLinksMenuInner({
   onAddPath?: (path: string) => boolean;
   onAddMarker?: () => void;
   onEdit?: () => void;
+  /** Open the dialog that corrects the AniList match of this entry's show. */
+  onFixMatch?: () => void;
   editLabel?: string;
   onRemove?: () => void;
   onResetSwipe?: () => void;
@@ -303,6 +307,12 @@ function MediaLinksMenuInner({
               <ImdbIcon className="size-3.5 shrink-0" />
               {imdbBusy ? "IMDb…" : "IMDb"}
             </DropdownMenuItem>
+            {onFixMatch ? (
+              <DropdownMenuItem onSelect={onFixMatch} className="gap-2">
+                <Link2 className="size-3.5 shrink-0" />
+                Fix AniList match
+              </DropdownMenuItem>
+            ) : null}
           </>
         ) : null}
         {showNext ? (
