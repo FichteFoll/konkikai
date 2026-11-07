@@ -248,7 +248,7 @@ export function AnilistSettings({
             title="Notify about updates"
             description={
               notificationsSupported()
-                ? "Shows a system notification when a show's progress is updated while this page is in the background."
+                ? "Shows a system notification when a show's progress is updated."
                 : "Requires HTTPS (or localhost) and a browser with notifications."
             }
             checked={notify}

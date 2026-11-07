@@ -171,8 +171,6 @@ function pumpAnilistToasts() {
 }
 
 function notifyAnilistUpdate(payload: AnilistToastPayload) {
-  // A visible page shows the toast; the notification is for a backgrounded tab.
-  if (document.visibilityState === "visible") return;
   const body = payload.episode
     ? payload.completed
       ? `Completed with episode ${payload.episode}`
