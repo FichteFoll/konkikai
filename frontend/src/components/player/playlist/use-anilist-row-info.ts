@@ -29,6 +29,10 @@ export type AnilistRowInfo = {
   inList?: boolean;
   progress?: number | null;
   status?: string | null;
+  /** Total episodes on AniList, null when unknown. */
+  episodes?: number | null;
+  /** The backend deferred the title lookup; it is retried. */
+  deferred?: boolean;
   /** Episode after anime-relations (continuous → cour-local). */
   effectiveEpisode?: number;
 };
@@ -222,7 +226,8 @@ export function useAnilistRowInfo(items: MediaItem[], anilistLoggedIn: boolean) 
           !forceFresh &&
           !retryOnly &&
           prior &&
-          typeof prior.matched === "boolean"
+          typeof prior.matched === "boolean" &&
+          !prior.deferred
         ) {
           continue;
         }
@@ -257,8 +262,16 @@ export function useAnilistRowInfo(items: MediaItem[], anilistLoggedIn: boolean) 
             };
           }
           anilistDeferredRef.current = deferred;
-          if (Object.keys(nextMatches).length) {
-            setAnilistInfo((prev) => ({ ...prev, ...nextMatches }));
+          const deferredSources = [...titleBySource].filter(([, title]) => deferred.has(title));
+          if (Object.keys(nextMatches).length || deferredSources.length) {
+            setAnilistInfo((prev) => {
+              const next = { ...prev, ...nextMatches };
+              for (const [source] of deferredSources) {
+                if (prev[source]?.mediaId !== undefined) continue;
+                next[source] = { matched: false, deferred: true };
+              }
+              return next;
+            });
             for (const [source, info] of Object.entries(nextMatches)) {
               cached[source] = { ...cached[source], ...info };
             }
@@ -346,6 +359,7 @@ export function useAnilistRowInfo(items: MediaItem[], anilistLoggedIn: boolean) 
               inList: info.inList,
               progress: info.progress,
               status: info.status,
+              episodes: info.episodes,
             };
           }
         }
@@ -366,6 +380,7 @@ export function useAnilistRowInfo(items: MediaItem[], anilistLoggedIn: boolean) 
             inList: r.inList ?? prev.inList,
             progress: r.progress ?? prev.progress,
             status: r.status ?? prev.status,
+            episodes: r.episodes ?? prev.episodes,
             coverImage: r.coverImage || prev.coverImage,
           };
         }

@@ -103,6 +103,7 @@ export const PlaylistRow = memo(function PlaylistRow({
   anilistCoverUrl = null,
   anilistTitleToneClass = null as AnilistListTone,
   anilistEpisodeToneClass = null as AnilistListTone,
+  anilistEpisodeTooltip,
   episodeOrderWarning = false,
   missingLocal = false,
   onAddPath,
@@ -138,6 +139,7 @@ export const PlaylistRow = memo(function PlaylistRow({
   anilistCoverUrl?: string | null;
   anilistTitleToneClass?: AnilistListTone;
   anilistEpisodeToneClass?: AnilistListTone;
+  anilistEpisodeTooltip?: string;
   /** Same-show episode appears out of order relative to others in the playlist. */
   episodeOrderWarning?: boolean;
   /** True when basename is not under mediaSearchDirectories (local only). */
@@ -155,6 +157,13 @@ export const PlaylistRow = memo(function PlaylistRow({
   sectionSize?: number;
   onToggleSection?: (index: number) => void;
 }) {
+  const episodeLabelTitle =
+    [
+      episodeOrderWarning ? "Episode order for this show looks wrong in the playlist" : "",
+      anilistEpisodeTooltip ?? "",
+    ]
+      .filter(Boolean)
+      .join("\n") || undefined;
   const copyLabel = [item.title, item.episodeLabel].filter(Boolean).join(" · ");
 
   const handleEdit = useCallback(() => onEdit(item), [onEdit, item]);
@@ -326,11 +335,7 @@ export const PlaylistRow = memo(function PlaylistRow({
                         ? ANILIST_TONE_CLASS[anilistEpisodeToneClass]
                         : "text-muted-foreground",
                     )}
-                    title={
-                      episodeOrderWarning
-                        ? "Episode order for this show looks wrong in the playlist"
-                        : undefined
-                    }
+                    title={episodeLabelTitle}
                   >
                     {item.episodeLabel}
                     {episodeOrderWarning ? (

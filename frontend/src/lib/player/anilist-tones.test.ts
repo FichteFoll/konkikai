@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   anilistEpisodeTone,
+  anilistEpisodeTooltip,
   anilistTitleTone,
   episodeNumberFromLabel,
   episodeOrderWarningIds,
@@ -112,5 +113,54 @@ describe("episodePositionsByMedia", () => {
       { ep: 80, index: 2 },
     ]);
     assert.equal(positions.size, 1);
+  });
+});
+
+describe("anilistEpisodeTooltip", () => {
+  it("reports a row without info as not looked up", () => {
+    assert.equal(anilistEpisodeTooltip(undefined), "AniList: not looked up yet");
+  });
+
+  it("reports a deferred lookup before anything else", () => {
+    assert.equal(
+      anilistEpisodeTooltip({ matched: false, deferred: true, inList: true }),
+      "AniList: lookup deferred, retrying",
+    );
+  });
+
+  it("reports a missing match", () => {
+    assert.equal(anilistEpisodeTooltip({ matched: false }), "AniList: no match");
+  });
+
+  it("reports list status that is not loaded yet", () => {
+    assert.equal(anilistEpisodeTooltip({ matched: true }), "AniList: list status not loaded");
+  });
+
+  it("reports a show that is not on the list", () => {
+    assert.equal(anilistEpisodeTooltip({ matched: true, inList: false }), "AniList: not on list");
+  });
+
+  it("shows progress, episode count and status", () => {
+    assert.equal(
+      anilistEpisodeTooltip({
+        matched: true,
+        inList: true,
+        progress: 5,
+        episodes: 12,
+        status: "CURRENT",
+      }),
+      "AniList: 5/12 (CURRENT)",
+    );
+  });
+
+  it("falls back for missing progress, episodes and status", () => {
+    assert.equal(
+      anilistEpisodeTooltip({ matched: true, inList: true }),
+      "AniList: 0/? (unknown)",
+    );
+    assert.equal(
+      anilistEpisodeTooltip({ matched: true, inList: true, progress: null, episodes: null, status: null }),
+      "AniList: 0/? (unknown)",
+    );
   });
 });

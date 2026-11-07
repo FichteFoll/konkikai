@@ -782,6 +782,7 @@ export const playerctlApi = {
           inList: boolean;
           progress: number | null;
           status: string | null;
+          episodes?: number | null;
           redirectedTo?: number;
           redirectedFrom?: number;
         }
@@ -794,6 +795,7 @@ export const playerctlApi = {
           inList?: boolean;
           progress?: number | null;
           status?: string | null;
+          episodes?: number | null;
           coverImage?: string | null;
         }
       >;
