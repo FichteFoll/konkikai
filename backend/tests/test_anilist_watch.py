@@ -398,6 +398,18 @@ def test_progress_update_goes_to_the_manually_mapped_media(progress):
     assert progress.saves == [{"mediaId": 99, "progress": 3, "status": "CURRENT"}]
 
 
+def test_mapping_change_during_a_tick_is_not_undone_by_it(progress, monkeypatch):
+    def resolve_while_the_mapping_changes(title):
+        anilist_sync.forget_reported()
+        return {"id": 42, "title": title}
+
+    monkeypatch.setattr(anilist_sync.anilist_resolve, "_resolve", resolve_while_the_mapping_changes)
+    progress.media_list = {"MediaList": {"progress": 2, "status": "CURRENT", "media": {}}}
+
+    assert _update(3).get("updated") is True
+    assert anilist_sync._reported == {}
+
+
 def test_episode_synced_to_the_wrong_media_syncs_again_after_mapping_it(progress, monkeypatch):
     source = "[Kumo] Oshi no Ko S2 - 03 (1080p).mkv"
     progress.media_list = {"MediaList": {"progress": 2, "status": "CURRENT", "media": {}}}
