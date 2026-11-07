@@ -69,8 +69,12 @@ def _save(mappings: dict[str, dict[str, Any]]) -> None:
     path = _store_path()
     tmp = path.with_suffix(".tmp")
     payload = {"version": _STORE_VERSION, "mappings": mappings}
-    tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-    tmp.replace(path)
+    try:
+        tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        tmp.replace(path)
+    except OSError:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 def _replace(mappings: dict[str, dict[str, Any]]) -> None:

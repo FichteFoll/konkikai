@@ -189,6 +189,38 @@ def test_unreachable_anilist_is_a_503(anilist, client):
     assert anilist_overrides.for_source(SRC) is None
 
 
+
+def _fail_saves(monkeypatch):
+    def save(mappings):
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr(anilist_overrides, "_save", save)
+
+
+def test_failed_save_of_a_mapping_is_a_json_error(anilist, client, monkeypatch):
+    anilist_sync._reported[(1, SRC)] = 3
+    _fail_saves(monkeypatch)
+
+    response = client.post(
+        "/api/anilist/mapping", json={"source": SRC, "mediaId": 166531}, environ_base=LAN
+    )
+
+    assert response.status_code == 500
+    assert response.json == {"ok": False, "error": "save_failed"}
+    assert anilist_overrides.for_source(SRC) is None
+    assert anilist_sync._reported == {(1, SRC): 3}
+
+
+def test_failed_save_of_a_clear_is_a_json_error(anilist, client, monkeypatch):
+    client.post("/api/anilist/mapping", json={"source": SRC, "mediaId": 166531}, environ_base=LAN)
+    _fail_saves(monkeypatch)
+
+    response = client.post("/api/anilist/mapping/clear", json={"source": SRC}, environ_base=LAN)
+
+    assert response.status_code == 500
+    assert response.json == {"ok": False, "error": "save_failed"}
+    assert anilist_overrides.for_source(SRC)["id"] == 166531
+
 @pytest.mark.parametrize(
     "body",
     [

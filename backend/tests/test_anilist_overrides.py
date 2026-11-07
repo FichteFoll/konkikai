@@ -126,6 +126,17 @@ def test_set_rejects_an_empty_key_or_a_bad_id(query, media_id, hub):
     assert hub.notified == []
 
 
+def test_failed_save_changes_nothing_and_leaves_no_temp_file(hub):
+    _store_path().mkdir()
+
+    with pytest.raises(OSError):
+        overrides.set_override("Oshi no Ko S2", OSHI_S2)
+
+    assert overrides.get_override("Oshi no Ko S2") is None
+    assert overrides.revision() == 0
+    assert hub.notified == []
+    assert not _store_path().with_suffix(".tmp").exists()
+
 def test_malformed_store_loads_as_empty():
     _store_path().write_text("{not json", encoding="utf-8")
 

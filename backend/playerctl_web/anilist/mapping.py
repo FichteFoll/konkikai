@@ -8,6 +8,7 @@ automatic matches of unrelated titles.
 from __future__ import annotations
 
 import html
+import logging
 import re
 import threading
 import time
@@ -20,6 +21,8 @@ from playerctl_web.anilist import overrides as anilist_overrides
 from playerctl_web.anilist import resolve as anilist_resolve
 from playerctl_web.anilist import sync as anilist_sync
 from playerctl_web.web.request_body import json_object
+
+logger = logging.getLogger(__name__)
 
 PER_PAGE = 24
 MAX_QUERY_LENGTH = 200
@@ -168,6 +171,11 @@ def _source_key(source: Any) -> str | None:
     return key if anilist_catalog._fold(key) else None
 
 
+def _save_failed(error: OSError):
+    logger.warning("AniList mapping not saved: %s", error)
+    return jsonify({"ok": False, "error": "save_failed"}), 500
+
+
 def _bad_source():
     return _bad_request(f"source must have 1 to {MAX_SOURCE_LENGTH} characters and name a series")
 
@@ -259,6 +267,8 @@ def register_anilist_mapping(app: Flask) -> None:
             mapping = anilist_overrides.set_override(key, result)
         except ValueError as e:
             return _bad_request(str(e))
+        except OSError as e:
+            return _save_failed(e)
         anilist_sync.forget_reported()
         return jsonify({"ok": True, "key": key, "mapping": mapping})
 
@@ -267,7 +277,10 @@ def register_anilist_mapping(app: Flask) -> None:
         key = _source_key(json_object().get("source"))
         if key is None:
             return _bad_source()
-        cleared = anilist_overrides.clear_override(key)
+        try:
+            cleared = anilist_overrides.clear_override(key)
+        except OSError as e:
+            return _save_failed(e)
         if cleared:
             anilist_sync.forget_reported()
         return jsonify({"ok": True, "key": key, "cleared": cleared})
