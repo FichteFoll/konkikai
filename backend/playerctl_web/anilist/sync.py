@@ -1639,7 +1639,12 @@ def register_anilist_sync(app: Flask) -> None:
     def anilist_accounts():
         if not is_local_request():
             return _host_only()
-        return jsonify({"ok": True, "accounts": sessions.accounts_overview()})
+        return jsonify(
+            {
+                "ok": True,
+                "accounts": sessions.accounts_overview(current_browser=_client_key()),
+            }
+        )
 
     @app.post("/api/anilist/accounts/<int:user_id>/sync")
     def anilist_account_sync(user_id: int):

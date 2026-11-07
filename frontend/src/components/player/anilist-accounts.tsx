@@ -44,10 +44,15 @@ export function AnilistAccounts() {
   };
 
   const remove = (account: AnilistAccount) => {
+    // Optimistic: a failed follow-up poll must not resurrect a deleted row.
+    setAccounts((prev) => prev.filter((a) => a.userId !== account.userId));
     playerctlApi
       .anilistAccountRemove(account.userId)
       .then(load)
-      .catch(() => toast.error("Could not remove the AniList account"));
+      .catch(() => {
+        toast.error("Could not remove the AniList account");
+        load();
+      });
   };
 
   return (
@@ -99,6 +104,11 @@ export function AnilistAccounts() {
                   <Trash2 className="size-4" />
                 </button>
               </div>
+              {a.here === false ? (
+                <span className="text-xs text-amber-600 dark:text-amber-400">
+                  This device is not logged in — open Settings → AniList to connect it.
+                </span>
+              ) : null}
               {a.devices.length > 0 ? (
                 <span className="text-xs text-muted-foreground">{deviceSummary(a)}</span>
               ) : null}

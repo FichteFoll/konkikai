@@ -298,7 +298,7 @@ def test_accounts_overview(notified):
     sessions.set_browser("host", _entry(1, local=True, device="Desktop", username="amy"))
     sessions.hold(2, "b1", "t1")
 
-    assert sessions.accounts_overview() == [
+    assert sessions.accounts_overview(current_browser="host") == [
         {
             "userId": 1,
             "username": "amy",
@@ -306,7 +306,15 @@ def test_accounts_overview(notified):
             "host": True,
             "enabled": True,
             "forced": True,
-            "devices": [{"label": "Desktop", "local": True, "holding": False}],
+            "here": True,
+            "devices": [
+                {
+                    "label": "Desktop",
+                    "local": True,
+                    "holding": False,
+                    "here": True,
+                }
+            ],
         },
         {
             "userId": 2,
@@ -315,12 +323,39 @@ def test_accounts_overview(notified):
             "host": False,
             "enabled": True,
             "forced": False,
+            "here": False,
             "devices": [
-                {"label": "Phone", "local": False, "holding": True},
-                {"label": "unknown client", "local": False, "holding": False},
+                {
+                    "label": "Phone",
+                    "local": False,
+                    "holding": True,
+                    "here": False,
+                },
+                {
+                    "label": "unknown client",
+                    "local": False,
+                    "holding": False,
+                    "here": False,
+                },
             ],
         },
     ]
+
+
+def test_host_login_supersedes_older_host_browser(notified):
+    """A new host client-id must not leave a ghost host row for the same user."""
+    sessions.set_browser("old-host", _entry(1, local=True, device="Old", username="amy"))
+    sessions.set_browser("new-host", _entry(1, local=True, device="New", username="amy"))
+    sessions.set_browser("phone", _entry(1, local=False, device="Phone", username="amy"))
+
+    assert sessions.get_browser("old-host") is None
+    assert sessions.get_browser("new-host") is not None
+    assert sessions.get_browser("phone") is not None
+    overview = sessions.accounts_overview(current_browser="new-host")
+    assert len(overview) == 1
+    assert overview[0]["here"] is True
+    labels = {d["label"] for d in overview[0]["devices"]}
+    assert labels == {"New", "Phone"}
 
 
 def _jwt(payload: dict) -> str:

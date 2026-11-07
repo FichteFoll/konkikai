@@ -235,7 +235,14 @@ export type AnilistAccount = {
   host: boolean;
   enabled: boolean;
   forced: boolean;
-  devices: { label: string; local: boolean; holding: boolean }[];
+  /** True when this browser still holds a token for the account. */
+  here?: boolean;
+  devices: {
+    label: string;
+    local: boolean;
+    holding: boolean;
+    here?: boolean;
+  }[];
 };
 
 function url(path: string, query?: Record<string, string | number | undefined>): string {

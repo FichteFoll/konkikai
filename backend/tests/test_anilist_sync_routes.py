@@ -148,7 +148,10 @@ def test_host_accounts_routes(client):
     [account] = accounts.get_json()["accounts"]
     assert account["userId"] == 1
     assert account["username"] == "fichte"
-    assert account["devices"] == [{"label": "Pixel 8 - Chrome", "local": False, "holding": True}]
+    assert account["devices"] == [
+        {"label": "Pixel 8 - Chrome", "local": False, "holding": True, "here": False}
+    ]
+    assert account["here"] is False
     assert "secret-token" not in str(accounts.get_json())
 
     off = _host(client, "post", "/api/anilist/accounts/1/sync", json={"enabled": False})

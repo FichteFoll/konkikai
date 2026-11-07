@@ -246,7 +246,12 @@ def get_browser(browser_id: str) -> dict[str, Any] | None:
 
 
 def set_browser(browser_id: str, entry: dict[str, Any]) -> None:
-    """Log ``browser_id`` in; a host (``local``) login switches its account on."""
+    """Log ``browser_id`` in; a host (``local``) login switches its account on.
+
+    A new host login for an AniList user replaces any older host browser for
+    that same user, so a new Chromium client-id cannot leave a ghost host
+    row that still lists the account after this device has to log in again.
+    """
     with _lock:
         data = _load_locked()
         previous = data["browsers"].get(browser_id)
@@ -260,6 +265,15 @@ def set_browser(browser_id: str, entry: dict[str, Any]) -> None:
         account = _ensure_account_locked(data, user_id)
         if account is not None and entry.get("local"):
             account["forced"] = True
+            # Drop superseded host identities for this AniList user only.
+            for bid, e in list(data["browsers"].items()):
+                if (
+                    bid != browser_id
+                    and e.get("user_id") == user_id
+                    and e.get("local")
+                ):
+                    data["browsers"].pop(bid, None)
+                    _drop_browser_holds_locked(bid)
         _save(data)
         _changed()
 
@@ -436,8 +450,13 @@ def notice(browser_id: str) -> dict[str, Any] | None:
     return {"reason": entry.get("reason"), "username": entry.get("username")}
 
 
-def accounts_overview() -> list[dict[str, Any]]:
-    """Connected accounts with their devices, for the host UI."""
+def accounts_overview(current_browser: str | None = None) -> list[dict[str, Any]]:
+    """Connected accounts with their devices, for the host UI.
+
+    ``current_browser`` is this host page's ``X-Client-Id``. Each account gets
+    ``here`` when that id still holds a token, so the UI can tell “listed but
+    this device must log in again” from a fully connected host login.
+    """
     with _lock:
         data = _load_locked()
         by_user: dict[int, list[str]] = {}
@@ -450,6 +469,7 @@ def accounts_overview() -> list[dict[str, Any]]:
             holding = set(tabs.values())
             forced = bool(data["accounts"].get(str(user_id), {}).get("forced"))
             first = data["browsers"][browser_ids[0]]
+            here = bool(current_browser and current_browser in browser_ids)
             overview.append({
                 "userId": user_id,
                 "username": first.get("username"),
@@ -457,11 +477,13 @@ def accounts_overview() -> list[dict[str, Any]]:
                 "host": _is_host_account_locked(data, user_id),
                 "enabled": forced or bool(tabs),
                 "forced": forced,
+                "here": here,
                 "devices": [
                     {
                         "label": _device_label(data["browsers"][bid]),
                         "local": bool(data["browsers"][bid].get("local")),
                         "holding": bid in holding,
+                        "here": bool(current_browser and bid == current_browser),
                     }
                     for bid in browser_ids
                 ],
