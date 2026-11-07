@@ -42,6 +42,7 @@ from flask import Flask, jsonify, request
 from playerctl_web import logutil
 from playerctl_web.anilist import resolve as anilist_resolve
 from playerctl_web.anilist import catalog as anilist_catalog
+from playerctl_web.anilist import overrides as anilist_overrides
 from playerctl_web.anilist import relations as anime_relations
 from playerctl_web.anilist import sessions
 from playerctl_web.anilist import user_lists
@@ -625,7 +626,7 @@ def try_update_progress(
         if prev is not None and prev >= episode:
             return {"ok": True, "skipped": "already_reported", "episode": episode}
 
-    resolved = anilist_resolve._resolve(title)
+    resolved = anilist_overrides.for_source(source) or anilist_resolve._resolve(title)
     media_id = resolved.get("id")
     if not isinstance(media_id, int):
         rate_limited = bool(

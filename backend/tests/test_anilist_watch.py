@@ -12,6 +12,7 @@ from types import SimpleNamespace
 import pytest
 
 import playerctl_web
+from playerctl_web.anilist import overrides as anilist_overrides
 from playerctl_web.anilist import resolve as anilist_resolve
 from playerctl_web.anilist import sessions
 from playerctl_web.anilist import sync as anilist_sync
@@ -380,6 +381,21 @@ def test_failed_list_fetch_defers_progress_update(progress, rate_limited):
 
     assert _update(3).get("updated") is True
     assert progress.saves == [{"mediaId": 42, "progress": 3, "status": "CURRENT"}]
+
+
+def test_progress_update_goes_to_the_manually_mapped_media(progress):
+    anilist_overrides.set_override("Oshi no Ko S2", {"id": 99, "title": "Oshi no Ko 2nd Season"})
+    progress.media_list = {"MediaList": {"progress": 2, "status": "CURRENT", "media": {}}}
+
+    result = anilist_sync.try_update_progress(
+        client_key="k",
+        title="Oshi no Ko",
+        episode=3,
+        source="[Kumo] Oshi no Ko S2 - 03 (1080p).mkv",
+    )
+
+    assert result.get("updated") is True
+    assert progress.saves == [{"mediaId": 99, "progress": 3, "status": "CURRENT"}]
 
 
 def test_progress_toast_reaches_every_browser_of_the_account(progress, monkeypatch):

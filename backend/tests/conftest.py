@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 
+from playerctl_web.anilist import overrides as anilist_overrides
 from playerctl_web.anilist import sessions as anilist_sessions
 from playerctl_web.anilist import sync as anilist_sync
 from playerctl_web.anilist import user_lists as anilist_user_lists
@@ -38,6 +39,14 @@ def _isolated_anilist_user_lists(monkeypatch):
     monkeypatch.setattr(anilist_user_lists, "_fetching", set())
     monkeypatch.setattr(anilist_user_lists, "_pending", {})
     monkeypatch.setattr(anilist_user_lists, "_rev", 0)
+
+
+@pytest.fixture(autouse=True)
+def _isolated_anilist_overrides(monkeypatch):
+    """Start every test with no manual AniList mappings loaded."""
+    monkeypatch.setattr(anilist_overrides, "_loaded", False)
+    monkeypatch.setattr(anilist_overrides, "_mappings", {})
+    monkeypatch.setattr(anilist_overrides, "_rev", 0)
 
 
 class _FakeConnection:

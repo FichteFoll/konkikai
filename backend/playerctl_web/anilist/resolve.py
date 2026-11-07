@@ -25,6 +25,7 @@ Matching notes:
 from __future__ import annotations
 
 from playerctl_web.anilist import catalog as anilist_catalog
+from playerctl_web.anilist import overrides as anilist_overrides
 
 import os
 from pathlib import Path
@@ -923,8 +924,29 @@ def _catalog_match(title: str, cache_key: str) -> dict[str, Any] | None:
     return local
 
 
+# Extensions the frontend's media links menu knows; a title ending in one is a
+# file basename it sends when aniparse was not confident about the series.
+_MEDIA_EXTENSIONS = ("mkv", "mp4", "avi", "webm", "mov", "m4v", "ts", "m2ts", "wmv", "flv")
+_MEDIA_EXTENSION_RE = re.compile(rf"\.(?:{'|'.join(_MEDIA_EXTENSIONS)})$", re.I)
+
+
+def _manual_result(title: str) -> dict[str, Any] | None:
+    """The user's manual mapping for a title, also when the title is a file name.
+
+    Arbitrary titles are not reduced to their series, which would cut
+    ``Steins;Gate 0`` down to ``Steins;Gate``.
+    """
+    manual = anilist_overrides.get_override(title)
+    if manual is None and _MEDIA_EXTENSION_RE.search(title.strip()):
+        manual = anilist_overrides.for_source(title)
+    return manual
+
+
 def _known_result(title: str, cache_key: str) -> dict[str, Any] | None:
-    """Answer from memory, the local catalog, or a remembered miss, without AniList."""
+    """Answer from a manual mapping, memory, the catalog, or a remembered miss, without AniList."""
+    manual = _manual_result(title)
+    if manual is not None:
+        return manual
     cached = _cache_get(cache_key)
     if cached is not None:
         return cached
@@ -1211,6 +1233,9 @@ def _series_query_from_filename(name: str) -> str:
 
 def _file_resolves_to_media(name: str, media_id: int) -> bool:
     """True when this file's series maps to the given AniList media id."""
+    manual = anilist_overrides.for_source(name)
+    if manual is not None:
+        return manual["id"] == media_id
     queries: list[str] = []
     series = _series_query_from_filename(name)
     if series:
