@@ -121,6 +121,10 @@ class SyncplayConnection:
         self._mpv_aligned = False  # True after mpv matches room head
         self._eof_handled = False
         self._start_at_zero = False  # local file switch → open at 0 + doSeek
+        # After a local episode switch we open at 0:00 and announce doSeek.
+        # Until the server playstate drops near 0, ignore large room positions
+        # left over from the previous file (especially alone-in-room).
+        self._hold_room_pos_at_zero = False
         # After a network file change, wait for State before loadfile so we
         # do not open at 0:00 and yank the room (join / peer index change).
         self._awaiting_room_head = False
@@ -238,7 +242,11 @@ class SyncplayConnection:
         return self._connected and self.connection is not None
 
     def _advance_after_eof(self) -> None:
-        """Idempotent next-item: only if room index still matches the index we finished."""
+        """Idempotent next-item: only if room index still matches the index we finished.
+
+        Separators are not playable: walk forward to the next non-separator row.
+        Always open the new item at 0:00 (doSeek), never at the previous file's head.
+        """
         with self.lock:
             files = list(self.playlist or [])
             idx = self.playlist_index
@@ -250,6 +258,13 @@ class SyncplayConnection:
                 logger.debug("eof advance suppressed (recent index change)")
                 return
             next_idx = from_idx + 1
+            while next_idx < len(files) and self._is_separator_line(files[next_idx]):
+                logger.debug(
+                    "eof: skipping separator at index %s (%r)",
+                    next_idx,
+                    files[next_idx],
+                )
+                next_idx += 1
             if next_idx >= len(files):
                 logger.debug("eof: end of playlist at index %s", from_idx)
                 self._log_line("End of playlist")
@@ -257,19 +272,18 @@ class SyncplayConnection:
             nxt = files[next_idx]
             self.playlist_index = next_idx
             self.current_item = nxt
-            # Like set_playlist_index: open the next file at 0:00 paused and doSeek the room,
-            # instead of at the position the previous one ended at.
+            # Open the next file at 0:00 paused and doSeek the room.
             self._start_at_zero = True
+            self._hold_room_pos_at_zero = True
             self._room_pos = 0.0
+            self._room_pos_mono = time.monotonic()
             self._room_paused = True
             self._room_set_by = self.name
             self._join_synced = False
             self._mpv_aligned = False
             self._eof_handled = False
             self._last_local_playlist_index_change = time.monotonic()
-            # Separators / unresolvable: still select the row, do not load as video
-            is_sep = self._is_separator_line(nxt)
-            self._pending_mpv_load = not is_sep
+            self._pending_mpv_load = True
         self._notify_ui("playlist")
         logger.debug("eof: advancing playlist %s → %s (%r)", from_idx, next_idx, nxt)
         self._log_line(f"Next after EOF → {self._syncplay_filename(nxt) or nxt}")
@@ -277,12 +291,9 @@ class SyncplayConnection:
             self._send({"Set": {"playlistIndex": {"index": next_idx}}})
         except Exception as e:
             logger.warning("eof playlistIndex send failed: %s", e)
-        if is_sep:
-            logger.info("eof: next item is separator — not loading into mpv")
-            return
         self._request_mpv_load()
 
-    @staticmethod
+
     def _is_separator_line(path: str) -> bool:
         return bool(path and path.lstrip().startswith("-" * 10))
 
@@ -750,6 +761,8 @@ class SyncplayConnection:
             with self._load_lock:
                 if getattr(self, "_start_at_zero", False):
                     self._room_pos = 0.0
+                    self._room_pos_mono = time.monotonic()
+                    self._hold_room_pos_at_zero = True
                     self._room_paused = True
                     self._room_set_by = self.name
                     self._awaiting_room_head = False
@@ -1409,6 +1422,29 @@ class SyncplayConnection:
     def _ingest_room_playstate(self, playstate: dict) -> None:
         """Record the room head of a ping and request a load that waited for it."""
         srv_paused, aged = self._room_head(playstate)
+        # Local episode switch opened at 0:00; the server may still report the
+        # previous file's position until our doSeek lands. Adopting that value
+        # seeks the new file to the old head and blocks local seeks (alignment).
+        if (
+            getattr(self, "_hold_room_pos_at_zero", False)
+            and aged is not None
+            and float(aged) > 2.0
+        ):
+            logger.debug(
+                "hold room pos at 0 — ignoring stale server head %s after file reset",
+                fmt_duration(float(aged)),
+            )
+            if playstate.get("paused") is not None:
+                self._room_state_seen = True
+            with self._load_lock:
+                self._room_paused = bool(srv_paused)
+            return
+        if (
+            getattr(self, "_hold_room_pos_at_zero", False)
+            and aged is not None
+            and float(aged) <= 2.0
+        ):
+            self._hold_room_pos_at_zero = False
         if aged is not None:
             self._snap_global(aged, srv_paused)
         if aged is not None or playstate.get("paused") is not None:
@@ -1653,6 +1689,15 @@ class SyncplayConnection:
             # Echoing the head as of the ping's arrival, after waiting for the lock,
             # would report us behind the room (see _room_head_now).
             aged += max(0.0, time.monotonic() - received)
+        # Same guard as _ingest_room_playstate: after a local open-at-zero, do not
+        # drift/jump to the previous file's leftover server head.
+        if (
+            getattr(self, "_hold_room_pos_at_zero", False)
+            and aged is not None
+            and float(aged) > 2.0
+        ):
+            aged = 0.0
+            srv_paused = True if srv_paused is None else srv_paused
 
         do_seek = playstate.get("doSeek") is True
         set_by = playstate.get("setBy")
@@ -2294,8 +2339,10 @@ class SyncplayConnection:
                 logger.debug("mpv loadfile issued path=%s item=%r", path, item)
                 if start_zero:
                     self._room_pos = 0.0
+                    self._room_pos_mono = time.monotonic()
                     self._room_paused = True
                     self._room_set_by = self.name
+                    self._hold_room_pos_at_zero = True
                     self._join_synced = True
                     self._mpv_aligned = True
                     self._pending_state_change = True  # announce doSeek 0 to room
@@ -2303,6 +2350,11 @@ class SyncplayConnection:
                     self._ps_pos = 0.0
                     self._ps_paused = True
                     self._ps_initialized = True
+                    # Position lease so passive drift cannot yank before doSeek lands
+                    try:
+                        self._leases.open(POSITION, 0.0, reason="file-start-zero", ttl_s=5.0)
+                    except Exception:
+                        pass
         except Exception as e:
             logger.warning("mpv loadfile failed: %s (path=%r)", e, path)
             return
@@ -2575,7 +2627,9 @@ class SyncplayConnection:
                 item = self.playlist[index]
                 self.current_item = item
             self._start_at_zero = True
+            self._hold_room_pos_at_zero = True
             self._room_pos = 0.0
+            self._room_pos_mono = time.monotonic()
             self._room_paused = True
             self._room_set_by = self.name
             self._join_synced = False
