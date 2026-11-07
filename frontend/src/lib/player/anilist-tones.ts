@@ -48,7 +48,7 @@ export function episodeOrderWarningIds(items: MediaItem[]): Set<string> {
   return bad;
 }
 
-export type AnilistListTone = "red" | "orange" | "green" | "yellow" | null;
+export type AnilistListTone = "red" | "orange" | "green" | "yellow" | "muted" | null;
 
 /** Episode number color relative to AniList progress + playlist position. */
 export function anilistEpisodeTone(
@@ -128,7 +128,8 @@ export function anilistTitleTone(
   if (!matched) return null;
   // Wait until list_status responds before painting "not on list"
   if (inList === undefined) return null;
-  if (!inList) return "red";
+  // Matched on AniList but not on the user's list — muted, not red (red = missing file).
+  if (!inList) return "muted";
   const s = (status || "").toUpperCase();
   if (s === "DROPPED") return "orange";
   if (s === "COMPLETED") return "green";

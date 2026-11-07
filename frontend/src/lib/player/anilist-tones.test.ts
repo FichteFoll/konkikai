@@ -47,7 +47,7 @@ describe("anilistTitleTone", () => {
   });
 
   it("colors by list status", () => {
-    assert.equal(anilistTitleTone(false, null, true), "red");
+    assert.equal(anilistTitleTone(false, null, true), "muted");
     assert.equal(anilistTitleTone(true, "DROPPED", true), "orange");
     assert.equal(anilistTitleTone(true, "COMPLETED", true), "green");
     assert.equal(anilistTitleTone(true, "PAUSED", true), "yellow");

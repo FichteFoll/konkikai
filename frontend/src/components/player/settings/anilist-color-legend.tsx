@@ -33,8 +33,8 @@ export function AnilistColorLegend() {
       </p>
       <ul className="list-inside list-disc space-y-0.5">
         <li>
-          <span className="font-semibold text-red-600 dark:text-red-400">Red</span> — matched on
-          AniList but not on your list.
+          <span className="font-semibold text-muted-foreground">Grey</span> — matched on AniList
+          but not on your list.
         </li>
         <li>
           <span className="font-semibold text-yellow-500 dark:text-yellow-300">Yellow</span> —{" "}
