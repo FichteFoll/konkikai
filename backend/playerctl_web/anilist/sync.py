@@ -829,6 +829,13 @@ def try_update_progress(
     }
     for browser in sessions.browsers_of(user_id):
         _push_toast(browser, toast)
+    # Wake host UI so playlist colors pick up the new progress without waiting
+    # for the 60s toast poll alone.
+    try:
+        from playerctl_web.web import events
+        events.get_hub().notify("anilist")
+    except Exception:
+        pass
     if toast.get("needsScore"):
         logger.debug(
             "AniList score toast queued media=%s ep=%s title=%r client=%s "

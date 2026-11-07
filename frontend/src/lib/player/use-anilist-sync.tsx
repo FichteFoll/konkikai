@@ -187,6 +187,18 @@ function notifyAnilistUpdate(payload: AnilistToastPayload) {
 
 function showAnilistToast(payload: AnilistToastPayload) {
   notifyAnilistUpdate(payload);
+  // Drive playlist episode colors immediately; do not wait for the next match pass.
+  if (typeof payload.mediaId === "number") {
+    window.dispatchEvent(
+      new CustomEvent("pctl-anilist-progress", {
+        detail: {
+          mediaId: payload.mediaId,
+          episode: payload.episode,
+          status: payload.status,
+        },
+      }),
+    );
+  }
   anilistToastQueue.push(payload);
   pumpAnilistToasts();
 }
