@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import stat
 import threading
 from pathlib import Path
 
@@ -157,7 +159,7 @@ def test_simulplay_route_rejects_line_breaks(ini_client):
     assert ini.read_text(encoding="utf-8") == before
 
 
-@pytest.mark.parametrize(
+WRITERS = pytest.mark.parametrize(
     "write, expected",
     [
         (lambda ini: write_media_directories(["/m"], ini), "/m"),
@@ -169,6 +171,9 @@ def test_simulplay_route_rejects_line_breaks(ini_client):
     ],
     ids=["media", "client", "servers", "rooms", "simulplay", "server_address"],
 )
+
+
+@WRITERS
 def test_writer_waits_for_ini_lock(tmp_path: Path, write, expected):
     ini = tmp_path / "syncplay.ini"
     done = threading.Event()
@@ -245,3 +250,50 @@ def test_failed_save_answers_json_error(tmp_path: Path, monkeypatch, path, body)
     payload = response.get_json()
     assert payload["ok"] is False
     assert payload["error"]
+
+
+@WRITERS
+def test_reader_sees_the_old_file_until_the_write_is_complete(
+    tmp_path: Path, monkeypatch, write, expected
+):
+    ini = tmp_path / "syncplay.ini"
+    ini.write_text(REALISTIC_INI, encoding="utf-8")
+    seen_while_writing: list[str] = []
+    real_replace = os.replace
+
+    def replace(src, dst):
+        seen_while_writing.append(ini.read_text(encoding="utf-8"))
+        real_replace(src, dst)
+
+    monkeypatch.setattr(ini_module.os, "replace", replace)
+
+    write(ini)
+
+    assert seen_while_writing, "the writer did not replace the file"
+    assert seen_while_writing[0] == REALISTIC_INI
+    assert expected in ini.read_text(encoding="utf-8")
+
+
+@WRITERS
+def test_writer_keeps_a_symlinked_ini_and_its_mode(tmp_path: Path, write, expected):
+    target = tmp_path / "dotfiles" / "syncplay.ini"
+    target.parent.mkdir()
+    target.write_text(REALISTIC_INI, encoding="utf-8")
+    target.chmod(0o644)
+    link = tmp_path / "syncplay.ini"
+    link.symlink_to(target)
+
+    write(link)
+
+    assert link.is_symlink()
+    assert expected in target.read_text(encoding="utf-8")
+    assert stat.S_IMODE(target.stat().st_mode) == 0o644
+
+
+def test_client_setting_ignores_the_same_key_in_other_sections(tmp_path: Path):
+    ini = tmp_path / "syncplay.ini"
+    ini.write_text("[gui]\nname = keep\n\n[client_settings]\nname = old\n", encoding="utf-8")
+
+    write_client_setting("name", "new", ini)
+
+    assert ini.read_text(encoding="utf-8") == "[gui]\nname = keep\n\n[client_settings]\nname = new\n"

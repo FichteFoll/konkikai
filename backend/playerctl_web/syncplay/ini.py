@@ -3,16 +3,23 @@ Read/write ~/.config/syncplay.ini with maximal preservation of comments,
 ordering, and unknown keys.
 
 configparser drops comments and reorders sections — we only rewrite the
-mediaSearchDirectories assignment line (or insert it) and leave everything
-else byte-identical where possible.
+assignment lines we own (or insert them) and leave everything else
+byte-identical where possible.
+
+Every read goes through `read_ini_text` and every write through
+`_replace_ini`, which renames a complete temporary file over the ini,
+so readers never see a partially written file and need no lock.
 """
 
 from __future__ import annotations
 
 import ast
+import contextlib
 import functools
+import json
 import os
 import re
+import stat
 import tempfile
 import threading
 from pathlib import Path
@@ -20,6 +27,7 @@ from typing import Any, Callable, TypeVar
 
 DEFAULT_SYNCPLAY_INI = Path("~/.config/syncplay.ini").expanduser()
 
+_SECTION_RE = re.compile(r"^\s*\[([^\]]+)\]\s*$")
 _MEDIA_KEY_RE = re.compile(
     r"^(\s*)mediaSearchDirectories(\s*)=(\s*)(.*)$",
     re.IGNORECASE,
@@ -48,6 +56,108 @@ def config_path() -> Path:
     if env:
         return Path(env).expanduser()
     return DEFAULT_SYNCPLAY_INI
+
+
+def read_ini_text(path: Path | None = None) -> str:
+    """The ini's text, or "" when there is no file.
+
+    `utf-8-sig` drops a BOM, which would otherwise hide the first section header.
+    `surrogateescape` lets undecodable bytes survive a rewrite unchanged.
+    """
+    path = path or config_path()
+    if not path.is_file():
+        return ""
+    return path.read_text(encoding="utf-8-sig", errors="surrogateescape")
+
+
+def _replace_ini(path: Path, text: str) -> None:
+    """Write `text` to a temporary file next to the ini and rename it over the ini.
+
+    The rename is atomic, so a reader sees either the old or the new file.
+    A symlinked ini (e.g. kept in a dotfiles repository) is written through
+    rather than replaced by a regular file, and the file keeps its mode.
+    """
+    target = path.resolve()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", errors="surrogateescape") as f:
+            if target.exists():
+                os.fchmod(f.fileno(), stat.S_IMODE(target.stat().st_mode))
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, target)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp)
+        raise
+
+
+def _set_key_line(
+    lines: list[str],
+    cre: re.Pattern,
+    key: str,
+    value: str,
+    section: str,
+) -> list[str]:
+    """Return `lines` with `key = value` set in `[section]`.
+
+    Replaces the existing assignment there, keeping its spacing,
+    or appends one at the end of the section, adding the section when missing.
+    In a file without any section header, the key matches anywhere.
+    """
+    has_sections = any(_SECTION_RE.match(x.rstrip("\r\n")) for x in lines)
+    found = False
+    out: list[str] = []
+    in_section = False
+    for line in lines:
+        bare = line.rstrip("\r\n")
+        ending = line[len(bare):]
+        sm = _SECTION_RE.match(bare)
+        if sm:
+            in_section = sm.group(1).strip().lower() == section.lower()
+        m = cre.match(bare)
+        if m and (in_section or not has_sections):
+            out.append(f"{m.group(1)}{key}{m.group(2)}={m.group(3)}{value}{ending}")
+            found = True
+        else:
+            out.append(line)
+    if found:
+        return out
+
+    result: list[str] = []
+    inserted = False
+    in_section = False
+    for line in out:
+        sm = _SECTION_RE.match(line.rstrip("\r\n"))
+        if sm:
+            if in_section and not inserted:
+                result.append(f"{key} = {value}\n")
+                inserted = True
+            in_section = sm.group(1).strip().lower() == section.lower()
+        result.append(line)
+    if not inserted:
+        if result and not result[-1].endswith("\n"):
+            result.append("\n")
+        # The section may be the last one in the file; only add a header if it is missing.
+        if not in_section:
+            result.append(f"[{section}]\n")
+        result.append(f"{key} = {value}\n")
+    return result
+
+
+def _write_key_lines(
+    path: Path,
+    assignments: list[tuple[re.Pattern, str, str]],
+    *,
+    section: str,
+) -> None:
+    """Set several `(pattern, key, value)` assignments in `[section]` with one replace."""
+    lines = read_ini_text(path).splitlines(keepends=True)
+    for cre, key, value in assignments:
+        lines = _set_key_line(lines, cre, key, value, section)
+    _replace_ini(path, "".join(lines))
 
 
 def parse_media_search_directories(raw: str) -> list[str]:
@@ -90,11 +200,7 @@ def format_media_search_directories(paths: list[str]) -> str:
 
 
 def read_media_directories(path: Path | None = None) -> list[str]:
-    path = path or config_path()
-    if not path.is_file():
-        return []
-    text = path.read_text(encoding="utf-8", errors="replace")
-    for line in text.splitlines():
+    for line in read_ini_text(path).splitlines():
         m = _MEDIA_KEY_RE.match(line)
         if m:
             return parse_media_search_directories(m.group(4))
@@ -110,68 +216,12 @@ def write_media_directories(paths: list[str], path: Path | None = None) -> dict[
     Returns {ok, path, directories}.
     """
     path = path or config_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    new_value = format_media_search_directories(paths)
-
-    if path.is_file():
-        original = path.read_text(encoding="utf-8", errors="replace")
-        lines = original.splitlines(keepends=True)
-    else:
-        original = ""
-        lines = []
-
-    found = False
-    out: list[str] = []
-    for line in lines:
-        # strip keepends for match
-        bare = line.rstrip("\r\n")
-        ending = line[len(bare) :]
-        m = _MEDIA_KEY_RE.match(bare)
-        if m:
-            indent, _, sp_eq, _ = m.group(1), m.group(2), m.group(3), m.group(4)
-            # keep original spacing style around =
-            out.append(f"{indent}mediaSearchDirectories{m.group(2)}={sp_eq}{new_value}{ending}")
-            found = True
-        else:
-            out.append(line)
-
-    if not found:
-        # Insert under [client_settings] if present, else append a section.
-        inserted = False
-        result: list[str] = []
-        i = 0
-        while i < len(out):
-            result.append(out[i])
-            if re.match(r"^\s*\[client_settings\]\s*$", out[i].rstrip("\r\n"), re.I):
-                # insert after section header
-                result.append(f"mediaSearchDirectories = {new_value}\n")
-                inserted = True
-            i += 1
-        if not inserted:
-            if result and not result[-1].endswith("\n"):
-                result[-1] = result[-1] + "\n"
-            result.append("\n[client_settings]\n")
-            result.append(f"mediaSearchDirectories = {new_value}\n")
-        out = result
-
-    new_text = "".join(out)
-    # Atomic replace
-    fd, tmp = tempfile.mkstemp(
-        dir=str(path.parent),
-        prefix=".syncplay.ini.",
-        suffix=".tmp",
+    value = format_media_search_directories(paths)
+    _write_key_lines(
+        path,
+        [(_MEDIA_KEY_RE, "mediaSearchDirectories", value)],
+        section="client_settings",
     )
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(new_text)
-        os.replace(tmp, path)
-    except Exception:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        raise
-
     return {
         "ok": True,
         "path": str(path),
@@ -185,18 +235,19 @@ _CLIENT_KEY_RE = {
 }
 
 
-def read_client_settings(path: Path | None = None) -> dict[str, str]:
-    """Read name/room (and leave host to config.get_syncplay_config)."""
-    path = path or config_path()
+def _client_settings_from(text: str) -> dict[str, str]:
     out = {"name": "", "room": ""}
-    if not path.is_file():
-        return out
-    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+    for line in text.splitlines():
         for key, cre in _CLIENT_KEY_RE.items():
             m = cre.match(line)
             if m:
                 out[key] = (m.group(4) or "").strip().strip("\"'")
     return out
+
+
+def read_client_settings(path: Path | None = None) -> dict[str, str]:
+    """Read name/room (and leave host to config.get_syncplay_config)."""
+    return _client_settings_from(read_ini_text(path))
 
 
 def _require_single_line(key: str, value: str) -> None:
@@ -217,53 +268,7 @@ def write_client_setting(key: str, value: str, path: Path | None = None) -> dict
     value = (value or "").strip()
     _require_single_line(key, value)
     path = path or config_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    cre = _CLIENT_KEY_RE[key]
-
-    if path.is_file():
-        lines = path.read_text(encoding="utf-8", errors="replace").splitlines(keepends=True)
-    else:
-        lines = []
-
-    found = False
-    out: list[str] = []
-    for line in lines:
-        bare = line.rstrip("\r\n")
-        ending = line[len(bare):]
-        m = cre.match(bare)
-        if m:
-            out.append(f"{m.group(1)}{key}{m.group(2)}={m.group(3)}{value}{ending}")
-            found = True
-        else:
-            out.append(line)
-
-    if not found:
-        result: list[str] = []
-        inserted = False
-        for line in out:
-            result.append(line)
-            if re.match(r"^\s*\[client_settings\]\s*$", line.rstrip("\r\n"), re.I):
-                result.append(f"{key} = {value}\n")
-                inserted = True
-        if not inserted:
-            if result and not result[-1].endswith("\n"):
-                result[-1] += "\n"
-            result.append("\n[client_settings]\n")
-            result.append(f"{key} = {value}\n")
-        out = result
-
-    import tempfile
-    fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=".syncplay.ini.", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write("".join(out))
-        os.replace(tmp, path)
-    except Exception:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        raise
+    _write_key_lines(path, [(_CLIENT_KEY_RE[key], key, value)], section="client_settings")
     return {"ok": True, "path": str(path), key: value}
 
 
@@ -284,14 +289,12 @@ def _parse_list_value(raw: str) -> list[str]:
         return []
     if s.startswith("[") or s.startswith("("):
         try:
-            import ast
             data = ast.literal_eval(s)
             if isinstance(data, (list, tuple)):
                 return [str(x).strip() for x in data if str(x).strip()]
         except Exception:
             pass
         try:
-            import json
             data = json.loads(s.replace("'", '"'))
             if isinstance(data, list):
                 return [str(x).strip() for x in data if str(x).strip()]
@@ -306,29 +309,27 @@ def _parse_list_value(raw: str) -> list[str]:
     return out
 
 
-
 def _format_list_value(items: list[str]) -> str:
-    import json
     return json.dumps(list(items), ensure_ascii=False)
 
 
 def read_public_servers(path: Path | None = None) -> list[str]:
-    path = path or config_path()
-    raw = _read_assignment_block(path, _PUBLIC_SERVERS_RE)
+    raw = _read_assignment_block(read_ini_text(path), _PUBLIC_SERVERS_RE)
     return _parse_list_value(raw) if raw else []
 
 
 @_serialized
 def write_public_servers(servers: list[str], path: Path | None = None) -> None:
-    path = path or config_path()
-    _write_key_line(path, _PUBLIC_SERVERS_RE, "publicServers", _format_list_value(servers), section_hint="client_settings")
+    _write_key_lines(
+        path or config_path(),
+        [(_PUBLIC_SERVERS_RE, "publicServers", _format_list_value(servers))],
+        section="client_settings",
+    )
 
 
-def _read_assignment_block(path: Path, key_re: re.Pattern) -> str:
+def _read_assignment_block(text: str, key_re: re.Pattern) -> str:
     """Read a key=value that may continue on following indented / bracket lines."""
-    if not path.is_file():
-        return ""
-    lines = path.read_text(encoding="utf-8", errors="surrogateescape").splitlines()
+    lines = text.splitlines()
     for i, line in enumerate(lines):
         m = key_re.match(line)
         if not m:
@@ -367,24 +368,23 @@ def read_room_list(path: Path | None = None, *, include_current: bool = True) ->
     With `include_current`, the room of `[client_settings]` is prepended
     when it is not saved in the list.
     """
-    path = path or config_path()
+    text = read_ini_text(path)
     rooms: list[str] = []
-    if path.is_file():
-        file_lines = path.read_text(encoding="utf-8", errors="surrogateescape").splitlines()
-        for idx, line in enumerate(file_lines):
-            m = re.match(r"^\s*roomlist\s*=\s*(.*)$", line, re.IGNORECASE)
-            if not m:
-                continue
-            raw = (m.group(1) or "").strip()
-            if raw.startswith("[") and "]" not in raw:
-                parts = [raw]
-                for cont in file_lines[idx + 1 :]:
-                    parts.append(cont.strip())
-                    if "]" in cont:
-                        break
-                raw = " ".join(parts)
-            rooms = _parse_list_value(raw)
-            break
+    file_lines = text.splitlines()
+    for idx, line in enumerate(file_lines):
+        m = re.match(r"^\s*roomlist\s*=\s*(.*)$", line, re.IGNORECASE)
+        if not m:
+            continue
+        raw = (m.group(1) or "").strip()
+        if raw.startswith("[") and "]" not in raw:
+            parts = [raw]
+            for cont in file_lines[idx + 1 :]:
+                parts.append(cont.strip())
+                if "]" in cont:
+                    break
+            raw = " ".join(parts)
+        rooms = _parse_list_value(raw)
+        break
     seen: set[str] = set()
     out_rooms: list[str] = []
     for r in rooms:
@@ -393,7 +393,7 @@ def read_room_list(path: Path | None = None, *, include_current: bool = True) ->
             out_rooms.append(r)
     if not include_current:
         return out_rooms
-    cur = (read_client_settings(path).get("room") or "").strip()
+    cur = (_client_settings_from(text).get("room") or "").strip()
     if cur and cur not in seen:
         out_rooms = [cur] + out_rooms
     return out_rooms
@@ -401,10 +401,9 @@ def read_room_list(path: Path | None = None, *, include_current: bool = True) ->
 
 @_serialized
 def write_room_list(rooms: list[str], path: Path | None = None) -> None:
-    path = path or config_path()
     cleaned = [str(r).strip() for r in rooms if str(r).strip()]
     value = repr(cleaned)  # Syncplay-style: ['a', 'b']
-    _write_key_line(path, _ROOMS_RE, "roomlist", value, section_hint="client_settings")
+    _write_key_lines(path or config_path(), [(_ROOMS_RE, "roomlist", value)], section="client_settings")
 
 
 # --- active server ([server_data] host and port) ---
@@ -430,63 +429,11 @@ def parse_server_address(raw: str) -> tuple[str, int]:
 
 @_serialized
 def write_server_address(host: str, port: int, path: Path | None = None) -> None:
-    path = path or config_path()
-    _write_key_line(path, _SERVER_HOST_RE, "host", host, section_hint="server_data")
-    _write_key_line(path, _SERVER_PORT_RE, "port", str(port), section_hint="server_data")
-
-
-def _write_key_line(
-    path: Path,
-    cre: re.Pattern,
-    key: str,
-    value: str,
-    *,
-    section_hint: str = "client_settings",
-) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    if path.is_file():
-        lines = path.read_text(encoding="utf-8", errors="surrogateescape").splitlines(keepends=True)
-    else:
-        lines = []
-    found = False
-    out: list[str] = []
-    in_section = False
-    section_re = re.compile(r"^\s*\[([^\]]+)\]\s*$")
-    for line in lines:
-        bare = line.rstrip("\r\n")
-        ending = line[len(bare):]
-        sm = section_re.match(bare)
-        if sm:
-            in_section = sm.group(1).strip().lower() == section_hint.lower()
-        m = cre.match(bare)
-        if m and (in_section or not any(section_re.match(x.rstrip("\r\n")) for x in lines)):
-            out.append(f"{m.group(1)}{key}{m.group(2)}={m.group(3)}{value}{ending}")
-            found = True
-        else:
-            out.append(line)
-    if not found:
-        # append under section
-        result: list[str] = []
-        inserted = False
-        in_section = False
-        for line in out:
-            bare = line.rstrip("\r\n")
-            sm = section_re.match(bare)
-            if sm:
-                if in_section and not inserted:
-                    result.append(f"{key} = {value}\n")
-                    inserted = True
-                in_section = sm.group(1).strip().lower() == section_hint.lower()
-            result.append(line)
-        if not inserted:
-            if result and not result[-1].endswith("\n"):
-                result.append("\n")
-            # The section may be the last one in the file; only add a header if it is missing.
-            if not in_section:
-                result.append(f"[{section_hint}]\n")
-            result.append(f"{key} = {value}\n")
-        out = result
-    path.write_text("".join(out), encoding="utf-8", errors="surrogateescape")
+    _write_key_lines(
+        path or config_path(),
+        [(_SERVER_HOST_RE, "host", host), (_SERVER_PORT_RE, "port", str(port))],
+        section="server_data",
+    )
 
 
 # --- Simulplay extras (search / download) stored in [simulplay] ---
@@ -502,14 +449,11 @@ SIMULPLAY_KEYS = (
 )
 
 
-def read_simulplay_settings(path: Path | None = None) -> dict[str, str]:
-    path = path or config_path()
+def _simulplay_settings_from(text: str) -> dict[str, str]:
     out = {k: "" for k in SIMULPLAY_KEYS}
-    if not path.is_file():
-        return out
     in_sec = False
-    for line in path.read_text(encoding="utf-8", errors="surrogateescape").splitlines():
-        sm = re.match(r"^\s*\[([^\]]+)\]\s*$", line)
+    for line in text.splitlines():
+        sm = _SECTION_RE.match(line)
         if sm:
             in_sec = sm.group(1).strip().lower() == "simulplay"
             continue
@@ -526,24 +470,24 @@ def read_simulplay_settings(path: Path | None = None) -> dict[str, str]:
     return out
 
 
+def read_simulplay_settings(path: Path | None = None) -> dict[str, str]:
+    return _simulplay_settings_from(read_ini_text(path))
+
+
 @_serialized
 def write_simulplay_settings(updates: dict[str, str], path: Path | None = None) -> dict[str, str]:
     path = path or config_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    current = read_simulplay_settings(path)
+    text = read_ini_text(path)
+    current = _simulplay_settings_from(text)
     for k, v in updates.items():
         if k in SIMULPLAY_KEYS:
             current[k] = str(v or "").strip()
             _require_single_line(k, current[k])
-    if path.is_file():
-        lines = path.read_text(encoding="utf-8", errors="surrogateescape").splitlines(keepends=True)
-    else:
-        lines = []
     # Drop existing [simulplay] section
     out_lines: list[str] = []
     in_sec = False
-    for line in lines:
-        sm = re.match(r"^\s*\[([^\]]+)\]\s*$", line.rstrip("\r\n"))
+    for line in text.splitlines(keepends=True):
+        sm = _SECTION_RE.match(line.rstrip("\r\n"))
         if sm:
             if sm.group(1).strip().lower() == "simulplay":
                 in_sec = True
@@ -557,5 +501,5 @@ def write_simulplay_settings(updates: dict[str, str], path: Path | None = None) 
     out_lines.append("[simulplay]\n")
     for k in SIMULPLAY_KEYS:
         out_lines.append(f"{k} = {current.get(k) or ''}\n")
-    path.write_text("".join(out_lines), encoding="utf-8", errors="surrogateescape")
+    _replace_ini(path, "".join(out_lines))
     return current
