@@ -398,6 +398,32 @@ def test_progress_update_goes_to_the_manually_mapped_media(progress):
     assert progress.saves == [{"mediaId": 99, "progress": 3, "status": "CURRENT"}]
 
 
+def test_episode_synced_to_the_wrong_media_syncs_again_after_mapping_it(progress, monkeypatch):
+    source = "[Kumo] Oshi no Ko S2 - 03 (1080p).mkv"
+    progress.media_list = {"MediaList": {"progress": 2, "status": "CURRENT", "media": {}}}
+
+    def update() -> dict:
+        return anilist_sync.try_update_progress(
+            client_key="k", title="Oshi no Ko", episode=3, source=source
+        )
+
+    assert update().get("updated") is True
+    assert update().get("skipped") == "already_reported"
+
+    media = {"id": 99, "siteUrl": "https://anilist.co/anime/99", "title": {"romaji": "Oshi no Ko 2nd Season"}}
+    page = {"data": {"Page": {"pageInfo": {"hasNextPage": False}, "media": [media]}}}
+    monkeypatch.setattr(anilist_resolve, "_graphql", lambda query, variables: page)
+    response = server.app.test_client().post(
+        "/api/anilist/mapping",
+        json={"source": source, "mediaId": 99},
+        environ_base={ENV_KEY: "lan"},
+    )
+    assert response.status_code == 200
+
+    assert update().get("updated") is True
+    assert [save["mediaId"] for save in progress.saves] == [42, 99]
+
+
 def test_progress_toast_reaches_every_browser_of_the_account(progress, monkeypatch):
     monkeypatch.setattr(anilist_sync.sessions, "browsers_of", lambda uid: ["k", "k2"])
     progress.media_list = {"MediaList": {"progress": 2, "status": "CURRENT", "media": {}}}

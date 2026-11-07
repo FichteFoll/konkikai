@@ -16,11 +16,15 @@ from typing import Any
 from flask import Flask, jsonify, request
 
 from playerctl_web.anilist import catalog as anilist_catalog
+from playerctl_web.anilist import overrides as anilist_overrides
 from playerctl_web.anilist import resolve as anilist_resolve
+from playerctl_web.anilist import sync as anilist_sync
+from playerctl_web.web.request_body import json_object
 
 PER_PAGE = 24
 MAX_QUERY_LENGTH = 200
 MAX_PAGE = 50
+MAX_SOURCE_LENGTH = 1000
 SYNOPSIS_LIMIT = 400
 
 CACHE_TTL_S = 10 * 60.0
@@ -148,6 +152,18 @@ def _bad_request(message: str):
     return jsonify({"ok": False, "error": "bad_request", "message": message}), 400
 
 
+def _source_key(source: Any) -> str | None:
+    """Mapping key of a playlist entry's source, or None when there is none."""
+    if not isinstance(source, str) or not source or len(source) > MAX_SOURCE_LENGTH:
+        return None
+    key = anilist_overrides.series_key(source)
+    return key if anilist_catalog._fold(key) else None
+
+
+def _bad_source():
+    return _bad_request(f"source must have 1 to {MAX_SOURCE_LENGTH} characters and name a series")
+
+
 def _positive_int(raw: str, upper: int | None = None) -> int | None:
     if not (raw.isascii() and raw.isdigit()):
         return None
@@ -198,3 +214,52 @@ def register_anilist_mapping(app: Flask) -> None:
         }
         _cache_put(key, payload)
         return jsonify(payload)
+
+    @app.get("/api/anilist/mapping")
+    def anilist_mapping():
+        key = _source_key(request.args.get("source"))
+        if key is None:
+            return _bad_source()
+        return jsonify(
+            {
+                "ok": True,
+                "key": key,
+                "mapping": anilist_overrides.get_override(key),
+                "current": anilist_sync.match_result(anilist_resolve._resolve(key)),
+            }
+        )
+
+    @app.post("/api/anilist/mapping")
+    def anilist_set_mapping():
+        body = json_object()
+        key = _source_key(body.get("source"))
+        if key is None:
+            return _bad_source()
+        media_id = body.get("mediaId")
+        if not isinstance(media_id, int) or isinstance(media_id, bool) or media_id < 1:
+            return _bad_request("mediaId must be a positive integer")
+
+        page, failure = fetch_media_page(MEDIA_BY_ID_QUERY, {"id": media_id})
+        if failure is not None:
+            return jsonify(failure), 503
+        media = next((m for m in page.get("media") or [] if isinstance(m, dict)), None)
+        if media is None:
+            return jsonify({"ok": False, "error": "unknown_media"}), 404
+
+        result = {**anilist_resolve._success_result(media, "manual"), "episodes": media.get("episodes")}
+        try:
+            mapping = anilist_overrides.set_override(key, result)
+        except ValueError as e:
+            return _bad_request(str(e))
+        anilist_sync.forget_reported()
+        return jsonify({"ok": True, "key": key, "mapping": mapping})
+
+    @app.post("/api/anilist/mapping/clear")
+    def anilist_clear_mapping():
+        key = _source_key(json_object().get("source"))
+        if key is None:
+            return _bad_source()
+        cleared = anilist_overrides.clear_override(key)
+        if cleared:
+            anilist_sync.forget_reported()
+        return jsonify({"ok": True, "key": key, "cleared": cleared})

@@ -79,6 +79,34 @@ LIST_STATUS_MAX_IDS = 500
 _reported: dict[tuple[int, str], int] = {}
 _reported_lock = threading.Lock()
 
+
+def forget_reported() -> int:
+    """Forget every handled episode, so the playing one syncs again; returns how many."""
+    with _reported_lock:
+        dropped = len(_reported)
+        _reported.clear()
+    return dropped
+
+
+def match_result(resolved: dict[str, Any]) -> dict[str, Any]:
+    """One `/api/anilist/match_batch` result for a `_resolve`-shaped dict."""
+    mid = resolved.get("id")
+    rate_limited = bool(
+        resolved.get("rateLimited")
+        or resolved.get("mode") in ("rate_limited", "unavailable")
+    )
+    return {
+        "matched": isinstance(mid, int),
+        "id": mid if isinstance(mid, int) else None,
+        "title": resolved.get("title"),
+        "mode": resolved.get("mode"),
+        "url": resolved.get("url"),
+        "coverImage": resolved.get("coverImage"),
+        "rateLimited": rate_limited,
+        "rateLimitedFor": resolved.get("rateLimitedFor") or 0,
+    }
+
+
 def _client_key() -> str:
     cid = (request.headers.get("X-Client-Id") or "").strip()
     if cid:
@@ -1710,22 +1738,8 @@ def register_anilist_sync(app: Flask) -> None:
         out: dict[str, Any] = {}
         retry_after: float | None = None
         for title, resolved in resolved_map.items():
-            mid = resolved.get("id")
-            rate_limited = bool(
-                resolved.get("rateLimited")
-                or resolved.get("mode") in ("rate_limited", "unavailable")
-            )
-            out[title] = {
-                "matched": isinstance(mid, int),
-                "id": mid if isinstance(mid, int) else None,
-                "title": resolved.get("title"),
-                "mode": resolved.get("mode"),
-                "url": resolved.get("url"),
-                "coverImage": resolved.get("coverImage"),
-                "rateLimited": rate_limited,
-                "rateLimitedFor": resolved.get("rateLimitedFor") or 0,
-            }
-            if rate_limited:
+            out[title] = match_result(resolved)
+            if out[title]["rateLimited"]:
                 wait = max(1.0, float(resolved.get("rateLimitedFor") or 0))
                 retry_after = max(retry_after or 0.0, wait)
         return jsonify(
