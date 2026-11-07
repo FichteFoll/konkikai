@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import threading
 from pathlib import Path
 
 import pytest
 
 from playerctl_web.web import server
+from playerctl_web.syncplay import ini as ini_module
 from playerctl_web.syncplay.ini import (
     format_media_search_directories,
     parse_media_search_directories,
@@ -15,6 +17,8 @@ from playerctl_web.syncplay.ini import (
     read_simulplay_settings,
     write_client_setting,
     write_media_directories,
+    write_public_servers,
+    write_room_list,
     write_simulplay_settings,
 )
 
@@ -144,3 +148,34 @@ def test_simulplay_route_rejects_line_breaks(ini_client):
     response = client.post("/api/simulplay_settings", json={"searchScript": "a\nb"})
     assert response.status_code == 400
     assert ini.read_text(encoding="utf-8") == before
+
+
+@pytest.mark.parametrize(
+    "write, expected",
+    [
+        (lambda ini: write_media_directories(["/m"], ini), "/m"),
+        (lambda ini: write_client_setting("room", "lock-room", ini), "lock-room"),
+        (lambda ini: write_public_servers(["s.example:8999"], ini), "s.example:8999"),
+        (lambda ini: write_room_list(["lock-room"], ini), "lock-room"),
+        (lambda ini: write_simulplay_settings({"ftpHost": "lock-host"}, ini), "lock-host"),
+    ],
+    ids=["media", "client", "servers", "rooms", "simulplay"],
+)
+def test_writer_waits_for_ini_lock(tmp_path: Path, write, expected):
+    ini = tmp_path / "syncplay.ini"
+    done = threading.Event()
+
+    def run():
+        write(ini)
+        done.set()
+
+    worker = threading.Thread(target=run)
+    ini_module._INI_LOCK.acquire()
+    try:
+        worker.start()
+        assert not done.wait(0.2), "writer finished without waiting for the lock"
+    finally:
+        ini_module._INI_LOCK.release()
+    assert done.wait(2)
+    worker.join()
+    assert expected in ini.read_text(encoding="utf-8")

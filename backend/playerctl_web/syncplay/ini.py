@@ -10,11 +10,13 @@ else byte-identical where possible.
 from __future__ import annotations
 
 import ast
+import functools
 import os
 import re
 import tempfile
+import threading
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable, TypeVar
 
 DEFAULT_SYNCPLAY_INI = Path("~/.config/syncplay.ini").expanduser()
 
@@ -22,6 +24,23 @@ _MEDIA_KEY_RE = re.compile(
     r"^(\s*)mediaSearchDirectories(\s*)=(\s*)(.*)$",
     re.IGNORECASE,
 )
+
+# Serializes this process's read-modify-write cycles of the ini file,
+# so that concurrent saves from the UI do not drop each other's change.
+_INI_LOCK = threading.RLock()
+
+_F = TypeVar("_F", bound=Callable[..., Any])
+
+
+def _serialized(func: _F) -> _F:
+    """Hold `_INI_LOCK` for the whole call of a writer."""
+
+    @functools.wraps(func)
+    def wrapper(*args: Any, **kwargs: Any) -> Any:
+        with _INI_LOCK:
+            return func(*args, **kwargs)
+
+    return wrapper  # type: ignore[return-value]
 
 
 def config_path() -> Path:
@@ -82,6 +101,7 @@ def read_media_directories(path: Path | None = None) -> list[str]:
     return []
 
 
+@_serialized
 def write_media_directories(paths: list[str], path: Path | None = None) -> dict[str, Any]:
     """
     Surgical write of mediaSearchDirectories only.
@@ -189,6 +209,7 @@ def _require_single_line(key: str, value: str) -> None:
         raise ValueError(f"{key} must not contain line breaks")
 
 
+@_serialized
 def write_client_setting(key: str, value: str, path: Path | None = None) -> dict:
     """Surgical write of client_settings name or room."""
     if key not in ("room", "name"):
@@ -297,6 +318,7 @@ def read_public_servers(path: Path | None = None) -> list[str]:
     return _parse_list_value(raw) if raw else []
 
 
+@_serialized
 def write_public_servers(servers: list[str], path: Path | None = None) -> None:
     path = path or config_path()
     _write_key_line(path, _PUBLIC_SERVERS_RE, "publicServers", _format_list_value(servers), section_hint="client_settings")
@@ -371,6 +393,7 @@ def read_room_list(path: Path | None = None) -> list[str]:
     return out_rooms
 
 
+@_serialized
 def write_room_list(rooms: list[str], path: Path | None = None) -> None:
     path = path or config_path()
     cleaned = [str(r).strip() for r in rooms if str(r).strip()]
@@ -469,6 +492,7 @@ def read_simulplay_settings(path: Path | None = None) -> dict[str, str]:
     return out
 
 
+@_serialized
 def write_simulplay_settings(updates: dict[str, str], path: Path | None = None) -> dict[str, str]:
     path = path or config_path()
     path.parent.mkdir(parents=True, exist_ok=True)
