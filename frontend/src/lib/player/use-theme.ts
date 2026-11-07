@@ -4,10 +4,10 @@ import type { ThemePreference } from "./types";
 const STORAGE_KEY = "playerctl-theme";
 
 export function readStoredTheme(): ThemePreference {
-  if (typeof window === "undefined") return "dark";
+  if (typeof window === "undefined") return "system";
   const stored = window.localStorage.getItem(STORAGE_KEY);
   if (stored === "light" || stored === "dark" || stored === "system") return stored;
-  return "dark";
+  return "system";
 }
 
 export function applyTheme(theme: ThemePreference) {

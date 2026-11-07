@@ -328,7 +328,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
   playlistPaths: [],
   currentIndex: 0,
   skipSeconds: persisted.skipSeconds ?? 10,
-  theme: persisted.theme ?? "dark",
+  theme: persisted.theme ?? "system",
   keepAwake: persisted.keepAwake ?? false,
   mediaSessionReady: false,
   mediaSessionEnabled: persisted.mediaSessionEnabled ?? true,
