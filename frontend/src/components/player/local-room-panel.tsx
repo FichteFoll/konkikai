@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { AnilistAccounts } from "@/components/player/anilist-accounts";
+import { RoomJoinControl } from "@/components/player/room-join-control";
 import { RoomSyncStatus } from "@/components/player/room-sync-status";
 import { RoomUsers, type RoomUser } from "@/components/player/room-users";
 import { playerctlApi } from "@/lib/player/api";
@@ -19,8 +20,7 @@ export function LocalRoomPanel() {
   const [roomLog, setRoomLog] = useState<string[]>([]);
   const roomLogRef = useStickToBottom<HTMLPreElement>(roomLog);
   const [roomName, setRoomName] = useState("");
-  const [roomList, setRoomList] = useState<string[]>([]);
-  const [roomEditing, setRoomEditing] = useState(false);
+  const [roomServer, setRoomServer] = useState<string | undefined>(undefined);
   const [lanRunning, setLanRunning] = useState(false);
 
   useEffect(() => {
@@ -28,21 +28,6 @@ export function LocalRoomPanel() {
       (s) => setLanRunning(!!s?.running),
       () => {},
     );
-  }, []);
-
-  // Room dropdown from syncplay.ini roomList
-  useEffect(() => {
-    const loadRooms = () => {
-      void playerctlApi.syncplayRooms().then(
-        (r) => {
-          if (Array.isArray(r?.rooms)) setRoomList(r.rooms);
-        },
-        () => {},
-      );
-    };
-    loadRooms();
-    const rid = window.setInterval(loadRooms, 60000);
-    return () => window.clearInterval(rid);
   }, []);
 
   // Room users + log, streamed when possible, else polled
@@ -53,9 +38,8 @@ export function LocalRoomPanel() {
       if (cancelled || !r?.ok) return;
       setRoomUsers(Array.isArray(r.users) ? r.users : []);
       setRoomLog(Array.isArray(r.log) ? r.log : []);
-      if (!roomEditing && typeof r.room === "string") {
-        setRoomName(r.room);
-      }
+      if (typeof r.room === "string") setRoomName(r.room);
+      if (r.server) setRoomServer(r.server);
     };
     const tick = () => {
       void playerctlApi.room(80).then(apply, () => {});
@@ -81,21 +65,7 @@ export function LocalRoomPanel() {
       unsubscribeOpen();
       window.clearInterval(intervalId);
     };
-  }, [roomEditing]);
-
-  const joinRoom = (room: string) => {
-    setRoomEditing(true);
-    setRoomName(room);
-    void playerctlApi
-      .setSyncplayRoom(room)
-      .then((r) => {
-        if (!r.ok) return;
-        setRoomName(r.room);
-        // Keep list complete after join
-        setRoomList((prev) => (r.room && !prev.includes(r.room) ? [...prev, r.room] : prev));
-      })
-      .finally(() => setRoomEditing(false));
-  };
+  }, []);
 
   const toggleLan = () => {
     void playerctlApi.lanStatus().then((s) => {
@@ -108,28 +78,8 @@ export function LocalRoomPanel() {
     <div className="flex min-h-0 flex-1 flex-col gap-4">
       <div className="flex shrink-0 flex-col gap-2">
         <p className="text-xs text-muted-foreground">Local mode — control playback in mpv</p>
-        <div className="flex flex-wrap items-center gap-2">
-          <label className="text-xs text-muted-foreground">Room</label>
-          <select
-            className="min-w-[10rem] flex-1 rounded-md border border-border bg-background px-2 py-1 font-mono text-sm"
-            value={roomName || ""}
-            onFocus={() => setRoomEditing(true)}
-            onChange={(e) => joinRoom(e.target.value)}
-            onBlur={() => {
-              // Delay so onChange can finish before poll resumes overwriting
-              window.setTimeout(() => setRoomEditing(false), 500);
-            }}
-          >
-            <option value="">(offline)</option>
-            {roomList.map((r) => (
-              <option key={r} value={r}>
-                {r}
-              </option>
-            ))}
-            {roomName && !roomList.includes(roomName) ? (
-              <option value={roomName}>{roomName}</option>
-            ) : null}
-          </select>
+        <div className="flex flex-wrap items-end gap-2">
+          <RoomJoinControl liveRoom={roomName} liveServer={roomServer} />
           <button
             type="button"
             aria-pressed={lanRunning}
