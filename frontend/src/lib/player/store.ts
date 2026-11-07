@@ -90,6 +90,8 @@ export interface PlayerStoreState {
   playlistFilterOpen: boolean;
   /** Incremented by `openPlaylistFilter` so the input focuses and selects its text. */
   playlistFilterFocusEpoch: number;
+  /** Whether the playlist help sheet is shown. */
+  playlistHelpOpen: boolean;
 
   selectPlayer: (id: string) => void;
   playPause: () => void;
@@ -171,6 +173,8 @@ export interface PlayerStoreState {
   setPlaylistFilter: (query: string) => void;
   /** Clear the playlist filter query and hide its input. */
   closePlaylistFilter: () => void;
+  openPlaylistHelp: () => void;
+  closePlaylistHelp: () => void;
 }
 
 const persisted = loadPersistedSettings();
@@ -342,6 +346,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
   playlistFilter: "",
   playlistFilterOpen: false,
   playlistFilterFocusEpoch: 0,
+  playlistHelpOpen: false,
 
   selectPlayer: (id) => {
     set((s) => ({
@@ -694,4 +699,6 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     })),
   setPlaylistFilter: (query) => set({ playlistFilter: query }),
   closePlaylistFilter: () => set({ playlistFilter: "", playlistFilterOpen: false }),
+  openPlaylistHelp: () => set({ playlistHelpOpen: true }),
+  closePlaylistHelp: () => set({ playlistHelpOpen: false }),
 }));
