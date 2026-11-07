@@ -199,6 +199,7 @@ def test_unreachable_anilist_is_a_503(anilist, client):
         {"source": SRC, "mediaId": "5"},
         {"source": SRC, "mediaId": 0},
         {"source": SRC, "mediaId": True},
+        {"source": SRC, "mediaId": 2**31},
         {"source": SRC},
     ],
 )

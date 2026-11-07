@@ -25,6 +25,8 @@ PER_PAGE = 24
 MAX_QUERY_LENGTH = 200
 MAX_PAGE = 50
 MAX_SOURCE_LENGTH = 1000
+# AniList ids are GraphQL `Int`s, which it rejects beyond 32 bits.
+MAX_MEDIA_ID = 2**31 - 1
 SYNOPSIS_LIMIT = 400
 _REFUSAL_MARGIN_S = 1.0
 
@@ -188,9 +190,9 @@ def register_anilist_mapping(app: Flask) -> None:
             return _bad_request("exactly one of q and id required")
 
         if raw_id is not None:
-            media_id = _positive_int(raw_id)
+            media_id = _positive_int(raw_id, MAX_MEDIA_ID)
             if media_id is None:
-                return _bad_request("id must be a positive integer")
+                return _bad_request(f"id must be an integer from 1 to {MAX_MEDIA_ID}")
             key = ("id", media_id, 1)
             query, variables, page_number = MEDIA_BY_ID_QUERY, {"id": media_id}, 1
         else:
@@ -242,8 +244,8 @@ def register_anilist_mapping(app: Flask) -> None:
         if key is None:
             return _bad_source()
         media_id = body.get("mediaId")
-        if not isinstance(media_id, int) or isinstance(media_id, bool) or media_id < 1:
-            return _bad_request("mediaId must be a positive integer")
+        if not isinstance(media_id, int) or isinstance(media_id, bool) or not 1 <= media_id <= MAX_MEDIA_ID:
+            return _bad_request(f"mediaId must be an integer from 1 to {MAX_MEDIA_ID}")
 
         page, failure = fetch_media_page(MEDIA_BY_ID_QUERY, {"id": media_id})
         if failure is not None:

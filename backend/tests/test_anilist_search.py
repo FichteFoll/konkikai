@@ -180,6 +180,7 @@ def test_unreachable_and_rate_limited(anilist, monkeypatch):
         "q=oshi&page=0",
         "q=oshi&page=51",
         "q=oshi&page=x",
+        "id=2147483648",
         "id=0",
         "id=x",
         "q=" + "a" * 201,
