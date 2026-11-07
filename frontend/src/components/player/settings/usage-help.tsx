@@ -31,6 +31,14 @@ export function UsageHelp() {
           (inclusive).
         </li>
         <li>
+          <span className="font-medium text-foreground">Drop onto a group&apos;s name</span> —
+          appends the dragged rows to that group; also works for collapsed groups.
+        </li>
+        <li>
+          <span className="font-medium text-foreground">Ctrl+F</span> (Cmd+F on macOS) — filter the
+          playlist by title or file name; in the log, the browser&apos;s own search.
+        </li>
+        <li>
           <span className="font-medium text-foreground">⋯ menu</span> — edit the original Syncplay
           line or remove the row.
         </li>

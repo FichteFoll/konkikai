@@ -6,13 +6,20 @@ function isTextEntry(target: HTMLElement | null): boolean {
   return target.isContentEditable || !!target.closest("input, textarea, select");
 }
 
+/** Ctrl+F, or Cmd+F on macOS; any other modifier combination is not ours. */
+function isFilterShortcut(event: KeyboardEvent): boolean {
+  if (event.altKey || event.shiftKey || event.key.toLowerCase() !== "f") return false;
+  return event.ctrlKey !== event.metaKey;
+}
+
 function currentVolume() {
   const { players, selectedPlayer } = usePlayerStore.getState();
   return players[selectedPlayer]?.volume ?? 0.7;
 }
 
 /**
- * Playback keys (Space, arrows, N, P, M) and Delete for the playlist selection.
+ * Playback keys (Space, arrows, N, P, M), Delete for the playlist selection,
+ * and Ctrl/Cmd+F to open the playlist filter.
  * `onDeleteSelection` is set only while rows are selected.
  */
 export function useKeyboardShortcuts({
@@ -29,10 +36,21 @@ export function useKeyboardShortcuts({
   const seekRelative = usePlayerStore((s) => s.seekRelative);
   const setVolume = usePlayerStore((s) => s.setVolume);
   const toggleMute = usePlayerStore((s) => s.toggleMute);
+  const openPlaylistFilter = usePlayerStore((s) => s.openPlaylistFilter);
 
   useEffect(() => {
     let lastSpaceAt = 0;
     const onKey = (event: KeyboardEvent) => {
+      if (isFilterShortcut(event)) {
+        // The log is exempt so the browser's find can search its text.
+        if (document.activeElement?.closest("[data-room-log]")) return;
+        // Modals are exempt wherever focus is: sheets do not take focus,
+        // and the filter behind a backdrop is unreachable.
+        if (document.querySelector("[aria-modal='true']")) return;
+        event.preventDefault();
+        openPlaylistFilter();
+        return;
+      }
       // Ignore key-repeat (holding space) and focused form/controls —
       // otherwise Space both activates a focused <button> *and* playPause().
       if (event.repeat || !enabled) return;
@@ -96,5 +114,6 @@ export function useKeyboardShortcuts({
     next,
     previous,
     toggleMute,
+    openPlaylistFilter,
   ]);
 }

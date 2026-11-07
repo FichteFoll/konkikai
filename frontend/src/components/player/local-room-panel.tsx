@@ -154,7 +154,9 @@ export function LocalRoomPanel() {
         <h3 className="mb-2 shrink-0 text-sm font-medium">Log</h3>
         <pre
           ref={roomLogRef}
-          className="min-h-0 flex-1 overflow-y-auto whitespace-pre-wrap font-mono text-[11px] leading-relaxed text-muted-foreground"
+          tabIndex={0}
+          data-room-log
+          className="min-h-0 flex-1 overflow-y-auto focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring whitespace-pre-wrap font-mono text-[11px] leading-relaxed text-muted-foreground"
         >
           {roomLog.length ? roomLog.join("\n") : "—"}
         </pre>
