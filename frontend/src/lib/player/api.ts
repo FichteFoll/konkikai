@@ -799,6 +799,8 @@ export const playerctlApi = {
       >;
       rateLimited?: boolean;
       rateLimitedFor?: number;
+      /** Seconds until list status is worth requesting again; set only when some ids lack one. */
+      retryAfter?: number | null;
       error?: string;
     }>("/api/anilist/list_status", {
       mediaIds,
