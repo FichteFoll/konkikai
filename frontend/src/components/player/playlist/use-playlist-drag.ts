@@ -13,7 +13,10 @@ import type { PlaylistSelection } from "@/components/player/playlist/use-playlis
 import {
   DragLayout,
   findScroller,
+  isDocumentScroller,
   moveDragGhost,
+  scrollerRect,
+  showCancelZone,
   showDragGhost,
   type DragBlock,
 } from "@/components/player/playlist/drag-layout";
@@ -34,6 +37,7 @@ const MAX_PX = 22;
  * changes when the slot changes — list length does not affect drag FPS.
  *
  * Multi-select: long-press the grip (without moving) to enter selection mode.
+ * Escape or a drop onto the cancel zone ends a drag without moving anything.
  */
 export function usePlaylistDrag({
   items,
@@ -52,6 +56,9 @@ export function usePlaylistDrag({
   const { selecting, selectedIdsRef, enterSelect, toggleSelect, shiftSelect } = selection;
   const moveWithSections = usePlayerStore((s) => s.moveWithSections);
   const overlayRef = useRef<HTMLDivElement>(null);
+  const cancelZoneRef = useRef<HTMLDivElement>(null);
+  /** Bounds of the cancel zone while a drag is in progress. */
+  const cancelZoneRectRef = useRef<DOMRect | null>(null);
   /** Set while a drag is in progress. */
   const layoutRef = useRef<DragLayout | null>(null);
   const longPressTimerRef = useRef<number | null>(null);
@@ -82,9 +89,7 @@ export function usePlaylistDrag({
 
     const el = findScroller(listRef.current);
     const y = lastPointerYRef.current;
-    const isDoc =
-      el === document.scrollingElement || el === document.documentElement || el === document.body;
-    const rect = isDoc ? { top: 0, bottom: window.innerHeight } : el.getBoundingClientRect();
+    const rect = scrollerRect(el);
 
     let dy = 0;
     if (y < rect.top + EDGE) {
@@ -98,7 +103,7 @@ export function usePlaylistDrag({
     if (dy !== 0) {
       const prev = el.scrollTop;
       el.scrollTop = prev + dy;
-      if (el.scrollTop === prev && isDoc) {
+      if (el.scrollTop === prev && isDocumentScroller(el)) {
         window.scrollBy(0, dy);
       }
       // Layout shifted — refresh hit targets and gap under the pointer
@@ -118,24 +123,39 @@ export function usePlaylistDrag({
     [autoScrollTick],
   );
 
-  const endDrag = useCallback(() => {
-    const layout = layoutRef.current;
-    if (!layout) return;
-    layoutRef.current = null;
-    stopAutoScroll();
-    layout.clear();
-    if (overlayRef.current) overlayRef.current.style.display = "none";
+  /** Pointer over the cancel zone; highlights it. */
+  const hoverCancelZone = useCallback((x: number, y: number) => {
+    const rect = cancelZoneRectRef.current;
+    const zone = cancelZoneRef.current;
+    const over = !!rect && rect.left <= x && x <= rect.right && rect.top <= y && y <= rect.bottom;
+    if (zone) zone.toggleAttribute("data-over", over);
+    return over;
+  }, []);
 
-    document.documentElement.style.overscrollBehavior = "";
-    document.body.style.overscrollBehavior = "";
-    document.body.style.touchAction = "";
+  /** Ends the drag, moving the dragged rows to the drop position on `commit`. */
+  const endDrag = useCallback(
+    (commit: boolean) => {
+      const layout = layoutRef.current;
+      if (!layout) return;
+      layoutRef.current = null;
+      stopAutoScroll();
+      layout.clear();
+      if (overlayRef.current) overlayRef.current.style.display = "none";
+      if (cancelZoneRef.current) cancelZoneRef.current.style.display = "none";
+      cancelZoneRectRef.current = null;
 
-    const ids = layout.draggedIds();
-    if (ids.length === 0) return;
-    // `insert` is an index among the rows that were not dragged
-    if (layout.block.keepsSections) moveWithSections(ids, layout.insert);
-    else onReorderMany(ids, layout.insert);
-  }, [moveWithSections, onReorderMany, stopAutoScroll]);
+      document.documentElement.style.overscrollBehavior = "";
+      document.body.style.overscrollBehavior = "";
+      document.body.style.touchAction = "";
+
+      const ids = layout.draggedIds();
+      if (!commit || ids.length === 0) return;
+      // `insert` is an index among the rows that were not dragged
+      if (layout.block.keepsSections) moveWithSections(ids, layout.insert);
+      else onReorderMany(ids, layout.insert);
+    },
+    [moveWithSections, onReorderMany, stopAutoScroll],
+  );
 
   const beginDrag = useCallback(
     (event: PointerEvent, block: DragBlock) => {
@@ -153,6 +173,8 @@ export function usePlaylistDrag({
 
       if (overlayRef.current)
         showDragGhost(overlayRef.current, layout, event.clientX, event.clientY);
+      if (cancelZoneRef.current)
+        cancelZoneRectRef.current = showCancelZone(cancelZoneRef.current, findScroller(root));
 
       vibrate(8);
       // Kick the auto-scroll loop immediately (pointer may already be at an edge)
@@ -233,6 +255,7 @@ export function usePlaylistDrag({
       let dragging = false;
       let moved = false;
       let finished = false;
+      let cancelled = false;
       longPressFiredRef.current = false;
       const item = items[index];
       const inSelectMode = selecting;
@@ -260,7 +283,8 @@ export function usePlaylistDrag({
       const cleanup = () => {
         document.removeEventListener("pointermove", onMove);
         document.removeEventListener("pointerup", onUp);
-        document.removeEventListener("pointercancel", onUp);
+        document.removeEventListener("pointercancel", onCancel);
+        window.removeEventListener("keydown", onKeyDown, true);
         target.removeEventListener("lostpointercapture", onLostCapture);
         try {
           if (target.hasPointerCapture?.(pointerId)) {
@@ -277,7 +301,7 @@ export function usePlaylistDrag({
         clearLongPress();
         cleanup();
         if (dragging) {
-          endDrag();
+          endDrag(!cancelled);
           return;
         }
         // Multi-select only: zero-movement grip click toggles that row,
@@ -309,6 +333,11 @@ export function usePlaylistDrag({
         if (!dragging) return;
 
         if (overlayRef.current) moveDragGhost(overlayRef.current, e.clientX, e.clientY);
+        // The zone may sit in the auto-scroll edge, which must not scroll while over it
+        if (hoverCancelZone(e.clientX, e.clientY)) {
+          stopAutoScroll();
+          return;
+        }
         // Edge auto-scroll of the playlist column (viewport-relative scroller edges)
         ensureAutoScroll(e.clientY);
         layoutRef.current?.update(e.clientY);
@@ -316,6 +345,24 @@ export function usePlaylistDrag({
 
       const onUp = (e: PointerEvent) => {
         if (e.pointerId !== pointerId) return;
+        if (hoverCancelZone(e.clientX, e.clientY)) cancelled = true;
+        finish();
+      };
+
+      // The grip does not let the browser pan, so this is the system taking over
+      // (call, rotation, gesture navigation), never an intended drop.
+      const onCancel = (e: PointerEvent) => {
+        if (e.pointerId !== pointerId) return;
+        cancelled = true;
+        finish();
+      };
+
+      const onKeyDown = (e: KeyboardEvent) => {
+        if (e.key !== "Escape" || !dragging) return;
+        // Captured first on window, so that dialogs, sheets and selection mode do not react too
+        e.preventDefault();
+        e.stopPropagation();
+        cancelled = true;
         finish();
       };
 
@@ -329,7 +376,8 @@ export function usePlaylistDrag({
 
       document.addEventListener("pointermove", onMove);
       document.addEventListener("pointerup", onUp);
-      document.addEventListener("pointercancel", onUp);
+      document.addEventListener("pointercancel", onCancel);
+      window.addEventListener("keydown", onKeyDown, true);
       target.addEventListener("lostpointercapture", onLostCapture);
     },
     [
@@ -343,11 +391,13 @@ export function usePlaylistDrag({
       toggleSelect,
       shiftSelect,
       ensureAutoScroll,
+      stopAutoScroll,
+      hoverCancelZone,
       sectionDragBlock,
       selectionDragBlock,
       rowDragBlock,
     ],
   );
 
-  return { overlayRef, onGripPointerDown };
+  return { overlayRef, cancelZoneRef, onGripPointerDown };
 }

@@ -344,6 +344,25 @@
   z-index: 1;
 }
 
+/*
+ * Where a dragged block came from, set on a row edge by the playlist's DragLayout.
+ * Drawn inside the row, which clips its overflow.
+ */
+[data-drag-origin]::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  border-top: 2px dashed var(--playing);
+  pointer-events: none;
+  z-index: 20;
+}
+[data-drag-origin="top"]::after {
+  top: 0;
+}
+[data-drag-origin="bottom"]::after {
+  bottom: 0;
+}
+
 /* Sonner lives at the top; container must not steal hits or paint over the UI. */
 [data-sonner-toaster] {
   pointer-events: none !important;

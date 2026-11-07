@@ -53,6 +53,8 @@ export class DragLayout {
   private readonly visibleRows = new Set<number>();
   /** Append rank of each visible section header the block may drop onto. */
   private readonly headerRanks = new Map<number, number>();
+  /** The row edge marked as where a consecutive block came from, if it can drop back there. */
+  private readonly originMark: { index: number; edge: "top" | "bottom" } | null;
 
   constructor(
     private readonly root: HTMLElement,
@@ -96,6 +98,7 @@ export class DragLayout {
     });
     this.endRank =
       this.visibleRows.size === 0 ? null : resolveDropRank(rows, rows.length, this.origin);
+    this.originMark = this.findOriginMark(dragged);
 
     // Measure real block size while rows are still fully laid out
     this.blockHeight = this.measureBlockHeight();
@@ -106,6 +109,7 @@ export class DragLayout {
     this.insert = band?.rank ?? this.nearestSlot(clientY);
     this.markHeader(band?.el ?? null);
     this.applyRowShifts(band ? Infinity : this.insert);
+    this.markOrigin();
   }
 
   /** Dragged ids in playlist order. */
@@ -148,12 +152,39 @@ export class DragLayout {
       el.style.display = "";
       el.style.outline = "";
       el.style.outlineOffset = "";
+      delete el.dataset.dragOrigin;
     });
     this.header = null;
   }
 
   private isDragged(index: number) {
     return this.block.ids.has(this.items[index]?.id ?? "");
+  }
+
+  /**
+   * The edge of the visible row at the slot that puts the block back where it was:
+   * the top of the row the slot is in front of, or the bottom of the last row.
+   * Only for a consecutive block, as a scattered one has no single place to return to.
+   */
+  private findOriginMark(dragged: ReadonlySet<number>) {
+    const indices = [...dragged];
+    if (indices.length === 0) return null;
+    if (Math.max(...indices) - Math.min(...indices) + 1 !== indices.length) return null;
+    for (const [index, rank] of this.slotRanks) {
+      if (rank === this.origin) return { index, edge: "top" as const };
+    }
+    if (this.endRank !== this.origin) return null;
+    const last = Math.max(...this.visibleRows);
+    return { index: last, edge: "bottom" as const };
+  }
+
+  /** Styled by `[data-drag-origin]` in the global stylesheet. */
+  private markOrigin() {
+    const mark = this.originMark;
+    if (!mark) return;
+    playlistRows(this.root).forEach((el) => {
+      if (rowIndex(el) === mark.index) el.dataset.dragOrigin = mark.edge;
+    });
   }
 
   private markHeader(el: HTMLElement | null) {
@@ -307,6 +338,21 @@ export function showDragGhost(overlay: HTMLElement, layout: DragLayout, x: numbe
   }
 }
 
+/**
+ * Shows the cancel drop zone centered at the bottom of the visible part of the scroller
+ * and returns its bounds for hit testing; it does not move during the drag.
+ */
+export function showCancelZone(zone: HTMLElement, scroller: HTMLElement) {
+  const rect = scrollerRect(scroller);
+  const left = Math.max(0, rect.left);
+  const right = Math.min(window.innerWidth, rect.right);
+  zone.style.left = `${(left + right) / 2}px`;
+  zone.style.bottom = `${Math.max(0, window.innerHeight - rect.bottom) + 16}px`;
+  zone.style.display = "flex";
+  delete zone.dataset.over;
+  return zone.getBoundingClientRect();
+}
+
 export function moveDragGhost(overlay: HTMLElement, x: number, y: number) {
   overlay.style.transform = `translate3d(${x + 8}px, ${y - 20}px, 0)`;
 }
@@ -326,4 +372,16 @@ export function findScroller(start: HTMLElement | null): HTMLElement {
     }
   }
   return (document.scrollingElement ?? document.documentElement) as HTMLElement;
+}
+
+export function isDocumentScroller(el: HTMLElement) {
+  return (
+    el === document.scrollingElement || el === document.documentElement || el === document.body
+  );
+}
+
+/** The viewport area the scroller shows its content in. */
+export function scrollerRect(el: HTMLElement) {
+  if (!isDocumentScroller(el)) return el.getBoundingClientRect();
+  return { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight };
 }

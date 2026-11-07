@@ -2,6 +2,7 @@ import { memo, useCallback, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/player/confirm-dialog";
 import { MarkerDialog } from "@/components/player/marker-dialog";
+import { DragCancelZone } from "@/components/player/playlist/drag-cancel-zone";
 import { DragGhost } from "@/components/player/playlist/drag-ghost";
 import { EditPathDialog } from "@/components/player/playlist/edit-path-dialog";
 import { SectionEndRow } from "@/components/player/playlist/marker-rows";
@@ -240,7 +241,7 @@ export const Playlist = memo(function Playlist({
     [selecting, enterSelect, toggleSelect, onSharedSwipeOffset],
   );
 
-  const { overlayRef, onGripPointerDown } = usePlaylistDrag({
+  const { overlayRef, cancelZoneRef, onGripPointerDown } = usePlaylistDrag({
     items,
     hiddenBy: view.hiddenBy,
     listRef,
@@ -345,6 +346,7 @@ export const Playlist = memo(function Playlist({
       </ul>
 
       <DragGhost ref={overlayRef} />
+      <DragCancelZone ref={cancelZoneRef} />
 
       {markerAfter != null ? (
         <MarkerDialog

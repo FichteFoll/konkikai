@@ -6,7 +6,15 @@ export function UsageHelp() {
       <ul className="space-y-2 rounded-xl bg-secondary/60 px-3 py-3 text-sm text-muted-foreground">
         <li>
           <span className="font-medium text-foreground">Drag</span> — hold the grip on the left of a
-          row, then move to reorder.
+          row, then move to reorder. A dashed line marks where a single row or a block of
+          consecutive rows came from, to drop it back there.
+        </li>
+        <li>
+          <span className="font-medium text-foreground">Esc</span> or{" "}
+          <span className="font-medium text-foreground">
+            drop onto &quot;Drop here to cancel&quot;
+          </span>{" "}
+          — ends a drag without moving anything.
         </li>
         <li>
           <span className="font-medium text-foreground">Long-press the grip</span> — multi-select;
