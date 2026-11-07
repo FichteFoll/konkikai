@@ -386,6 +386,27 @@ query ($userId: Int, $mediaId: Int) {
 }
 """.strip()
 
+# One request for the user's whole anime list — used to colour the playlist
+# without one MediaList round-trip per title.
+MEDIA_LIST_COLLECTION = """
+query ($userId: Int) {
+  MediaListCollection(userId: $userId, type: ANIME) {
+    lists {
+      entries {
+        mediaId
+        status
+        progress
+        score
+        media {
+          id
+          coverImage { medium large }
+        }
+      }
+    }
+  }
+}
+""".strip()
+
 MEDIA_BY_ID = """
 query ($id: Int) {
   Media(id: $id) {
@@ -1352,46 +1373,101 @@ def _list_status(media_id: int, entry: dict[str, Any] | None) -> dict[str, Any]:
     }
 
 
+def _ingest_media_list_collection(
+    user_id: int, token: str
+) -> dict[int, dict[str, Any] | None] | None:
+    """Fetch the user's full anime MediaList in one GraphQL request.
+
+    Returns mediaId → entry (or None for "known missing" is not used here —
+    only entries that appear on the list are present). None on transport failure.
+    """
+    data = _graphql(MEDIA_LIST_COLLECTION, {"userId": user_id}, token=token)
+    if data is None:
+        return None
+    coll = data.get("MediaListCollection")
+    if not isinstance(coll, dict):
+        return None
+    by_mid: dict[int, dict[str, Any] | None] = {}
+    lists = coll.get("lists")
+    if not isinstance(lists, list):
+        return by_mid
+    for lst in lists:
+        if not isinstance(lst, dict):
+            continue
+        entries = lst.get("entries")
+        if not isinstance(entries, list):
+            continue
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            mid = entry.get("mediaId")
+            if not isinstance(mid, int):
+                media = entry.get("media")
+                if isinstance(media, dict) and isinstance(media.get("id"), int):
+                    mid = media["id"]
+            if isinstance(mid, int):
+                by_mid[mid] = entry
+    # Cache every entry we received; requested ids absent from the map are
+    # treated as not-on-list by the caller and cached as None.
+    exp = time.monotonic() + _LIST_TTL
+    with _list_lock:
+        for mid, entry in by_mid.items():
+            _list_cache[(user_id, mid)] = (exp, entry)
+        if len(_list_cache) > 2048:
+            for k in list(_list_cache.keys())[:256]:
+                _list_cache.pop(k, None)
+    return by_mid
+
+
 def fetch_list_status_batch(
     user_id: int, token: str, media_ids: list[int]
 ) -> dict[int, dict[str, Any]]:
     """Resolve MediaList progress/status for many media ids.
 
-    Uses the proven single-MediaList query (aliased multi-MediaList batches have
-    returned HTTP 400 from AniList). Never caches transport failures as "not on
-    list" — that permanently painted the playlist red until process restart.
+    Prefer a single MediaListCollection request for the whole user list when
+    anything is missing from cache. Never issue a storm of per-id MediaList
+    queries — if the collection call fails, leave unfilled so the UI keeps
+    prior colours (no not-on-list flash).
     """
     out: dict[int, dict[str, Any]] = {}
     if not media_ids:
         return out
 
+    unique = list(dict.fromkeys(media_ids))
     cached: dict[int, dict[str, Any] | None] = {}
     missing: list[int] = []
     now = time.monotonic()
     with _list_lock:
-        for mid in media_ids:
+        for mid in unique:
             hit = _list_cache.get((user_id, mid))
             if hit is not None and now < hit[0]:
                 cached[mid] = hit[1]
             else:
                 missing.append(mid)
-    # Outside _list_lock: a cover lookup can make a GraphQL request.
+
     for mid, entry in cached.items():
         out[mid] = _list_status(mid, entry)
 
-    for i, mid in enumerate(missing):
-        if anilist_resolve.is_rate_limited():
-            # Do not invent not-on-list; leave unfilled so UI keeps prior state
-            break
-        try:
-            entry = get_user_media_list(user_id, mid, token, bypass_cache=True)
-        except ListFetchError:
-            # Do not mark as not-on-list
-            continue
-        out[mid] = _list_status(mid, entry)
-        # Light spacing so a flush of dozens of ids is less likely to 429
-        if i + 1 < len(missing):
-            time.sleep(0.15)
+    if not missing:
+        return out
+    if anilist_resolve.is_rate_limited():
+        return out
+
+    collection = _ingest_media_list_collection(user_id, token)
+    if collection is None:
+        # One request only — do not fall back to N single MediaList calls.
+        logger.warning(
+            "AniList MediaListCollection failed; leaving %s list statuses unfilled",
+            len(missing),
+        )
+        return out
+
+    exp = time.monotonic() + _LIST_TTL
+    with _list_lock:
+        for mid in missing:
+            entry = collection.get(mid)  # None → not on list
+            _list_cache[(user_id, mid)] = (exp, entry)
+            out[mid] = _list_status(mid, entry)
     return out
 
 

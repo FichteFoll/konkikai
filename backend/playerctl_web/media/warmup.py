@@ -127,6 +127,49 @@ def on_rescan_finished(index: set[str]) -> None:
                     logger.info("post-rescan found+warmed %s", base_l)
 
 
+def _refresh_anilist_for_prepare(name_or_path: str, *, reason: str) -> None:
+    """Refresh MediaList for the series of the next/selected item (one GraphQL collection).
+
+    Runs in a daemon thread from prepare_playlist_item so disk warmup stays fast.
+    """
+    try:
+        from playerctl_web.anilist import sessions
+        from playerctl_web.anilist import sync as anilist_sync
+        from playerctl_web.web import events
+
+        # Prefer accounts that are actively receiving progress updates.
+        user_ids = sessions.enabled_accounts()
+        if not user_ids:
+            return
+        refreshed = False
+        for uid in user_ids:
+            browser = sessions.pick_browser(uid)
+            if not browser:
+                continue
+            sess = sessions.get_browser(browser)
+            token = (sess or {}).get("access_token")
+            if not token:
+                continue
+            # One MediaListCollection per user — fills cache for the whole list.
+            if anilist_sync._ingest_media_list_collection(uid, str(token)) is not None:
+                refreshed = True
+            else:
+                logger.debug(
+                    "prepare anilist collection failed user=%s reason=%s",
+                    uid,
+                    reason or "-",
+                )
+        if refreshed:
+            events.get_hub().notify("anilist")
+            logger.debug(
+                "prepare anilist list refreshed (%s) for %r",
+                reason or "-",
+                _basename(name_or_path),
+            )
+    except Exception as e:
+        logger.debug("prepare anilist refresh failed: %s", e)
+
+
 def prepare_playlist_item(name_or_path: str, *, reason: str = "") -> None:
     """Rescan and/or warm a single playlist entry (manual select or impending next)."""
     if not name_or_path or _is_separator(name_or_path):
@@ -144,6 +187,16 @@ def prepare_playlist_item(name_or_path: str, *, reason: str = "") -> None:
         _last_prepare_key = key
         _last_prepare_at = now
         already = base_l in _warmed
+
+    # Always schedule an AniList list refresh on prepare (next-ep warmup / select).
+    # Debounced by the prepare key above so we do not spam GraphQL.
+    threading.Thread(
+        target=_refresh_anilist_for_prepare,
+        args=(name_or_path,),
+        kwargs={"reason": reason},
+        name="anilist-prepare-refresh",
+        daemon=True,
+    ).start()
 
     path = resolve_local_path(name_or_path)
     if path is not None:

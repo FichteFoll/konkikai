@@ -324,11 +324,18 @@ def test_simulplay_settings_switch_anilist_sync_from_the_host_only(monkeypatch, 
 @pytest.fixture
 def progress(monkeypatch):
     """Drive ``try_update_progress`` against a scripted MediaList GraphQL answer."""
-    state = SimpleNamespace(media_list=None, rate_limited=False, saves=[])
+    state = SimpleNamespace(
+        media_list=None,
+        media_list_collection=None,
+        rate_limited=False,
+        saves=[],
+    )
 
     def graphql(query, variables=None, token=None):
         if query is anilist_sync.MEDIA_LIST_QUERY:
             return state.media_list
+        if query is anilist_sync.MEDIA_LIST_COLLECTION:
+            return state.media_list_collection
         state.saves.append(variables)
         return {"SaveMediaListEntry": {"progress": variables["progress"], "media": {}}}
 
@@ -409,12 +416,37 @@ def test_list_status_batch_skips_failed_fetches(progress, monkeypatch):
         anilist_sync, "time", SimpleNamespace(monotonic=time.monotonic, sleep=lambda s: None)
     )
 
+    # Collection transport failure → leave unfilled (no per-id storm).
+    progress.media_list_collection = None
     assert anilist_sync.fetch_list_status_batch(1, "t", [42]) == {}
 
-    progress.media_list = {"MediaList": None}
-
+    # Empty collection → not on list for the requested id.
+    progress.media_list_collection = {"MediaListCollection": {"lists": []}}
+    anilist_sync._list_cache.clear()
     assert anilist_sync.fetch_list_status_batch(1, "t", [42]) == {
         42: {"inList": False, "progress": None, "status": None, "coverImage": None}
+    }
+
+    # Entry present in the collection → in-list progress.
+    progress.media_list_collection = {
+        "MediaListCollection": {
+            "lists": [
+                {
+                    "entries": [
+                        {
+                            "mediaId": 42,
+                            "progress": 3,
+                            "status": "CURRENT",
+                            "media": {"id": 42},
+                        }
+                    ]
+                }
+            ]
+        }
+    }
+    anilist_sync._list_cache.clear()
+    assert anilist_sync.fetch_list_status_batch(1, "t", [42]) == {
+        42: {"inList": True, "progress": 3, "status": "CURRENT", "coverImage": None}
     }
 
 
