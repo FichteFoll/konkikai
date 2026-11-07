@@ -245,6 +245,48 @@ def get_browser(browser_id: str) -> dict[str, Any] | None:
     return dict(entry) if entry is not None else None
 
 
+def adopt_local_browser(browser_id: str) -> dict[str, Any] | None:
+    """Rebind the newest host (``local``) login onto ``browser_id``.
+
+    The desktop Chromium window uses a random loopback port each launch, so
+    origin-scoped ``localStorage`` client ids change every restart. Session
+    tokens live in ``anilist_sessions.json`` keyed by that id — without a
+    rebind the host would have to log in again every time.
+    """
+    if not browser_id:
+        return None
+    with _lock:
+        data = _load_locked()
+        current = data["browsers"].get(browser_id)
+        if current is not None:
+            return dict(current)
+        local_entries = [
+            (bid, e)
+            for bid, e in data["browsers"].items()
+            if e.get("local") and e.get("access_token")
+        ]
+        if not local_entries:
+            return None
+        old_id, entry = max(
+            local_entries,
+            key=lambda item: float(item[1].get("saved_at") or 0),
+        )
+        if old_id == browser_id:
+            return dict(entry)
+        data["browsers"].pop(old_id, None)
+        data["browsers"][browser_id] = dict(entry)
+        notice = data["notices"].pop(old_id, None)
+        if notice is not None:
+            data["notices"][browser_id] = notice
+        for tabs in _holds.values():
+            for tab_id, bid in list(tabs.items()):
+                if bid == old_id:
+                    tabs[tab_id] = browser_id
+        _save(data)
+        _changed()
+        return dict(entry)
+
+
 def set_browser(browser_id: str, entry: dict[str, Any]) -> None:
     """Log ``browser_id`` in; a host (``local``) login switches its account on.
 

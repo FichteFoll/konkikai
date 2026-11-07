@@ -98,8 +98,16 @@ def _request_device_label() -> str:
 
 
 def _get_session(client_key: str | None = None) -> dict[str, Any] | None:
-    sess = sessions.get_browser(client_key or _client_key())
-    return sess if sess and sess.get("access_token") else None
+    key = client_key or _client_key()
+    sess = sessions.get_browser(key)
+    if sess and sess.get("access_token"):
+        return sess
+    # Host Chromium gets a new origin (random loopback port) every launch.
+    if is_local_request() and key:
+        adopted = sessions.adopt_local_browser(key)
+        if adopted and adopted.get("access_token"):
+            return adopted
+    return None
 
 
 def _store_login(sess: dict[str, Any]) -> dict[str, Any]:

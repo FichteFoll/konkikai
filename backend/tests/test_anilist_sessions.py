@@ -374,3 +374,16 @@ def test_expired_jwt_is_dropped_with_notice(notified):
     assert sessions.get_browser("valid") is not None
     assert sessions.get_browser("opaque") is not None
     assert sessions.notice("valid") is None
+
+def test_adopt_local_browser_rebinds_host_session(notified):
+    sessions.set_browser("old-host", _entry(1, local=True, device="Desktop", username="amy", saved_at=10.0))
+    sessions.set_browser("phone", _entry(1, local=False, device="Phone", username="amy", saved_at=11.0))
+
+    adopted = sessions.adopt_local_browser("new-host")
+
+    assert adopted is not None
+    assert adopted["access_token"] == sessions.get_browser("new-host")["access_token"]
+    assert sessions.get_browser("old-host") is None
+    assert sessions.get_browser("phone") is not None
+    assert sessions.adopt_local_browser("new-host")["username"] == "amy"
+
