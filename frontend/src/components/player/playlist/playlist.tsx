@@ -242,6 +242,7 @@ export const Playlist = memo(function Playlist({
 
   const { overlayRef, onGripPointerDown } = usePlaylistDrag({
     items,
+    hiddenBy: view.hiddenBy,
     listRef,
     selection,
     onReorderMany,
