@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Group, ListPlus, Plus, Search, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { MarkerDialog } from "@/components/player/marker-dialog";
@@ -79,14 +79,35 @@ export function PlaylistHeader({
       */}
       <div className="sticky top-0 z-20 -mx-4 mb-3 flex flex-col gap-2 border-b border-border/40 bg-background px-4 pt-4 pb-2.5 md:-mx-6 md:px-6 md:pt-4">
         <div className="flex items-end justify-between gap-2">
-          <div className="min-w-0 flex-1">
-            <h2 className="text-base font-medium tracking-tight text-muted-foreground">
-              Syncplay Playlist
-              <span className="ml-2 font-mono text-sm font-normal tabular-nums opacity-80">
-                {filtering ? `${filterCounts.matches} / ${filterCounts.total}` : filterCounts.total}
-              </span>
-            </h2>
-          </div>
+          {selecting ? (
+            <div className="flex min-w-0 flex-1 items-center gap-1.5">
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                className="shrink-0"
+                onClick={onClearSelection}
+                aria-label="Clear selection"
+                title="Clear selection"
+              >
+                <X className="size-4" />
+              </Button>
+              <h2 className="truncate text-base font-medium tracking-tight text-muted-foreground">
+                <span className="font-mono tabular-nums">{count}</span> selected
+              </h2>
+            </div>
+          ) : (
+            <div className="min-w-0 flex-1">
+              <h2 className="text-base font-medium tracking-tight text-muted-foreground">
+                Syncplay Playlist
+                <span className="ml-2 font-mono text-sm font-normal tabular-nums opacity-80">
+                  {filtering
+                    ? `${filterCounts.matches} / ${filterCounts.total}`
+                    : filterCounts.total}
+                </span>
+              </h2>
+            </div>
+          )}
           <Button
             type="button"
             variant="ghost"
@@ -100,7 +121,7 @@ export function PlaylistHeader({
           </Button>
           {selecting ? (
             <div
-              className="flex shrink-0 flex-wrap items-center justify-end gap-1.5"
+              className="flex shrink-0 items-center justify-end gap-1.5"
               data-playlist-selection-actions
             >
               <Button
@@ -109,9 +130,11 @@ export function PlaylistHeader({
                 size="sm"
                 disabled={count === 0}
                 onClick={playSelectionNext}
+                aria-label={queue ? "Queue" : "Play next"}
+                title={queue ? "Queue" : "Play next"}
               >
                 <ListPlus className="size-4" />
-                {queue ? "Queue" : "Next"}
+                <ActionLabel>{queue ? "Queue" : "Next"}</ActionLabel>
                 {count > 0 ? (
                   <span className="font-mono text-xs tabular-nums opacity-70">{count}</span>
                 ) : null}
@@ -122,9 +145,11 @@ export function PlaylistHeader({
                 size="sm"
                 disabled={count === 0}
                 onClick={() => setGroupOpen(true)}
+                aria-label="Group"
+                title="Group"
               >
                 <Group className="size-4" />
-                Group
+                <ActionLabel>Group</ActionLabel>
               </Button>
               <Button
                 type="button"
@@ -133,20 +158,11 @@ export function PlaylistHeader({
                 className="text-destructive hover:text-destructive"
                 disabled={count === 0}
                 onClick={onDeleteSelection}
+                aria-label="Delete"
                 title="Delete selected (Del)"
               >
                 <Trash2 className="size-4" />
-                Delete
-              </Button>
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                onClick={onClearSelection}
-                aria-label="Clear selection"
-              >
-                <X className="size-4" />
-                Clear
+                <ActionLabel>Delete</ActionLabel>
               </Button>
             </div>
           ) : (
@@ -212,4 +228,9 @@ export function PlaylistHeader({
       ) : null}
     </>
   );
+}
+
+/** Selection action label, hidden on phone widths where the icon alone has to do. */
+function ActionLabel({ children }: { children: ReactNode }) {
+  return <span className="hidden sm:inline">{children}</span>;
 }
