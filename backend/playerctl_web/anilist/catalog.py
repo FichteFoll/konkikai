@@ -542,10 +542,12 @@ def ingest_user_lists(user_id: int, token: str, graphql_fn) -> dict[str, Any]:
     """Pull MediaListCollection and merge media into the shared catalog.
 
     graphql_fn(query, variables, token) → data dict | None
-    Returns stats + per-media list rows for the caller's progress cache.
+    Returns stats + per-media list rows for the caller's progress cache;
+    ``ok`` tells a failed fetch apart from an empty list, as both have no rows.
     """
     _load()
     data = graphql_fn(MEDIA_LIST_COLLECTION, {"userId": int(user_id)}, token)
+    ok = isinstance(data, dict) and isinstance(data.get("MediaListCollection"), dict)
     lists = ((data or {}).get("MediaListCollection") or {}).get("lists") or []
     n_media = 0
     n_entries = 0
@@ -584,7 +586,7 @@ def ingest_user_lists(user_id: int, token: str, graphql_fn) -> dict[str, Any]:
         len(list_rows),
         len(_catalog),
     )
-    return {"entries": n_entries, "media": len(list_rows), "list_rows": list_rows}
+    return {"ok": ok, "entries": n_entries, "media": len(list_rows), "list_rows": list_rows}
 
 
 def catalog_stats() -> dict[str, int]:

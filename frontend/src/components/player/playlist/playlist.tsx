@@ -17,6 +17,7 @@ import {
 } from "@/components/player/playlist/use-playlist-selection";
 import {
   anilistEpisodeTone,
+  anilistEpisodeTooltip,
   anilistTitleTone,
   episodeNumberFromLabel,
   episodeOrderWarningIds,
@@ -323,6 +324,7 @@ export const Playlist = memo(function Playlist({
               anilistCoverUrl={info?.coverImage ?? null}
               anilistTitleToneClass={anilistLoggedIn ? titleTone : null}
               anilistEpisodeToneClass={anilistLoggedIn ? epTone : null}
+              anilistEpisodeTooltip={anilistLoggedIn ? anilistEpisodeTooltip(info) : undefined}
               episodeOrderWarning={orderWarningIds.has(item.id)}
               missingLocal={isMissingLocal(item.source)}
               onAddPath={onAddPath}

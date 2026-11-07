@@ -687,6 +687,12 @@ def _graphql_search_batch(
 # titles still unasked are deferred for the caller to retry.
 RESOLVE_MANY_BUDGET_S = 2.0
 
+# Cache key -> event set once the call that claimed the key is done with it.
+# Overlapping playlist lookups (several tabs, quick edits) must not ask
+# AniList twice for one title; later callers wait for the first instead.
+_inflight_lock = threading.Lock()
+_inflight: dict[str, threading.Event] = {}
+
 
 def resolve_many(titles: list[str]) -> dict[str, dict[str, Any]]:
     """Resolve many titles with shared cache + batched GraphQL for misses.
@@ -698,19 +704,62 @@ def resolve_many(titles: list[str]) -> dict[str, dict[str, Any]]:
     """
     results: dict[str, dict[str, Any]] = {}
     variants_by_title: dict[str, list[str]] = {}
-    for title in titles:
-        title = (title or "").strip()
-        if not title or title in results or title in variants_by_title:
-            continue
-        known = _known_result(title, _fold(title) or title)
-        if known is not None:
-            results[title] = known
-        elif is_rate_limited():
-            results[title] = _deferred_result(title)
-        else:
+    claimed: list[str] = []
+    waiting: dict[str, threading.Event] = {}
+    try:
+        for title in titles:
+            title = (title or "").strip()
+            if not title or title in results or title in variants_by_title or title in waiting:
+                continue
+            key = _fold(title) or title
+            known = _known_result(title, key)
+            if known is not None:
+                results[title] = known
+                continue
+            if is_rate_limited():
+                results[title] = _deferred_result(title)
+                continue
+            with _inflight_lock:
+                owner = _inflight.get(key)
+                if owner is None:
+                    _inflight[key] = threading.Event()
+                    claimed.append(key)
+            if owner is not None:
+                waiting[title] = owner
+                continue
+            # A previous owner may have cached the answer and released the key
+            # between the lookup above and the claim.
+            known = _known_result(title, key)
+            if known is not None:
+                results[title] = known
+                _release_claims([claimed.pop()])
+                continue
             variants_by_title[title] = _query_variants(title) or [title]
 
-    deadline = time.monotonic() + RESOLVE_MANY_BUDGET_S
+        deadline = time.monotonic() + RESOLVE_MANY_BUDGET_S
+        changed = _resolve_rounds(variants_by_title, results, deadline)
+    finally:
+        _release_claims(claimed)
+
+    for title, event in waiting.items():
+        event.wait(max(0.0, deadline - time.monotonic()))
+        results[title] = _known_result(title, _fold(title) or title) or _deferred_result(title)
+
+    if changed:
+        anilist_catalog.persist()
+    return results
+
+
+def _release_claims(keys: list[str]) -> None:
+    with _inflight_lock:
+        for key in keys:
+            _inflight.pop(key).set()
+
+
+def _resolve_rounds(
+    variants_by_title: dict[str, list[str]], results: dict[str, dict[str, Any]], deadline: float
+) -> bool:
+    """Batch the next query variant of every unmatched title per round; True if anything was cached."""
     changed = False
     for round_no in itertools.count():
         if not variants_by_title:
@@ -746,10 +795,7 @@ def resolve_many(titles: list[str]) -> dict[str, dict[str, Any]]:
             del variants_by_title[title]
             results[title] = _remember_match(title, _fold(title) or title, *picked, save=False)
             changed = True
-
-    if changed:
-        anilist_catalog.persist()
-    return results
+    return changed
 
 
 def _season_hint_from_query(query: str) -> int | None:

@@ -12,6 +12,7 @@ import pytest
 
 from playerctl_web.anilist import sessions as anilist_sessions
 from playerctl_web.anilist import sync as anilist_sync
+from playerctl_web.anilist import user_lists as anilist_user_lists
 from playerctl_web.mpv.client import MpvClient, MpvEvent
 
 # Importing ``server`` runs ``register_anilist_sync``, which would start the
@@ -25,6 +26,18 @@ def _isolated_anilist_store(monkeypatch, tmp_path):
     """Keep every test away from the user's real AniList session file."""
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     monkeypatch.setattr(anilist_sessions, "_holds", {})
+
+
+@pytest.fixture(autouse=True)
+def _isolated_anilist_user_lists(monkeypatch):
+    """Start every test with no cached AniList list collections."""
+    monkeypatch.setattr(anilist_user_lists, "_lists", {})
+    monkeypatch.setattr(anilist_user_lists, "_user_locks", {})
+    monkeypatch.setattr(anilist_user_lists, "_last_attempt", {})
+    monkeypatch.setattr(anilist_user_lists, "_last_failure", {})
+    monkeypatch.setattr(anilist_user_lists, "_fetching", set())
+    monkeypatch.setattr(anilist_user_lists, "_pending", {})
+    monkeypatch.setattr(anilist_user_lists, "_rev", 0)
 
 
 class _FakeConnection:

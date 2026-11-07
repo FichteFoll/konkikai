@@ -128,20 +128,20 @@ def on_rescan_finished(index: set[str]) -> None:
 
 
 def _refresh_anilist_for_prepare(name_or_path: str, *, reason: str) -> None:
-    """Refresh MediaList for the series of the next/selected item (one GraphQL collection).
+    """Refresh the AniList list collection of every enabled account (one GraphQL request each).
 
     Runs in a daemon thread from prepare_playlist_item so disk warmup stays fast.
+    A collection younger than ``PREPARE_MAX_AGE_S`` is reused.
     """
     try:
         from playerctl_web.anilist import sessions
         from playerctl_web.anilist import sync as anilist_sync
-        from playerctl_web.web import events
+        from playerctl_web.anilist import user_lists as anilist_user_lists
 
         # Prefer accounts that are actively receiving progress updates.
         user_ids = sessions.enabled_accounts()
         if not user_ids:
             return
-        refreshed = False
         for uid in user_ids:
             browser = sessions.pick_browser(uid)
             if not browser:
@@ -150,19 +150,22 @@ def _refresh_anilist_for_prepare(name_or_path: str, *, reason: str) -> None:
             token = (sess or {}).get("access_token")
             if not token:
                 continue
-            # One MediaListCollection per user — fills cache for the whole list.
-            if anilist_sync._ingest_media_list_collection(uid, str(token)) is not None:
-                refreshed = True
-            else:
+            rows = anilist_user_lists.rows(
+                uid,
+                str(token),
+                anilist_sync._graphql,
+                max_age=anilist_user_lists.PREPARE_MAX_AGE_S,
+            )
+            if rows is None:
                 logger.debug(
                     "prepare anilist collection failed user=%s reason=%s",
                     uid,
                     reason or "-",
                 )
-        if refreshed:
-            events.get_hub().notify("anilist")
+                continue
             logger.debug(
-                "prepare anilist list refreshed (%s) for %r",
+                "prepare anilist list refreshed user=%s (%s) for %r",
+                uid,
                 reason or "-",
                 _basename(name_or_path),
             )

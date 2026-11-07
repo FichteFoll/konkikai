@@ -15,6 +15,7 @@ import playerctl_web
 from playerctl_web.anilist import resolve as anilist_resolve
 from playerctl_web.anilist import sessions
 from playerctl_web.anilist import sync as anilist_sync
+from playerctl_web.anilist import user_lists
 from playerctl_web.anilist.sync import WatchSettings
 from playerctl_web.web import events, server
 from playerctl_web.web.dual_server import ENV_KEY
@@ -334,7 +335,7 @@ def progress(monkeypatch):
     def graphql(query, variables=None, token=None):
         if query is anilist_sync.MEDIA_LIST_QUERY:
             return state.media_list
-        if query is anilist_sync.MEDIA_LIST_COLLECTION:
+        if query is user_lists.MEDIA_LIST_COLLECTION:
             return state.media_list_collection
         state.saves.append(variables)
         return {"SaveMediaListEntry": {"progress": variables["progress"], "media": {}}}
@@ -410,21 +411,24 @@ def test_missing_list_entry_is_not_next_episode(progress):
     assert anilist_sync._reported == {(1, "show-ep.mkv"): 3}
 
 
+def _forget_user_lists():
+    user_lists._lists.clear()
+    user_lists._last_attempt.clear()
+    user_lists._last_failure.clear()
+
+
 def test_list_status_batch_skips_failed_fetches(progress, monkeypatch):
     monkeypatch.setattr(anilist_sync, "_cover_for_media_id", lambda mid, entry=None: None)
-    monkeypatch.setattr(
-        anilist_sync, "time", SimpleNamespace(monotonic=time.monotonic, sleep=lambda s: None)
-    )
 
-    # Collection transport failure → leave unfilled (no per-id storm).
+    # Collection failure with nothing cached: no status at all, not "not on list".
     progress.media_list_collection = None
-    assert anilist_sync.fetch_list_status_batch(1, "t", [42]) == {}
+    assert anilist_sync.fetch_list_status_batch(1, "t", [42]) is None
 
     # Empty collection → not on list for the requested id.
     progress.media_list_collection = {"MediaListCollection": {"lists": []}}
-    anilist_sync._list_cache.clear()
+    _forget_user_lists()
     assert anilist_sync.fetch_list_status_batch(1, "t", [42]) == {
-        42: {"inList": False, "progress": None, "status": None, "coverImage": None}
+        42: {"inList": False, "progress": None, "status": None, "episodes": None, "coverImage": None}
     }
 
     # Entry present in the collection → in-list progress.
@@ -437,35 +441,43 @@ def test_list_status_batch_skips_failed_fetches(progress, monkeypatch):
                             "mediaId": 42,
                             "progress": 3,
                             "status": "CURRENT",
-                            "media": {"id": 42},
+                            "media": {"id": 42, "episodes": 12},
                         }
                     ]
                 }
             ]
         }
     }
-    anilist_sync._list_cache.clear()
+    _forget_user_lists()
     assert anilist_sync.fetch_list_status_batch(1, "t", [42]) == {
-        42: {"inList": True, "progress": 3, "status": "CURRENT", "coverImage": None}
+        42: {"inList": True, "progress": 3, "status": "CURRENT", "episodes": 12, "coverImage": None}
     }
 
 
 def test_list_status_batch_fetches_covers_outside_list_lock(monkeypatch):
     def cover(mid, entry=None):
         assert not anilist_sync._list_lock.locked()
+        assert not user_lists._lock.locked()
         return f"https://img/{mid}"
 
-    expires = time.monotonic() + 60
-    monkeypatch.setattr(
-        anilist_sync,
-        "_list_cache",
-        {(1, 7): (expires, None), (1, 8): (expires, {"progress": 3, "status": "CURRENT"})},
-    )
+    user_lists.seed(1, {8: {"progress": 3, "status": "CURRENT"}})
     monkeypatch.setattr(anilist_sync, "_cover_for_media_id", cover)
 
     assert anilist_sync.fetch_list_status_batch(1, "t", [7, 8]) == {
-        7: {"inList": False, "progress": None, "status": None, "coverImage": "https://img/7"},
-        8: {"inList": True, "progress": 3, "status": "CURRENT", "coverImage": "https://img/8"},
+        7: {
+            "inList": False,
+            "progress": None,
+            "status": None,
+            "episodes": None,
+            "coverImage": "https://img/7",
+        },
+        8: {
+            "inList": True,
+            "progress": 3,
+            "status": "CURRENT",
+            "episodes": None,
+            "coverImage": "https://img/8",
+        },
     }
 
 

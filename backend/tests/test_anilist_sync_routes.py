@@ -201,7 +201,7 @@ def test_host_routes_reject_lan(client):
 def test_rejected_token_in_route_drops_session_and_sets_notice(client, monkeypatch):
     _login(client)
 
-    def rejected(user_id, token, media_ids):
+    def rejected(user_id, token, media_ids, **kwargs):
         raise anilist_sync.TokenRejected(token)
 
     monkeypatch.setattr(anilist_sync, "fetch_list_status_batch", rejected)

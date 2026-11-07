@@ -12,6 +12,7 @@ import playerctl_web as _pctl
 from playerctl_web.anilist import resolve as anilist_resolve
 from playerctl_web.anilist import sessions as anilist_sessions
 from playerctl_web.anilist import sync as anilist_sync
+from playerctl_web.anilist import user_lists as anilist_user_lists
 from playerctl_web.media import browser as media_browser
 from playerctl_web.media import ftp as ftp_search
 from playerctl_web.media import imdb as imdb_resolve
@@ -170,7 +171,11 @@ def _register_event_topics() -> None:
     hub.register("playlist", _playlist_event)
     hub.register(
         "anilist",
-        lambda: {"rev": anilist_sessions.revision(), "watchEnabled": anilist_sync.watch_enabled()},
+        lambda: {
+            "rev": anilist_sessions.revision(),
+            "watchEnabled": anilist_sync.watch_enabled(),
+            "listRev": anilist_user_lists.revision(),
+        },
     )
     hub.register("room", lambda: _room_payload(80), local_only=True)
     hub.register("sync", _sync_payload, local_only=True)

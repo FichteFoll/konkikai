@@ -1,3 +1,7 @@
+import sys
+import threading
+import time
+
 import pytest
 
 from playerctl_web.anilist import catalog as anilist_catalog
@@ -179,3 +183,125 @@ def test_match_batch_without_deferred_titles_has_no_retry(monkeypatch):
     body = server.app.test_client().post("/api/anilist/match_batch", json={"titles": ["A"]}).get_json()
 
     assert body["retryAfter"] is None
+
+
+@pytest.fixture
+def blocking_batches(searches, monkeypatch):
+    """The first batch search blocks until `release` is set; every batch answers Nuwu."""
+    log: list[list[str]] = []
+    entered = threading.Event()
+    release = threading.Event()
+
+    def search_batch(queries, **kwargs):
+        log.append(list(queries))
+        if len(log) == 1:
+            entered.set()
+            release.wait(timeout=5)
+        return {q: [NUWU] for q in queries}
+
+    monkeypatch.setattr(anilist_resolve, "_graphql_search_batch", search_batch)
+    yield log, entered, release
+    release.set()
+
+
+def _resolve_in_thread(titles: list[str]) -> tuple[threading.Thread, dict]:
+    out: dict = {}
+    thread = threading.Thread(target=lambda: out.update(anilist_resolve.resolve_many(titles)))
+    thread.start()
+    return thread, out
+
+
+def _waits_in_resolve_many(thread: threading.Thread) -> bool:
+    frame = sys._current_frames().get(thread.ident)
+    while frame is not None:
+        caller = frame.f_back
+        if (
+            frame.f_code.co_name == "wait"
+            and frame.f_globals.get("__name__") == "threading"
+            and caller is not None
+            and caller.f_code.co_name == "resolve_many"
+        ):
+            return True
+        frame = caller
+    return False
+
+
+def _await_waiting(thread: threading.Thread, timeout: float = 5.0) -> None:
+    deadline = time.monotonic() + timeout
+    while not _waits_in_resolve_many(thread):
+        assert time.monotonic() < deadline, "second lookup never waited for the first"
+        time.sleep(0.001)
+
+
+def test_concurrent_batches_ask_anilist_once_per_title(blocking_batches):
+    log, entered, release = blocking_batches
+    owner, owner_out = _resolve_in_thread(["Nüwu"])
+    assert entered.wait(timeout=5)
+
+    waiter, waiter_out = _resolve_in_thread(["Nüwu"])
+    _await_waiting(waiter)
+    release.set()
+    owner.join(timeout=5)
+    waiter.join(timeout=5)
+
+    assert log == [["Nuwu"]]
+    assert owner_out["Nüwu"]["id"] == 9
+    assert waiter_out["Nüwu"]["id"] == 9
+
+
+def test_waiting_batch_defers_when_the_owner_overruns_the_budget(blocking_batches, monkeypatch):
+    log, entered, release = blocking_batches
+    monkeypatch.setattr(anilist_resolve, "RESOLVE_MANY_BUDGET_S", 0.05)
+    owner, _ = _resolve_in_thread(["Nüwu"])
+    assert entered.wait(timeout=5)
+
+    result = anilist_resolve.resolve_many(["Nüwu"])["Nüwu"]
+    release.set()
+    owner.join(timeout=5)
+
+    assert result["mode"] in ("rate_limited", "unavailable")
+    assert len(log) == 1
+
+
+def test_failing_batch_releases_its_titles(searches, monkeypatch):
+    def search_batch(queries, **kwargs):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(anilist_resolve, "_graphql_search_batch", search_batch)
+
+    with pytest.raises(RuntimeError):
+        anilist_resolve.resolve_many(["Nüwu", "Nothing"])
+
+    assert anilist_resolve._inflight == {}
+
+
+def test_failure_while_claiming_releases_earlier_claims(batches, monkeypatch):
+    real_variants = anilist_resolve._query_variants
+
+    def query_variants(title):
+        if title == "Other":
+            raise RuntimeError("boom")
+        return real_variants(title)
+
+    monkeypatch.setattr(anilist_resolve, "_query_variants", query_variants)
+
+    with pytest.raises(RuntimeError):
+        anilist_resolve.resolve_many(["Nüwu", "Other"])
+
+    assert anilist_resolve._inflight == {}
+
+
+def test_title_cached_while_claiming_is_not_asked_again(batches, monkeypatch):
+    log, _ = batches
+    cached = {"id": 9, "mode": "single"}
+    lookups: list[str] = []
+
+    def known_result(title, cache_key):
+        lookups.append(title)
+        return cached if len(lookups) > 1 else None
+
+    monkeypatch.setattr(anilist_resolve, "_known_result", known_result)
+
+    assert anilist_resolve.resolve_many(["Nüwu"]) == {"Nüwu": cached}
+    assert log == []
+    assert anilist_resolve._inflight == {}

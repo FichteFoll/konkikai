@@ -160,3 +160,22 @@ export function episodePositionsByMedia(
   });
   return positions;
 }
+
+export type AnilistTooltipInfo = {
+  matched: boolean;
+  deferred?: boolean;
+  inList?: boolean;
+  progress?: number | null;
+  status?: string | null;
+  episodes?: number | null;
+};
+
+/** Tooltip text of an episode number: why the AniList hint looks as it does. */
+export function anilistEpisodeTooltip(info: AnilistTooltipInfo | undefined): string {
+  if (!info) return "AniList: not looked up yet";
+  if (info.deferred) return "AniList: lookup deferred, retrying";
+  if (!info.matched) return "AniList: no match";
+  if (info.inList === undefined) return "AniList: list status not loaded";
+  if (!info.inList) return "AniList: not on list";
+  return `AniList: ${info.progress ?? 0}/${info.episodes ?? "?"} (${info.status ?? "unknown"})`;
+}
