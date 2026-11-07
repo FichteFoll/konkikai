@@ -1800,8 +1800,7 @@ class SyncplayConnection:
                     pos = sampled2[0]
                 logger.debug("room pause=%s from %s", paused, who)
                 message = f"{who} paused at {fmt_duration(pos)}" if paused else f"{who} unpaused"
-                self._log_line(message)
-                self._show_osd(message)
+                self._log_and_show(message)
 
         # Apply inbound room → mpv only through the gate
         if (
@@ -1837,7 +1836,7 @@ class SyncplayConnection:
                 set_by,
             )
             if abs(diff) >= self._OWNED_JUMP_S:
-                self._log_line(
+                self._log_and_show(
                     f"jump due to time difference with {who}"
                     f" ({-diff:+.1f}s → {fmt_duration(aged)})"
                 )
@@ -1851,7 +1850,7 @@ class SyncplayConnection:
                     self._owned_nudge_hits += 1
                 if self._owned_nudge_hits >= self._OWNED_NUDGE_HITS:
                     if abs(getattr(self, "_ps_rate", 1.0) - self._OWNED_RATE_SLOW) > 0.001:
-                        self._log_line(
+                        self._log_and_show(
                             f"slowing down due to time difference with {who}"
                             f" ({diff:.1f}s ahead)"
                         )
@@ -1864,7 +1863,7 @@ class SyncplayConnection:
                     self._owned_nudge_hits += 1
                 if self._owned_nudge_hits >= self._OWNED_NUDGE_HITS:
                     if abs(getattr(self, "_ps_rate", 1.0) - self._OWNED_RATE_FAST) > 0.001:
-                        self._log_line(
+                        self._log_and_show(
                             f"speeding up due to time difference with {who}"
                             f" ({-diff:.1f}s behind)"
                         )
@@ -1897,6 +1896,10 @@ class SyncplayConnection:
             paused,
             force_do_seek=local_seek,
         )
+
+    def _log_and_show(self, text: str) -> None:
+        self._log_line(text)
+        self._show_osd(text)
 
     def _show_osd(self, text: str) -> None:
         try:
