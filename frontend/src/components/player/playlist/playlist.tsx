@@ -107,7 +107,11 @@ export const Playlist = memo(function Playlist({
     [items, onRemove],
   );
   const anilistInfo = useAnilistRowInfo(items, anilistLoggedIn);
-  const selection = usePlaylistSelection(items, { onSelectionChange, selectionClearEpoch });
+  const selection = usePlaylistSelection(items, {
+    onSelectionChange,
+    selectionClearEpoch,
+    hiddenBy: view.hiddenBy,
+  });
   const {
     selecting,
     selectedIds,
