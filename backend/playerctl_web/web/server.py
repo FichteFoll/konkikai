@@ -151,6 +151,7 @@ def _room_payload(limit: int) -> dict:
     return {
         "ok": True,
         "room": getattr(sp, "room", None),
+        "server": getattr(sp, "server", None),
         "self_name": getattr(sp, "name", None),
         "users": sp.get_room_users(),
         "log": sp.get_log(limit),
@@ -510,9 +511,16 @@ def set_media_directories():
 
 
 
+def _configured_server() -> str:
+    """The `host:port` that `init_syncplay()` would connect to."""
+    from playerctl_web.syncplay.config import get_syncplay_config
+    cfg = get_syncplay_config()
+    return f"{cfg['host']}:{cfg['port']}"
+
+
 @app.route("/api/syncplay_room", methods=["GET"])
 def get_syncplay_room():
-    """Current room + connection (empty room means not connected)."""
+    """Current room, server + connection (empty room means not connected)."""
     from playerctl_web.syncplay import ini as syncplay_ini
     sp = _sp()
     settings = syncplay_ini.read_client_settings()
@@ -527,6 +535,7 @@ def get_syncplay_room():
         "ok": True,
         "room": room,
         "name": (getattr(sp, "name", None) if sp else None) or settings.get("name") or "",
+        "server": sp.server if sp else _configured_server(),
         "connected": connected and bool(room),
     })
 
@@ -534,21 +543,36 @@ def get_syncplay_room():
 @app.route("/api/syncplay_room", methods=["POST"])
 def set_syncplay_room():
     """
-    Switch Syncplay room. Body: { "room": "name" }.
-    Empty string disconnects and stays offline.
-    Persists to syncplay.ini when possible.
+    Switch Syncplay room, and optionally the server.
+    Body: { "room": "name", "server"?: "host:port" }.
+    Empty room disconnects and stays offline.
+    Persists both to syncplay.ini when possible,
+    without adding them to the saved lists (roomList, publicServers).
     """
     from playerctl_web.syncplay import ini as syncplay_ini
     data = request.json if request.is_json else None
     if not isinstance(data, dict) or "room" not in data:
         return jsonify({"ok": False, "error": "room string required"}), 400
     room = str(data.get("room") or "").strip()
+    raw_server = str(data.get("server") or "").strip()
+    # Validate everything first, so that a bad room never leaves a changed server behind.
     try:
-        syncplay_ini.write_client_setting("room", room)
+        syncplay_ini._require_single_line("room", room)
+        address = syncplay_ini.parse_server_address(raw_server) if raw_server else None
     except ValueError as e:
         return jsonify({"ok": False, "error": str(e)}), 400
+    try:
+        syncplay_ini.write_client_setting("room", room)
     except OSError as e:
         logger.warning("could not persist room to ini: %s", e)
+    new_server = None
+    if address:
+        host, port = address
+        new_server = f"{host}:{port}"
+        try:
+            syncplay_ini.write_server_address(host, port)
+        except OSError as e:
+            logger.warning("could not persist server to ini: %s", e)
     sp = _sp()
     if sp is None:
         from playerctl_web import init_syncplay
@@ -560,8 +584,13 @@ def set_syncplay_room():
                 sp.room = room
                 # start() returns early without a configured room, so nothing else notifies.
                 sp._notify_ui("playlist", "room")
-        return jsonify({"ok": True, "room": room, "connected": bool(room)})
-    result = sp.switch_room(room)
+        return jsonify({
+            "ok": True,
+            "room": room,
+            "connected": bool(room),
+            "server": sp.server if sp else _configured_server(),
+        })
+    result = sp.switch_room(room, server=new_server)
     return jsonify(result)
 
 @app.route("/api/room", methods=["GET"])
@@ -909,14 +938,13 @@ def set_syncplay_autoplay():
 
 @app.get("/api/syncplay_servers")
 def api_syncplay_servers():
+    """Saved servers with the active one merged in (`servers`) and as stored (`saved`)."""
     from playerctl_web.syncplay.ini import read_public_servers
-    from playerctl_web.syncplay.config import get_syncplay_config
-    cfg = get_syncplay_config()
-    servers = read_public_servers()
-    current = f"{cfg['host']}:{cfg['port']}"
-    if current not in servers:
-        servers = [current] + [s for s in servers if s != current]
-    return jsonify({"ok": True, "servers": servers, "current": current})
+    sp = _sp()
+    saved = read_public_servers()
+    current = sp.server if sp else _configured_server()
+    servers = saved if current in saved else [current, *saved]
+    return jsonify({"ok": True, "servers": servers, "current": current, "saved": saved})
 
 
 @app.post("/api/syncplay_servers")
@@ -934,8 +962,13 @@ def api_syncplay_servers_set():
 
 @app.get("/api/syncplay_rooms")
 def api_syncplay_rooms():
+    """Saved rooms with the active one merged in (`rooms`) and as stored (`saved`)."""
     from playerctl_web.syncplay.ini import read_room_list
-    return jsonify({"ok": True, "rooms": read_room_list()})
+    return jsonify({
+        "ok": True,
+        "rooms": read_room_list(),
+        "saved": read_room_list(include_current=False),
+    })
 
 
 @app.post("/api/syncplay_rooms")

@@ -361,8 +361,12 @@ def _read_assignment_block(path: Path, key_re: re.Pattern) -> str:
     return ""
 
 
-def read_room_list(path: Path | None = None) -> list[str]:
-    """Read Syncplay roomList / roomlist (Python list or comma-separated)."""
+def read_room_list(path: Path | None = None, *, include_current: bool = True) -> list[str]:
+    """Read Syncplay roomList / roomlist (Python list or comma-separated).
+
+    With `include_current`, the room of `[client_settings]` is prepended
+    when it is not saved in the list.
+    """
     path = path or config_path()
     rooms: list[str] = []
     if path.is_file():
@@ -387,6 +391,8 @@ def read_room_list(path: Path | None = None) -> list[str]:
         if r and r not in seen:
             seen.add(r)
             out_rooms.append(r)
+    if not include_current:
+        return out_rooms
     cur = (read_client_settings(path).get("room") or "").strip()
     if cur and cur not in seen:
         out_rooms = [cur] + out_rooms
@@ -399,6 +405,34 @@ def write_room_list(rooms: list[str], path: Path | None = None) -> None:
     cleaned = [str(r).strip() for r in rooms if str(r).strip()]
     value = repr(cleaned)  # Syncplay-style: ['a', 'b']
     _write_key_line(path, _ROOMS_RE, "roomlist", value, section_hint="client_settings")
+
+
+# --- active server ([server_data] host and port) ---
+
+_SERVER_HOST_RE = re.compile(r"^(\s*)host(\s*)=(\s*)(.*)$", re.IGNORECASE)
+_SERVER_PORT_RE = re.compile(r"^(\s*)port(\s*)=(\s*)(.*)$", re.IGNORECASE)
+
+
+def parse_server_address(raw: str) -> tuple[str, int]:
+    """Split `host:port`; IPv4 or names only, as the Syncplay client connects with `AF_INET`."""
+    raw = (raw or "").strip()
+    _require_single_line("server", raw)
+    host, sep, port_text = raw.rpartition(":")
+    host = host.strip()
+    try:
+        port = int(port_text)
+    except ValueError:
+        port = 0
+    if not sep or not host or not 1 <= port <= 65535:
+        raise ValueError("server must be host:port")
+    return host, port
+
+
+@_serialized
+def write_server_address(host: str, port: int, path: Path | None = None) -> None:
+    path = path or config_path()
+    _write_key_line(path, _SERVER_HOST_RE, "host", host, section_hint="server_data")
+    _write_key_line(path, _SERVER_PORT_RE, "port", str(port), section_hint="server_data")
 
 
 def _write_key_line(

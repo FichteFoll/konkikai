@@ -13,6 +13,7 @@ from playerctl_web.syncplay import ini as ini_module
 from playerctl_web.syncplay.ini import (
     format_media_search_directories,
     parse_media_search_directories,
+    parse_server_address,
     read_client_settings,
     read_media_directories,
     read_simulplay_settings,
@@ -20,6 +21,7 @@ from playerctl_web.syncplay.ini import (
     write_media_directories,
     write_public_servers,
     write_room_list,
+    write_server_address,
     write_simulplay_settings,
 )
 
@@ -163,8 +165,9 @@ def test_simulplay_route_rejects_line_breaks(ini_client):
         (lambda ini: write_public_servers(["s.example:8999"], ini), "s.example:8999"),
         (lambda ini: write_room_list(["lock-room"], ini), "lock-room"),
         (lambda ini: write_simulplay_settings({"ftpHost": "lock-host"}, ini), "lock-host"),
+        (lambda ini: write_server_address("lock.example", 8999, ini), "lock.example"),
     ],
-    ids=["media", "client", "servers", "rooms", "simulplay"],
+    ids=["media", "client", "servers", "rooms", "simulplay", "server_address"],
 )
 def test_writer_waits_for_ini_lock(tmp_path: Path, write, expected):
     ini = tmp_path / "syncplay.ini"
@@ -184,3 +187,36 @@ def test_writer_waits_for_ini_lock(tmp_path: Path, write, expected):
     assert done.wait(2)
     worker.join()
     assert expected in ini.read_text(encoding="utf-8")
+
+
+def test_write_server_address(tmp_path: Path):
+    ini = tmp_path / "syncplay.ini"
+    ini.write_text(REALISTIC_INI, encoding="utf-8")
+
+    write_server_address("example.org", 9000, ini)
+
+    expected = REALISTIC_INI.replace("host = syncplay.pl", "host = example.org").replace(
+        "port = 8999", "port = 9000"
+    )
+    assert ini.read_text(encoding="utf-8") == expected
+
+
+def test_write_server_address_inserts_missing_section(tmp_path: Path):
+    ini = tmp_path / "syncplay.ini"
+    ini.write_text("[client_settings]\nroom = lobby\n", encoding="utf-8")
+
+    write_server_address("example.org", 8999, ini)
+
+    text = ini.read_text(encoding="utf-8")
+    assert text.startswith("[client_settings]\nroom = lobby\n")
+    assert "[server_data]\nhost = example.org\nport = 8999\n" in text
+
+
+def test_parse_server_address_accepts_host_and_port():
+    assert parse_server_address(" h:8999 ") == ("h", 8999)
+
+
+@pytest.mark.parametrize("raw", ["h", ":1", "h:0", "h:70000", "h:x", "h:1\nx"])
+def test_parse_server_address_rejects(raw: str):
+    with pytest.raises(ValueError):
+        parse_server_address(raw)
