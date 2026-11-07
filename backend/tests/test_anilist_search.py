@@ -78,13 +78,21 @@ def test_answer_without_page_is_unavailable_even_with_a_busy_bucket(anilist, mon
 
 def test_local_bucket_without_slot_is_rate_limited(anilist, monkeypatch):
     client, _, _ = anilist
-    monkeypatch.setattr(anilist_resolve, "next_turn_in", lambda: 4.0)
+    monkeypatch.setattr(anilist_resolve, "next_turn_in", lambda: 10.5)
     body = client.get("/api/anilist/search?q=oshi").get_json()
     assert body["ok"] is False
     assert body["error"] == "rate_limited"
     assert body["rateLimited"] is True
-    assert body["rateLimitedFor"] == 4.0
+    assert body["rateLimitedFor"] == 10.5
     assert body["results"] == []
+
+
+def test_failure_with_a_partly_drained_bucket_is_unavailable(anilist, monkeypatch):
+    client, _, _ = anilist
+    monkeypatch.setattr(anilist_resolve, "next_turn_in", lambda: 1.5)
+    body = client.get("/api/anilist/search?q=oshi").get_json()
+    assert body["error"] == "unavailable"
+    assert body["rateLimited"] is False
 
 
 def test_search_page_two_maps_cards(anilist):

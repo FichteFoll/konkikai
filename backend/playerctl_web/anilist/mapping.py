@@ -26,6 +26,7 @@ MAX_QUERY_LENGTH = 200
 MAX_PAGE = 50
 MAX_SOURCE_LENGTH = 1000
 SYNOPSIS_LIMIT = 400
+_REFUSAL_MARGIN_S = 1.0
 
 CACHE_TTL_S = 10 * 60.0
 CACHE_MAX_ENTRIES = 256
@@ -69,8 +70,13 @@ def graphql_failure() -> dict[str, Any]:
     `_graphql` returns None for a 429, for an unreachable API and for a local
     bucket without a slot within 10 s; only the first and last are rate limits.
     """
-    wait = max(anilist_resolve.rate_limited_remaining(), anilist_resolve.next_turn_in())
-    limited = anilist_resolve.is_rate_limited() or wait > 0
+    turn_in = anilist_resolve.next_turn_in()
+    wait = max(anilist_resolve.rate_limited_remaining(), turn_in)
+    # The bucket refused the slot when its wait exceeded the maximum; the
+    # margin covers the refill since then. Past it, the next request would be
+    # refused as well, so "rate limited" holds either way.
+    refused = turn_in >= anilist_resolve._RATE_DEFAULT_MAX_WAIT - _REFUSAL_MARGIN_S
+    limited = anilist_resolve.is_rate_limited() or refused
     return {
         "ok": False,
         "error": "rate_limited" if limited else "unavailable",
