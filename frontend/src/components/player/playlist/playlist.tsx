@@ -6,6 +6,7 @@ import { AnilistMappingDialog } from "@/components/player/playlist/anilist-mappi
 import { DragCancelZone } from "@/components/player/playlist/drag-cancel-zone";
 import { DragGhost } from "@/components/player/playlist/drag-ghost";
 import { EditPathDialog } from "@/components/player/playlist/edit-path-dialog";
+import { MarkWatchedDialog } from "@/components/player/playlist/mark-watched-dialog";
 import { SectionEndRow } from "@/components/player/playlist/marker-rows";
 import { PlaylistRow } from "@/components/player/playlist/playlist-row";
 import { useAnilistRowInfo } from "@/components/player/playlist/use-anilist-row-info";
@@ -17,6 +18,12 @@ import {
   type PlaylistSelectionChange,
 } from "@/components/player/playlist/use-playlist-selection";
 import {
+  markWatchedErrorMessage,
+  markWatchedTarget,
+  type MarkWatchedChoice,
+  type MarkWatchedTarget,
+} from "@/lib/player/anilist-mark";
+import {
   anilistEpisodeTone,
   anilistEpisodeTooltip,
   anilistTitleTone,
@@ -26,6 +33,7 @@ import {
   episodePositionsByMedia,
   type EpisodePosition,
 } from "@/lib/player/anilist-tones";
+import { playerctlApi, type AnilistMarkWatchedResult } from "@/lib/player/api";
 import { playlistView } from "@/lib/player/playlist-filter";
 import {
   formatPlaylistMarker,
@@ -38,6 +46,7 @@ import {
 } from "@/lib/player/playlist-markers";
 import { usePlayerStore } from "@/lib/player/store";
 import type { MediaItem } from "@/lib/player/types";
+import { showAnilistToast } from "@/lib/player/use-anilist-sync";
 
 /**
  * The Syncplay playlist with sections, multi-select, swipe actions,
@@ -112,6 +121,44 @@ export const Playlist = memo(function Playlist({
     [items, onRemove],
   );
   const anilistInfo = useAnilistRowInfo(items, anilistLoggedIn);
+  /** Latest info for the mark-watched handler, which stays stable for the memoized rows. */
+  const anilistInfoRef = useRef(anilistInfo);
+  anilistInfoRef.current = anilistInfo;
+  /** Episode 1 of a show with progress awaits a choice of what happens to its dates and status. */
+  const [markChoice, setMarkChoice] = useState<{
+    target: MarkWatchedTarget;
+    showTitle: string;
+    progress: number;
+    choices: MarkWatchedChoice[];
+  } | null>(null);
+  const markWatched = useCallback(
+    async (target: MarkWatchedTarget, showTitle: string, choice?: MarkWatchedChoice) => {
+      let res: AnilistMarkWatchedResult;
+      try {
+        res = await playerctlApi.anilistMarkWatched(target.mediaId, target.episode, choice);
+      } catch {
+        toast.error("Could not reach the backend");
+        return;
+      }
+      if (res.ok) {
+        showAnilistToast(res.toast);
+        return;
+      }
+      if (res.error === "choice_required" && res.choices.length > 0) {
+        setMarkChoice({ target, showTitle, progress: res.progress, choices: res.choices });
+        return;
+      }
+      toast.error(markWatchedErrorMessage(res, target.episode));
+    },
+    [],
+  );
+  const markRowWatched = useCallback(
+    (item: MediaItem) => {
+      const target = markWatchedTarget(anilistInfoRef.current[item.source], item.episodeLabel);
+      if (target) void markWatched(target, item.title);
+    },
+    [markWatched],
+  );
   const selection = usePlaylistSelection(items, {
     onSelectionChange,
     selectionClearEpoch,
@@ -310,6 +357,7 @@ export const Playlist = memo(function Playlist({
               : null;
           const titleTone =
             info != null ? anilistTitleTone(info.inList, info.status, info.matched) : null;
+          const markTarget = anilistLoggedIn ? markWatchedTarget(info, item.episodeLabel) : null;
           return (
             <PlaylistRow
               key={item.id}
@@ -323,6 +371,8 @@ export const Playlist = memo(function Playlist({
               onRemove={removeRow}
               onEdit={setEditing}
               onFixMatch={setMappingItem}
+              markWatchedEpisode={markTarget?.episode}
+              onMarkWatched={markRowWatched}
               leftActionLabel={isQueueAboveSeparatorAction(index, lines) ? "Queue" : "Next"}
               anilistUsername={anilistUsername}
               anilistCoverUrl={info?.coverImage ?? null}
@@ -412,6 +462,16 @@ export const Playlist = memo(function Playlist({
           item={editing}
           onClose={() => setEditing(null)}
           onSave={(next) => onUpdateItem(editing.id, next)}
+        />
+      ) : null}
+
+      {markChoice ? (
+        <MarkWatchedDialog
+          showTitle={markChoice.showTitle}
+          progress={markChoice.progress}
+          choices={markChoice.choices}
+          onChoose={(choice) => void markWatched(markChoice.target, markChoice.showTitle, choice)}
+          onClose={() => setMarkChoice(null)}
         />
       ) : null}
 

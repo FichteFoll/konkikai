@@ -183,7 +183,7 @@ function notifyAnilistUpdate(payload: AnilistToastPayload) {
   }).catch((err) => console.debug("[anilist] system notification failed", err));
 }
 
-function showAnilistToast(payload: AnilistToastPayload) {
+export function showAnilistToast(payload: AnilistToastPayload) {
   notifyAnilistUpdate(payload);
   // Drive playlist episode colors immediately; do not wait for the next match pass.
   if (typeof payload.mediaId === "number") {
