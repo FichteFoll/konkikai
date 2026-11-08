@@ -22,6 +22,7 @@ import { cn } from "@/lib/utils";
 const RowMenu = memo(function RowMenu({
   title,
   anilistQuery,
+  anilistMediaId,
   anilistUsername,
   afterEpisode,
   onEdit,
@@ -39,6 +40,7 @@ const RowMenu = memo(function RowMenu({
 }: {
   title: string;
   anilistQuery: string;
+  anilistMediaId?: number | null;
   anilistUsername?: string;
   afterEpisode?: number | null;
   onEdit: () => void;
@@ -58,6 +60,7 @@ const RowMenu = memo(function RowMenu({
     <MediaLinksMenu
       label={title}
       anilistQuery={anilistQuery}
+      anilistMediaId={anilistMediaId}
       anilistUsername={anilistUsername}
       afterEpisode={afterEpisode}
       onAddPath={onAddPath}
@@ -106,6 +109,7 @@ export const PlaylistRow = memo(function PlaylistRow({
   /** Left-swipe reveal label: "Next" (play next) or "Queue" (above separator). */
   leftActionLabel = "Next",
   anilistUsername = "",
+  anilistMediaId = null,
   anilistCoverUrl = null,
   anilistTitleToneClass = null as AnilistListTone,
   anilistEpisodeToneClass = null as AnilistListTone,
@@ -379,6 +383,7 @@ export const PlaylistRow = memo(function PlaylistRow({
               key={`rm-${item.id}-${missingLocal ? "miss" : "ok"}`}
               title={item.title}
               anilistQuery={seriesTitleForAnilist(item)}
+              anilistMediaId={anilistMediaId}
               afterEpisode={episodeNumberFromLabel(item.episodeLabel)}
               onEdit={handleEdit}
               onFixMatch={marker ? undefined : handleFixMatch}

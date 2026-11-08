@@ -105,7 +105,7 @@ export function LocalRoomPanel() {
           ref={roomLogRef}
           tabIndex={0}
           data-room-log
-          className="min-h-0 flex-1 overflow-y-auto focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring whitespace-pre-wrap font-mono text-[11px] leading-relaxed text-muted-foreground"
+          className="min-h-0 flex-1 overflow-y-auto focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring whitespace-pre-wrap font-mono text-[11px] leading-relaxed text-muted-foreground [contain:layout]"
         >
           {roomLog.length ? roomLog.join("\n") : "—"}
         </pre>

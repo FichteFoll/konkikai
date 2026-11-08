@@ -42,6 +42,7 @@ function ImdbIcon({ className }: { className?: string }) {
 function MediaLinksMenuInner({
   label,
   anilistQuery,
+  anilistMediaId,
   anilistUsername,
   /** When set (playlist row), add the episode after this number — not AniList progress. */
   afterEpisode,
@@ -62,6 +63,8 @@ function MediaLinksMenuInner({
   /** Accessible name for the trigger (usually the filename or title). */
   label: string;
   anilistQuery: string;
+  /** Post-relations AniList media id when known. */
+  anilistMediaId?: number | null;
   anilistUsername?: string;
   afterEpisode?: number | null;
   onAddPath?: (path: string) => boolean;
@@ -201,6 +204,12 @@ function MediaLinksMenuInner({
   };
 
   const openAniList = async () => {
+    // Prefer the matched (relations-redirected) id so multi-cour shows open
+    // the right season, not a title search that lands on season 1.
+    if (typeof anilistMediaId === "number" && anilistMediaId > 0) {
+      window.open(`https://anilist.co/anime/${anilistMediaId}/`, "_blank", "noopener,noreferrer");
+      return;
+    }
     const q = lookupQuery();
     if (!q || anilistBusy) return;
     setAnilistBusy(true);

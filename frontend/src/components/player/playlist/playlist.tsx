@@ -375,6 +375,7 @@ export const Playlist = memo(function Playlist({
               onMarkWatched={markRowWatched}
               leftActionLabel={isQueueAboveSeparatorAction(index, lines) ? "Queue" : "Next"}
               anilistUsername={anilistUsername}
+              anilistMediaId={info?.mediaId ?? null}
               anilistCoverUrl={info?.coverImage ?? null}
               anilistTitleToneClass={anilistLoggedIn ? titleTone : null}
               anilistEpisodeToneClass={anilistLoggedIn ? epTone : null}
