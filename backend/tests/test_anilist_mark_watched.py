@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from playerctl_web.anilist import resolve as anilist_resolve
 from playerctl_web.anilist import sync as anilist_sync
 from playerctl_web.web import server
 from playerctl_web.web.dual_server import ENV_KEY
@@ -41,6 +42,7 @@ def anilist(monkeypatch):
         media_list={"MediaList": None},
         media={"Media": {"id": MEDIA_ID, "episodes": 12, "title": {"userPreferred": "Show"}}},
         saves=[],
+        failing_save=None,
     )
 
     def graphql(query, variables=None, token=None):
@@ -50,6 +52,8 @@ def anilist(monkeypatch):
             return state.media
         if query is anilist_sync.SAVE_PROGRESS:
             state.saves.append(variables)
+            if len(state.saves) == state.failing_save:
+                return None
             return {
                 "SaveMediaListEntry": {
                     "id": 7,
@@ -211,3 +215,27 @@ def test_mark_watched_needs_a_login(anilist):
 
     assert response.status_code == 401
     assert response.get_json() == {"ok": False, "error": "not_logged_in"}
+
+
+_UNAVAILABLE = {"ok": False, "error": "list_unavailable", "rateLimited": True}
+
+
+@pytest.mark.parametrize(
+    ("rate_limited", "turn_in", "status", "body"),
+    [
+        (True, 0.0, 503, _UNAVAILABLE),
+        (False, 30.0, 503, _UNAVAILABLE),
+        (False, 0.0, 502, {"ok": False, "error": "update_failed"}),
+    ],
+)
+def test_mark_watched_reports_a_rate_limited_save_as_unavailable(
+    client, anilist, monkeypatch, rate_limited, turn_in, status, body
+):
+    anilist.failing_save = 1
+    monkeypatch.setattr(anilist_resolve, "is_rate_limited", lambda: rate_limited)
+    monkeypatch.setattr(anilist_resolve, "next_turn_in", lambda: turn_in)
+
+    response = _mark(client, {"mediaId": MEDIA_ID, "episode": 3})
+
+    assert response.status_code == status
+    assert response.get_json() == body

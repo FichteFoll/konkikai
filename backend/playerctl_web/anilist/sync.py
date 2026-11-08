@@ -747,6 +747,15 @@ def _room_log_progress(auth: dict[str, Any], toast: dict[str, Any]) -> None:
         _room_log(f"AniList: {user} set {toast['title']} to ep {toast['episode']}")
 
 
+def _save_failed_answer():
+    """The answer to a failed manual save; an exhausted request budget is temporary, so say AniList is unavailable."""
+    # `_graphql` also refuses when no local request slot frees up in time,
+    # which `is_rate_limited()` alone does not show.
+    if anilist_resolve.is_rate_limited() or anilist_resolve.next_turn_in() > 0:
+        return jsonify({"ok": False, "error": "list_unavailable", "rateLimited": True}), 503
+    return jsonify({"ok": False, "error": "update_failed"}), 502
+
+
 def _list_unavailable_skip(media_id: int, episode: int) -> dict[str, Any]:
     """Skip without marking the episode as reported, so the watch tracker retries."""
     rate_limited = anilist_resolve.is_rate_limited()
@@ -2214,7 +2223,7 @@ def register_anilist_sync(app: Flask) -> None:
 
         data = _graphql(SAVE_PROGRESS, {"mediaId": media_id, **plan}, token=token)
         if not data or not data.get("SaveMediaListEntry"):
-            return jsonify({"ok": False, "error": "update_failed"}), 502
+            return _save_failed_answer()
         saved = data["SaveMediaListEntry"]
         _store_saved_entry(user_id, media_id, saved)
 
