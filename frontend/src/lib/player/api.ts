@@ -825,6 +825,10 @@ export const playerctlApi = {
         title?: string;
         episode?: number;
         coverImage?: string | null;
+        mediaId?: number;
+        status?: string;
+        completed?: boolean;
+        needsScore?: boolean;
       }>;
     }>("/api/anilist/toasts"),
 

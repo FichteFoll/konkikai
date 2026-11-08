@@ -1,6 +1,7 @@
 import { useEffect, type ReactNode } from "react";
 import { toast } from "sonner";
-import { playerctlApi } from "@/lib/player/api";
+import { markWatchedErrorMessage } from "@/lib/player/anilist-mark";
+import { playerctlApi, type AnilistMarkWatchedResult } from "@/lib/player/api";
 import { showSystemNotification } from "@/lib/player/system-notifications";
 
 const ANILIST_LOGIN_KEY = "pctl-anilist-logged-in";
@@ -24,6 +25,7 @@ export function seriesTitleForAnilist(item: {
 }
 
 type AnilistToastPayload = {
+  kind?: string;
   message?: string;
   title?: string;
   episode?: number;
@@ -37,6 +39,25 @@ type AnilistToastPayload = {
 /** Sequential toast queue — never drop backend updates; one at a time. */
 const anilistToastQueue: AnilistToastPayload[] = [];
 let anilistToastBusy = false;
+
+async function setToRewatching(mediaId: number) {
+  let res: AnilistMarkWatchedResult;
+  try {
+    res = await playerctlApi.anilistMarkWatched(mediaId, 1, "rewatch");
+  } catch {
+    toast.error("Could not reach the backend");
+    return;
+  }
+  if (res.ok) {
+    showAnilistToast(res.toast);
+    return;
+  }
+  if (res.error === "choice_required") {
+    toast.error("Progress changed since, not set to rewatching");
+    return;
+  }
+  toast.error(markWatchedErrorMessage(res, 1));
+}
 
 function pumpAnilistToasts() {
   if (anilistToastBusy || anilistToastQueue.length === 0) return;
@@ -59,13 +80,37 @@ function pumpAnilistToasts() {
     />
   ) : undefined;
 
+  let released = false;
+  // Sonner removes a toast whose action was clicked without calling `onDismiss` or `onAutoClose`,
+  // so the action must release the queue too; whichever comes first wins.
   const done = () => {
+    if (released) return;
+    released = true;
     // Small gap so the next toast is readable even if dismiss is instant
     window.setTimeout(() => {
       anilistToastBusy = false;
       pumpAnilistToasts();
     }, 400);
   };
+
+  if (isRewatchPrompt(payload) && typeof payload.mediaId === "number") {
+    const mediaId = payload.mediaId;
+    toast(text, {
+      duration: 120_000,
+      icon,
+      description: "Set this show to rewatching?",
+      action: {
+        label: "Rewatching",
+        onClick: () => {
+          done();
+          void setToRewatching(mediaId);
+        },
+      },
+      onDismiss: done,
+      onAutoClose: done,
+    });
+    return;
+  }
 
   const needsScore =
     Boolean(payload.needsScore || payload.completed) && typeof payload.mediaId === "number";
@@ -85,6 +130,7 @@ function pumpAnilistToasts() {
       action: {
         label: "Score",
         onClick: () => {
+          done();
           console.debug("[anilist] score toast action clicked", {
             title: payload.title,
             mediaId: payload.mediaId,
@@ -171,11 +217,13 @@ function pumpAnilistToasts() {
 }
 
 function notifyAnilistUpdate(payload: AnilistToastPayload) {
-  const body = payload.episode
-    ? payload.completed
-      ? `Completed with episode ${payload.episode}`
-      : `Progress set to episode ${payload.episode}`
-    : payload.message || "Updated";
+  const body = isRewatchPrompt(payload)
+    ? "Watching again? Set to rewatching"
+    : payload.episode
+      ? payload.completed
+        ? `Completed with episode ${payload.episode}`
+        : `Progress set to episode ${payload.episode}`
+      : payload.message || "Updated";
   void showSystemNotification(payload.title || "AniList", {
     body,
     icon: payload.coverImage ?? undefined,
@@ -183,10 +231,15 @@ function notifyAnilistUpdate(payload: AnilistToastPayload) {
   }).catch((err) => console.debug("[anilist] system notification failed", err));
 }
 
+function isRewatchPrompt(payload: AnilistToastPayload): boolean {
+  return payload.kind === "anilist_rewatch_prompt";
+}
+
 export function showAnilistToast(payload: AnilistToastPayload) {
   notifyAnilistUpdate(payload);
   // Drive playlist episode colors immediately; do not wait for the next match pass.
-  if (typeof payload.mediaId === "number") {
+  // The rewatch prompt must not: it carries episode 1, which is not the list progress.
+  if (typeof payload.mediaId === "number" && !isRewatchPrompt(payload)) {
     window.dispatchEvent(
       new CustomEvent("pctl-anilist-progress", {
         detail: {
