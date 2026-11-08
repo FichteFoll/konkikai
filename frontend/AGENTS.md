@@ -35,7 +35,7 @@ src/
   components/player/          application UI (app-shell.tsx is the root)
     add-sheet/                adding media from local directories, FTP and search
     playlist/                 shared playlist with markers, drag and drop, selection
-    settings/                 settings sheet (Syncplay, AniList, power, help)
+    settings/                 settings sheet: device, room, library, AniList and audio tabs
   components/ui/              shadcn-style primitives (Radix, Tailwind)
   lib/player/                 state and logic: zustand store, API client, event stream,
                               playlist editing and markers, AniList helpers, hooks

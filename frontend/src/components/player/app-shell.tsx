@@ -15,6 +15,7 @@ import { SettingsSheet } from "@/components/player/settings/settings-sheet";
 import { TransportBar } from "@/components/player/transport-bar";
 import { Button } from "@/components/ui/button";
 import { playerctlApi } from "@/lib/player/api";
+import type { SettingsTabId } from "@/lib/player/settings-tabs";
 import { vibrate } from "@/lib/player/feedback";
 import { isQueueAboveSeparatorAction } from "@/lib/player/playlist-markers";
 import { getActiveTrack } from "@/lib/player/player-runtime";
@@ -30,6 +31,7 @@ import { useWakeLock } from "@/lib/player/use-wake-lock";
 export function AppShell() {
   const [addOpen, setAddOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<SettingsTabId>();
   /** Selection awaiting confirmation of its removal. */
   const [pendingDeleteIds, setPendingDeleteIds] = useState<string[] | null>(null);
   const [playlistSelecting, setPlaylistSelecting] = useState(false);
@@ -37,8 +39,12 @@ export function AppShell() {
   const [selectionClearEpoch, setSelectionClearEpoch] = useState(0);
 
   const isLocal = usePlayerStore((s) => s.isLocal);
-  const openSettings = useCallback(() => setSettingsOpen(true), []);
-  const anilist = useAnilistAccount({ isLocal, onLogInAgain: openSettings });
+  const openSettings = useCallback((tab?: SettingsTabId) => {
+    setSettingsTab(tab);
+    setSettingsOpen(true);
+  }, []);
+  const openAnilistSettings = useCallback(() => openSettings("anilist"), [openSettings]);
+  const anilist = useAnilistAccount({ isLocal, onLogInAgain: openAnilistSettings });
 
   const selectedPlayer = usePlayerStore((s) => s.selectedPlayer);
   const availablePlayers = usePlayerStore((s) => s.availablePlayers);
@@ -196,14 +202,14 @@ export function AppShell() {
                 isLocal={isLocal}
                 notice={anilist.notice}
                 onChanged={() => void anilist.refresh()}
-                onOpenSettings={openSettings}
+                onOpenSettings={openAnilistSettings}
               />
               <Button
                 type="button"
                 variant="secondary"
                 size="icon"
                 aria-label="Settings"
-                onClick={openSettings}
+                onClick={() => openSettings()}
               >
                 <Settings className="size-4" />
               </Button>
@@ -300,6 +306,7 @@ export function AppShell() {
         <SettingsSheet
           open={settingsOpen}
           onOpenChange={setSettingsOpen}
+          initialTab={settingsTab}
           theme={theme}
           skipSeconds={skipSeconds}
           keepAwake={keepAwake}

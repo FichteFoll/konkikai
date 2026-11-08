@@ -1,46 +1,173 @@
-import { useEffect, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type HTMLAttributes,
+  type ReactNode,
+} from "react";
+import { Check, Loader2 } from "lucide-react";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import {
+  fieldReducer,
+  initialFieldState,
+  needsCommit,
+  type FieldAction,
+  type FieldState,
+  type FieldStatus,
+} from "@/lib/player/setting-field-state";
 import { cn } from "@/lib/utils";
 
-export function SettingsSection({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section className="mt-6 space-y-3">
-      <p className="text-xs font-medium tracking-widest text-muted-foreground uppercase">{title}</p>
-      {children}
-    </section>
-  );
-}
+/** What a field's `save` resolves to: the value the server stored, or its error. */
+export type FieldSaveResult<V> = { ok: true; value: V } | { ok: false; error: string };
 
-/** A setting card with a heading, a description and its controls. */
-export function SettingCard({
-  title,
-  description,
+type RowContext = { labelId: string; stacked: boolean };
+
+/** Lets the controls of a row label themselves with the row label and pick their width. */
+const SettingRowContext = createContext<RowContext | null>(null);
+
+/**
+ * One setting: label, hint and badge on the left, the control on the right.
+ * Below `sm` the control wraps under the label; `stacked` does so at every width.
+ */
+export function SettingRow({
+  label,
+  hint,
+  badge,
+  stacked = false,
   children,
 }: {
-  title: string;
-  description: ReactNode;
+  label: string;
+  hint?: ReactNode;
+  badge?: ReactNode;
+  stacked?: boolean;
   children: ReactNode;
 }) {
+  const labelId = useId();
   return (
-    <div className="space-y-2 rounded-xl bg-secondary/60 px-3 py-3">
-      <span className="block text-sm font-medium">{title}</span>
-      <span className="block text-xs text-muted-foreground">{description}</span>
-      {children}
+    <div
+      className={cn(
+        "grid gap-x-6 gap-y-2 py-3",
+        !stacked && "sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center",
+      )}
+    >
+      <SettingLabel labelId={labelId} label={label} hint={hint} badge={badge} />
+      <SettingRowContext.Provider value={{ labelId, stacked }}>
+        <div className="min-w-0">{children}</div>
+      </SettingRowContext.Provider>
     </div>
   );
 }
 
-/** A checkbox card; the whole card toggles. */
-export function ToggleSetting({
-  title,
-  description,
+function SettingLabel({
+  labelId,
+  label,
+  hint,
+  badge,
+}: {
+  labelId?: string;
+  label: string;
+  hint?: ReactNode;
+  badge?: ReactNode;
+}) {
+  return (
+    <span className="block min-w-0">
+      <span className="flex flex-wrap items-center gap-2">
+        <span id={labelId} className="text-sm font-medium">
+          {label}
+        </span>
+        {badge}
+      </span>
+      {hint ? <span className="mt-0.5 block text-xs text-muted-foreground">{hint}</span> : null}
+    </span>
+  );
+}
+
+/** A short status next to a setting's label, e.g. `Active`. */
+export function SettingBadge({ className, ...rest }: HTMLAttributes<HTMLSpanElement>) {
+  return (
+    <span
+      className={cn(
+        "rounded-full bg-secondary px-2 py-0.5 text-[0.6875rem] font-medium text-muted-foreground",
+        className,
+      )}
+      {...rest}
+    />
+  );
+}
+
+/** A row of buttons choosing one of `options`; applies immediately. */
+export function SegmentedSetting<T extends string | number>({
+  label,
+  hint,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  hint?: ReactNode;
+  value: T;
+  options: readonly { value: T; label: string }[];
+  onChange: (value: T) => void;
+}) {
+  return (
+    <SettingRow label={label} hint={hint}>
+      <SegmentedButtons value={value} options={options} onChange={onChange} />
+    </SettingRow>
+  );
+}
+
+function SegmentedButtons<T extends string | number>({
+  value,
+  options,
+  onChange,
+}: {
+  value: T;
+  options: readonly { value: T; label: string }[];
+  onChange: (value: T) => void;
+}) {
+  const row = useContext(SettingRowContext);
+  return (
+    <div
+      role="group"
+      aria-labelledby={row?.labelId}
+      className="inline-flex rounded-md bg-secondary p-0.5"
+    >
+      {options.map((option) => (
+        <button
+          key={option.value}
+          type="button"
+          aria-pressed={option.value === value}
+          className={cn(
+            "h-8 rounded-sm px-3 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring/70 focus-visible:outline-none",
+            option.value === value
+              ? "bg-primary text-primary-foreground shadow-[var(--shadow-border)]"
+              : "text-muted-foreground hover:text-foreground",
+          )}
+          onClick={() => onChange(option.value)}
+        >
+          {option.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** A checkbox setting; the whole row toggles, and the change applies immediately. */
+export function ToggleRow({
+  label,
+  hint,
+  badge,
   checked,
   disabled = false,
   onChange,
 }: {
-  title: string;
-  description: ReactNode;
+  label: string;
+  hint?: ReactNode;
+  badge?: ReactNode;
   checked: boolean;
   disabled?: boolean;
   onChange: (checked: boolean) => void;
@@ -48,17 +175,14 @@ export function ToggleSetting({
   return (
     <label
       className={cn(
-        "flex items-start justify-between gap-4 rounded-xl bg-secondary/60 px-3 py-3",
+        "flex items-start justify-between gap-6 py-3",
         disabled ? "opacity-70" : "cursor-pointer",
       )}
     >
-      <span className="min-w-0">
-        <span className="block text-sm font-medium">{title}</span>
-        <span className="mt-0.5 block text-xs text-muted-foreground">{description}</span>
-      </span>
+      <SettingLabel label={label} hint={hint} badge={badge} />
       <input
         type="checkbox"
-        className="mt-1 size-4 accent-[var(--playing)]"
+        className="mt-0.5 size-4 shrink-0 accent-[var(--playing)]"
         checked={checked}
         disabled={disabled}
         onChange={(e) => onChange(e.target.checked)}
@@ -68,77 +192,270 @@ export function ToggleSetting({
 }
 
 /**
- * A list of values edited one per line and saved together.
- * `save` resolves to the values the server stored, or to an error message.
+ * The save-on-blur model of one text field over `setting-field-state`.
+ * `initial` is the server value, `undefined` until it has loaded;
+ * a field never saves before that, and a later load keeps a draft the user already typed.
+ * A field left or unmounted during a save saves its newer draft once that save succeeds.
+ * A save that fails after the field unmounted is reported as a toast.
  */
-export function ListSetting({
-  title,
-  description,
-  placeholder,
-  className,
-  saveLabel,
-  savedMessage,
-  failedMessage,
-  load,
+function useCommitField({
+  initial,
   save,
+  validate,
+  normalize,
 }: {
-  title: string;
-  description: ReactNode;
-  placeholder?: string;
-  className?: string;
-  saveLabel: string;
-  savedMessage: string;
-  failedMessage: string;
-  load: () => Promise<string[] | undefined>;
-  save: (values: string[]) => Promise<string[] | { error: string }>;
+  initial: string | undefined;
+  save: (value: string) => Promise<FieldSaveResult<string>>;
+  /** An error message for a value that must not be sent, or `null`. */
+  validate?: (value: string) => string | null;
+  /** Applied to the draft before it is compared and saved. */
+  normalize?: (value: string) => string;
 }) {
-  const [draft, setDraft] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [state, setState] = useState<FieldState>(initialFieldState);
+  // Read synchronously by `commit`, so that Enter followed by blur sends one save, not two.
+  const stateRef = useRef(state);
+  const mountedRef = useRef(false);
+  // A follow-up save after unmount must use the latest callbacks, not the ones of its first render.
+  const callbacksRef = useRef({ save, validate, normalize });
+  callbacksRef.current = { save, validate, normalize };
+  /** Set when the field was left while a save was running; cleared by the next edit. */
+  const followUpRef = useRef(false);
 
-  useEffect(() => {
-    void load().then(
-      (values) => {
-        if (values) setDraft(values.join("\n"));
-      },
-      () => {},
-    );
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- loaded once when shown
-  }, []);
-
-  const submit = () => {
-    const values = draft
-      .split("\n")
-      .map((s) => s.trim())
-      .filter(Boolean);
-    setBusy(true);
-    void save(values)
-      .then((res) => {
-        if (Array.isArray(res)) {
-          setDraft(res.join("\n"));
-          toast.success(savedMessage);
-        } else {
-          toast.error(res.error);
-        }
-      })
-      .catch(() => toast.error(failedMessage))
-      .finally(() => setBusy(false));
+  const dispatch = (action: FieldAction) => {
+    stateRef.current = fieldReducer(stateRef.current, action);
+    setState(stateRef.current);
   };
 
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (initial === undefined) return;
+    stateRef.current = fieldReducer(stateRef.current, { type: "load", value: initial });
+    setState(stateRef.current);
+  }, [initial]);
+
+  useEffect(() => {
+    if (state.status !== "saved") return;
+    const id = window.setTimeout(() => {
+      stateRef.current = fieldReducer(stateRef.current, { type: "settle" });
+      setState(stateRef.current);
+    }, 2000);
+    return () => window.clearTimeout(id);
+  }, [state.status]);
+
+  const edit = (value: string) => {
+    followUpRef.current = false;
+    dispatch({ type: "edit", value });
+  };
+
+  const fail = (error: string) => {
+    dispatch({ type: "commitFail", error });
+    if (!mountedRef.current) toast.error(error);
+  };
+
+  const commit = async (): Promise<void> => {
+    if (stateRef.current.status === "saving") {
+      followUpRef.current = true;
+      return;
+    }
+    followUpRef.current = false;
+    const { save, validate, normalize } = callbacksRef.current;
+    if (normalize) {
+      const normalized = normalize(stateRef.current.draft);
+      if (normalized !== stateRef.current.draft) dispatch({ type: "edit", value: normalized });
+    }
+    const { draft } = stateRef.current;
+    if (!needsCommit(stateRef.current)) return;
+    const invalid = validate?.(draft);
+    if (invalid) {
+      fail(invalid);
+      return;
+    }
+    dispatch({ type: "commitStart" });
+    const result = await save(draft).catch((e: unknown): FieldSaveResult<string> => ({
+      ok: false,
+      error: e instanceof Error ? e.message : "Save failed",
+    }));
+    if (!result.ok) {
+      fail(result.error);
+      return;
+    }
+    dispatch({ type: "commitOk", value: result.value });
+    // Saves the draft typed during the save, unless the field still has focus and saves on its own.
+    if (followUpRef.current || !mountedRef.current) await commit();
+  };
+
+  // A check mark would claim that the newer draft typed during the save was saved.
+  const shown: FieldState =
+    state.status === "saved" && state.draft !== state.saved ? { ...state, status: "idle" } : state;
+
+  return { state: shown, edit, commit };
+}
+
+const FIELD_WIDTH = "w-full sm:w-72";
+
+function useFieldLayout(className: string | undefined) {
+  const row = useContext(SettingRowContext);
+  return {
+    labelledBy: row?.labelId,
+    wrapperClassName: cn("min-w-0", row?.stacked === false ? FIELD_WIDTH : "w-full", className),
+  };
+}
+
+/**
+ * A single-line text setting that saves on blur and on Enter.
+ * Without `label`, it is labelled by the enclosing `SettingRow`.
+ */
+export function CommitInput({
+  label,
+  value,
+  save,
+  validate,
+  placeholder,
+  inputMode,
+  className,
+}: {
+  label?: string;
+  /** The server value; `undefined` while loading. */
+  value: string | undefined;
+  save: (value: string) => Promise<FieldSaveResult<string>>;
+  validate?: (value: string) => string | null;
+  placeholder?: string;
+  inputMode?: HTMLAttributes<HTMLInputElement>["inputMode"];
+  /** Classes of the wrapper around label, field, status and error, e.g. a width. */
+  className?: string;
+}) {
+  const { state, edit, commit } = useCommitField({
+    initial: value,
+    save,
+    validate,
+    normalize: (s) => s.trim(),
+  });
+  const { labelledBy, wrapperClassName } = useFieldLayout(className);
+  const id = useId();
+  const errorId = `${id}-error`;
+
   return (
-    <SettingCard title={title} description={description}>
-      <textarea
-        className={cn(
-          "mt-1 w-full resize-y rounded-lg border border-border bg-background px-2.5 py-2 font-mono text-xs",
-          className,
-        )}
-        value={draft}
-        onChange={(e) => setDraft(e.target.value)}
-        spellCheck={false}
-        placeholder={placeholder}
-      />
-      <Button type="button" size="sm" variant="secondary" disabled={busy} onClick={submit}>
-        {saveLabel}
-      </Button>
-    </SettingCard>
+    <div className={wrapperClassName}>
+      {label ? (
+        <label htmlFor={id} className="mb-1 block text-xs text-muted-foreground">
+          {label}
+        </label>
+      ) : null}
+      <div className="flex items-center gap-2">
+        <Input
+          id={id}
+          aria-labelledby={label ? undefined : labelledBy}
+          aria-invalid={state.status === "error"}
+          aria-describedby={errorId}
+          value={state.draft}
+          placeholder={placeholder}
+          inputMode={inputMode}
+          spellCheck={false}
+          autoCapitalize="off"
+          autoComplete="off"
+          className="h-9 min-w-0 font-mono"
+          onChange={(e) => edit(e.target.value)}
+          onBlur={() => void commit()}
+          onKeyDown={(e) => {
+            if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+            e.preventDefault();
+            void commit();
+          }}
+        />
+        <FieldStatusIcon status={state.status} />
+      </div>
+      <FieldError id={errorId} error={state.status === "error" ? state.error : undefined} />
+    </div>
+  );
+}
+
+function splitLines(text: string): string[] {
+  return text
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+}
+
+/**
+ * A list setting edited one value per line, saved on blur.
+ * Empty lines are dropped; after saving, the field shows the list `save` resolves to.
+ * Without a label of its own, it is labelled by the enclosing `SettingRow`.
+ */
+export function CommitTextarea({
+  value,
+  save,
+  placeholder,
+  rows = 4,
+  className,
+}: {
+  /** The server list; `undefined` while loading. */
+  value: string[] | undefined;
+  save: (values: string[]) => Promise<FieldSaveResult<string[]>>;
+  placeholder?: string;
+  rows?: number;
+  className?: string;
+}) {
+  const { state, edit, commit } = useCommitField({
+    initial: value?.join("\n"),
+    normalize: (text) => splitLines(text).join("\n"),
+    save: async (text) => {
+      const result = await save(splitLines(text));
+      return result.ok ? { ok: true, value: result.value.join("\n") } : result;
+    },
+  });
+  const { labelledBy, wrapperClassName } = useFieldLayout(className);
+  const errorId = useId();
+
+  return (
+    <div className={wrapperClassName}>
+      <div className="flex items-start gap-2">
+        <textarea
+          aria-labelledby={labelledBy}
+          aria-invalid={state.status === "error"}
+          aria-describedby={errorId}
+          className="min-w-0 flex-1 resize-y rounded-md bg-secondary px-3 py-2 font-mono text-xs text-foreground shadow-[var(--shadow-border)] outline-none placeholder:text-fg-subtle focus-visible:ring-2 focus-visible:ring-ring/70"
+          rows={rows}
+          value={state.draft}
+          placeholder={placeholder}
+          spellCheck={false}
+          onChange={(e) => edit(e.target.value)}
+          onBlur={() => void commit()}
+        />
+        <FieldStatusIcon status={state.status} className="mt-2" />
+      </div>
+      <FieldError id={errorId} error={state.status === "error" ? state.error : undefined} />
+    </div>
+  );
+}
+
+function FieldStatusIcon({ status, className }: { status: FieldStatus; className?: string }) {
+  return (
+    <span aria-live="polite" className={cn("flex size-4 shrink-0", className)}>
+      {status === "saving" ? (
+        <>
+          <Loader2 className="size-4 animate-spin text-muted-foreground" aria-hidden />
+          <span className="sr-only">Saving</span>
+        </>
+      ) : status === "saved" ? (
+        <>
+          <Check className="size-4 text-playing" aria-hidden />
+          <span className="sr-only">Saved</span>
+        </>
+      ) : null}
+    </span>
+  );
+}
+
+function FieldError({ id, error }: { id: string; error: string | undefined }) {
+  return (
+    <p id={id} aria-live="polite" className="mt-1 text-xs text-destructive empty:hidden">
+      {error}
+    </p>
   );
 }
