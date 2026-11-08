@@ -351,7 +351,7 @@ function AddSheetBody({
             <Input
               value={search.query}
               onChange={(e) => search.setQuery(e.target.value)}
-              placeholder="Search all media folders…"
+              placeholder="Search all media directories…"
               autoComplete="off"
               autoCapitalize="off"
               spellCheck={false}

@@ -324,7 +324,7 @@ export const PlaylistRow = memo(function PlaylistRow({
                   )}
                   title={
                     missingLocal
-                      ? `${item.title} — not found under media folders (⋯ → Download)`
+                      ? `${item.title} — not found under media directories (⋯ → Download)`
                       : [item.title, anilistTitleTooltip].filter(Boolean).join("\n")
                   }
                 >

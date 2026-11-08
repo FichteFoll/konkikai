@@ -36,8 +36,8 @@ export function LibraryTab() {
   return (
     <>
       <SettingRow
-        label="Media folders"
-        hint="Where playlist files are looked up by name. One folder per line."
+        label="Media directories"
+        hint="Where playlist files are looked up by name. One directory per line."
         stacked
       >
         <CommitTextarea
