@@ -1,5 +1,6 @@
 import { useState } from "react";
 import {
+  CheckCheck,
   Download,
   Link2,
   ListPlus,
@@ -48,6 +49,8 @@ function MediaLinksMenuInner({
   onAddMarker,
   onEdit,
   onFixMatch,
+  markWatchedEpisode,
+  onMarkWatched,
   editLabel = "Edit path",
   onRemove,
   onResetSwipe,
@@ -66,6 +69,10 @@ function MediaLinksMenuInner({
   onEdit?: () => void;
   /** Open the dialog that corrects the AniList match of this entry's show. */
   onFixMatch?: () => void;
+  /** Episode the "Mark ep N watched" item names. */
+  markWatchedEpisode?: number;
+  /** Set this row's AniList progress to `markWatchedEpisode`. */
+  onMarkWatched?: () => void;
   editLabel?: string;
   onRemove?: () => void;
   onResetSwipe?: () => void;
@@ -311,6 +318,12 @@ function MediaLinksMenuInner({
               <DropdownMenuItem onSelect={onFixMatch} className="gap-2">
                 <Link2 className="size-3.5 shrink-0" />
                 Fix AniList match
+              </DropdownMenuItem>
+            ) : null}
+            {onMarkWatched ? (
+              <DropdownMenuItem onSelect={onMarkWatched} className="gap-2">
+                <CheckCheck className="size-3.5 shrink-0" />
+                Mark ep {markWatchedEpisode} watched
               </DropdownMenuItem>
             ) : null}
           </>

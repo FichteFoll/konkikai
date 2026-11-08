@@ -1,3 +1,5 @@
+import type { MarkWatchedChoice } from "@/lib/player/anilist-mark";
+
 /**
  * Backend base URL resolution.
  *
@@ -325,6 +327,36 @@ export type AnilistMappingWriteResult = {
   cleared?: boolean;
   rateLimitedFor?: number;
 };
+
+/** The toast of an AniList progress write, as the backend also queues it for other browsers. */
+export type AnilistProgressToast = {
+  kind: "anilist_progress";
+  message: string;
+  title: string;
+  episode: number;
+  coverImage: string | null;
+  mediaId: number;
+  status: string;
+  completed: boolean;
+  needsScore: boolean;
+};
+
+export type AnilistMarkWatchedResult =
+  | ({ ok: true; updated: true; toast: AnilistProgressToast } & AnilistProgressToast)
+  | {
+      ok: false;
+      error: "choice_required";
+      progress: number;
+      status: string | null;
+      /** Empty when the choice sent no longer applies. */
+      choices: MarkWatchedChoice[];
+    }
+  | { ok: false; error: "episode_beyond_total"; total: number }
+  | { ok: false; error: "list_unavailable"; rateLimited: boolean }
+  | {
+      ok: false;
+      error: "not_logged_in" | "bad_mediaId" | "bad_episode" | "bad_choice" | "update_failed";
+    };
 
 /** Like `postJson`, but a 4xx/5xx response with a JSON body is returned, not thrown. */
 async function postJsonResult<T>(path: string, body: unknown): Promise<T> {
@@ -793,6 +825,10 @@ export const playerctlApi = {
         title?: string;
         episode?: number;
         coverImage?: string | null;
+        mediaId?: number;
+        status?: string;
+        completed?: boolean;
+        needsScore?: boolean;
       }>;
     }>("/api/anilist/toasts"),
 
@@ -860,6 +896,12 @@ export const playerctlApi = {
     postJsonResult<AnilistMappingWriteResult>("/api/anilist/mapping", { source, mediaId }),
   anilistClearMapping: (source: string) =>
     postJsonResult<AnilistMappingWriteResult>("/api/anilist/mapping/clear", { source }),
+  anilistMarkWatched: (mediaId: number, episode: number, choice?: MarkWatchedChoice) =>
+    postJsonResult<AnilistMarkWatchedResult>("/api/anilist/mark_watched", {
+      mediaId,
+      episode,
+      choice,
+    }),
 
   /** MediaList progress/status for many media ids (requires login). */
   anilistListStatus: (

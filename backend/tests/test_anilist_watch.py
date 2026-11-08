@@ -7,6 +7,7 @@ import io
 import json
 import time
 import urllib.error
+from datetime import date
 from types import SimpleNamespace
 
 import pytest
@@ -331,6 +332,7 @@ def progress(monkeypatch):
         media_list_collection=None,
         rate_limited=False,
         saves=[],
+        saved_media={},
     )
 
     def graphql(query, variables=None, token=None):
@@ -339,7 +341,9 @@ def progress(monkeypatch):
         if query is user_lists.MEDIA_LIST_COLLECTION:
             return state.media_list_collection
         state.saves.append(variables)
-        return {"SaveMediaListEntry": {"progress": variables["progress"], "media": {}}}
+        return {
+            "SaveMediaListEntry": {"progress": variables["progress"], "media": state.saved_media}
+        }
 
     monkeypatch.setattr(
         anilist_sync, "_get_session", lambda key=None: {"user_id": 1, "access_token": "t"}
@@ -355,13 +359,22 @@ def progress(monkeypatch):
     monkeypatch.setattr(anilist_sync, "_list_cache", {})
     monkeypatch.setattr(anilist_sync, "_reported", {})
     monkeypatch.setattr(anilist_sync, "_pending_toasts", {})
+    monkeypatch.setattr(anilist_sync, "_today", lambda: TODAY)
     return state
+
+
+TODAY = date(2026, 11, 8)
+TODAY_FUZZY = {"year": 2026, "month": 11, "day": 8}
 
 
 def _update(episode: int) -> dict:
     return anilist_sync.try_update_progress(
         client_key="k", title="Show", episode=episode, source="show-ep.mkv"
     )
+
+
+def _list_entry(**fields) -> dict:
+    return {"MediaList": {"media": {"episodes": 12}, **fields}}
 
 
 @pytest.mark.parametrize("rate_limited", [False, True])
@@ -454,6 +467,51 @@ def test_progress_update_is_added_to_the_room_log(progress, monkeypatch):
 
     assert _update(3).get("updated") is True
     assert lines == ["AniList: user set Anime to ep 3"]
+
+
+def test_first_episode_writes_the_start_date(progress):
+    progress.media_list = _list_entry(progress=0, status="PLANNING")
+
+    assert _update(1).get("updated") is True
+    assert progress.saves == [
+        {"mediaId": 42, "progress": 1, "status": "CURRENT", "startedAt": TODAY_FUZZY}
+    ]
+
+
+def test_final_episode_of_a_rewatch_counts_it(progress):
+    progress.media_list = _list_entry(progress=11, status="REPEATING", repeat=2)
+
+    result = _update(12)
+
+    assert result["completed"] is True
+    assert progress.saves == [{"mediaId": 42, "progress": 12, "status": "COMPLETED", "repeat": 3}]
+
+
+def test_first_episode_of_a_completed_show_offers_rewatching(progress, monkeypatch):
+    monkeypatch.setattr(anilist_sync.sessions, "browsers_of", lambda uid: ["k"])
+    progress.media_list = _list_entry(progress=12, status="COMPLETED")
+
+    result = _update(1)
+
+    assert result["skipped"] == "rewatch_prompt"
+    assert progress.saves == []
+    [toast] = anilist_sync._pending_toasts["k"]
+    assert toast["kind"] == "anilist_rewatch_prompt"
+    assert (toast["mediaId"], toast["episode"], toast["status"]) == (42, 1, "COMPLETED")
+    assert anilist_sync._reported == {(1, "show-ep.mkv"): 1}
+
+
+def test_total_learned_from_the_saved_media_completes_the_show(progress):
+    progress.media_list = {"MediaList": {"progress": 11, "status": "CURRENT", "media": {}}}
+    progress.saved_media = {"episodes": 12}
+
+    result = _update(12)
+
+    assert result["completed"] is True
+    assert progress.saves == [
+        {"mediaId": 42, "progress": 12, "status": "CURRENT"},
+        {"mediaId": 42, "progress": 12, "status": "COMPLETED", "completedAt": TODAY_FUZZY},
+    ]
 
 
 def test_missing_list_entry_is_not_next_episode(progress):

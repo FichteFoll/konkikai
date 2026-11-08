@@ -26,6 +26,8 @@ const RowMenu = memo(function RowMenu({
   afterEpisode,
   onEdit,
   onFixMatch,
+  markWatchedEpisode,
+  onMarkWatched,
   onRemove,
   onResetSwipe,
   onAddPath,
@@ -41,6 +43,8 @@ const RowMenu = memo(function RowMenu({
   afterEpisode?: number | null;
   onEdit: () => void;
   onFixMatch?: () => void;
+  markWatchedEpisode?: number;
+  onMarkWatched?: () => void;
   onRemove: () => void;
   onResetSwipe: () => void;
   onAddPath?: (path: string) => boolean;
@@ -60,6 +64,8 @@ const RowMenu = memo(function RowMenu({
       onAddMarker={onAddMarker}
       onEdit={onEdit}
       onFixMatch={onFixMatch}
+      markWatchedEpisode={markWatchedEpisode}
+      onMarkWatched={onMarkWatched}
       editLabel={isSection ? "Rename group" : undefined}
       onRemove={onRemove}
       onResetSwipe={onResetSwipe}
@@ -86,6 +92,8 @@ export const PlaylistRow = memo(function PlaylistRow({
   onRemove,
   onEdit,
   onFixMatch,
+  markWatchedEpisode,
+  onMarkWatched,
   onGripPointerDown,
   onToggleSelect,
   onShiftSelect,
@@ -124,6 +132,9 @@ export const PlaylistRow = memo(function PlaylistRow({
   onEdit: (item: MediaItem) => void;
   /** Open the AniList mapping dialog for this entry. */
   onFixMatch: (item: MediaItem) => void;
+  /** AniList episode this row can be marked watched at; unset when there is nothing to mark. */
+  markWatchedEpisode?: number;
+  onMarkWatched: (item: MediaItem) => void;
   onGripPointerDown: (index: number, event: ReactPointerEvent<HTMLButtonElement>) => void;
   onToggleSelect: (id: string) => void;
   /** Shift+click — enter multi-select or extend a range. */
@@ -170,6 +181,7 @@ export const PlaylistRow = memo(function PlaylistRow({
 
   const handleEdit = useCallback(() => onEdit(item), [onEdit, item]);
   const handleFixMatch = useCallback(() => onFixMatch(item), [onFixMatch, item]);
+  const handleMarkWatched = useCallback(() => onMarkWatched(item), [onMarkWatched, item]);
   const handleRemove = useCallback(() => onRemove(item.id), [onRemove, item.id]);
   const handleAddMarker = useCallback(() => onAddMarker(index), [onAddMarker, index]);
   const marker = parsePlaylistMarker(item.source);
@@ -370,6 +382,8 @@ export const PlaylistRow = memo(function PlaylistRow({
               afterEpisode={episodeNumberFromLabel(item.episodeLabel)}
               onEdit={handleEdit}
               onFixMatch={marker ? undefined : handleFixMatch}
+              markWatchedEpisode={markWatchedEpisode}
+              onMarkWatched={marker || markWatchedEpisode == null ? undefined : handleMarkWatched}
               onRemove={handleRemove}
               onResetSwipe={resetSwipe}
               anilistUsername={anilistUsername}

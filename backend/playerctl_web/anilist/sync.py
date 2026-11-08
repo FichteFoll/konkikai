@@ -13,14 +13,19 @@ A token that AniList rejects raises ``TokenRejected`` from ``_graphql``; the rou
 error handler and the watch tracker drop it, which logs its browsers out with a
 notice. Broad ``except Exception`` handlers on the way must re-raise it.
 
-A background watch tracker is the only reporter of watching progress: it follows
+A background watch tracker is the automatic reporter of watching progress: it follows
 host playerctl/mpv playback, independent of any connected client, and reports an
 episode once the playback position and the accumulated playing time both reach
 their configured shares of the video length (``anilistPositionPercent``/
 ``anilistPlayedPercent`` in the ``[simulplay]`` section of syncplay.ini, default
-50/25); ``anilistSync`` there switches it off. OAuth client id/secret are
-supplied by the frontend for the token exchange only — never configured on the
-server.
+50/25); ``anilistSync`` there switches it off. ``/api/anilist/mark_watched`` is the
+manual reporter: a browser sets the progress of a list entry to a chosen episode,
+regardless of the sync switch. Both share the update rules: progress writes take
+their status, start and end dates and rewatch count from
+:mod:`playerctl_web.anilist.list_update`.
+
+OAuth client id/secret are supplied by the frontend for the token exchange
+only — never configured on the server.
 """
 
 from __future__ import annotations
@@ -35,6 +40,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
+from datetime import date
 from typing import Any
 
 from flask import Flask, jsonify, request
@@ -42,6 +48,7 @@ from flask import Flask, jsonify, request
 from playerctl_web import logutil
 from playerctl_web.anilist import resolve as anilist_resolve
 from playerctl_web.anilist import catalog as anilist_catalog
+from playerctl_web.anilist import list_update
 from playerctl_web.anilist import overrides as anilist_overrides
 from playerctl_web.anilist import relations as anime_relations
 from playerctl_web.anilist import sessions
@@ -443,6 +450,9 @@ query ($userId: Int, $mediaId: Int) {
     status
     progress
     score
+    repeat
+    startedAt { year month day }
+    completedAt { year month day }
     media {
       id
       episodes
@@ -467,12 +477,29 @@ query ($id: Int) {
 _cover_cache: dict[int, str | None] = {}
 
 SAVE_PROGRESS = """
-mutation ($mediaId: Int, $progress: Int, $status: MediaListStatus) {
-  SaveMediaListEntry(mediaId: $mediaId, progress: $progress, status: $status) {
+mutation (
+  $mediaId: Int
+  $progress: Int
+  $status: MediaListStatus
+  $startedAt: FuzzyDateInput
+  $completedAt: FuzzyDateInput
+  $repeat: Int
+) {
+  SaveMediaListEntry(
+    mediaId: $mediaId
+    progress: $progress
+    status: $status
+    startedAt: $startedAt
+    completedAt: $completedAt
+    repeat: $repeat
+  ) {
     id
     status
     progress
     score
+    repeat
+    startedAt { year month day }
+    completedAt { year month day }
     media {
       id
       episodes
@@ -504,6 +531,16 @@ mutation ($mediaId: Int, $score: Float) {
 def invalidate_user_media_list(user_id: int, media_id: int) -> None:
     with _list_lock:
         _list_cache.pop((user_id, media_id), None)
+
+
+def _store_saved_entry(user_id: int, media_id: int, saved: Any) -> None:
+    """Cache the entry a `SaveMediaListEntry` mutation returned, for every list reader."""
+    entry = saved if isinstance(saved, dict) else None
+    invalidate_user_media_list(user_id, media_id)
+    with _list_lock:
+        _list_cache[(user_id, media_id)] = (time.monotonic() + _LIST_TTL, entry)
+    if entry is not None:
+        user_lists.patch(user_id, media_id, entry)
 
 
 class ListFetchError(Exception):
@@ -643,6 +680,82 @@ def _login_viewer(token: str) -> dict[str, Any] | None:
         return None
 
 
+def _today() -> date:
+    return date.today()
+
+
+def _offer_rewatch(user_id: int, media_id: int, entry: dict[str, Any]) -> None:
+    """Ask every browser of the account whether a completed show is watched again."""
+    media = entry.get("media") if isinstance(entry.get("media"), dict) else None
+    title = _media_title(media)
+    toast = {
+        "kind": "anilist_rewatch_prompt",
+        "message": f"AniList: watching {title} again?",
+        "title": title,
+        "episode": 1,
+        "coverImage": _cover(media),
+        "mediaId": media_id,
+        "status": "COMPLETED",
+    }
+    for browser in sessions.browsers_of(user_id):
+        _push_toast(browser, toast)
+
+
+def _has_score(entry: dict[str, Any] | None) -> bool:
+    if not entry:
+        return False
+    score = entry.get("score")
+    try:
+        return score is not None and float(score) > 0
+    except (TypeError, ValueError):
+        return False
+
+
+def _progress_toast(
+    media_id: int,
+    episode: int,
+    status: str | None,
+    media: dict[str, Any] | None,
+    *,
+    already_scored: bool,
+) -> dict[str, Any]:
+    """The toast announcing a progress write; completing an unscored show asks for a score."""
+    title = _media_title(media)
+    completed = status == "COMPLETED"
+    if completed:
+        message = f"AniList: {title} completed (ep {episode})"
+    else:
+        message = f"AniList: {title} → ep {episode}"
+    return {
+        "kind": "anilist_progress",
+        "message": message,
+        "title": title,
+        "episode": episode,
+        "coverImage": _cover(media),
+        "mediaId": media_id,
+        "status": status,
+        "completed": completed,
+        "needsScore": completed and not already_scored,
+    }
+
+
+def _room_log_progress(auth: dict[str, Any], toast: dict[str, Any]) -> None:
+    user = auth.get("username") or "user"
+    if toast["completed"]:
+        _room_log(f"AniList: {user} completed {toast['title']} (ep {toast['episode']})")
+    else:
+        _room_log(f"AniList: {user} set {toast['title']} to ep {toast['episode']}")
+
+
+def _save_failed_answer():
+    """The answer to a failed manual save; an exhausted request budget is temporary, so say AniList is unavailable."""
+    # `_graphql` also refuses when no local request slot frees up in time,
+    # which `is_rate_limited()` alone does not show.
+    if anilist_resolve.is_rate_limited() or anilist_resolve.next_turn_in() > 0:
+        return jsonify({"ok": False, "error": "list_unavailable", "rateLimited": True}), 503
+    return jsonify({"ok": False, "error": "update_failed"}), 502
+
+
 def _list_unavailable_skip(media_id: int, episode: int) -> dict[str, Any]:
     """Skip without marking the episode as reported, so the watch tracker retries."""
     rate_limited = anilist_resolve.is_rate_limited()
@@ -716,6 +829,11 @@ def try_update_progress(
     except ListFetchError:
         return _list_unavailable_skip(media_id, episode)
 
+    if episode == 1 and entry and entry.get("status") == "COMPLETED":
+        _mark_reported(user_id, source, episode, generation)
+        _offer_rewatch(user_id, media_id, entry)
+        return {"ok": True, "skipped": "rewatch_prompt", "episode": 1, "mediaId": media_id}
+
     current_progress = 0
     if entry and isinstance(entry.get("progress"), int):
         current_progress = int(entry["progress"])
@@ -753,57 +871,27 @@ def try_update_progress(
             return int(media["episodes"])
         return None
 
-    def _has_score(ent: dict[str, Any] | None) -> bool:
-        if not ent:
-            return False
-        sc = ent.get("score")
-        try:
-            return sc is not None and float(sc) > 0
-        except (TypeError, ValueError):
-            return False
-
-    def _pick_status(ent: dict[str, Any] | None, ep: int) -> tuple[str, bool]:
-        """Return (status, completed). PLANNING/PAUSED → CURRENT; final ep → COMPLETED.
-
-        Episode numbers *beyond* the show's episode count never count as completion
-        (wrong match / continuous numbering without relations).
-        """
-        st = "CURRENT"
-        if ent and isinstance(ent.get("status"), str) and ent["status"]:
-            st = str(ent["status"])
-        if st in ("PLANNING", "PAUSED"):
-            st = "CURRENT"
-        total = _episodes_total(ent)
-        # Exactly the final episode completes; past the end does not.
-        completed = bool(total is not None and ep == total)
-        if completed:
-            st = "COMPLETED"
-        elif total is not None and ep > total:
-            # Keep prior list status if any; never force COMPLETED for overflow
-            if st == "COMPLETED":
-                st = "CURRENT"
-        return st, completed
-
-    status, will_complete = _pick_status(entry if isinstance(entry, dict) else None, episode)
-
-    total_eps = _episodes_total(entry if isinstance(entry, dict) else None)
-    if total_eps is not None and episode > total_eps:
+    def _beyond_total(total: int) -> dict[str, Any]:
         _mark_reported(user_id, source, episode, generation)
         logger.info(
             "AniList progress skip episode_beyond_total media=%s ep=%s total=%s title=%r",
             media_id,
             episode,
-            total_eps,
+            total,
             resolved.get("title") or title,
         )
         return {
             "ok": True,
             "skipped": "episode_beyond_total",
             "episode": episode,
-            "total": total_eps,
+            "total": total,
             "mediaId": media_id,
             "title": resolved.get("title") or title,
         }
+
+    total_eps = _episodes_total(entry if isinstance(entry, dict) else None)
+    if total_eps is not None and episode > total_eps:
+        return _beyond_total(total_eps)
 
     # Fresh list check right before write
     entry2: dict[str, Any] | None = None
@@ -833,64 +921,41 @@ def try_update_progress(
                 "mediaId": media_id,
                 "title": resolved.get("title") or title,
             }
-        status, will_complete = _pick_status(entry2, episode)
 
-    data = _graphql(
-        SAVE_PROGRESS,
-        {"mediaId": media_id, "progress": episode, "status": status},
-        token=token,
-    )
+    before = entry2 or (entry if isinstance(entry, dict) else None)
+    try:
+        plan = list_update.plan_list_update(
+            before, episode, total=_episodes_total(before), today=_today()
+        )
+    except list_update.EpisodeBeyondTotal:
+        return _beyond_total(_episodes_total(before))
+
+    data = _graphql(SAVE_PROGRESS, {"mediaId": media_id, **plan}, token=token)
     if not data or not data.get("SaveMediaListEntry"):
         return {"ok": False, "error": "update_failed", "mediaId": media_id}
 
     saved = data["SaveMediaListEntry"]
     media = saved.get("media") if isinstance(saved, dict) else None
-    # Re-check completion from saved media if list entry lacked episodes
-    if not will_complete and isinstance(media, dict):
+    # The list entry lacked the episode count, the saved media knows it:
+    # a second write completes the show.
+    if plan["status"] != "COMPLETED" and isinstance(media, dict):
         te = media.get("episodes")
-        if isinstance(te, int) and te > 0 and episode == te and status != "COMPLETED":
-            # Second write to mark completed
-            data2 = _graphql(
-                SAVE_PROGRESS,
-                {"mediaId": media_id, "progress": episode, "status": "COMPLETED"},
-                token=token,
-            )
+        if isinstance(te, int) and te == episode:
+            plan2 = list_update.plan_list_update(before, episode, total=te, today=_today())
+            data2 = _graphql(SAVE_PROGRESS, {"mediaId": media_id, **plan2}, token=token)
             if data2 and data2.get("SaveMediaListEntry"):
                 saved = data2["SaveMediaListEntry"]
                 media = saved.get("media") if isinstance(saved, dict) else media
-                status = "COMPLETED"
-                will_complete = True
-    invalidate_user_media_list(user_id, media_id)
-    with _list_lock:
-        _list_cache[(user_id, media_id)] = (
-            time.monotonic() + _LIST_TTL,
-            saved if isinstance(saved, dict) else None,
-        )
-    if isinstance(saved, dict):
-        user_lists.patch(user_id, media_id, saved)
+                plan = plan2
+    _store_saved_entry(user_id, media_id, saved)
 
     _mark_reported(user_id, source, episode, generation)
+    status = plan["status"]
 
-    # Score prompt only when we just completed the real final episode and no score yet
     already_scored = _has_score(entry2 if isinstance(entry2, dict) else None) or _has_score(
         saved if isinstance(saved, dict) else None
     )
-    really_completed = bool(will_complete)
-    if really_completed:
-        msg = f"AniList: {_media_title(media)} completed (ep {episode})"
-    else:
-        msg = f"AniList: {_media_title(media)} → ep {episode}"
-    toast = {
-        "kind": "anilist_progress",
-        "message": msg,
-        "title": _media_title(media),
-        "episode": episode,
-        "coverImage": _cover(media),
-        "mediaId": media_id,
-        "status": status,
-        "completed": really_completed,
-        "needsScore": bool(really_completed and not already_scored),
-    }
+    toast = _progress_toast(media_id, episode, status, media, already_scored=already_scored)
     for browser in sessions.browsers_of(user_id):
         _push_toast(browser, toast)
     if toast.get("needsScore"):
@@ -912,14 +977,7 @@ def try_update_progress(
         client_key[:12],
         auth.get("username"),
     )
-    _room_log(
-        f"AniList: {auth.get('username') or 'user'} "
-        + (
-            f"completed {toast['title']} (ep {episode})"
-            if really_completed
-            else f"set {toast['title']} to ep {episode}"
-        )
-    )
+    _room_log_progress(auth, toast)
     return {"ok": True, "updated": True, "toast": toast, **toast}
 
 
@@ -1431,6 +1489,22 @@ def fetch_list_status_batch(
         )
         return None
     return {mid: _list_status(mid, rows.get(mid)) for mid in dict.fromkeys(media_ids)}
+
+
+def _positive_int(value: Any) -> int | None:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        return None
+    return value
+
+
+def _episodes_of(media_id: int, entry: dict[str, Any] | None) -> int | None:
+    """The episode count from the list entry, else from AniList's media (None when unknown)."""
+    media = (entry or {}).get("media")
+    if not isinstance(media, dict):
+        data = _graphql(MEDIA_BY_ID, {"id": media_id})
+        media = (data or {}).get("Media")
+    episodes = media.get("episodes") if isinstance(media, dict) else None
+    return _positive_int(episodes)
 
 
 def _host_only():
@@ -2068,15 +2142,7 @@ def register_anilist_sync(app: Flask) -> None:
                 _api_score_to_ui(confirmed, str(score_format)),
             )
         try:
-            user_id = int(sess["user_id"])
-            invalidate_user_media_list(user_id, media_id)
-            with _list_lock:
-                _list_cache[(user_id, media_id)] = (
-                    time.monotonic() + _LIST_TTL,
-                    saved if isinstance(saved, dict) else None,
-                )
-            if isinstance(saved, dict):
-                user_lists.patch(user_id, media_id, saved)
+            _store_saved_entry(int(sess["user_id"]), media_id, saved)
         except (KeyError, TypeError, ValueError):
             pass
         return jsonify(
@@ -2095,5 +2161,96 @@ def register_anilist_sync(app: Flask) -> None:
                 "status": saved.get("status") if isinstance(saved, dict) else None,
             }
         )
+
+    @app.post("/api/anilist/mark_watched")
+    def anilist_mark_watched():
+        """Set a list entry's progress to an episode, adding the show when missing.
+
+        Unlike the watch tracker, this ignores the sync switch and `anilistSync`:
+        it is an explicit action of a browser logged in on its own.
+        """
+        sess = _get_session()
+        if not sess:
+            return jsonify({"ok": False, "error": "not_logged_in"}), 401
+        body = json_object()
+        media_id = _positive_int(body.get("mediaId"))
+        if media_id is None:
+            return jsonify({"ok": False, "error": "bad_mediaId"}), 400
+        episode = _positive_int(body.get("episode"))
+        if episode is None:
+            return jsonify({"ok": False, "error": "bad_episode"}), 400
+        choice = body.get("choice")
+        if choice is not None and choice not in list_update.CHOICES:
+            return jsonify({"ok": False, "error": "bad_choice"}), 400
+
+        user_id = int(sess["user_id"])
+        token = str(sess["access_token"])
+        try:
+            entry = get_user_media_list(user_id, media_id, token, bypass_cache=True)
+        except ListFetchError:
+            return jsonify(
+                {
+                    "ok": False,
+                    "error": "list_unavailable",
+                    "rateLimited": anilist_resolve.is_rate_limited(),
+                }
+            ), 503
+        total = _episodes_of(media_id, entry)
+
+        asks = list_update.needs_choice(entry, episode, total=total)
+        if not list_update.choice_accepted(entry, episode, choice, total=total):
+            progress = (entry or {}).get("progress")
+            return jsonify(
+                {
+                    "ok": False,
+                    "error": "choice_required",
+                    "progress": progress if isinstance(progress, int) else 0,
+                    "status": (entry or {}).get("status"),
+                    "choices": list_update.choices_for(entry) if asks else [],
+                }
+            ), 409
+
+        try:
+            writes = list_update.plan_list_writes(
+                entry, episode, total=total, today=_today(), choice=choice
+            )
+        except list_update.EpisodeBeyondTotal:
+            return jsonify({"ok": False, "error": "episode_beyond_total", "total": total}), 400
+
+        # Each write is cached as soon as it succeeded, so a rewatch whose
+        # second write failed shows its first one, and a retry only sends the second.
+        for write in writes:
+            data = _graphql(SAVE_PROGRESS, {"mediaId": media_id, **write}, token=token)
+            if not data or not data.get("SaveMediaListEntry"):
+                return _save_failed_answer()
+            saved = data["SaveMediaListEntry"]
+            _store_saved_entry(user_id, media_id, saved)
+        plan = writes[-1]
+
+        saved_entry = saved if isinstance(saved, dict) else None
+        media = (saved_entry or {}).get("media")
+        toast = _progress_toast(
+            media_id,
+            episode,
+            plan["status"],
+            media if isinstance(media, dict) else None,
+            already_scored=_has_score(entry) or _has_score(saved_entry),
+        )
+        # The acting browser shows the toast from this answer.
+        browser = _client_key()
+        for other in sessions.browsers_of(user_id):
+            if other != browser:
+                _push_toast(other, toast)
+        logger.info(
+            "AniList manual progress %r ep %s media=%s status=%s client=%s user=%s",
+            toast["title"],
+            episode,
+            media_id,
+            plan["status"],
+            browser[:12],
+            sess.get("username"),
+        )
+        _room_log_progress(sess, toast)
+        return jsonify({"ok": True, "updated": True, "toast": toast, **toast})
 
     start_watch_tracker()
