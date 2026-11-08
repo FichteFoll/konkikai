@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type KeyboardEvent, type RefObject } from "react";
+import { useId, useRef, type KeyboardEvent, type RefObject } from "react";
 import { X } from "lucide-react";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
@@ -34,8 +34,12 @@ type SettingsSheetProps = {
   onAnilistUsername: (value: string) => void;
   /** Notify parent when this device's AniList session changes. */
   onAnilistAuthChange?: (state: { loggedIn: boolean; username?: string }) => void;
-  /** The tab shown on opening; `This device` when unset. */
-  initialTab?: SettingsTabId;
+  /**
+   * The shown tab, owned by the caller so that a request to open a tab
+   * (such as the AniList "Log in" toast action) also works while the sheet is open.
+   */
+  tab: SettingsTabId;
+  onTabChange: (tab: SettingsTabId) => void;
 };
 
 const ARROW_STEPS: Record<string, number> = {
@@ -69,7 +73,7 @@ export function SettingsSheet({
         side="bottom"
         className="mx-auto flex h-[85dvh] max-w-4xl flex-col overflow-hidden p-0 pt-3 pb-safe md:h-[75dvh] min-[56rem]:border-x"
       >
-        {/* Mounted only while open, so every open starts on the requested tab and loads afresh. */}
+        {/* Mounted only while open, so every open loads afresh. */}
         <SettingsBody rootRef={rootRef} onClose={() => changeOpen(false)} {...props} />
       </SheetContent>
     </Sheet>
@@ -79,7 +83,8 @@ export function SettingsSheet({
 function SettingsBody({
   rootRef,
   onClose,
-  initialTab = "device",
+  tab: requested,
+  onTabChange,
   ...props
 }: Omit<SettingsSheetProps, "onOpenChange"> & {
   rootRef: RefObject<HTMLDivElement | null>;
@@ -87,7 +92,6 @@ function SettingsBody({
 }) {
   const isLocal = usePlayerStore((s) => s.isLocal);
   const tabs = settingsTabs(isLocal);
-  const [requested, setRequested] = useState<SettingsTabId>(initialTab);
   const active = tabs.find((tab) => tab.id === requested) ?? tabs[0];
   const tabRefs = useRef(new Map<SettingsTabId, HTMLButtonElement>());
   const baseId = useId();
@@ -97,7 +101,7 @@ function SettingsBody({
   const select = (id: SettingsTabId) => {
     if (id === active.id) return;
     blurFocusWithin(rootRef.current);
-    setRequested(id);
+    onTabChange(id);
   };
 
   const onTabKeyDown = (event: KeyboardEvent) => {
@@ -197,7 +201,7 @@ function ActiveTab({
   onAutoplay,
   onAnilistUsername,
   onAnilistAuthChange,
-}: Omit<SettingsSheetProps, "onOpenChange" | "initialTab"> & { id: SettingsTabId }) {
+}: Omit<SettingsSheetProps, "onOpenChange" | "tab" | "onTabChange"> & { id: SettingsTabId }) {
   switch (id) {
     case "device":
       return (

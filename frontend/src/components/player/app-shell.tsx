@@ -31,7 +31,7 @@ import { useWakeLock } from "@/lib/player/use-wake-lock";
 export function AppShell() {
   const [addOpen, setAddOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [settingsTab, setSettingsTab] = useState<SettingsTabId>();
+  const [settingsTab, setSettingsTab] = useState<SettingsTabId>("device");
   /** Selection awaiting confirmation of its removal. */
   const [pendingDeleteIds, setPendingDeleteIds] = useState<string[] | null>(null);
   const [playlistSelecting, setPlaylistSelecting] = useState(false);
@@ -39,7 +39,8 @@ export function AppShell() {
   const [selectionClearEpoch, setSelectionClearEpoch] = useState(0);
 
   const isLocal = usePlayerStore((s) => s.isLocal);
-  const openSettings = useCallback((tab?: SettingsTabId) => {
+  // Also called while the sheet is open, e.g. by the "Log in" toast action, to switch tabs.
+  const openSettings = useCallback((tab: SettingsTabId = "device") => {
     setSettingsTab(tab);
     setSettingsOpen(true);
   }, []);
@@ -306,7 +307,8 @@ export function AppShell() {
         <SettingsSheet
           open={settingsOpen}
           onOpenChange={setSettingsOpen}
-          initialTab={settingsTab}
+          tab={settingsTab}
+          onTabChange={setSettingsTab}
           theme={theme}
           skipSeconds={skipSeconds}
           keepAwake={keepAwake}
