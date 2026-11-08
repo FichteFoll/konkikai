@@ -2197,12 +2197,8 @@ def register_anilist_sync(app: Flask) -> None:
             ), 503
         total = _episodes_of(media_id, entry)
 
-        # A choice is only valid while the question still stands: a rewatch
-        # prompt accepted after progress moved on must not reset it to 1.
-        asks = list_update.needs_choice(entry, episode)
-        if (asks and choice is None) or (
-            choice is not None and (not asks or choice not in list_update.choices_for(entry))
-        ):
+        asks = list_update.needs_choice(entry, episode, total=total)
+        if not list_update.choice_accepted(entry, episode, choice, total=total):
             progress = (entry or {}).get("progress")
             return jsonify(
                 {
@@ -2215,17 +2211,21 @@ def register_anilist_sync(app: Flask) -> None:
             ), 409
 
         try:
-            plan = list_update.plan_list_update(
+            writes = list_update.plan_list_writes(
                 entry, episode, total=total, today=_today(), choice=choice
             )
         except list_update.EpisodeBeyondTotal:
             return jsonify({"ok": False, "error": "episode_beyond_total", "total": total}), 400
 
-        data = _graphql(SAVE_PROGRESS, {"mediaId": media_id, **plan}, token=token)
-        if not data or not data.get("SaveMediaListEntry"):
-            return _save_failed_answer()
-        saved = data["SaveMediaListEntry"]
-        _store_saved_entry(user_id, media_id, saved)
+        # Each write is cached as soon as it succeeded, so a rewatch whose
+        # second write failed shows its first one, and a retry only sends the second.
+        for write in writes:
+            data = _graphql(SAVE_PROGRESS, {"mediaId": media_id, **write}, token=token)
+            if not data or not data.get("SaveMediaListEntry"):
+                return _save_failed_answer()
+            saved = data["SaveMediaListEntry"]
+            _store_saved_entry(user_id, media_id, saved)
+        plan = writes[-1]
 
         saved_entry = saved if isinstance(saved, dict) else None
         media = (saved_entry or {}).get("media")

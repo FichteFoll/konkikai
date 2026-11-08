@@ -10,10 +10,12 @@ from playerctl_web.anilist.list_update import (
     CHOICES,
     CLEARED_DATE,
     EpisodeBeyondTotal,
+    choice_accepted,
     choices_for,
     fuzzy_date,
     needs_choice,
     plan_list_update,
+    plan_list_writes,
 )
 
 TODAY = date(2026, 11, 8)
@@ -172,3 +174,95 @@ def test_needs_choice(entry, episode, expected):
 )
 def test_choices_for(entry, expected):
     assert choices_for(entry) == expected
+
+
+_REWATCH_START = {"progress": 0, "status": "REPEATING"}
+
+
+@pytest.mark.parametrize(
+    ("entry", "total", "choice", "expected"),
+    [
+        (
+            _entry("COMPLETED", 1, repeat=2),
+            1,
+            None,
+            [_REWATCH_START, {"progress": 1, "status": "COMPLETED", "repeat": 3}],
+        ),
+        (
+            _entry("COMPLETED", 0),
+            1,
+            None,
+            [_REWATCH_START, {"progress": 1, "status": "COMPLETED", "repeat": 1}],
+        ),
+        (
+            _entry("COMPLETED", 0),
+            1,
+            "rewatch",
+            [_REWATCH_START, {"progress": 1, "status": "COMPLETED", "repeat": 1}],
+        ),
+        (
+            _entry("REPEATING", 1),
+            1,
+            None,
+            [_REWATCH_START, {"progress": 1, "status": "COMPLETED", "repeat": 1}],
+        ),
+        (
+            _entry("REPEATING", 0),
+            1,
+            None,
+            [{"progress": 1, "status": "COMPLETED", "repeat": 1}],
+        ),
+        (
+            _entry("PLANNING", 0),
+            1,
+            None,
+            [
+                {
+                    "progress": 1,
+                    "status": "COMPLETED",
+                    "startedAt": TODAY_FUZZY,
+                    "completedAt": TODAY_FUZZY,
+                }
+            ],
+        ),
+        (
+            _entry("COMPLETED", 12),
+            12,
+            "rewatch",
+            [{"progress": 1, "status": "REPEATING"}],
+        ),
+    ],
+)
+def test_plan_list_writes(entry, total, choice, expected):
+    writes = plan_list_writes(entry, 1, total=total, today=TODAY, choice=choice)
+
+    assert writes == expected
+
+
+@pytest.mark.parametrize(
+    ("entry", "episode", "total", "expected"),
+    [
+        (_entry("COMPLETED", 1), 1, 1, False),
+        (_entry("REPEATING", 1), 1, 1, False),
+        (_entry("CURRENT", 1), 1, 1, True),
+    ],
+)
+def test_needs_choice_for_movies(entry, episode, total, expected):
+    assert needs_choice(entry, episode, total=total) is expected
+
+
+@pytest.mark.parametrize(
+    ("entry", "episode", "total", "choice", "expected"),
+    [
+        (_entry("COMPLETED", 1), 1, 1, None, True),
+        (_entry("COMPLETED", 1), 1, 1, "rewatch", True),
+        (_entry("COMPLETED", 1), 1, 1, "keep_dates", False),
+        (_entry("COMPLETED", 1), 1, 1, "restart", False),
+        (_entry("COMPLETED", 12), 1, 12, None, False),
+        (_entry("COMPLETED", 12), 1, 12, "rewatch", True),
+        (_entry("CURRENT", 3), 5, 12, "restart", False),
+        (_entry("CURRENT", 3), 5, 12, None, True),
+    ],
+)
+def test_choice_accepted(entry, episode, total, choice, expected):
+    assert choice_accepted(entry, episode, choice, total=total) is expected

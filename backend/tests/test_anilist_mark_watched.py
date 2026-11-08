@@ -22,14 +22,14 @@ def _headers(browser: str) -> dict[str, str]:
     return {"X-Client-Id": browser, "X-Tab-Id": f"tab-{browser}", "X-Client-Device": "Pixel 8 - Chrome"}
 
 
-def _entry(status: str, progress: int, episodes: int | None = 12) -> dict:
+def _entry(status: str, progress: int, episodes: int | None = 12, repeat: int = 0) -> dict:
     return {
         "MediaList": {
             "id": 7,
             "status": status,
             "progress": progress,
             "score": 0,
-            "repeat": 0,
+            "repeat": repeat,
             "media": {"id": MEDIA_ID, "episodes": episodes, "title": {"userPreferred": "Show"}},
         }
     }
@@ -60,6 +60,7 @@ def anilist(monkeypatch):
                     "status": variables["status"],
                     "progress": variables["progress"],
                     "score": 0,
+                    "repeat": variables.get("repeat", 0),
                     "media": state.media["Media"],
                 }
             }
@@ -239,3 +240,47 @@ def test_mark_watched_reports_a_rate_limited_save_as_unavailable(
 
     assert response.status_code == status
     assert response.get_json() == body
+
+
+def test_mark_watched_rewatches_a_completed_movie_in_two_writes(client, anilist):
+    anilist.media_list = _entry("COMPLETED", 1, episodes=1, repeat=2)
+    rewatch = [
+        {"mediaId": MEDIA_ID, "progress": 0, "status": "REPEATING"},
+        {"mediaId": MEDIA_ID, "progress": 1, "status": "COMPLETED", "repeat": 3},
+    ]
+
+    response = _mark(client, {"mediaId": MEDIA_ID, "episode": 1})
+
+    assert response.status_code == 200
+    assert response.get_json()["toast"]["status"] == "COMPLETED"
+    assert anilist.saves == rewatch
+
+    anilist.saves.clear()
+
+    response = _mark(client, {"mediaId": MEDIA_ID, "episode": 1, "choice": "rewatch"})
+
+    assert response.status_code == 200
+    assert anilist.saves == rewatch
+
+    anilist.saves.clear()
+
+    response = _mark(client, {"mediaId": MEDIA_ID, "episode": 1, "choice": "keep_dates"})
+
+    assert response.status_code == 409
+    assert response.get_json()["choices"] == []
+    assert anilist.saves == []
+
+
+def test_mark_watched_reports_a_failed_second_rewatch_write(client, anilist, monkeypatch):
+    anilist.media_list = _entry("COMPLETED", 1, episodes=1, repeat=2)
+    anilist.failing_save = 2
+    monkeypatch.setattr(anilist_resolve, "is_rate_limited", lambda: False)
+    monkeypatch.setattr(anilist_resolve, "next_turn_in", lambda: 0.0)
+
+    response = _mark(client, {"mediaId": MEDIA_ID, "episode": 1})
+
+    assert response.status_code == 502
+    assert response.get_json() == {"ok": False, "error": "update_failed"}
+    assert len(anilist.saves) == 2
+    cached = anilist_sync._list_cache[(USER_ID, MEDIA_ID)][1]
+    assert (cached["status"], cached["progress"]) == ("REPEATING", 0)
