@@ -4,6 +4,7 @@ import {
   SettingRow,
   ToggleRow,
 } from "@/components/player/settings/setting-controls";
+import { RoomJoinControl } from "@/components/player/room-join-control";
 import { playerctlApi } from "@/lib/player/api";
 import { usePlayerStore } from "@/lib/player/store";
 
@@ -17,16 +18,49 @@ export type RoomTabProps = {
 export function RoomTab({ autoplay, onAutoplay }: RoomTabProps) {
   const isLocal = usePlayerStore((s) => s.isLocal);
 
+  const autoplayRow = (
+    <ToggleRow
+      label="Autoplay when ready"
+      hint="Starts playback once everyone in the room is ready, also when you watch alone."
+      checked={autoplay}
+      onChange={onAutoplay}
+    />
+  );
+
+  if (!isLocal) {
+    return (
+      <>
+        <div className="py-3">
+          <RoomJoinControl />
+        </div>
+        {autoplayRow}
+      </>
+    );
+  }
   return (
     <>
-      <ToggleRow
-        label="Autoplay when ready"
-        hint="Starts playback once everyone in the room is ready, also when you watch alone."
-        checked={autoplay}
-        onChange={onAutoplay}
-      />
-      {isLocal ? <SavedLists /> : null}
+      {autoplayRow}
+      <ActiveServer />
+      <SavedLists />
     </>
+  );
+}
+
+/** The server and room the host is connected to, read-only. */
+function ActiveServer() {
+  const [text, setText] = useState<string>();
+
+  useEffect(() => {
+    void playerctlApi.syncplayRoom().then(
+      (r) => setText(r.connected && r.server ? `${r.server} \u00b7 ${r.room}` : "Offline"),
+      () => setText("Offline"),
+    );
+  }, []);
+
+  return (
+    <SettingRow label="Active server">
+      <span className="font-mono text-sm text-muted-foreground">{text ?? "..."}</span>
+    </SettingRow>
   );
 }
 
