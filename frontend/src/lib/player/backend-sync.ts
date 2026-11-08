@@ -84,6 +84,13 @@ function setPollInterval(poll: Poll, ms: number): void {
 }
 
 const RESUME_TRUST_MS = 2500;
+/** Cap how long we shield the bar after a very long freeze. */
+const RESUME_TRUST_MAX_MS = 12_000;
+/** Hides longer than this get near-max trust on wake. */
+const LONG_HIDE_MS = 60_000;
+
+/** When the tab last became hidden (ms epoch); 0 if unknown/visible. */
+let hiddenSince = 0;
 
 function runPlayerBackendSync(): () => void {
   refreshClientDeviceHint();
@@ -166,22 +173,31 @@ function runPlayerBackendSync(): () => void {
     if (document.visibilityState === "visible") {
       // Invalidate any status response that was in flight while frozen.
       statusRequests.seq += 1;
-      // Hold the local playing clock briefly so the first post-resume poll
-      // cannot snap the bar backward (common on mobile Firefox).
-      grantLocalTrust(RESUME_TRUST_MS);
+      const hiddenFor = hiddenSince > 0 ? Date.now() - hiddenSince : 0;
+      hiddenSince = 0;
+      // Scale trust with dormancy: short hides keep 2.5s; long freezes (or a
+      // host restart while the tab slept) need longer before a lone 0:00 sample
+      // can rewrite the bar.
+      const trustMs =
+        hiddenFor >= LONG_HIDE_MS
+          ? RESUME_TRUST_MAX_MS
+          : Math.min(
+              RESUME_TRUST_MAX_MS,
+              RESUME_TRUST_MS + Math.floor(hiddenFor / 10),
+            );
+      grantLocalTrust(trustMs);
       const s = usePlayerStore.getState();
       void s.refreshSelected();
       void s.refreshPlaylist();
       void s.refreshChapters();
       openStream();
       retimePolls();
-      // Samples landing inside the trust window keep the pre-hide clock, and a
-      // streamed status is otherwise only polled every 30s.
       resumeRefreshTimer = window.setTimeout(
         () => void getState().refreshSelected(),
-        RESUME_TRUST_MS + 50,
+        trustMs + 50,
       );
     } else {
+      hiddenSince = Date.now();
       stopStream();
       retimePolls();
       // Drop in-flight status so a delayed reply cannot apply after resume.

@@ -103,12 +103,16 @@ export function applyStatusPayload(store: PlayerStoreApi, id: string, snap: Play
       position: serverPosition,
       receivedAt: Date.now(),
     };
+    // Local clock while playing; otherwise the last applied position. A long
+    // mobile dormancy (or host restart mid-freeze) often delivers a single
+    // paused/stopped sample at 0:00 — refuse that unless a later sample confirms.
+    const localPos =
+      statusOut === "Playing" && prev.startedAt != null ? predicted : prev.position;
     const refuseBackward =
       !trusting &&
-      statusOut === "Playing" &&
-      prev.startedAt != null &&
       !pastReportedEnd &&
-      serverPosition + STALE_BACKWARD_S < predicted &&
+      localPos > STALE_BACKWARD_S &&
+      serverPosition + STALE_BACKWARD_S < localPos &&
       !confirmsBackwardSample(refusedBackwardSample, backwardSample);
     refusedBackwardSample = refuseBackward ? backwardSample : null;
 
