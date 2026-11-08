@@ -125,7 +125,7 @@ export function extractEpisode(name: string): string | undefined {
     const n = Number(m[1]);
     if (n >= 1 && n <= 1899) return formatEpisodeLabel(n);
   }
-  m = s.match(/[-–—]\s*(\d{1,3})\s*[(\[]/);
+  m = s.match(/[-–—]\s*(\d{1,3})\s*[([]/);
   if (m) {
     const n = Number(m[1]);
     if (n >= 1 && n <= 1899) return formatEpisodeLabel(n);

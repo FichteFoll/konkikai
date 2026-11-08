@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Group, ListPlus, Plus, Search, Trash2, X } from "lucide-react";
+import { CircleHelp, Group, ListPlus, Plus, Search, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { MarkerDialog } from "@/components/player/marker-dialog";
+import { PlaylistHelpSheet } from "@/components/player/playlist/playlist-help-sheet";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { playlistFilterCounts } from "@/lib/player/playlist-filter";
@@ -35,6 +36,7 @@ export function PlaylistHeader({
   const openPlaylistFilter = usePlayerStore((s) => s.openPlaylistFilter);
   const setPlaylistFilter = usePlayerStore((s) => s.setPlaylistFilter);
   const closePlaylistFilter = usePlayerStore((s) => s.closePlaylistFilter);
+  const openPlaylistHelp = usePlayerStore((s) => s.openPlaylistHelp);
   const [groupOpen, setGroupOpen] = useState(false);
   const filterInputRef = useRef<HTMLInputElement>(null);
 
@@ -118,6 +120,17 @@ export function PlaylistHeader({
             title="Filter playlist"
           >
             <Search className="size-4" />
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            className="shrink-0"
+            onClick={openPlaylistHelp}
+            aria-label="Playlist help"
+            title="Playlist help (?)"
+          >
+            <CircleHelp className="size-4" />
           </Button>
           {selecting ? (
             <div
@@ -226,6 +239,7 @@ export function PlaylistHeader({
           }}
         />
       ) : null}
+      <PlaylistHelpSheet />
     </>
   );
 }

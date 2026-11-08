@@ -40,7 +40,7 @@ export function enrichPlaylistTitles(store: PlayerStoreApi): void {
   };
   const items = store.getState().playlist;
   void resolvePlaylistTitles(items, patchRows);
-  void enrichPlaylistWithAniparse(items, patchRows);
+  void enrichPlaylistWithAniparse(items, patchRows, () => store.getState().playlist);
 }
 
 /** Parse `source` again the next time it is enriched, after it was edited or removed. */
@@ -49,9 +49,16 @@ export function forgetParsedTitle(source: string): void {
 }
 
 /** Parse local and direct media file names once via Flask → aniparse. */
-async function enrichPlaylistWithAniparse(items: MediaItem[], patchRows: RowPatcher) {
+async function enrichPlaylistWithAniparse(
+  items: MediaItem[],
+  patchRows: RowPatcher,
+  readPlaylist: () => MediaItem[],
+) {
   if (aniparseDone.has("__unavailable__")) return;
   if (aniparseBatch) return aniparseBatch;
+  // Rows this batch sent; a failed request leaves them retryable by a later poll,
+  // but the drain below must not retry them at once, or a down server loops.
+  const attempted = new Set<string>();
   aniparseBatch = (async () => {
     type Pending = { key: string; basename: string };
     const pending: Pending[] = [];
@@ -78,7 +85,10 @@ async function enrichPlaylistWithAniparse(items: MediaItem[], patchRows: RowPatc
 
     if (pending.length === 0) return;
 
-    for (const p of pending) aniparseInFlight.add(p.key);
+    for (const p of pending) {
+      aniparseInFlight.add(p.key);
+      attempted.add(p.key);
+    }
 
     const allUpdates = new Map<
       string,
@@ -153,8 +163,9 @@ async function enrichPlaylistWithAniparse(items: MediaItem[], patchRows: RowPatc
     aniparseBatch = null;
     // A drop of several files queues one enrich per insert; only the first ran
     // while the batch lock was held. Drain anything still unparsed.
-    const latest = store.getState().playlist;
+    const latest = readPlaylist();
     const still = latest.some((item) => {
+      if (attempted.has(item.source)) return false;
       if (isResolvableVideoUrl(item.source)) return false;
       if (aniparseDone.has(item.source) || aniparseInFlight.has(item.source)) return false;
       const basename = mediaBasename(item.source);
@@ -162,7 +173,7 @@ async function enrichPlaylistWithAniparse(items: MediaItem[], patchRows: RowPatc
       if (item.title && item.title !== basename && item.episodeLabel) return false;
       return true;
     });
-    if (still) enrichPlaylistWithAniparse(latest, patchRows);
+    if (still) void enrichPlaylistWithAniparse(latest, patchRows, readPlaylist);
   });
   return aniparseBatch;
 }

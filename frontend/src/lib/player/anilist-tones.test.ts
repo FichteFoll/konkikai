@@ -3,6 +3,9 @@ import assert from "node:assert/strict";
 import {
   anilistEpisodeTone,
   anilistEpisodeTooltip,
+  anilistTitleTooltip,
+  ANILIST_EPISODE_TONE_MEANING,
+  ANILIST_TITLE_TONE_MEANING,
   anilistTitleTone,
   episodeNumberFromLabel,
   episodeOrderWarningIds,
@@ -154,13 +157,74 @@ describe("anilistEpisodeTooltip", () => {
   });
 
   it("falls back for missing progress, episodes and status", () => {
+    assert.equal(anilistEpisodeTooltip({ matched: true, inList: true }), "AniList: 0/? (unknown)");
     assert.equal(
-      anilistEpisodeTooltip({ matched: true, inList: true }),
+      anilistEpisodeTooltip({
+        matched: true,
+        inList: true,
+        progress: null,
+        episodes: null,
+        status: null,
+      }),
       "AniList: 0/? (unknown)",
     );
+  });
+});
+
+describe("anilistEpisodeTooltip with a tone", () => {
+  const info = { matched: true, inList: true, progress: 5, episodes: 12, status: "CURRENT" };
+
+  it("appends the meaning of each episode tone on its own line", () => {
+    for (const tone of ["red", "orange", "green", "yellow"] as const) {
+      assert.equal(
+        anilistEpisodeTooltip(info, tone),
+        `AniList: 5/12 (CURRENT)\n${ANILIST_EPISODE_TONE_MEANING[tone]}`,
+      );
+    }
+  });
+
+  it("adds nothing without a tone or for a title-only tone", () => {
+    assert.equal(anilistEpisodeTooltip(info, null), "AniList: 5/12 (CURRENT)");
+    assert.equal(anilistEpisodeTooltip(info, "muted"), "AniList: 5/12 (CURRENT)");
+    assert.equal(anilistEpisodeTooltip(info), "AniList: 5/12 (CURRENT)");
+  });
+});
+
+describe("anilistTitleTooltip", () => {
+  it("stays empty until there is a match and a list status", () => {
+    assert.equal(anilistTitleTooltip(undefined), undefined);
+    assert.equal(anilistTitleTooltip({ matched: false, inList: true }), undefined);
+    assert.equal(anilistTitleTooltip({ matched: true }), undefined);
+  });
+
+  it("reports a show that is not on the list", () => {
     assert.equal(
-      anilistEpisodeTooltip({ matched: true, inList: true, progress: null, episodes: null, status: null }),
-      "AniList: 0/? (unknown)",
+      anilistTitleTooltip({ matched: true, inList: false }),
+      "AniList: not on your list",
     );
+  });
+
+  it("names the list status", () => {
+    const text = (status: string | null) =>
+      anilistTitleTooltip({ matched: true, inList: true, status });
+    assert.equal(text("CURRENT"), "AniList: watching");
+    assert.equal(text("REPEATING"), "AniList: rewatching");
+    assert.equal(text("COMPLETED"), "AniList: completed");
+    assert.equal(text("DROPPED"), "AniList: dropped");
+    assert.equal(text("PAUSED"), "AniList: paused");
+    assert.equal(text("PLANNING"), "AniList: planning");
+    assert.equal(text("SOMETHING"), "AniList: something");
+    assert.equal(text(null), "AniList: unknown");
+  });
+});
+
+describe("title tone meanings", () => {
+  it("covers every title tone", () => {
+    assert.deepEqual(Object.keys(ANILIST_TITLE_TONE_MEANING).sort(), [
+      "green",
+      "muted",
+      "orange",
+      "yellow",
+    ]);
   });
 });

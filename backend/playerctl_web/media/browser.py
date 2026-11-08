@@ -17,7 +17,6 @@ Usage in server.py:
 
 from __future__ import annotations
 
-import ast
 import configparser
 import os
 import re
@@ -26,6 +25,7 @@ from pathlib import Path
 
 from flask import Flask, jsonify, request
 
+from playerctl_web.syncplay import ini as syncplay_ini
 from playerctl_web.web.request_body import json_object
 
 MAX_ENTRIES = 500
@@ -59,61 +59,10 @@ def _is_video_filename(name: str) -> bool:
     base = lower.split("?", 1)[0]
     return any(base.endswith(ext) for ext in _VIDEO_EXT)
 
-DEFAULT_SYNCPLAY_INI = Path("~/.config/syncplay.ini").expanduser()
-
-
-def _config_path() -> Path:
-    env = os.environ.get("SYNCPLAY_CONFIG_PATH", "").strip()
-    if env:
-        return Path(env).expanduser()
-    return DEFAULT_SYNCPLAY_INI
-
-
-def _parse_media_search_directories(raw: str) -> list[str]:
-    """Accept list-literal, semicolon/comma lists, or newline-separated paths."""
-    raw = (raw or "").strip()
-    if not raw:
-        return []
-
-    # Syncplay often stores a Python list: ['/a', '/b']
-    if raw.startswith("["):
-        try:
-            value = ast.literal_eval(raw)
-            if isinstance(value, (list, tuple)):
-                return [str(p).strip() for p in value if str(p).strip()]
-        except (SyntaxError, ValueError):
-            pass
-
-    # Quoted single path
-    if (raw.startswith('"') and raw.endswith('"')) or (
-        raw.startswith("'") and raw.endswith("'")
-    ):
-        raw = raw[1:-1].strip()
-        if raw:
-            return [raw]
-
-    parts: list[str] = []
-    for line in re.split(r"[\n;]", raw):
-        line = line.strip().strip(",").strip()
-        if not line:
-            continue
-        # comma-separated on one line
-        if "," in line and not line.startswith("/"):
-            for bit in line.split(","):
-                bit = bit.strip().strip("'\"")
-                if bit:
-                    parts.append(bit)
-        else:
-            parts.append(line.strip("'\""))
-    return parts
-
-
 def _read_syncplay_media_dirs() -> list[Path]:
-    path = _config_path()
-    if not path.is_file():
+    text = syncplay_ini.read_ini_text()
+    if not text:
         return []
-
-    text = path.read_text(encoding="utf-8", errors="replace")
 
     # configparser (case-insensitive keys); Syncplay uses no strict sections sometimes.
     # No interpolation: values such as passwords may contain a literal `%`.
@@ -135,14 +84,14 @@ def _read_syncplay_media_dirs() -> list[Path]:
                     "mediasearchdirectories",
                     "mediasearchdirectory",
                 ):
-                    candidates.extend(_parse_media_search_directories(value))
+                    candidates.extend(syncplay_ini.parse_media_search_directories(value))
 
     # Fallback: line-oriented scan (handles odd formatting)
     if not candidates:
-        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        for line in text.splitlines():
             if re.match(r"^\s*mediaSearchDirectories\s*=", line, re.I):
                 _, _, rest = line.partition("=")
-                candidates.extend(_parse_media_search_directories(rest))
+                candidates.extend(syncplay_ini.parse_media_search_directories(rest))
                 break
 
     roots: list[Path] = []
@@ -322,7 +271,7 @@ def register_media_browser(app: Flask) -> None:
         return jsonify(
             {
                 "roots": [str(r) for r in roots],
-                "config": str(_config_path()),
+                "config": str(syncplay_ini.config_path()),
             }
         )
 
@@ -334,7 +283,7 @@ def register_media_browser(app: Flask) -> None:
                 jsonify(
                     {
                         "error": "No mediaSearchDirectories in Syncplay config",
-                        "config": str(_config_path()),
+                        "config": str(syncplay_ini.config_path()),
                     }
                 ),
                 404,
@@ -406,7 +355,7 @@ def register_media_browser(app: Flask) -> None:
                 jsonify(
                     {
                         "error": "No mediaSearchDirectories in Syncplay config",
-                        "config": str(_config_path()),
+                        "config": str(syncplay_ini.config_path()),
                         "results": [],
                     }
                 ),

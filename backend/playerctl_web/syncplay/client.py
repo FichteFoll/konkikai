@@ -416,6 +416,7 @@ class SyncplayConnection:
         Empty room → do not connect.
         """
         room = self.room
+        server = self.server
         if not (room or "").strip():
             raise ConnectionError("no room configured")
         candidates = [self.name]
@@ -431,7 +432,7 @@ class SyncplayConnection:
                 "features": dict(_CLIENT_FEATURES),
             }
             # The server closes the connection after an Error: each attempt needs its own.
-            conn = JsonProtocolConnection(self.server)
+            conn = JsonProtocolConnection(server)
             try:
                 conn.send({"Hello": hello})
                 # Single read for an immediate Error only; None means no reply yet.
@@ -457,10 +458,12 @@ class SyncplayConnection:
             self.connection = conn
             self._connected = True
         # A switch_room during the Hello found no connection to tear down;
-        # one after this check sets the room first and tears this connection down.
-        if self.room != room:
+        # one after this check sets room and server first and tears this connection down.
+        if (self.room, self.server) != (room, server):
             self._teardown_connection()
-            raise ConnectionError(f"room changed to {self.room!r} during the Hello")
+            raise ConnectionError(
+                f"room or server changed to {self.room!r} on {self.server!r} during the Hello"
+            )
         self._notify_ui("playlist", "room")
         if first_msg is not None:
             logger.debug("post-Hello first message keys=%s", list(first_msg.keys()))
@@ -2464,15 +2467,21 @@ class SyncplayConnection:
         except Exception:
             return None
 
-    def switch_room(self, room: str | None) -> dict:
+    def switch_room(self, room: str | None, server: str | None = None) -> dict:
         """
-        Change room and reconnect. Empty/None → disconnect and stay offline
-        (no room).
+        Change room (and the `host:port` server when given) and reconnect.
+        Empty/None room → disconnect and stay offline (no room).
         """
         room = (room or "").strip()
         with self.lock:
             old = self.room
             self.room = room
+            old_server = self.server
+            if server:
+                self.server = server
+            new_server = self.server
+        if new_server != old_server:
+            self._log_line(f"Switching server {old_server!r} → {new_server!r}")
         self._notify_ui("playlist", "room")
         if not room:
             logger.info("room cleared — disconnecting Syncplay")
@@ -2483,14 +2492,16 @@ class SyncplayConnection:
                 pass
             self._connected = False
             self._log_line("Disconnected (no room)")
-            return {"ok": True, "room": "", "connected": False, "previous": old}
+            return {"ok": True, "room": "", "connected": False, "previous": old,
+                    "server": new_server}
         self._log_line(f"Switching room {old!r} → {room!r}")
         try:
             self._teardown_connection()
         except Exception as e:
             logger.warning("switch_room teardown: %s", e)
         self.start()
-        return {"ok": True, "room": room, "connected": True, "previous": old}
+        return {"ok": True, "room": room, "connected": True, "previous": old,
+                "server": new_server}
 
     def get_playlist(self):
         with self.lock:

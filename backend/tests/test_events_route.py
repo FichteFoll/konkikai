@@ -179,22 +179,25 @@ def test_syncplay_topics_match_their_routes(monkeypatch):
     assert registering.producers["sync"]() == client.get("/api/room/sync").get_json() == {"ok": False}
 
 
-def test_setting_the_room_before_syncplay_is_initialized_notifies(monkeypatch):
+def test_setting_the_room_before_syncplay_is_initialized_notifies(monkeypatch, tmp_path):
     import playerctl_web as pctl
-    from playerctl_web.syncplay import ini as syncplay_ini
     from playerctl_web.syncplay.client import SyncplayConnection
 
+    ini = tmp_path / "syncplay.ini"
+    ini.write_text("[server_data]\nhost = 127.0.0.1\nport = 1\n", encoding="utf-8")
+    monkeypatch.setenv("SYNCPLAY_CONFIG_PATH", str(ini))
     monkeypatch.setenv("SIMULPLAY_OWN_MPV", "0")
     registering = _RegisteringHub()
     monkeypatch.setattr(events, "get_hub", lambda: registering)
-    monkeypatch.setattr(syncplay_ini, "write_client_setting", lambda key, value: None)
     monkeypatch.setattr(pctl, "syncplay_connection", None)
     sp = SyncplayConnection("127.0.0.1:1", "", "me")
     monkeypatch.setattr(pctl, "init_syncplay", lambda: sp)
 
     response = server.app.test_client().post("/api/syncplay_room", json={"room": "anime"})
 
-    assert response.get_json() == {"ok": True, "room": "anime", "connected": True}
+    assert response.get_json() == {
+        "ok": True, "room": "anime", "connected": True, "server": "127.0.0.1:1",
+    }
     assert sp.room == "anime"
     assert {"playlist", "room"} <= set(registering.notified)
 

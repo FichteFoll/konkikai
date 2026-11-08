@@ -8,22 +8,16 @@ import { Check, GripVertical, ListPlus } from "lucide-react";
 import { MediaLinksMenu } from "@/components/player/media-links-menu";
 import { MarkerLine } from "@/components/player/playlist/marker-rows";
 import { SWIPE_THRESHOLD, useRowGestures } from "@/components/player/playlist/use-row-gestures";
-import { episodeNumberFromLabel, type AnilistListTone } from "@/lib/player/anilist-tones";
+import {
+  ANILIST_TONE_CLASS,
+  episodeNumberFromLabel,
+  type AnilistListTone,
+} from "@/lib/player/anilist-tones";
 import { formatTime, isNetworkMediaPath, isResolvableVideoUrl } from "@/lib/player/format";
 import { parsePlaylistMarker } from "@/lib/player/playlist-markers";
 import type { MediaItem } from "@/lib/player/types";
 import { seriesTitleForAnilist } from "@/lib/player/use-anilist-sync";
 import { cn } from "@/lib/utils";
-
-const ANILIST_TONE_CLASS: Record<Exclude<AnilistListTone, null>, string> = {
-  // Episode-order / gap tones (titles use muted for not-on-list)
-  red: "text-rose-400 dark:text-rose-300",
-  orange: "text-yellow-500 dark:text-yellow-300",
-  green: "text-emerald-600 dark:text-emerald-400",
-  yellow: "text-blue-600 dark:text-blue-400",
-  // Matched on AniList but not on the user's list — greyed, still readable
-  muted: "text-muted-foreground/75 dark:text-muted-foreground/70",
-};
 
 const RowMenu = memo(function RowMenu({
   title,
@@ -108,6 +102,7 @@ export const PlaylistRow = memo(function PlaylistRow({
   anilistTitleToneClass = null as AnilistListTone,
   anilistEpisodeToneClass = null as AnilistListTone,
   anilistEpisodeTooltip,
+  anilistTitleTooltip,
   episodeOrderWarning = false,
   missingLocal = false,
   onAddPath,
@@ -146,6 +141,7 @@ export const PlaylistRow = memo(function PlaylistRow({
   anilistTitleToneClass?: AnilistListTone;
   anilistEpisodeToneClass?: AnilistListTone;
   anilistEpisodeTooltip?: string;
+  anilistTitleTooltip?: string;
   /** Same-show episode appears out of order relative to others in the playlist. */
   episodeOrderWarning?: boolean;
   /** True when basename is not under mediaSearchDirectories (local only). */
@@ -329,7 +325,7 @@ export const PlaylistRow = memo(function PlaylistRow({
                   title={
                     missingLocal
                       ? `${item.title} — not found under media directories (⋯ → Download)`
-                      : item.title
+                      : [item.title, anilistTitleTooltip].filter(Boolean).join("\n")
                   }
                 >
                   {item.title}

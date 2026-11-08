@@ -1,15 +1,17 @@
-import { useState } from "react";
-import { ChevronLeft, ChevronRight, Volume2 } from "lucide-react";
+import { useId, useRef, type KeyboardEvent, type RefObject } from "react";
+import { X } from "lucide-react";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { AudioSettingsPanel } from "@/components/player/audio-settings";
-import { AnilistSettings } from "@/components/player/settings/anilist-settings";
-import { PowerSettings } from "@/components/player/settings/power-settings";
-import { SettingsSection } from "@/components/player/settings/setting-controls";
-import { SyncplaySettings } from "@/components/player/settings/syncplay-settings";
-import { UsageHelp } from "@/components/player/settings/usage-help";
+import { AnilistTab } from "@/components/player/settings/anilist-tab";
+import { DeviceTab } from "@/components/player/settings/device-tab";
+import { LibraryTab } from "@/components/player/settings/library-tab";
+import { RoomTab } from "@/components/player/settings/room-tab";
 import type { AnilistNotice } from "@/lib/player/api";
+import { settingsTabs, type SettingsTabId } from "@/lib/player/settings-tabs";
+import { usePlayerStore } from "@/lib/player/store";
 import type { SkipSeconds, ThemePreference } from "@/lib/player/types";
+import { cn } from "@/lib/utils";
 
 type SettingsSheetProps = {
   onOpenChange: (open: boolean) => void;
@@ -18,7 +20,7 @@ type SettingsSheetProps = {
   keepAwake: boolean;
   mediaSessionEnabled: boolean;
   mediaSessionReady: boolean;
-  /** Shared server setting — Syncplay room autoplay. */
+  /** Shared server setting: Syncplay room autoplay. */
   autoplay: boolean;
   onTheme: (theme: ThemePreference) => void;
   onSkip: (value: SkipSeconds) => void;
@@ -32,23 +34,157 @@ type SettingsSheetProps = {
   onAnilistUsername: (value: string) => void;
   /** Notify parent when this device's AniList session changes. */
   onAnilistAuthChange?: (state: { loggedIn: boolean; username?: string }) => void;
+  /**
+   * The shown tab, owned by the caller so that a request to open a tab
+   * (such as the AniList "Log in" toast action) also works while the sheet is open.
+   */
+  tab: SettingsTabId;
+  onTabChange: (tab: SettingsTabId) => void;
 };
 
-export function SettingsSheet({ open, ...props }: SettingsSheetProps & { open: boolean }) {
+const ARROW_STEPS: Record<string, number> = {
+  ArrowRight: 1,
+  ArrowDown: 1,
+  ArrowLeft: -1,
+  ArrowUp: -1,
+};
+
+/** Blurs the focused field inside `root`, so that it saves while it is still mounted. */
+function blurFocusWithin(root: HTMLElement | null) {
+  const focused = document.activeElement;
+  if (root && focused instanceof HTMLElement && root.contains(focused)) focused.blur();
+}
+
+export function SettingsSheet({
+  open,
+  onOpenChange,
+  ...props
+}: SettingsSheetProps & { open: boolean }) {
+  const rootRef = useRef<HTMLDivElement>(null);
+
+  const changeOpen = (next: boolean) => {
+    if (!next) blurFocusWithin(rootRef.current);
+    onOpenChange(next);
+  };
+
   return (
-    <Sheet open={open} onOpenChange={props.onOpenChange}>
+    <Sheet open={open} onOpenChange={changeOpen}>
       <SheetContent
         side="bottom"
-        className="mx-auto max-h-[85dvh] max-w-6xl overflow-y-auto pb-8 min-[72rem]:border-x"
+        className="mx-auto flex h-[85dvh] max-w-4xl flex-col overflow-hidden p-0 pt-3 pb-safe md:h-[75dvh] min-[56rem]:border-x"
       >
-        {/* Mounted only while open, so every open loads the server settings afresh. */}
-        <SettingsPages {...props} />
+        {/* Mounted only while open, so every open loads afresh. */}
+        <SettingsBody rootRef={rootRef} onClose={() => changeOpen(false)} {...props} />
       </SheetContent>
     </Sheet>
   );
 }
 
-function SettingsPages({
+function SettingsBody({
+  rootRef,
+  onClose,
+  tab: requested,
+  onTabChange,
+  ...props
+}: Omit<SettingsSheetProps, "onOpenChange"> & {
+  rootRef: RefObject<HTMLDivElement | null>;
+  onClose: () => void;
+}) {
+  const isLocal = usePlayerStore((s) => s.isLocal);
+  const tabs = settingsTabs(isLocal);
+  const active = tabs.find((tab) => tab.id === requested) ?? tabs[0];
+  const tabRefs = useRef(new Map<SettingsTabId, HTMLButtonElement>());
+  const baseId = useId();
+  const tabId = (id: SettingsTabId) => `${baseId}-tab-${id}`;
+  const panelId = `${baseId}-panel`;
+
+  const select = (id: SettingsTabId) => {
+    if (id === active.id) return;
+    blurFocusWithin(rootRef.current);
+    onTabChange(id);
+  };
+
+  const onTabKeyDown = (event: KeyboardEvent) => {
+    const step = ARROW_STEPS[event.key];
+    if (!step) return;
+    event.preventDefault();
+    const index = tabs.findIndex((tab) => tab.id === active.id);
+    const next = tabs[(index + step + tabs.length) % tabs.length];
+    select(next.id);
+    tabRefs.current.get(next.id)?.focus();
+  };
+
+  return (
+    <div ref={rootRef} className="flex min-h-0 flex-1 flex-col">
+      <SheetHeader className="flex items-center justify-between gap-2 px-4 pb-2">
+        <SheetTitle>Settings</SheetTitle>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Close settings"
+          onClick={onClose}
+        >
+          <X className="size-5" />
+        </Button>
+      </SheetHeader>
+
+      <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+        <div
+          role="tablist"
+          aria-label="Settings sections"
+          className="flex shrink-0 gap-2 overflow-x-auto border-b border-border px-4 pb-3 md:w-52 md:flex-col md:gap-1 md:overflow-x-visible md:overflow-y-auto md:border-r md:border-b-0 md:px-3 md:pb-4"
+          onKeyDown={onTabKeyDown}
+        >
+          {tabs.map((tab) => {
+            const selected = tab.id === active.id;
+            return (
+              <button
+                key={tab.id}
+                ref={(el) => {
+                  if (el) tabRefs.current.set(tab.id, el);
+                  else tabRefs.current.delete(tab.id);
+                }}
+                id={tabId(tab.id)}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                aria-controls={panelId}
+                tabIndex={selected ? 0 : -1}
+                className={cn(
+                  "h-9 shrink-0 rounded-full px-4 text-sm font-medium whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-ring/70 focus-visible:outline-none md:rounded-md md:px-3 md:text-left",
+                  selected
+                    ? "bg-primary text-primary-foreground"
+                    : "bg-secondary text-muted-foreground hover:text-foreground md:bg-transparent md:hover:bg-secondary",
+                )}
+                onClick={() => select(tab.id)}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Keyed by tab, so that switching starts at the top and unmounts the previous tab. */}
+        <div
+          key={active.id}
+          id={panelId}
+          role="tabpanel"
+          aria-labelledby={tabId(active.id)}
+          className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-3 pb-4 md:px-6"
+        >
+          <p className="text-xs text-muted-foreground">{active.caption}</p>
+          <div className="mt-1 divide-y divide-border/60">
+            <ActiveTab id={active.id} {...props} />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ActiveTab({
+  id,
   theme,
   skipSeconds,
   keepAwake,
@@ -65,107 +201,42 @@ function SettingsPages({
   onAutoplay,
   onAnilistUsername,
   onAnilistAuthChange,
-}: SettingsSheetProps) {
-  const [page, setPage] = useState<"main" | "audio">("main");
-
-  return (
-    <>
-      {page === "audio" ? (
-        <>
-          <SheetHeader>
-            <div className="flex items-center gap-1">
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className="size-8 shrink-0"
-                aria-label="Back to settings"
-                onClick={() => setPage("main")}
-              >
-                <ChevronLeft className="size-5" />
-              </Button>
-              <div className="min-w-0">
-                <SheetTitle>Audio Settings</SheetTitle>
-              </div>
-            </div>
-          </SheetHeader>
-          <div className="mt-6">
-            <AudioSettingsPanel active />
-          </div>
-        </>
-      ) : null}
-
-      {/* Hidden rather than unmounted, so that unsaved drafts survive a visit to the audio page. */}
-      <div hidden={page !== "main"}>
-        <SheetHeader>
-          <SheetTitle>Settings</SheetTitle>
-        </SheetHeader>
-
-        <SettingsSection title="Appearance">
-          <div className="flex flex-wrap gap-2">
-            {(["system", "light", "dark"] as ThemePreference[]).map((t) => (
-              <Button
-                key={t}
-                type="button"
-                size="sm"
-                variant={theme === t ? "default" : "secondary"}
-                onClick={() => onTheme(t)}
-                className="capitalize"
-              >
-                {t}
-              </Button>
-            ))}
-          </div>
-        </SettingsSection>
-
-        <SettingsSection title="Skip amount">
-          <div className="flex flex-wrap gap-2">
-            {([5, 10, 30] as SkipSeconds[]).map((s) => (
-              <Button
-                key={s}
-                type="button"
-                size="sm"
-                variant={skipSeconds === s ? "default" : "secondary"}
-                onClick={() => onSkip(s)}
-              >
-                {s}s
-              </Button>
-            ))}
-          </div>
-        </SettingsSection>
-
-        <SyncplaySettings autoplay={autoplay} onAutoplay={onAutoplay} />
-
-        <SettingsSection title="System">
-          <button
-            type="button"
-            onClick={() => setPage("audio")}
-            className="flex w-full items-center gap-3 rounded-xl bg-secondary/60 px-3 py-3 text-left hover:bg-secondary"
-          >
-            <Volume2 className="size-5 shrink-0 text-muted-foreground" />
-            <span className="min-w-0 flex-1 text-sm font-medium">Audio Settings</span>
-            <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
-          </button>
-        </SettingsSection>
-
-        <PowerSettings
+}: Omit<SettingsSheetProps, "onOpenChange" | "tab" | "onTabChange"> & { id: SettingsTabId }) {
+  switch (id) {
+    case "device":
+      return (
+        <DeviceTab
+          theme={theme}
+          skipSeconds={skipSeconds}
           keepAwake={keepAwake}
           mediaSessionEnabled={mediaSessionEnabled}
           mediaSessionReady={mediaSessionReady}
+          anilistLoggedIn={anilistLoggedIn}
+          onTheme={onTheme}
+          onSkip={onSkip}
           onKeepAwake={onKeepAwake}
           onMediaSessionEnabled={onMediaSessionEnabled}
         />
-
-        <UsageHelp />
-
-        <AnilistSettings
+      );
+    case "room":
+      return <RoomTab autoplay={autoplay} onAutoplay={onAutoplay} />;
+    case "library":
+      return <LibraryTab />;
+    case "anilist":
+      return (
+        <AnilistTab
           username={anilistUsername}
           loggedIn={anilistLoggedIn}
           notice={anilistNotice}
           onUsername={onAnilistUsername}
           onAuthChange={onAnilistAuthChange}
         />
-      </div>
-    </>
-  );
+      );
+    case "audio":
+      return (
+        <div className="py-3">
+          <AudioSettingsPanel active />
+        </div>
+      );
+  }
 }

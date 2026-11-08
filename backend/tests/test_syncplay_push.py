@@ -661,6 +661,28 @@ def test_room_switch_during_hello_drops_the_new_connection(conn, scripted_socket
     assert conn.connection is None
 
 
+
+def test_server_switch_during_hello_drops_the_new_connection(conn, scripted_sockets, monkeypatch):
+    monkeypatch.setattr(conn, "_notify_ui", lambda *topics: None)
+    conn.connection = None
+
+    class SwitchingSocket(ScriptedSocket):
+        def recv(self) -> Any:
+            # Same room, new server, while the Hello reply is awaited.
+            conn.switch_room(conn.room, server="example.org:8999")
+            return super().recv()
+
+    monkeypatch.setattr(syncplay_client, "JsonProtocolConnection", SwitchingSocket)
+    monkeypatch.setattr(conn, "start", lambda: None)
+    scripted_sockets.replies = [{"Hello": {"username": "me"}}]
+
+    with pytest.raises(ConnectionError):
+        conn._connect_and_hello()
+
+    (sock,) = scripted_sockets.instances
+    assert sock.closed
+    assert conn.connection is None
+
 @pytest.fixture
 def loads(conn, monkeypatch) -> dict[str, list]:
     """Record media path resolutions and ``load_file`` calls of ``_mpv_load_current``."""

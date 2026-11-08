@@ -151,6 +151,7 @@ def _room_payload(limit: int) -> dict:
     return {
         "ok": True,
         "room": getattr(sp, "room", None),
+        "server": getattr(sp, "server", None),
         "self_name": getattr(sp, "name", None),
         "users": sp.get_room_users(),
         "log": sp.get_log(limit),
@@ -478,6 +479,20 @@ def get_media_directories():
     return jsonify({"ok": True, "directories": dirs, "path": str(syncplay_ini.config_path())})
 
 
+LIBRARY_KEYS = ("ftpHost", "ftpDownloadDir", "rcloneRcAddr", "searchScript")
+
+
+def _host_only(what: str):
+    return jsonify({"ok": False, "error": f"only the host can change {what}"}), 403
+
+
+def _save_failed(e: OSError):
+    # The settings sheet shows `error` under the field,
+    # so a failed write must not end as Flask's HTML 500.
+    logger.warning("could not write syncplay.ini: %s", e)
+    return jsonify({"ok": False, "error": f"could not save syncplay.ini: {e}"}), 500
+
+
 @app.route("/api/media_directories", methods=["POST"])
 def set_media_directories():
     """
@@ -485,6 +500,8 @@ def set_media_directories():
 
     Body: { "directories": ["/path/a", "/path/b"] }
     """
+    if not is_local_request():
+        return _host_only("media folders")
     from playerctl_web.syncplay import ini as syncplay_ini
     data = request.json if request.is_json else None
     if not isinstance(data, dict) or "directories" not in data:
@@ -496,14 +513,21 @@ def set_media_directories():
     try:
         result = syncplay_ini.write_media_directories(paths)
     except OSError as e:
-        return jsonify({"ok": False, "error": str(e)}), 500
+        return _save_failed(e)
     return jsonify(result)
 
 
 
+def _configured_server() -> str:
+    """The `host:port` that `init_syncplay()` would connect to."""
+    from playerctl_web.syncplay.config import get_syncplay_config
+    cfg = get_syncplay_config()
+    return f"{cfg['host']}:{cfg['port']}"
+
+
 @app.route("/api/syncplay_room", methods=["GET"])
 def get_syncplay_room():
-    """Current room + connection (empty room means not connected)."""
+    """Current room, server + connection (empty room means not connected)."""
     from playerctl_web.syncplay import ini as syncplay_ini
     sp = _sp()
     settings = syncplay_ini.read_client_settings()
@@ -518,6 +542,7 @@ def get_syncplay_room():
         "ok": True,
         "room": room,
         "name": (getattr(sp, "name", None) if sp else None) or settings.get("name") or "",
+        "server": sp.server if sp else _configured_server(),
         "connected": connected and bool(room),
     })
 
@@ -525,21 +550,36 @@ def get_syncplay_room():
 @app.route("/api/syncplay_room", methods=["POST"])
 def set_syncplay_room():
     """
-    Switch Syncplay room. Body: { "room": "name" }.
-    Empty string disconnects and stays offline.
-    Persists to syncplay.ini when possible.
+    Switch Syncplay room, and optionally the server.
+    Body: { "room": "name", "server"?: "host:port" }.
+    Empty room disconnects and stays offline.
+    Persists both to syncplay.ini when possible,
+    without adding them to the saved lists (roomList, publicServers).
     """
     from playerctl_web.syncplay import ini as syncplay_ini
     data = request.json if request.is_json else None
     if not isinstance(data, dict) or "room" not in data:
         return jsonify({"ok": False, "error": "room string required"}), 400
     room = str(data.get("room") or "").strip()
+    raw_server = str(data.get("server") or "").strip()
+    # Validate everything first, so that a bad room never leaves a changed server behind.
     try:
-        syncplay_ini.write_client_setting("room", room)
+        syncplay_ini._require_single_line("room", room)
+        address = syncplay_ini.parse_server_address(raw_server) if raw_server else None
     except ValueError as e:
         return jsonify({"ok": False, "error": str(e)}), 400
+    try:
+        syncplay_ini.write_client_setting("room", room)
     except OSError as e:
         logger.warning("could not persist room to ini: %s", e)
+    new_server = None
+    if address:
+        host, port = address
+        new_server = f"{host}:{port}"
+        try:
+            syncplay_ini.write_server_address(host, port)
+        except OSError as e:
+            logger.warning("could not persist server to ini: %s", e)
     sp = _sp()
     if sp is None:
         from playerctl_web import init_syncplay
@@ -551,8 +591,13 @@ def set_syncplay_room():
                 sp.room = room
                 # start() returns early without a configured room, so nothing else notifies.
                 sp._notify_ui("playlist", "room")
-        return jsonify({"ok": True, "room": room, "connected": bool(room)})
-    result = sp.switch_room(room)
+        return jsonify({
+            "ok": True,
+            "room": room,
+            "connected": bool(room),
+            "server": sp.server if sp else _configured_server(),
+        })
+    result = sp.switch_room(room, server=new_server)
     return jsonify(result)
 
 @app.route("/api/room", methods=["GET"])
@@ -900,41 +945,55 @@ def set_syncplay_autoplay():
 
 @app.get("/api/syncplay_servers")
 def api_syncplay_servers():
+    """Saved servers with the active one merged in (`servers`) and as stored (`saved`)."""
     from playerctl_web.syncplay.ini import read_public_servers
-    from playerctl_web.syncplay.config import get_syncplay_config
-    cfg = get_syncplay_config()
-    servers = read_public_servers()
-    current = f"{cfg['host']}:{cfg['port']}"
-    if current not in servers:
-        servers = [current] + [s for s in servers if s != current]
-    return jsonify({"ok": True, "servers": servers, "current": current})
+    sp = _sp()
+    saved = read_public_servers()
+    current = sp.server if sp else _configured_server()
+    servers = saved if current in saved else [current, *saved]
+    return jsonify({"ok": True, "servers": servers, "current": current, "saved": saved})
 
 
 @app.post("/api/syncplay_servers")
 def api_syncplay_servers_set():
+    if not is_local_request():
+        return _host_only("saved servers")
     from playerctl_web.syncplay.ini import write_public_servers, read_public_servers
     body = json_object()
     servers = body.get("servers")
     if not isinstance(servers, list):
         return jsonify({"ok": False, "error": "servers must be a list"}), 400
-    write_public_servers([str(s).strip() for s in servers if str(s).strip()])
+    try:
+        write_public_servers([str(s).strip() for s in servers if str(s).strip()])
+    except OSError as e:
+        return _save_failed(e)
     return jsonify({"ok": True, "servers": read_public_servers()})
 
 
 @app.get("/api/syncplay_rooms")
 def api_syncplay_rooms():
+    """Saved rooms with the active one merged in (`rooms`) and as stored (`saved`)."""
     from playerctl_web.syncplay.ini import read_room_list
-    return jsonify({"ok": True, "rooms": read_room_list()})
+    return jsonify({
+        "ok": True,
+        "rooms": read_room_list(),
+        "saved": read_room_list(include_current=False),
+    })
 
 
 @app.post("/api/syncplay_rooms")
 def api_syncplay_rooms_set():
+    if not is_local_request():
+        return _host_only("saved rooms")
     from playerctl_web.syncplay.ini import write_room_list, read_room_list
     body = json_object()
     rooms = body.get("rooms")
     if not isinstance(rooms, list):
         return jsonify({"ok": False, "error": "rooms must be a list"}), 400
-    write_room_list([str(r).strip() for r in rooms if str(r).strip()])
+    try:
+        write_room_list([str(r).strip() for r in rooms if str(r).strip()])
+    except OSError as e:
+        return _save_failed(e)
     return jsonify({"ok": True, "rooms": read_room_list()})
 
 
@@ -955,6 +1014,8 @@ def api_simulplay_settings_set():
     # Switches progress updates for every account; remote clients use the per-account switch.
     if "anilistSync" in body and not is_local_request():
         return jsonify({"ok": False, "error": "only the host can switch AniList progress updates"}), 403
+    if not is_local_request() and any(k in body for k in LIBRARY_KEYS):
+        return _host_only("library settings")
     # The ini stores strings and `false` would be written as empty,
     # which reads back as the default (enabled).
     updates = {
@@ -966,4 +1027,6 @@ def api_simulplay_settings_set():
         write_simulplay_settings(updates)
     except ValueError as e:
         return jsonify({"ok": False, "error": str(e)}), 400
+    except OSError as e:
+        return _save_failed(e)
     return jsonify({"ok": True, **read_simulplay_settings()})

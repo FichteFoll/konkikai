@@ -80,7 +80,7 @@ export function AnilistPill({
         aria-disabled={!isLocal}
         title={
           isLocal
-            ? "AniList progress updates are off for every account.\nClick to switch them on under Watching progress in the settings."
+            ? "AniList progress updates are off for every account.\nClick to switch them on with 'Update AniList from playback' in the AniList tab of the settings."
             : "AniList progress updates are switched off on the host, so nothing is written to AniList for any account."
         }
         className={`${PILL_BASE} border-amber-500/60 bg-amber-500/10 font-medium text-amber-700 dark:text-amber-300`}

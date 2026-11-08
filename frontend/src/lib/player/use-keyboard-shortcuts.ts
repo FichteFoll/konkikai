@@ -12,6 +12,11 @@ function isFilterShortcut(event: KeyboardEvent): boolean {
   return event.ctrlKey !== event.metaKey;
 }
 
+/** `?` however the layout produces it (usually Shift+/), without Ctrl, Cmd or Alt. */
+function isHelpShortcut(event: KeyboardEvent): boolean {
+  return event.key === "?" && !event.ctrlKey && !event.metaKey && !event.altKey;
+}
+
 function currentVolume() {
   const { players, selectedPlayer } = usePlayerStore.getState();
   return players[selectedPlayer]?.volume ?? 0.7;
@@ -19,7 +24,7 @@ function currentVolume() {
 
 /**
  * Playback keys (Space, arrows, N, P, M), Delete for the playlist selection,
- * and Ctrl/Cmd+F to open the playlist filter.
+ * Ctrl/Cmd+F to open the playlist filter, and `?` to open the playlist help.
  * `onDeleteSelection` is set only while rows are selected.
  */
 export function useKeyboardShortcuts({
@@ -37,6 +42,7 @@ export function useKeyboardShortcuts({
   const setVolume = usePlayerStore((s) => s.setVolume);
   const toggleMute = usePlayerStore((s) => s.toggleMute);
   const openPlaylistFilter = usePlayerStore((s) => s.openPlaylistFilter);
+  const openPlaylistHelp = usePlayerStore((s) => s.openPlaylistHelp);
 
   useEffect(() => {
     let lastSpaceAt = 0;
@@ -49,6 +55,13 @@ export function useKeyboardShortcuts({
         if (document.querySelector("[aria-modal='true']")) return;
         event.preventDefault();
         openPlaylistFilter();
+        return;
+      }
+      if (isHelpShortcut(event)) {
+        if (isTextEntry(event.target as HTMLElement | null)) return;
+        if (document.querySelector("[aria-modal='true']")) return;
+        event.preventDefault();
+        openPlaylistHelp();
         return;
       }
       // Ignore key-repeat (holding space) and focused form/controls —
@@ -115,5 +128,6 @@ export function useKeyboardShortcuts({
     previous,
     toggleMute,
     openPlaylistFilter,
+    openPlaylistHelp,
   ]);
 }

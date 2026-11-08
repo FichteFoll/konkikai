@@ -20,6 +20,7 @@ import {
   anilistEpisodeTone,
   anilistEpisodeTooltip,
   anilistTitleTone,
+  anilistTitleTooltip,
   episodeNumberFromLabel,
   episodeOrderWarningIds,
   episodePositionsByMedia,
@@ -327,7 +328,10 @@ export const Playlist = memo(function Playlist({
               anilistCoverUrl={info?.coverImage ?? null}
               anilistTitleToneClass={anilistLoggedIn ? titleTone : null}
               anilistEpisodeToneClass={anilistLoggedIn ? epTone : null}
-              anilistEpisodeTooltip={anilistLoggedIn ? anilistEpisodeTooltip(info) : undefined}
+              anilistEpisodeTooltip={
+                anilistLoggedIn ? anilistEpisodeTooltip(info, epTone) : undefined
+              }
+              anilistTitleTooltip={anilistLoggedIn ? anilistTitleTooltip(info) : undefined}
               episodeOrderWarning={orderWarningIds.has(item.id)}
               missingLocal={isMissingLocal(item.source)}
               onAddPath={onAddPath}
@@ -412,10 +416,7 @@ export const Playlist = memo(function Playlist({
       ) : null}
 
       {mappingItem ? (
-        <AnilistMappingDialog
-          source={mappingItem.source}
-          onClose={() => setMappingItem(null)}
-        />
+        <AnilistMappingDialog source={mappingItem.source} onClose={() => setMappingItem(null)} />
       ) : null}
     </>
   );

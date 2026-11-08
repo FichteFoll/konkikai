@@ -14,6 +14,7 @@ function TransportButton({
   label,
   onClick,
   onLongPress,
+  longPressHint,
   children,
   large,
   primary,
@@ -23,6 +24,8 @@ function TransportButton({
   onClick: () => void;
   /** When set, a hold fires this instead of onClick (click suppressed after hold). */
   onLongPress?: () => void;
+  /** Tooltip text naming what the hold does. */
+  longPressHint?: string;
   children: ReactNode;
   large?: boolean;
   primary?: boolean;
@@ -45,6 +48,7 @@ function TransportButton({
     <button
       type="button"
       aria-label={label}
+      title={onLongPress && longPressHint ? `${label} (hold: ${longPressHint})` : label}
       disabled={disabled}
       className={cn(
         "relative z-[1] inline-flex items-center justify-center rounded-full transition-[background-color,transform,opacity] duration-150 ease-out active:not-disabled:scale-[0.96] disabled:opacity-35",
@@ -165,6 +169,7 @@ export function Transport({
         label={previousLabel}
         onClick={onPrevious}
         onLongPress={onPlaylistPrevious}
+        longPressHint="previous playlist item"
         disabled={disabled}
       >
         <SkipBack className="size-5" fill="currentColor" />
@@ -217,6 +222,7 @@ export function Transport({
         label={nextLabel}
         onClick={onNext}
         onLongPress={onPlaylistNext}
+        longPressHint="next playlist item"
         disabled={disabled}
       >
         <SkipForward className="size-5" fill="currentColor" />
