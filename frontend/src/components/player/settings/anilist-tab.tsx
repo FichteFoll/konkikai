@@ -2,10 +2,17 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { CommitInput, SettingRow, ToggleRow } from "@/components/player/settings/setting-controls";
+import {
+  CommitInput,
+  SettingRow,
+  ToggleRow,
+  type FieldSaveResult,
+} from "@/components/player/settings/setting-controls";
 import { describeNoticeReason } from "@/lib/player/anilist-hold";
 import { playerctlApi, type AnilistNotice, type SimulplaySettings } from "@/lib/player/api";
+import { parsePercentField } from "@/lib/player/percent-field";
 import { usePlayerStore } from "@/lib/player/store";
+import { cn } from "@/lib/utils";
 
 /**
  * Same public OAuth client Trackma uses. response_type=token leads to the AniList pin page
@@ -63,6 +70,13 @@ export function AnilistTab({
   const [busy, setBusy] = useState(false);
   const [pinMode, setPinMode] = useState(false);
   const [tokenPaste, setTokenPaste] = useState("");
+  const [reloadStatus, setReloadStatus] = useState<{ ok: boolean; text: string } | null>(null);
+
+  useEffect(() => {
+    if (!reloadStatus?.ok) return;
+    const id = window.setTimeout(() => setReloadStatus(null), 4000);
+    return () => window.clearTimeout(id);
+  }, [reloadStatus]);
 
   // When returning from the AniList tab, pull a JWT token from the clipboard into the field.
   useEffect(() => {
@@ -139,22 +153,28 @@ export function AnilistTab({
     }
   };
 
-  const flushCache = async () => {
+  const reloadLists = async () => {
     setBusy(true);
+    setReloadStatus(null);
     try {
       const res = await playerctlApi.anilistCacheFlush();
       if (!res.ok) {
-        toast.error(res.error || "Could not reload the lists");
+        setReloadStatus({ ok: false, text: res.error || "Could not reload the lists" });
         return;
       }
       window.dispatchEvent(new Event("pctl-anilist-cache-flushed"));
-      toast.success(
-        `AniList lists reloaded` +
-          (typeof res.ingestedEntries === "number" ? ` (${res.ingestedEntries} entries)` : "") +
-          ", refreshing colors",
-      );
+      setReloadStatus({
+        ok: true,
+        text:
+          typeof res.ingestedEntries === "number"
+            ? `Reloaded ${res.ingestedEntries} entries`
+            : "Reloaded",
+      });
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Could not reload the lists");
+      setReloadStatus({
+        ok: false,
+        text: e instanceof Error ? e.message : "Could not reload the lists",
+      });
     } finally {
       setBusy(false);
     }
@@ -162,84 +182,94 @@ export function AnilistTab({
 
   return (
     <>
-      <div className="space-y-2 py-3">
-        {notice && !loggedIn ? (
-          <div className="flex items-center gap-2 rounded-lg border border-destructive/60 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-            <p className="min-w-0 flex-1">
-              Your AniList login {describeNoticeReason(notice.reason)}. Log in again.
-            </p>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="shrink-0"
-              disabled={busy}
-              onClick={() => void logout({ quiet: true })}
-            >
-              Dismiss
-            </Button>
-          </div>
-        ) : null}
-        <div className="flex gap-2">
-          <Input
-            value={username}
-            onChange={(e) => onUsername(e.target.value.trimStart())}
-            onBlur={(e) => onUsername(e.target.value.trim())}
-            placeholder="AniList username"
-            aria-label="AniList username"
-            autoComplete="username"
-            autoCapitalize="off"
-            spellCheck={false}
-            className="min-w-0 flex-1 font-mono text-sm"
-          />
-          <Button
-            type="button"
-            variant="secondary"
-            className="shrink-0"
-            disabled={busy}
-            onClick={() => (loggedIn ? void logout() : startLogin())}
-          >
-            {loggedIn ? "Log out" : "Log in"}
-          </Button>
-        </div>
-        {pinMode && !loggedIn ? (
+      <SettingRow label="Account" stacked>
+        <div className="space-y-2">
+          {notice && !loggedIn ? (
+            <div className="flex items-center gap-2 rounded-lg border border-destructive/60 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+              <p className="min-w-0 flex-1">
+                Your AniList login {describeNoticeReason(notice.reason)}. Log in again.
+              </p>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="shrink-0"
+                disabled={busy}
+                onClick={() => void logout({ quiet: true })}
+              >
+                Dismiss
+              </Button>
+            </div>
+          ) : null}
           <div className="flex gap-2">
             <Input
-              value={tokenPaste}
-              onChange={(e) => setTokenPaste(e.target.value)}
-              placeholder="Access token (eyJ...)"
-              aria-label="AniList access token"
-              autoComplete="off"
+              value={username}
+              onChange={(e) => onUsername(e.target.value.trimStart())}
+              onBlur={(e) => onUsername(e.target.value.trim())}
+              placeholder="AniList username"
+              aria-label="AniList username"
+              autoComplete="username"
+              autoCapitalize="off"
+              spellCheck={false}
               className="min-w-0 flex-1 font-mono text-sm"
-              onKeyDown={(e) => {
-                if (e.key === "Enter") void submitToken();
-              }}
             />
             <Button
               type="button"
+              variant="secondary"
               className="shrink-0"
-              disabled={busy || !tokenPaste.trim()}
-              onClick={() => void submitToken()}
+              disabled={busy}
+              onClick={() => (loggedIn ? void logout() : startLogin())}
             >
-              Confirm
+              {loggedIn ? "Log out" : "Log in"}
             </Button>
           </div>
-        ) : null}
-      </div>
+          {pinMode && !loggedIn ? (
+            <div className="flex gap-2">
+              <Input
+                value={tokenPaste}
+                onChange={(e) => setTokenPaste(e.target.value)}
+                placeholder="Access token (eyJ...)"
+                aria-label="AniList access token"
+                autoComplete="off"
+                className="min-w-0 flex-1 font-mono text-sm"
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") void submitToken();
+                }}
+              />
+              <Button
+                type="button"
+                className="shrink-0"
+                disabled={busy || !tokenPaste.trim()}
+                onClick={() => void submitToken()}
+              >
+                Confirm
+              </Button>
+            </div>
+          ) : null}
+        </div>
+      </SettingRow>
 
       <ProgressSettings />
 
       {loggedIn ? (
-        <div className="py-3">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 py-3">
           <Button
             type="button"
             variant="secondary"
-            className="w-full"
             disabled={busy}
-            onClick={() => void flushCache()}
+            onClick={() => void reloadLists()}
           >
             Reload AniList lists
           </Button>
+          <span
+            aria-live="polite"
+            className={cn(
+              "text-xs",
+              reloadStatus?.ok ? "text-muted-foreground" : "text-destructive",
+            )}
+          >
+            {reloadStatus?.text}
+          </span>
         </div>
       ) : null}
     </>
@@ -248,9 +278,16 @@ export function AnilistTab({
 
 type PercentKey = "anilistPositionPercent" | "anilistPlayedPercent";
 
-async function savePercent(key: PercentKey, value: string) {
-  const r = await playerctlApi.setSimulplaySettings({ [key]: value });
-  return r.ok ? { ok: true as const, value: r[key] ?? value } : r;
+function validatePercent(raw: string): string | null {
+  const parsed = parsePercentField(raw);
+  return parsed.ok ? null : parsed.error;
+}
+
+async function savePercent(key: PercentKey, raw: string): Promise<FieldSaveResult<string>> {
+  const parsed = parsePercentField(raw);
+  if (!parsed.ok) return parsed;
+  const r = await playerctlApi.setSimulplaySettings({ [key]: parsed.value });
+  return r.ok ? { ok: true, value: r[key] ?? parsed.value } : r;
 }
 
 function parseSyncSetting(value: string | undefined): boolean {
@@ -263,6 +300,8 @@ function ProgressSettings() {
   const isLocal = usePlayerStore((s) => s.isLocal);
   const [settings, setSettings] = useState<SimulplaySettings>();
   const [sync, setSync] = useState(true);
+  // Field errors go below the sentence so that a message does not reflow its words.
+  const [errorContainer, setErrorContainer] = useState<HTMLDivElement | null>(null);
 
   useEffect(() => {
     void playerctlApi.simulplaySettings().then(
@@ -287,6 +326,29 @@ function ProgressSettings() {
 
   return (
     <>
+      <SettingRow label="Progress rule" stacked>
+        <div className="flex flex-wrap items-start gap-x-1.5 text-sm [&>span]:leading-9">
+          <span>Mark an episode watched at</span>
+          <PercentInput
+            label="Percentage of the length that marks an episode watched"
+            placeholder="50"
+            value={value("anilistPositionPercent")}
+            save={(v) => savePercent("anilistPositionPercent", v)}
+            errorContainer={errorContainer}
+          />
+          <span>of its length,</span>
+          <span>if at least</span>
+          <PercentInput
+            label="Percentage of the length that must have been played"
+            placeholder="25"
+            value={value("anilistPlayedPercent")}
+            save={(v) => savePercent("anilistPlayedPercent", v)}
+            errorContainer={errorContainer}
+          />
+          <span>was actually played</span>
+        </div>
+        <div ref={setErrorContainer} />
+      </SettingRow>
       {isLocal ? (
         <ToggleRow
           label="Update AniList from playback"
@@ -296,24 +358,36 @@ function ProgressSettings() {
           onChange={toggleSync}
         />
       ) : null}
-      <SettingRow label="Progress rule" stacked>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <CommitInput
-            label="Mark watched at (% of length)"
-            value={value("anilistPositionPercent")}
-            inputMode="numeric"
-            placeholder="50"
-            save={(v) => savePercent("anilistPositionPercent", v)}
-          />
-          <CommitInput
-            label="If at least this was played (% of length)"
-            value={value("anilistPlayedPercent")}
-            inputMode="numeric"
-            placeholder="25"
-            save={(v) => savePercent("anilistPlayedPercent", v)}
-          />
-        </div>
-      </SettingRow>
     </>
+  );
+}
+
+/** A number field inside the progress rule sentence; empty means the server default. */
+function PercentInput({
+  label,
+  placeholder,
+  value,
+  save,
+  errorContainer,
+}: {
+  label: string;
+  placeholder: string;
+  value: string | undefined;
+  save: (value: string) => Promise<FieldSaveResult<string>>;
+  errorContainer: HTMLElement | null;
+}) {
+  return (
+    <CommitInput
+      ariaLabel={label}
+      value={value}
+      inputMode="numeric"
+      placeholder={placeholder}
+      validate={validatePercent}
+      save={save}
+      className="w-auto"
+      inputClassName="w-14 text-center"
+      suffix={<span className="pl-0.5 text-sm">%</span>}
+      errorContainer={errorContainer}
+    />
   );
 }

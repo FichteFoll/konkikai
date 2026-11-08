@@ -8,6 +8,7 @@ import {
   type HTMLAttributes,
   type ReactNode,
 } from "react";
+import { createPortal } from "react-dom";
 import { Check, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Input } from "@/components/ui/input";
@@ -313,14 +314,20 @@ function useFieldLayout(className: string | undefined) {
  */
 export function CommitInput({
   label,
+  ariaLabel,
   value,
   save,
   validate,
   placeholder,
   inputMode,
   className,
+  inputClassName,
+  suffix,
+  errorContainer,
 }: {
   label?: string;
+  /** An accessible name without a visible label, e.g. for a field inside a sentence. */
+  ariaLabel?: string;
   /** The server value; `undefined` while loading. */
   value: string | undefined;
   save: (value: string) => Promise<FieldSaveResult<string>>;
@@ -329,6 +336,14 @@ export function CommitInput({
   inputMode?: HTMLAttributes<HTMLInputElement>["inputMode"];
   /** Classes of the wrapper around label, field, status and error, e.g. a width. */
   className?: string;
+  inputClassName?: string;
+  /** Shown right after the field, before the status, e.g. a unit. */
+  suffix?: ReactNode;
+  /**
+   * Where the error is rendered instead of below the field, so that it does not reflow
+   * the surrounding content; `null` until that element is mounted.
+   */
+  errorContainer?: HTMLElement | null;
 }) {
   const { state, edit, commit } = useCommitField({
     initial: value,
@@ -339,6 +354,9 @@ export function CommitInput({
   const { labelledBy, wrapperClassName } = useFieldLayout(className);
   const id = useId();
   const errorId = `${id}-error`;
+  const error = (
+    <FieldError id={errorId} error={state.status === "error" ? state.error : undefined} />
+  );
 
   return (
     <div className={wrapperClassName}>
@@ -347,10 +365,11 @@ export function CommitInput({
           {label}
         </label>
       ) : null}
-      <div className="flex items-center gap-2">
+      <div className={cn("flex items-center gap-2", suffix !== undefined && "gap-0")}>
         <Input
           id={id}
-          aria-labelledby={label ? undefined : labelledBy}
+          aria-label={ariaLabel}
+          aria-labelledby={label || ariaLabel ? undefined : labelledBy}
           aria-invalid={state.status === "error"}
           aria-describedby={errorId}
           value={state.draft}
@@ -359,7 +378,7 @@ export function CommitInput({
           spellCheck={false}
           autoCapitalize="off"
           autoComplete="off"
-          className="h-9 min-w-0 font-mono"
+          className={cn("h-9 min-w-0 font-mono", inputClassName)}
           onChange={(e) => edit(e.target.value)}
           onBlur={() => void commit()}
           onKeyDown={(e) => {
@@ -368,9 +387,17 @@ export function CommitInput({
             void commit();
           }}
         />
-        <FieldStatusIcon status={state.status} />
+        {suffix}
+        <FieldStatusIcon
+          status={state.status}
+          className={suffix !== undefined ? "ml-2" : undefined}
+        />
       </div>
-      <FieldError id={errorId} error={state.status === "error" ? state.error : undefined} />
+      {errorContainer === undefined
+        ? error
+        : errorContainer
+          ? createPortal(error, errorContainer)
+          : null}
     </div>
   );
 }
