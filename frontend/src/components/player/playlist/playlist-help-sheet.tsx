@@ -12,6 +12,15 @@ import { cn } from "@/lib/utils";
 type HelpEntry = { gesture: string; effect: string };
 type InputMode = "touch" | "mouse";
 
+const MENU_HELP: HelpEntry = {
+  gesture: "⋮ menu",
+  effect:
+    "Looks the row up on AniList or IMDb, fixes its AniList match, adds the next episode, downloads a missing file, adds a marker below it, edits its path or removes it.",
+};
+
+const TRANSPORT_EFFECT =
+  "On the transport bar: jumps to the previous or next playlist item. A tap or click skips chapters when the file has them.";
+
 const TOUCH_HELP: HelpEntry[] = [
   {
     gesture: "Drag the grip",
@@ -47,16 +56,7 @@ const TOUCH_HELP: HelpEntry[] = [
     gesture: "Tap outside the playlist",
     effect: "Leaves multi-select, like the X in the header.",
   },
-  {
-    gesture: "⋯ menu",
-    effect:
-      "Looks the row up on AniList or IMDb, fixes its AniList match, adds the next episode, downloads a missing file, adds a marker below it, edits its path or removes it.",
-  },
-  {
-    gesture: "Long-press previous / next",
-    effect:
-      "On the transport bar: jumps to the previous or next playlist item. A tap skips chapters when the file has them.",
-  },
+  MENU_HELP,
 ];
 
 const MOUSE_HELP: HelpEntry[] = [
@@ -71,7 +71,20 @@ const MOUSE_HELP: HelpEntry[] = [
     effect:
       "Moves the row, or the selection when dragging a selected grip. Drop on a group's name to append to that group.",
   },
-  { gesture: "Esc", effect: "Cancels a drag without moving anything." },
+  {
+    gesture: 'Esc, or drop on "Drop here to cancel"',
+    effect: "Cancels a drag without moving anything.",
+  },
+  {
+    gesture: "Long-press a row",
+    effect:
+      "Copies its title and episode. In multi-select, selects every row from the last selected one through this one.",
+  },
+  {
+    gesture: "Click outside the playlist",
+    effect: "Leaves multi-select, like the X in the header.",
+  },
+  MENU_HELP,
   { gesture: "Space", effect: "Plays or pauses." },
   { gesture: "← / →", effect: "Seeks back or forward by the seek step." },
   { gesture: "↑ / ↓", effect: "Raises or lowers the volume." },
@@ -88,6 +101,14 @@ const MOUSE_HELP: HelpEntry[] = [
   },
   { gesture: "?", effect: "Opens this help." },
 ];
+
+/** The transport bar exists only on LAN clients, so its entry is left out on the host. */
+function helpEntries(mode: InputMode, isLocal: boolean): HelpEntry[] {
+  const entries = mode === "touch" ? TOUCH_HELP : MOUSE_HELP;
+  if (isLocal) return entries;
+  const gesture = mode === "touch" ? "Long-press previous / next" : "Hold previous / next";
+  return [...entries, { gesture, effect: TRANSPORT_EFFECT }];
+}
 
 function prefersTouch() {
   return window.matchMedia("(pointer: coarse)").matches;
@@ -116,6 +137,7 @@ function PlaylistHelpContent() {
   // Mounted per opening, so the list follows the current pointer each time.
   const [mode, setMode] = useState<InputMode>(() => (prefersTouch() ? "touch" : "mouse"));
   const other: InputMode = mode === "touch" ? "mouse" : "touch";
+  const isLocal = usePlayerStore((s) => s.isLocal);
 
   return (
     <div className="space-y-6">
@@ -135,7 +157,7 @@ function PlaylistHelpContent() {
             {other === "touch" ? "Show touch" : "Show mouse and keyboard"}
           </button>
         </div>
-        <HelpList entries={mode === "touch" ? TOUCH_HELP : MOUSE_HELP} />
+        <HelpList entries={helpEntries(mode, isLocal)} />
       </section>
       <AnilistLegend />
     </div>
