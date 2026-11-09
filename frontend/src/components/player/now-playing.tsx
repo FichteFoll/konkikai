@@ -43,7 +43,14 @@ export function NowPlaying({
 
   return (
     <div className="flex min-w-0 max-w-full flex-col gap-5">
-      <Cover item={displayTrack} thumbnail={art} playing={status === "Playing"} />
+      {/* From xl the column is wide enough for the cover to push the controls out of
+          its overflow-hidden column on short viewports, so the height caps its width. */}
+      <Cover
+        item={displayTrack}
+        thumbnail={art}
+        playing={status === "Playing"}
+        className="xl:max-w-[calc((100dvh_-_28rem)*16/9)]"
+      />
 
       <div className="w-full min-h-16 min-w-0">
         <p className="text-xs font-medium tracking-[0.16em] text-muted-foreground uppercase">

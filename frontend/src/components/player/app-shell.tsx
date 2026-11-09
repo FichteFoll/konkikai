@@ -6,6 +6,7 @@ import { AnilistPill } from "@/components/player/anilist-pill";
 import { ConfirmDialog } from "@/components/player/confirm-dialog";
 import { ConnectionOverlay } from "@/components/player/connection-overlay";
 import { LocalRoomPanel } from "@/components/player/local-room-panel";
+import { APP_MAX_WIDTH } from "@/components/player/layout";
 import { NowPlaying } from "@/components/player/now-playing";
 import { PlayerSwitcher } from "@/components/player/player-switcher";
 import { Playlist } from "@/components/player/playlist/playlist";
@@ -166,8 +167,8 @@ export function AppShell() {
         inert={!backendOnline}
         className={
           isLocal
-            ? "mx-auto grid min-h-dvh w-full min-w-0 max-w-6xl grid-cols-1 md:h-dvh md:max-h-dvh md:grid-cols-12 md:overflow-hidden"
-            : "mx-auto grid min-h-dvh w-full min-w-0 max-w-6xl grid-cols-1 pb-[5.75rem] md:h-dvh md:max-h-dvh md:grid-cols-12 md:overflow-hidden md:pb-0"
+            ? `mx-auto grid min-h-dvh w-full min-w-0 ${APP_MAX_WIDTH} grid-cols-1 md:h-dvh md:max-h-dvh md:grid-cols-12 md:overflow-hidden`
+            : `mx-auto grid min-h-dvh w-full min-w-0 ${APP_MAX_WIDTH} grid-cols-1 pb-[5.75rem] md:h-dvh md:max-h-dvh md:grid-cols-12 md:overflow-hidden md:pb-0`
         }
       >
         {!isLocal ? (
@@ -177,8 +178,8 @@ export function AppShell() {
         <section
           className={
             isLocal
-              ? "flex min-w-0 flex-col gap-6 px-4 pb-6 pt-safe md:col-span-5 md:min-h-0 md:max-h-dvh md:overflow-hidden md:px-6 md:pb-4"
-              : "flex min-w-0 flex-col gap-6 px-4 pb-6 pt-safe md:col-span-5 md:min-h-0 md:max-h-[calc(100dvh-5.75rem)] md:overflow-hidden md:px-6 md:pb-4"
+              ? "flex min-w-0 flex-col gap-6 px-4 pb-6 pt-safe md:col-span-5 xl:col-span-6 md:min-h-0 md:max-h-dvh md:overflow-hidden md:px-6 md:pb-4"
+              : "flex min-w-0 flex-col gap-6 px-4 pb-6 pt-safe md:col-span-5 xl:col-span-6 md:min-h-0 md:max-h-[calc(100dvh-5.75rem)] md:overflow-hidden md:px-6 md:pb-4"
           }
         >
           <header className="flex shrink-0 items-center justify-between gap-3">
@@ -240,8 +241,8 @@ export function AppShell() {
           data-playlist-root
           className={
             isLocal
-              ? "flex flex-col px-4 pb-4 pt-0 [overflow-anchor:none] md:col-span-7 md:min-h-0 md:max-h-dvh md:overflow-y-auto md:overscroll-contain md:border-l md:border-border md:px-6 md:pb-4 md:pt-0"
-              : "flex flex-col px-4 pb-4 pt-0 [overflow-anchor:none] md:col-span-7 md:min-h-0 md:max-h-[calc(100dvh-5.75rem)] md:overflow-y-auto md:overscroll-contain md:border-l md:border-border md:px-6 md:pb-4 md:pt-0"
+              ? "flex flex-col px-4 pb-4 pt-0 [overflow-anchor:none] md:col-span-7 xl:col-span-6 md:min-h-0 md:max-h-dvh md:overflow-y-auto md:overscroll-contain md:border-l md:border-border md:px-6 md:pb-4 md:pt-0"
+              : "flex flex-col px-4 pb-4 pt-0 [overflow-anchor:none] md:col-span-7 xl:col-span-6 md:min-h-0 md:max-h-[calc(100dvh-5.75rem)] md:overflow-y-auto md:overscroll-contain md:border-l md:border-border md:px-6 md:pb-4 md:pt-0"
           }
         >
           <PlaylistHeader
