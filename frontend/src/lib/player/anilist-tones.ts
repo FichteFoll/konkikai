@@ -61,7 +61,7 @@ export const ANILIST_TONE_CLASS: Record<Exclude<AnilistListTone, null>, string> 
 };
 
 export const ANILIST_EPISODE_TONE_MEANING: Record<"red" | "orange" | "green" | "yellow", string> = {
-  red: "Above the current item, but earlier unwatched episodes are not queued before it",
+  red: "Not watched yet, but above the current item, so it was skipped",
   orange: "Playing it skips unwatched episodes that are not queued before it",
   green: "Next episode for AniList, or the current item when it is already counted",
   yellow: "Already watched",
@@ -101,9 +101,7 @@ export function anilistEpisodeTone(
    * the currently playing row and this row.
    *
    * Avoid highlight only if every intermediate k appears at an index j with
-   * j < thisIndex and j >= currentIndex (i.e. between current and this, when
-   * this is after current). When this is at/above current, intermediates
-   * cannot satisfy that window — keep the highlight for wrong order/skips.
+   * j < thisIndex and j >= currentIndex (i.e. between current and this).
    */
   const shouldHighlightGap = (target: number): boolean => {
     if (target <= p + 1) return false;
@@ -115,23 +113,15 @@ export function anilistEpisodeTone(
         if (!locs.some((x) => x.index < thisIndex)) return true;
         continue;
       }
-      if (thisIndex > currentIndex) {
-        // Later in queue: intermediates must sit between current and this
-        if (!locs.some((x) => x.index >= currentIndex && x.index < thisIndex)) {
-          return true;
-        }
-      } else {
-        // At or above current: always highlight gaps (order/skip warning)
-        return true;
-      }
+      if (thisIndex <= currentIndex) return true;
+      if (!locs.some((x) => x.index >= currentIndex && x.index < thisIndex)) return true;
     }
     return false;
   };
 
-  if (opts.aboveCurrent) {
-    if (p < ep && shouldHighlightGap(ep)) return "red";
-    return null;
-  }
+  // Every unwatched episode above the current row was jumped over,
+  // including the next one for AniList.
+  if (opts.aboveCurrent) return p < ep ? "red" : null;
   if (opts.isCurrent) {
     if (p === ep - 1 || p >= ep) return "green";
     if (p < ep - 1 && shouldHighlightGap(ep)) return "orange";

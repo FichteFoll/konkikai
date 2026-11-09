@@ -91,7 +91,7 @@ describe("anilistEpisodeTone", () => {
     assert.equal(anilistEpisodeTone(7, 4, opts), "orange");
   });
 
-  it("warns above the current row only for gaps", () => {
+  it("warns about every unwatched episode above the current row", () => {
     const above = {
       aboveCurrent: true,
       isCurrent: false,
@@ -100,6 +100,7 @@ describe("anilistEpisodeTone", () => {
       currentIndex: 2,
     };
     assert.equal(anilistEpisodeTone(7, 4, above), "red");
+    assert.equal(anilistEpisodeTone(5, 4, above), "red");
     assert.equal(anilistEpisodeTone(4, 4, above), null);
   });
 });
