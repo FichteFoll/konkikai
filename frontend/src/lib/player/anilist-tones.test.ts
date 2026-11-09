@@ -91,6 +91,25 @@ describe("anilistEpisodeTone", () => {
     assert.equal(anilistEpisodeTone(7, 4, opts), "yellow");
   });
 
+  it("colors another copy of the current episode like the current row", () => {
+    const epPositions = [
+      { ep: 5, index: 0 },
+      { ep: 5, index: 1 },
+      { ep: 5, index: 2 },
+    ];
+    const at = (thisIndex: number) => ({
+      aboveCurrent: thisIndex < 1,
+      isCurrent: thisIndex === 1,
+      epPositions,
+      thisIndex,
+      currentIndex: 1,
+    });
+    for (const thisIndex of [0, 1, 2]) {
+      assert.equal(anilistEpisodeTone(5, 5, at(thisIndex)), "green");
+      assert.equal(anilistEpisodeTone(5, 3, at(thisIndex)), "yellow");
+    }
+  });
+
   it("warns about every unwatched episode above the current row", () => {
     const above = {
       aboveCurrent: true,
