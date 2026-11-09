@@ -494,10 +494,14 @@ export const playerctlApi = {
         name: string;
         file?: string | null;
         file_size?: number | null;
+        /** Length of the user's file in seconds, when known. */
+        file_duration?: number | null;
         /** False when the file is not the current shared playlist item. */
         file_matches?: boolean | null;
         /** False when the size differs from that of our own file of the same name. */
         size_matches?: boolean | null;
+        /** False when the length differs from that of our own file of the same name. */
+        duration_matches?: boolean | null;
         position?: number | null;
         paused?: boolean | null;
         ready?: boolean | null;

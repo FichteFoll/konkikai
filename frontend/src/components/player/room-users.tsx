@@ -1,10 +1,13 @@
 import type { playerctlApi } from "@/lib/player/api";
-import { formatFileSize } from "@/lib/player/format";
-import { cn } from "@/lib/utils";
+import { formatFileSize, formatTime } from "@/lib/player/format";
 
 export type RoomUser = Awaited<ReturnType<typeof playerctlApi.room>>["users"][number];
 
-/** The Syncplay room's users with their file, its size and their play state. */
+function hasLength(u: RoomUser): u is RoomUser & { file_duration: number } {
+  return typeof u.file_duration === "number" && u.file_duration > 0;
+}
+
+/** The Syncplay room's users with their file, its length and size and their play state. */
 export function RoomUsers({ users }: { users: RoomUser[] }) {
   return (
     <div className="shrink-0 rounded-xl border border-border bg-secondary/40 p-4">
@@ -28,15 +31,33 @@ export function RoomUsers({ users }: { users: RoomUser[] }) {
                     <span className="ml-1 text-xs font-normal text-muted-foreground">(you)</span>
                   ) : null}
                 </span>
-                {u.file_size ? (
-                  <span
-                    className={cn(
-                      "ml-auto shrink-0 font-mono text-xs",
-                      u.size_matches === false ? "text-destructive" : "text-muted-foreground",
-                    )}
-                    title={`${u.file_size.toLocaleString()} bytes`}
-                  >
-                    {formatFileSize(u.file_size)}
+                {hasLength(u) || u.file_size ? (
+                  <span className="ml-auto shrink-0 font-mono text-xs">
+                    {hasLength(u) ? (
+                      <span
+                        className={
+                          u.duration_matches === false
+                            ? "text-destructive"
+                            : "text-muted-foreground"
+                        }
+                        title={`${Math.round(u.file_duration)} s`}
+                      >
+                        {formatTime(u.file_duration)}
+                      </span>
+                    ) : null}
+                    {hasLength(u) && u.file_size ? (
+                      <span className="text-muted-foreground"> · </span>
+                    ) : null}
+                    {u.file_size ? (
+                      <span
+                        className={
+                          u.size_matches === false ? "text-destructive" : "text-muted-foreground"
+                        }
+                        title={`${u.file_size.toLocaleString()} bytes`}
+                      >
+                        {formatFileSize(u.file_size)}
+                      </span>
+                    ) : null}
                   </span>
                 ) : null}
               </div>
