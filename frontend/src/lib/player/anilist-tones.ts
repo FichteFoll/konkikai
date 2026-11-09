@@ -122,12 +122,8 @@ export function anilistEpisodeTone(
   // Every unwatched episode above the current row was jumped over,
   // including the next one for AniList.
   if (opts.aboveCurrent) return p < ep ? "red" : null;
-  if (opts.isCurrent) {
-    if (p === ep - 1 || p >= ep) return "green";
-    if (p < ep - 1 && shouldHighlightGap(ep)) return "yellow";
-    if (p < ep - 1) return null;
-    return "green";
-  }
+  // Nothing lies between the current row and itself, so any gap is unfilled.
+  if (opts.isCurrent) return p >= ep - 1 ? "green" : "yellow";
   if (p >= ep) return "blue";
   if (p === ep - 1) return "green";
   if (p < ep - 1 && shouldHighlightGap(ep)) return "yellow";
