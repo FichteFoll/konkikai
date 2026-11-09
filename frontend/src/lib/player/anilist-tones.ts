@@ -48,30 +48,30 @@ export function episodeOrderWarningIds(items: MediaItem[]): Set<string> {
   return bad;
 }
 
-export type AnilistListTone = "red" | "orange" | "green" | "yellow" | "muted" | null;
+export type AnilistListTone = "red" | "yellow" | "green" | "blue" | "muted" | null;
 
 export const ANILIST_TONE_CLASS: Record<Exclude<AnilistListTone, null>, string> = {
   // Episode-order / gap tones (titles use muted for not-on-list)
   red: "text-rose-400 dark:text-rose-300",
-  orange: "text-yellow-500 dark:text-yellow-300",
+  yellow: "text-yellow-500 dark:text-yellow-300",
   green: "text-emerald-600 dark:text-emerald-400",
-  yellow: "text-blue-600 dark:text-blue-400",
+  blue: "text-blue-600 dark:text-blue-400",
   // Matched on AniList but not on the user's list — greyed, still readable
   muted: "text-muted-foreground/75 dark:text-muted-foreground/70",
 };
 
-export const ANILIST_EPISODE_TONE_MEANING: Record<"red" | "orange" | "green" | "yellow", string> = {
+export const ANILIST_EPISODE_TONE_MEANING: Record<"red" | "yellow" | "green" | "blue", string> = {
   red: "Not watched yet, but above the current item, so it was skipped",
-  orange: "Playing it skips unwatched episodes that are not queued before it",
+  yellow: "Playing it skips unwatched episodes that are not queued before it",
   green: "Next episode for AniList, or the current item when it is already counted",
-  yellow: "Already watched",
+  blue: "Already watched",
 };
 
-export const ANILIST_TITLE_TONE_MEANING: Record<"muted" | "orange" | "green" | "yellow", string> = {
+export const ANILIST_TITLE_TONE_MEANING: Record<"muted" | "yellow" | "green" | "blue", string> = {
   muted: "Not on your list",
-  orange: "Dropped",
+  yellow: "Dropped",
   green: "Completed",
-  yellow: "Paused or planning",
+  blue: "Paused or planning",
 };
 
 export const ANILIST_TITLE_DEFAULT_MEANING = "Watching or rewatching";
@@ -96,7 +96,7 @@ export function anilistEpisodeTone(
   const positions = opts.epPositions;
 
   /**
-   * Highlight (red/orange) only when there is a real ordering problem:
+   * Highlight (red/yellow) only when there is a real ordering problem:
    * some episode k with progress < k < ep is missing from the path between
    * the currently playing row and this row.
    *
@@ -124,14 +124,13 @@ export function anilistEpisodeTone(
   if (opts.aboveCurrent) return p < ep ? "red" : null;
   if (opts.isCurrent) {
     if (p === ep - 1 || p >= ep) return "green";
-    if (p < ep - 1 && shouldHighlightGap(ep)) return "orange";
+    if (p < ep - 1 && shouldHighlightGap(ep)) return "yellow";
     if (p < ep - 1) return null;
     return "green";
   }
-  // Already watched → blue (former yellow)
-  if (p >= ep) return "yellow";
+  if (p >= ep) return "blue";
   if (p === ep - 1) return "green";
-  if (p < ep - 1 && shouldHighlightGap(ep)) return "orange";
+  if (p < ep - 1 && shouldHighlightGap(ep)) return "yellow";
   return null;
 }
 
@@ -147,10 +146,10 @@ export function anilistTitleTone(
   // Matched on AniList but not on the user's list — muted, not red (red = missing file).
   if (!inList) return "muted";
   const s = (status || "").toUpperCase();
-  if (s === "DROPPED") return "orange";
+  if (s === "DROPPED") return "yellow";
   if (s === "COMPLETED") return "green";
   // Watching (CURRENT) / REPEATING = normal text — the common case
-  if (s === "PAUSED" || s === "PLANNING") return "yellow";
+  if (s === "PAUSED" || s === "PLANNING") return "blue";
   return null;
 }
 

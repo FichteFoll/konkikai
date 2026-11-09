@@ -52,9 +52,9 @@ describe("anilistTitleTone", () => {
 
   it("colors by list status", () => {
     assert.equal(anilistTitleTone(false, null, true), "muted");
-    assert.equal(anilistTitleTone(true, "DROPPED", true), "orange");
+    assert.equal(anilistTitleTone(true, "DROPPED", true), "yellow");
     assert.equal(anilistTitleTone(true, "COMPLETED", true), "green");
-    assert.equal(anilistTitleTone(true, "PAUSED", true), "yellow");
+    assert.equal(anilistTitleTone(true, "PAUSED", true), "blue");
     assert.equal(anilistTitleTone(true, "CURRENT", true), null);
   });
 });
@@ -69,7 +69,7 @@ describe("anilistEpisodeTone", () => {
   it("marks the next and the watched episodes", () => {
     assert.equal(anilistEpisodeTone(5, 4, { aboveCurrent: false, isCurrent: true }), "green");
     assert.equal(anilistEpisodeTone(5, 4, below), "green");
-    assert.equal(anilistEpisodeTone(3, 4, below), "yellow");
+    assert.equal(anilistEpisodeTone(3, 4, below), "blue");
   });
 
   it("accepts a gap filled between the current row and this one", () => {
@@ -88,7 +88,7 @@ describe("anilistEpisodeTone", () => {
       { ep: 7, index: 3 },
     ];
     const opts = { ...below, epPositions, thisIndex: 3, currentIndex: 0 };
-    assert.equal(anilistEpisodeTone(7, 4, opts), "orange");
+    assert.equal(anilistEpisodeTone(7, 4, opts), "yellow");
   });
 
   it("warns about every unwatched episode above the current row", () => {
@@ -176,7 +176,7 @@ describe("anilistEpisodeTooltip with a tone", () => {
   const info = { matched: true, inList: true, progress: 5, episodes: 12, status: "CURRENT" };
 
   it("appends the meaning of each episode tone on its own line", () => {
-    for (const tone of ["red", "orange", "green", "yellow"] as const) {
+    for (const tone of ["red", "yellow", "green", "blue"] as const) {
       assert.equal(
         anilistEpisodeTooltip(info, tone),
         `AniList: 5/12 (CURRENT)\n${ANILIST_EPISODE_TONE_MEANING[tone]}`,
@@ -222,9 +222,9 @@ describe("anilistTitleTooltip", () => {
 describe("title tone meanings", () => {
   it("covers every title tone", () => {
     assert.deepEqual(Object.keys(ANILIST_TITLE_TONE_MEANING).sort(), [
+      "blue",
       "green",
       "muted",
-      "orange",
       "yellow",
     ]);
   });
