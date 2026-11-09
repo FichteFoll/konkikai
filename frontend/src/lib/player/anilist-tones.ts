@@ -62,9 +62,9 @@ export const ANILIST_TONE_CLASS: Record<Exclude<AnilistListTone, null>, string> 
 
 export const ANILIST_EPISODE_TONE_MEANING: Record<"red" | "yellow" | "green" | "blue", string> = {
   red: "Not watched yet, but above the current item, so it was skipped",
-  yellow: "Playing it skips unwatched episodes that are not queued before it",
+  yellow: "Playing the queue up to here misses episodes you have not watched yet",
   green: "Next episode for AniList, or the current item when it is already counted",
-  blue: "Already watched",
+  blue: "Already watched, and queued after the current item",
 };
 
 export const ANILIST_TITLE_TONE_MEANING: Record<"muted" | "yellow" | "green" | "blue", string> = {
