@@ -298,7 +298,7 @@ function useCommitField({
   return { state: shown, edit, commit };
 }
 
-const FIELD_WIDTH = "w-full sm:w-72";
+const FIELD_WIDTH = "w-full sm:w-72 lg:w-96 xl:w-[32rem]";
 
 function useFieldLayout(className: string | undefined) {
   const row = useContext(SettingRowContext);

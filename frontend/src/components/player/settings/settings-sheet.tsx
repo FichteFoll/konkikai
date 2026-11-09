@@ -3,6 +3,7 @@ import { X } from "lucide-react";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { AudioSettingsPanel } from "@/components/player/audio-settings";
+import { APP_MAX_WIDTH } from "@/components/player/layout";
 import { AnilistTab } from "@/components/player/settings/anilist-tab";
 import { DeviceTab } from "@/components/player/settings/device-tab";
 import { LibraryTab } from "@/components/player/settings/library-tab";
@@ -71,7 +72,10 @@ export function SettingsSheet({
     <Sheet open={open} onOpenChange={changeOpen}>
       <SheetContent
         side="bottom"
-        className="mx-auto flex h-[85dvh] max-w-4xl flex-col overflow-hidden p-0 pt-3 pb-safe md:h-[75dvh] min-[56rem]:border-x"
+        className={cn(
+          "mx-auto flex h-[85dvh] flex-col overflow-hidden p-0 pt-3 pb-safe md:h-[75dvh] min-[72rem]:max-xl:border-x min-[96rem]:border-x",
+          APP_MAX_WIDTH,
+        )}
       >
         {/* Mounted only while open, so every open loads afresh. */}
         <SettingsBody rootRef={rootRef} onClose={() => changeOpen(false)} {...props} />
