@@ -152,6 +152,8 @@ export const PlaylistRow = memo(function PlaylistRow({
   onSharedSwipeOffset?: (offset: number, swiping: boolean) => void;
   leftActionLabel?: string;
   anilistUsername?: string;
+  /** Matched AniList media id, so that the menu opens this season instead of a title search. */
+  anilistMediaId?: number | null;
   anilistCoverUrl?: string | null;
   anilistTitleToneClass?: AnilistListTone;
   anilistEpisodeToneClass?: AnilistListTone;
