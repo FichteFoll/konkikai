@@ -353,6 +353,12 @@ def _query_variants(title: str) -> list[str]:
             if fh:
                 add(_title_case_words(fh))
 
+    split = anilist_catalog.split_joined_words(base)
+    if split != base:
+        split_variant = f"{split} Season {season}" if season and season >= 2 else split
+        if split_variant not in variants:
+            variants.insert(1, split_variant)
+
     return variants
 
 
@@ -787,9 +793,9 @@ def _resolve_rounds(
                 del variants_by_title[title]
                 results[title] = _deferred_result(title)
                 continue
-            picked = _pick_media(media_list, query) or _pick_media(
-                media_list, variants_by_title[title][0]
-            )
+            picked = _pick_media(
+                media_list, query, title=title, searched=query
+            ) or _pick_media(media_list, variants_by_title[title][0], title=title, searched=query)
             if picked is None:
                 continue
             del variants_by_title[title]
@@ -829,10 +835,49 @@ def _media_season_hint(media: dict[str, Any]) -> int | None:
     return 1  # no marker → treat as season 1 / base entry
 
 
-def _pick_media(media_list: list[dict[str, Any]], query: str) -> tuple[dict[str, Any], str] | None:
-    """Choose a single best media entry, or None if still ambiguous."""
+def _media_names(media: dict[str, Any]) -> list[str]:
+    synonyms = [s for s in media.get("synonyms") or [] if isinstance(s, str)]
+    return _titles_of(media) + synonyms
+
+
+def _key_match(
+    media_list: list[dict[str, Any]], want: anilist_catalog.TitleKey
+) -> dict[str, Any] | None:
+    """The first media with a title or synonym whose key matches `want`."""
+    for media in media_list:
+        keys = (anilist_catalog.title_key(n) for n in _media_names(media))
+        if any(anilist_catalog.key_matches(want, k) for k in keys):
+            return media
+    return None
+
+
+def _pick_media(
+    media_list: list[dict[str, Any]],
+    query: str,
+    title: str | None = None,
+    searched: str | None = None,
+) -> tuple[dict[str, Any], str] | None:
+    """Choose a single best media entry, or None if still ambiguous.
+
+    `title` is the title being resolved and `searched` the query variant
+    whose AniList answer `media_list` is; `query` is what to rank against.
+    """
     if not media_list:
         return None
+
+    # File names carry release tags that keep their key from ever matching,
+    # and their season-less variants would trip the guard below every time.
+    if not (title and _MEDIA_EXTENSION_RE.search(title.strip())):
+        want = anilist_catalog.title_key(title or query)
+        keyed = _key_match(media_list, want)
+        if keyed is not None:
+            return keyed, "exact"
+        # A season-less search may answer only other seasons, or another
+        # series' season N, which the season-marker step below would accept.
+        # The guard keys on `searched`, not `query`: the fallback picks rank
+        # against `variants[0]`, which carries the season the search lacked.
+        if want.season >= 2 and _season_hint_from_query(searched or query) is None:
+            return None
 
     want_season = _season_hint_from_query(query)
 
@@ -1067,7 +1112,7 @@ def _resolve(title: str) -> dict[str, Any]:
         if not media_list:
             continue
 
-        picked = _pick_media(media_list, q)
+        picked = _pick_media(media_list, q, title=title, searched=q)
         if picked is not None:
             return _remember_match(title, cache_key, *picked)
 
@@ -1077,12 +1122,14 @@ def _resolve(title: str) -> dict[str, Any]:
             best_query = q
 
         # Final attempt: pick using the display title against this result set
-        picked = _pick_media(media_list, variants[0])
+        picked = _pick_media(media_list, variants[0], title=title, searched=q)
         if picked is not None:
             return _remember_match(title, cache_key, *picked)
 
     if best_list:
-        picked = _pick_media(best_list, variants[0]) or _pick_media(best_list, best_query)
+        picked = _pick_media(
+            best_list, variants[0], title=title, searched=best_query
+        ) or _pick_media(best_list, best_query, title=title, searched=best_query)
         if picked is not None:
             return _remember_match(title, cache_key, *picked)
 
