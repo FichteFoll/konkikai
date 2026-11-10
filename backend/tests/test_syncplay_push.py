@@ -447,9 +447,9 @@ def test_set_user_and_ready_update_only_our_room(conn):
 def test_room_users_compare_files_with_the_playlist_and_own_size(conn):
     conn.current_item = "https://host/media/Show%20-%2001.mkv"
     conn.room_users = {
-        "me": {"file": {"name": "Show - 01.mkv", "size": 1000}},
-        "bob": {"file": {"name": "show_01.mkv", "size": 999}},
-        "amy": {"file": {"name": "/media/Show - 01.mkv", "size": 1000}},
+        "me": {"file": {"name": "Show - 01.mkv", "size": 1000, "duration": 1420}},
+        "bob": {"file": {"name": "show_01.mkv", "size": 999, "duration": 1500.4}},
+        "amy": {"file": {"name": "/media/Show - 01.mkv", "size": 1000, "duration": 1421.2}},
         "eve": {"file": {"name": "Show - 02.mkv", "size": 999}},
         "zed": {},
     }
@@ -461,9 +461,22 @@ def test_room_users_compare_files_with_the_playlist_and_own_size(conn):
         "eve": ("Show - 02.mkv", 999, False, None),
         "zed": (None, None, None, None),
     }
+    assert {n: (u["file_duration"], u["duration_matches"]) for n, u in users.items()} == {
+        "me": (1420.0, None),
+        "bob": (1500.4, False),
+        "amy": (1421.2, True),
+        "eve": (None, None),
+        "zed": (None, None),
+    }
 
     conn.current_item = None
     assert {u["file_matches"] for u in conn.get_room_users()} == {None}
+
+
+def test_room_users_without_our_own_entry_have_no_duration_match(conn):
+    conn.room_users = {"bob": {"file": {"name": "Show - 01.mkv", "size": 999, "duration": 1500.4}}}
+    [bob] = conn.get_room_users()
+    assert (bob["file_duration"], bob["duration_matches"]) == (1500.4, None)
 
 
 def test_inbound_playlist_with_a_stale_closing_marker_is_fixed_and_republished(conn):

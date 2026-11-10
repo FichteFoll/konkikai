@@ -5,6 +5,7 @@ Clients may advertise names and sizes as 12-digit SHA-256 prefixes
 (privacy mode "send hashed"), so a raw value also matches its hash.
 Names ignore case and the characters in ``_STRIP_RE``;
 a size of 0 means the size is hidden or unknown and matches any size.
+Lengths compare in whole seconds, an unknown length matches any length.
 """
 
 from __future__ import annotations
@@ -37,3 +38,13 @@ def same_filesize(a: Any, b: Any) -> bool:
     if not a or not b:
         return True
     return _same_hashed(str(a), str(b))
+
+
+# Syncplay's DIFFERENT_DURATION_THRESHOLD
+_DURATION_THRESHOLD = 2.5
+
+
+def same_duration(a: float | None, b: float | None) -> bool:
+    if not a or not b:
+        return True
+    return abs(round(a) - round(b)) < _DURATION_THRESHOLD

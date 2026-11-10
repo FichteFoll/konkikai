@@ -1,11 +1,12 @@
 import functools
 import json
 import logging
+import math
 from playerctl_web.logutil import TRACE, fmt_duration
 from playerctl_web.media import warmup as media_warmup
 from playerctl_web.mpv import client as mpv_client
 from playerctl_web.mpv import ipc as mpv_ipc
-from playerctl_web.syncplay.file_match import same_filename, same_filesize
+from playerctl_web.syncplay.file_match import same_duration, same_filename, same_filesize
 from playerctl_web.syncplay.playlist_markers import close_sections, name_section_ends
 from playerctl_web.syncplay.local_leases import LocalChangeGate, POSITION, PAUSE, SPEED
 from playerctl_web.mpv.client import MpvEvent
@@ -2181,25 +2182,31 @@ class SyncplayConnection:
             n = max(1, min(int(limit), self._log_max))
             return list(self._log_lines[-n:])
 
-    def _room_user_file(self, entry: dict) -> tuple[str | None, object]:
-        """Basename and raw (possibly hashed) size of a room user's file."""
+    def _room_user_file(self, entry: dict) -> tuple[str | None, object, float | None]:
+        """Basename, raw (possibly hashed) size and length in seconds of a room user's file."""
         raw_file = entry.get("file")
+        duration = None
         if isinstance(raw_file, dict):
             name = raw_file.get("name") or raw_file.get("path")
             size = raw_file.get("size")
+            # json accepts Infinity, which would break round() and serialize as invalid JSON
+            duration = _meta_number(raw_file.get("duration"), float)
+            if duration is not None and not math.isfinite(duration):
+                duration = None
         else:
             name, size = raw_file, None
         if not isinstance(name, str) or not name:
-            return None, None
-        return self._basename(name), size
+            return None, None, None
+        return self._basename(name), size, duration
 
     def get_room_users(self) -> list[dict]:
         """Snapshot of users in the room for the local UI.
 
         ``file_matches`` compares a user's file with the current playlist item.
         ``size_matches`` compares the size with that of our own file
-        when both have the same name, as the Syncplay GUI does.
-        Both are None when there is nothing to compare.
+        when both have the same name, as the Syncplay GUI does,
+        and ``duration_matches`` does the same for the length in seconds.
+        All three are None when there is nothing to compare.
         """
         with self.lock:
             users = {
@@ -2208,13 +2215,18 @@ class SyncplayConnection:
             }
             current = self._basename(self.current_item or "")
         files = {name: self._room_user_file(entry) for name, entry in users.items()}
-        own_name, own_size = files.get(self.name, (None, None))
+        own_name, own_size, own_duration = files.get(self.name, (None, None, None))
         out = []
         for name, entry in users.items():
-            file_name, size = files[name]
+            file_name, size, duration = files[name]
             file_matches = same_filename(file_name, current) if file_name and current else None
             size_matches = (
                 same_filesize(size, own_size)
+                if name != self.name and file_name and own_name and same_filename(file_name, own_name)
+                else None
+            )
+            duration_matches = (
+                same_duration(duration, own_duration)
                 if name != self.name and file_name and own_name and same_filename(file_name, own_name)
                 else None
             )
@@ -2229,8 +2241,10 @@ class SyncplayConnection:
                     "file": file_name,
                     # Hashed sizes are strings and cannot be displayed.
                     "file_size": size if isinstance(size, int) and size > 0 else None,
+                    "file_duration": duration,
                     "file_matches": file_matches,
                     "size_matches": size_matches,
+                    "duration_matches": duration_matches,
                     "position": pos_f,
                     "paused": entry.get("paused"),
                     "ready": entry.get("isReady"),

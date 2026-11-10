@@ -2,7 +2,7 @@
 
 import hashlib
 
-from playerctl_web.syncplay.file_match import HIDDEN_FILENAME, same_filename, same_filesize
+from playerctl_web.syncplay.file_match import HIDDEN_FILENAME, same_duration, same_filename, same_filesize
 
 
 def _hash(value: str) -> str:
@@ -25,3 +25,9 @@ def test_sizes_match_their_hash_and_unknown_sizes():
     assert same_filesize(1234, _hash("1234"))
     assert same_filesize(0, 1234)
     assert same_filesize(None, 1234)
+
+
+def test_durations_match_within_syncplays_threshold():
+    assert same_duration(1420.0, 1422.4)
+    assert not same_duration(1420.0, 1422.6)
+    assert same_duration(None, 1420.0)
