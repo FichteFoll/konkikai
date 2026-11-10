@@ -43,7 +43,7 @@ import {
   playlistSections,
   sectionEnds as findSectionEnds,
 } from "@/lib/player/playlist-markers";
-import { addNextEpisode, openAnilistPage } from "@/lib/player/row-lookups";
+import { addEpisodeAfter, openAnilistPage } from "@/lib/player/row-lookups";
 import { usePlayerStore } from "@/lib/player/store";
 import type { SwipeActionId } from "@/lib/player/swipe-actions";
 import type { MediaItem } from "@/lib/player/types";
@@ -360,17 +360,19 @@ export const Playlist = memo(function Playlist({
             }),
           );
           return;
-        case "addNextEpisode":
+        case "addNextEpisode": {
           if (!onAddAfterRow) return;
+          const episode = episodeNumberFromLabel(item.episodeLabel);
+          if (episode == null) return;
           runLookupOnce(`${action}:${id}`, () =>
-            addNextEpisode({
-              username: anilistUsername,
+            addEpisodeAfter({
               query: seriesTitleForAnilist(item),
-              afterEpisode: episodeNumberFromLabel(item.episodeLabel),
+              episode,
               onAddPath: (path) => onAddAfterRow(id, path),
             }),
           );
           return;
+        }
         case "none":
           return;
       }
@@ -382,7 +384,6 @@ export const Playlist = memo(function Playlist({
       swipeRemove,
       onPlay,
       runLookupOnce,
-      anilistUsername,
       onAddAfterRow,
     ],
   );

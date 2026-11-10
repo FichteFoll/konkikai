@@ -248,7 +248,10 @@ export const PlaylistRow = memo(function PlaylistRow({
   const marker = parsePlaylistMarker(item.source);
   const handleToggleSection = useCallback(() => onToggleSection?.(index), [onToggleSection, index]);
 
-  const swipeRow = { isMarker: marker != null, hasAnilistUser: anilistUsername.trim() !== "" };
+  const swipeRow = {
+    isMarker: marker != null,
+    hasEpisode: episodeNumberFromLabel(item.episodeLabel) != null,
+  };
   const leftAction = swipeActionFor(swipeLeft, swipeRow);
   const rightAction = swipeActionFor(swipeRight, swipeRow);
   const revealRow = { selected, queue: queueAction };

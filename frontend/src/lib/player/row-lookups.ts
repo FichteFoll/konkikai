@@ -34,23 +34,43 @@ export async function openAnilistPage(opts: {
   }
 }
 
-/** Adds the next episode after `username`'s progress; true when one was added. */
-export async function addNextEpisode(opts: {
+/** Adds the episode after `episode` of the show; true when one was added. */
+export async function addEpisodeAfter(opts: {
+  query: string;
+  episode: number;
+  onAddPath: (path: string) => boolean;
+}): Promise<boolean> {
+  const q = lookupQuery(opts.query);
+  if (!q) return false;
+  return addNextEpisodeFile(
+    () => playerctlApi.anilistNextEpisode(q, { afterEpisode: opts.episode }),
+    opts.onAddPath,
+  );
+}
+
+/** Adds the next episode after `username`'s AniList progress; true when one was added. */
+export async function addNextFromAnilistList(opts: {
   username: string;
   query: string;
-  /** Add the episode after this one instead of the one after the AniList progress. */
-  afterEpisode?: number | null;
   onAddPath: (path: string) => boolean;
 }): Promise<boolean> {
   const q = lookupQuery(opts.query);
   const user = (opts.username || "").trim();
   if (!user || !q) return false;
+  return addNextEpisodeFile(
+    () => playerctlApi.anilistNextEpisode(q, { username: user }),
+    opts.onAddPath,
+  );
+}
+
+async function addNextEpisodeFile(
+  lookup: () => ReturnType<typeof playerctlApi.anilistNextEpisode>,
+  onAddPath: (path: string) => boolean,
+): Promise<boolean> {
   try {
-    const res = await playerctlApi.anilistNextEpisode(user, q, {
-      afterEpisode: opts.afterEpisode ?? undefined,
-    });
+    const res = await lookup();
     if (res?.ok && res.name) {
-      if (opts.onAddPath(res.name)) {
+      if (onAddPath(res.name)) {
         toast(res.episode != null ? `Added episode ${res.episode}` : "Added next episode");
         return true;
       }

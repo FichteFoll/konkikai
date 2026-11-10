@@ -1043,7 +1043,8 @@ export const playerctlApi = {
     };
   },
 
-  anilistNextEpisode: async (username: string, title: string, opts?: { afterEpisode?: number }) => {
+  /** `afterEpisode` adds the episode after it; otherwise `username` adds the one after their progress. */
+  anilistNextEpisode: async (title: string, opts: { username?: string; afterEpisode?: number }) => {
     const res = await fetch(url("/api/anilist_next_episode"), {
       method: "POST",
       headers: {
@@ -1052,9 +1053,9 @@ export const playerctlApi = {
         ...clientIdentityHeaders(),
       },
       body: JSON.stringify({
-        username,
         title,
-        afterEpisode: opts?.afterEpisode,
+        username: opts.username,
+        afterEpisode: opts.afterEpisode,
       }),
     });
     const data = (await res.json()) as {
@@ -1065,6 +1066,8 @@ export const playerctlApi = {
       message?: string;
       error?: string;
       anilistTitle?: string;
+      mediaId?: number | null;
+      match?: "anilist" | "title";
     };
     return data;
   },

@@ -65,34 +65,34 @@ describe("parseSwipeAction", () => {
 });
 
 describe("swipeActionFor", () => {
-  const plain = { isMarker: false, hasAnilistUser: false };
+  const plain = { isMarker: false, hasEpisode: false };
 
   it("never applies none", () => {
-    assert.equal(swipeActionFor("none", { isMarker: false, hasAnilistUser: true }), "none");
+    assert.equal(swipeActionFor("none", { isMarker: false, hasEpisode: true }), "none");
   });
 
   it("applies playNext, toggleSelect and remove to every row", () => {
     for (const id of ["playNext", "toggleSelect", "remove"] as const) {
       assert.equal(swipeActionFor(id, plain), id);
-      assert.equal(swipeActionFor(id, { isMarker: true, hasAnilistUser: false }), id);
+      assert.equal(swipeActionFor(id, { isMarker: true, hasEpisode: false }), id);
     }
   });
 
   it("applies playNow and openAnilist only to non-marker rows", () => {
     for (const id of ["playNow", "openAnilist"] as const) {
       assert.equal(swipeActionFor(id, plain), id);
-      assert.equal(swipeActionFor(id, { isMarker: true, hasAnilistUser: true }), "none");
+      assert.equal(swipeActionFor(id, { isMarker: true, hasEpisode: true }), "none");
     }
   });
 
-  it("applies addNextEpisode only to non-marker rows with an AniList user", () => {
+  it("applies addNextEpisode only to non-marker rows with an episode", () => {
     assert.equal(
-      swipeActionFor("addNextEpisode", { isMarker: false, hasAnilistUser: true }),
+      swipeActionFor("addNextEpisode", { isMarker: false, hasEpisode: true }),
       "addNextEpisode",
     );
     assert.equal(swipeActionFor("addNextEpisode", plain), "none");
     assert.equal(
-      swipeActionFor("addNextEpisode", { isMarker: true, hasAnilistUser: true }),
+      swipeActionFor("addNextEpisode", { isMarker: true, hasEpisode: true }),
       "none",
     );
   });

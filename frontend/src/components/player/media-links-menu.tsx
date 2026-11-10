@@ -18,7 +18,11 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { playerctlApi } from "@/lib/player/api";
 import { lookupQueryFromFilename } from "@/lib/player/lookup-query";
-import { addNextEpisode, openAnilistPage } from "@/lib/player/row-lookups";
+import {
+  addEpisodeAfter,
+  addNextFromAnilistList,
+  openAnilistPage,
+} from "@/lib/player/row-lookups";
 
 export function AniListIcon({ className }: { className?: string }) {
   return (
@@ -238,24 +242,17 @@ function MediaLinksMenuInner({
     }
   };
 
-  const addNext = async () => {
-    const user = (anilistUsername || "").trim();
-    if (!user || !lookupQuery() || nextBusy || !onAddPath) return;
+  const runAddNext = async (add: () => Promise<boolean>) => {
+    if (!lookupQuery() || nextBusy) return;
     setNextBusy(true);
     try {
-      const added = await addNextEpisode({
-        username: user,
-        query: anilistQuery,
-        afterEpisode,
-        onAddPath,
-      });
-      if (added) setOpen(false);
+      if (await add()) setOpen(false);
     } finally {
       setNextBusy(false);
     }
   };
 
-  const showNext = showLookups && Boolean((anilistUsername || "").trim() && onAddPath);
+  const username = (anilistUsername || "").trim();
 
   return (
     <DropdownMenu open={open} onOpenChange={setOpen} modal={false}>
@@ -316,17 +313,34 @@ function MediaLinksMenuInner({
             ) : null}
           </>
         ) : null}
-        {showNext ? (
+        {showLookups && afterEpisode != null && onAddPath ? (
           <DropdownMenuItem
             disabled={nextBusy}
             onSelect={(e) => {
               e.preventDefault();
-              void addNext();
+              void runAddNext(() =>
+                addEpisodeAfter({ query: anilistQuery, episode: afterEpisode, onAddPath }),
+              );
             }}
             className="gap-2"
           >
             <ListPlus className="size-3.5 shrink-0" />
-            {nextBusy ? "Next episode…" : "Add next episode"}
+            {nextBusy ? "Next episode…" : `Add episode ${afterEpisode + 1}`}
+          </DropdownMenuItem>
+        ) : null}
+        {showLookups && username && onAddPath ? (
+          <DropdownMenuItem
+            disabled={nextBusy}
+            onSelect={(e) => {
+              e.preventDefault();
+              void runAddNext(() =>
+                addNextFromAnilistList({ username, query: anilistQuery, onAddPath }),
+              );
+            }}
+            className="gap-2"
+          >
+            <ListPlus className="size-3.5 shrink-0" />
+            {nextBusy ? "Next episode…" : "Add next from AniList list"}
           </DropdownMenuItem>
         ) : null}
         {showDownload ? (
