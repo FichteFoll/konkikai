@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { AnilistAccounts } from "@/components/player/anilist-accounts";
 import { RoomJoinControl } from "@/components/player/room-join-control";
 import { RoomSyncStatus } from "@/components/player/room-sync-status";
-import { RoomUsers, type RoomUser } from "@/components/player/room-users";
+import { RoomUsers, type LastPause, type RoomUser } from "@/components/player/room-users";
 import { playerctlApi } from "@/lib/player/api";
 import {
   isStreamOpen,
@@ -17,6 +17,7 @@ type RoomPayload = Awaited<ReturnType<typeof playerctlApi.room>>;
 /** Local UI in place of the player chrome: room choice, LAN listener, room users and log. */
 export function LocalRoomPanel() {
   const [roomUsers, setRoomUsers] = useState<RoomUser[]>([]);
+  const [lastPause, setLastPause] = useState<LastPause | null>(null);
   const [roomLog, setRoomLog] = useState<string[]>([]);
   const roomLogRef = useStickToBottom<HTMLPreElement>(roomLog);
   const [roomName, setRoomName] = useState("");
@@ -37,6 +38,7 @@ export function LocalRoomPanel() {
     const apply = (r: RoomPayload | undefined) => {
       if (cancelled || !r?.ok) return;
       setRoomUsers(Array.isArray(r.users) ? r.users : []);
+      setLastPause(r.last_pause ?? null);
       setRoomLog(Array.isArray(r.log) ? r.log : []);
       if (typeof r.room === "string") setRoomName(r.room);
       if (r.server) setRoomServer(r.server);
@@ -97,7 +99,7 @@ export function LocalRoomPanel() {
           </button>
         </div>
       </div>
-      <RoomUsers users={roomUsers} />
+      <RoomUsers users={roomUsers} lastPause={lastPause} />
       <AnilistAccounts />
       <div className="flex min-h-0 flex-1 flex-col rounded-xl border border-border bg-secondary/40 p-4">
         <h3 className="mb-2 shrink-0 text-sm font-medium">Log</h3>

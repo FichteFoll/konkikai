@@ -1,14 +1,22 @@
 import type { playerctlApi } from "@/lib/player/api";
 import { formatFileSize, formatTime } from "@/lib/player/format";
 
-export type RoomUser = Awaited<ReturnType<typeof playerctlApi.room>>["users"][number];
+type RoomPayload = Awaited<ReturnType<typeof playerctlApi.room>>;
+export type RoomUser = RoomPayload["users"][number];
+export type LastPause = NonNullable<RoomPayload["last_pause"]>;
 
 function hasLength(u: RoomUser): u is RoomUser & { file_duration: number } {
   return typeof u.file_duration === "number" && u.file_duration > 0;
 }
 
 /** The Syncplay room's users with their file, its length and size and their play state. */
-export function RoomUsers({ users }: { users: RoomUser[] }) {
+export function RoomUsers({
+  users,
+  lastPause,
+}: {
+  users: RoomUser[];
+  lastPause: LastPause | null;
+}) {
   return (
     <div className="shrink-0 rounded-xl border border-border bg-secondary/40 p-4">
       <h3 className="mb-2 text-sm font-medium">
@@ -74,6 +82,21 @@ export function RoomUsers({ users }: { users: RoomUser[] }) {
           ))}
         </ul>
       )}
+      {lastPause ? <LastPauseLine pause={lastPause} /> : null}
     </div>
+  );
+}
+
+function LastPauseLine({ pause }: { pause: LastPause }) {
+  const at = new Date(pause.at * 1000);
+  return (
+    <p className="mt-2 text-xs text-muted-foreground">
+      Last paused by <span className="font-medium text-foreground">{pause.by}</span> at{" "}
+      <span className="font-mono">{formatTime(pause.position)}</span>
+      <span title={at.toLocaleString()}>
+        {" "}
+        · {at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+      </span>
+    </p>
   );
 }

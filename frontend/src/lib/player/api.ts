@@ -507,6 +507,8 @@ export const playerctlApi = {
         ready?: boolean | null;
         is_self?: boolean;
       }>;
+      /** Who paused playback last in this room; `at` is in epoch seconds. */
+      last_pause?: { by: string; position: number; at: number } | null;
       log: string[];
       connected?: boolean;
       server?: string;
