@@ -26,7 +26,7 @@ const DIRECTIONS: SwipeDirection[] = ["left", "right"];
 
 describe("defaults and options", () => {
   it("keeps today's actions as the defaults", () => {
-    assert.deepEqual(DEFAULT_SWIPE_ACTIONS, { left: "playNext", right: "toggleSelect" });
+    assert.deepEqual(DEFAULT_SWIPE_ACTIONS, { left: "remove", right: "playNext" });
   });
 
   it("offers every action once, in settings order", () => {
@@ -144,7 +144,7 @@ describe("swipeActionHelp", () => {
 });
 
 describe("clampSwipeOffset", () => {
-  const both = { left: "playNext", right: "toggleSelect" } as const;
+  const both = { left: "remove", right: "playNext" } as const;
 
   it("limits the drag to +-140 by default", () => {
     assert.equal(clampSwipeOffset(500, both), 140);

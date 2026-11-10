@@ -3,8 +3,8 @@ export type SwipeActionId =
   "playNext" | "toggleSelect" | "remove" | "playNow" | "openAnilist" | "addNextEpisode" | "none";
 
 export const DEFAULT_SWIPE_ACTIONS: Record<SwipeDirection, SwipeActionId> = {
-  left: "playNext",
-  right: "toggleSelect",
+  left: "remove",
+  right: "playNext",
 };
 
 /** Settings options, in this order. */
