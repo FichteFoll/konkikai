@@ -14,6 +14,7 @@ import re
 import threading
 import time
 import unicodedata
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -70,6 +71,8 @@ _COLON_MAP = str.maketrans(
     }
 )
 _NON_ALNUM = re.compile(r"[^\w\s]", re.UNICODE)
+_KEY_SEASON_RE = re.compile(r"\b(?:(\d{1,2})(?:st|nd|rd|th) season|season (\d{1,2})|s(\d{1,2}))\b")
+_KEY_PART_RE = re.compile(r"\b(?:part|cour) (\d+)\b")
 
 
 def _config_dir() -> Path:
@@ -93,6 +96,51 @@ def _fold(s: str) -> str:
     s = s.casefold()
     s = _NON_ALNUM.sub(" ", s)
     return " ".join(s.split())
+
+
+@dataclass(frozen=True)
+class TitleKey:
+    words: str  # folded series words, markers removed, joined words split
+    season: int  # 1 when the title has no season marker
+    part: int | None  # None when the title has no part marker
+
+    @property
+    def series(self) -> str:
+        """`words` without spaces: ReZero, Re:Zero and Re Zero compare equal."""
+        return self.words.replace(" ", "")
+
+
+def split_joined_words(text: str) -> str:
+    """`ReZero` -> `Re Zero`; only a lowercase letter followed by a capitalized word."""
+    # Requiring a lowercase letter after the capital keeps all-caps joins
+    # such as SPYxFAMILY intact.
+    return re.sub(r"(?<=[a-z])(?=[A-Z][a-z])", " ", text)
+
+
+def _cut(text: str, m: re.Match[str]) -> str:
+    return f"{text[: m.start()]} {text[m.end() :]}"
+
+
+def title_key(title: str) -> TitleKey:
+    text = _fold(split_joined_words(title))
+    season = 1
+    if m := _KEY_SEASON_RE.search(text):
+        season = int(next(g for g in m.groups() if g))
+        text = _cut(text, m)
+    part = None
+    if m := _KEY_PART_RE.search(text):
+        part = int(m.group(1))
+        text = _cut(text, m)
+    return TitleKey(" ".join(text.split()), season, part)
+
+
+def key_matches(query: TitleKey, media: TitleKey) -> bool:
+    """Same series and season; a query without part matches part None or 1 only."""
+    if query.series != media.series or query.season != media.season:
+        return False
+    if query.part is None:
+        return media.part in (None, 1)
+    return query.part == media.part
 
 
 def _parse_season(title: str) -> tuple[str, int | None]:
