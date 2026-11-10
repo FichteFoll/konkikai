@@ -154,6 +154,7 @@ def _room_payload(limit: int) -> dict:
         "server": getattr(sp, "server", None),
         "self_name": getattr(sp, "name", None),
         "users": sp.get_room_users(),
+        "last_pause": sp.get_last_pause(),
         "log": sp.get_log(limit),
         "connected": bool(getattr(sp, "connected", lambda: False)()
                           if callable(getattr(sp, "connected", None))

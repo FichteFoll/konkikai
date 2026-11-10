@@ -120,6 +120,7 @@ class SyncplayConnection:
         self._room_pos_mono = 0.0  # when _room_pos was recorded from a ping
         self._room_paused: bool = True
         self._room_set_by: str | None = None  # who set _room_pos (State setBy)
+        self._last_pause: dict | None = None  # see _record_pause
         self._join_synced = False  # True after we've seeked mpv to room pos
         self._room_state_seen = False  # True after first State/playstate
         self._mpv_aligned = False  # True after mpv matches room head
@@ -507,6 +508,8 @@ class SyncplayConnection:
         self._fwd_delay = 0.05
         self._cancel_ready_hold_timer()
         self._ready_hold_until = 0.0
+        with self.lock:
+            self._last_pause = None
         self._log_line(f"Connected to {self.server} room={room} as {self.name}")
         self._join_synced = False
         self._room_state_seen = False
@@ -1771,6 +1774,8 @@ class SyncplayConnection:
                 return
         what = "seek" if local_seek else ("pause" if paused else "unpause")
         logger.debug("local %s pushed pos=%s", what, fmt_duration(pos))
+        if local_pause and paused:
+            self._record_pause(self.name, pos)
         self._log_line(
             f"{self.name} seeked to {fmt_duration(pos)}" if local_seek
             else f"{self.name} paused at {fmt_duration(pos)}" if paused
@@ -1900,6 +1905,8 @@ class SyncplayConnection:
                 if sampled2 is not None:
                     pos = sampled2[0]
                 logger.debug("room pause=%s from %s", paused, who)
+                if paused:
+                    self._record_pause(who, pos)
                 message = f"{who} paused at {fmt_duration(pos)}" if paused else f"{who} unpaused"
                 self._log_and_show(message)
 
@@ -2243,6 +2250,20 @@ class SyncplayConnection:
     def add_log_line(self, msg: str) -> None:
         """Append an entry from outside the Syncplay protocol to the room log."""
         self._log_line(msg)
+
+    def _record_pause(self, by: str, position: float) -> None:
+        """Remember who paused playback last, for the room users panel.
+
+        Called before the matching log line, whose ``room`` notification
+        carries the change to the UI.
+        """
+        with self.lock:
+            self._last_pause = {"by": by, "position": position, "at": time.time()}
+
+    def get_last_pause(self) -> dict | None:
+        """``{by, position, at}`` of the last pause in this room, ``at`` in epoch seconds."""
+        with self.lock:
+            return dict(self._last_pause) if self._last_pause else None
 
     def get_log(self, limit: int = 100) -> list[str]:
         with self.lock:
