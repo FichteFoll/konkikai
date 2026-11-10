@@ -8,6 +8,7 @@ import {
   moveRow,
   moveRowsTo,
   moveRowsToEnd,
+  nextEpisodeInsertIndex,
   playRowsNext,
   removeRows,
   renameSection,
@@ -154,6 +155,8 @@ export interface PlayerStoreState {
   addToPlaylist: (input: string) => MediaItem | null;
   /** Insert path at index (clamped). Basename-only for local files is caller's job. */
   insertIntoPlaylist: (index: number, input: string) => MediaItem | null;
+  /** Add the next episode of row `id` below it, or at the end when that row was already played. */
+  addAfterRow: (id: string, input: string) => MediaItem | null;
   removeFromPlaylist: (id: string) => void;
   /** Replace original playlist line (id) with a new raw string. */
   updatePlaylistItem: (id: string, nextRaw: string) => void;
@@ -533,6 +536,15 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     void playerctlApi.setSyncplayPlaylist(insertion.next.playlistPaths);
     enrichPlaylistTitles(usePlayerStore);
     return insertion.item;
+  },
+
+  addAfterRow: (id, input) => {
+    const state = get();
+    const rowIndex = state.playlist.findIndex((item) => item.id === id);
+    const length = state.playlistPaths.length;
+    const index = nextEpisodeInsertIndex(rowIndex, state.currentIndex, length);
+    if (rowIndex < 0 || index === length) return get().addToPlaylist(input);
+    return get().insertIntoPlaylist(index, input);
   },
 
   updatePlaylistItem: (id, nextRaw) => {

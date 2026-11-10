@@ -30,6 +30,11 @@ export type RowsMove = { next: PlaylistState; paths: string[]; to: number };
 /** A removed path and its index in the playlist it was removed from. */
 export type RemovedRow = { index: number; path: string };
 
+/** Where the next episode of row `rowIndex` goes: below it, or at the end once it has been played. */
+export function nextEpisodeInsertIndex(rowIndex: number, currentIndex: number, length: number): number {
+  return rowIndex >= currentIndex ? rowIndex + 1 : length;
+}
+
 function currentId(state: PlaylistState): string | undefined {
   return state.playlist[state.currentIndex]?.id;
 }

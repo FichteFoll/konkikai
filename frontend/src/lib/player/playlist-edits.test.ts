@@ -5,6 +5,7 @@ import {
   moveRow,
   moveRowsTo,
   moveRowsToEnd,
+  nextEpisodeInsertIndex,
   playRowsNext,
   removeRows,
   renameSection,
@@ -176,6 +177,24 @@ describe("insertPath", () => {
     assert.equal(insertion.path, "b");
     assert.deepEqual(insertion.next.playlistPaths, ["a", "b"]);
     assert.equal(insertion.item.source, "b");
+  });
+});
+
+describe("nextEpisodeInsertIndex", () => {
+  it("inserts below a row after the current item", () => {
+    assert.equal(nextEpisodeInsertIndex(3, 1, 6), 4);
+  });
+
+  it("inserts below the current item", () => {
+    assert.equal(nextEpisodeInsertIndex(2, 2, 6), 3);
+  });
+
+  it("appends for a row before the current item", () => {
+    assert.equal(nextEpisodeInsertIndex(0, 2, 6), 6);
+  });
+
+  it("inserts below the row when there is no current item", () => {
+    assert.equal(nextEpisodeInsertIndex(1, -1, 6), 2);
   });
 });
 

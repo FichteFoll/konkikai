@@ -73,6 +73,7 @@ export function AppShell() {
   const restoreRows = usePlayerStore((s) => s.restoreRows);
   const reorderMany = usePlayerStore((s) => s.reorderMany);
   const addToPlaylist = usePlayerStore((s) => s.addToPlaylist);
+  const addAfterRow = usePlayerStore((s) => s.addAfterRow);
   const updatePlaylistItem = usePlayerStore((s) => s.updatePlaylistItem);
   const setSkipSeconds = usePlayerStore((s) => s.setSkipSeconds);
   const setTheme = usePlayerStore((s) => s.setTheme);
@@ -298,7 +299,7 @@ export function AppShell() {
             }}
             anilistUsername={anilist.username}
             anilistLoggedIn={anilist.loggedIn}
-            onAddPath={(path) => Boolean(addToPlaylist(path))}
+            onAddAfterRow={(id, path) => Boolean(addAfterRow(id, path))}
           />
         </section>
 

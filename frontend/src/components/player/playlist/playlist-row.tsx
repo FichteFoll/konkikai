@@ -167,7 +167,7 @@ export const PlaylistRow = memo(function PlaylistRow({
   anilistTitleTooltip,
   episodeOrderWarning = false,
   missingLocal = false,
-  onAddPath,
+  onAddAfterRow,
   onAddMarker,
   inSection = false,
   hidden = false,
@@ -214,7 +214,7 @@ export const PlaylistRow = memo(function PlaylistRow({
   episodeOrderWarning?: boolean;
   /** True when basename is not under mediaSearchDirectories (local only). */
   missingLocal?: boolean;
-  onAddPath?: (path: string) => boolean;
+  onAddAfterRow?: (id: string, path: string) => boolean;
   /** Open the add-marker dialog for the slot below `index`. */
   onAddMarker: (index: number) => void;
   /** Row sits inside a named playlist section. */
@@ -240,6 +240,10 @@ export const PlaylistRow = memo(function PlaylistRow({
   const handleFixMatch = useCallback(() => onFixMatch(item), [onFixMatch, item]);
   const handleMarkWatched = useCallback(() => onMarkWatched(item), [onMarkWatched, item]);
   const handleRemove = useCallback(() => onRemove(item.id), [onRemove, item.id]);
+  const handleAddPath = useCallback(
+    (path: string) => onAddAfterRow?.(item.id, path) ?? false,
+    [onAddAfterRow, item.id],
+  );
   const handleAddMarker = useCallback(() => onAddMarker(index), [onAddMarker, index]);
   const marker = parsePlaylistMarker(item.source);
   const handleToggleSection = useCallback(() => onToggleSection?.(index), [onToggleSection, index]);
@@ -455,7 +459,7 @@ export const PlaylistRow = memo(function PlaylistRow({
               onRemove={handleRemove}
               onResetSwipe={resetSwipe}
               anilistUsername={anilistUsername}
-              onAddPath={onAddPath}
+              onAddPath={onAddAfterRow ? handleAddPath : undefined}
               onAddMarker={handleAddMarker}
               isMarker={marker != null}
               isSection={marker?.kind === "section"}

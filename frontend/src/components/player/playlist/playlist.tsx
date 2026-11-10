@@ -67,7 +67,7 @@ export const Playlist = memo(function Playlist({
   selectionClearEpoch = 0,
   anilistUsername = "",
   anilistLoggedIn = false,
-  onAddPath,
+  onAddAfterRow,
 }: {
   items: MediaItem[];
   currentId: string | null;
@@ -83,7 +83,7 @@ export const Playlist = memo(function Playlist({
   selectionClearEpoch?: number;
   anilistUsername?: string;
   anilistLoggedIn?: boolean;
-  onAddPath?: (path: string) => boolean;
+  onAddAfterRow?: (id: string, path: string) => boolean;
 }) {
   const [editing, setEditing] = useState<MediaItem | null>(null);
   const [mappingItem, setMappingItem] = useState<MediaItem | null>(null);
@@ -361,13 +361,13 @@ export const Playlist = memo(function Playlist({
           );
           return;
         case "addNextEpisode":
-          if (!onAddPath) return;
+          if (!onAddAfterRow) return;
           runLookupOnce(`${action}:${id}`, () =>
             addNextEpisode({
               username: anilistUsername,
               query: seriesTitleForAnilist(item),
               afterEpisode: episodeNumberFromLabel(item.episodeLabel),
-              onAddPath,
+              onAddPath: (path) => onAddAfterRow(id, path),
             }),
           );
           return;
@@ -383,7 +383,7 @@ export const Playlist = memo(function Playlist({
       onPlay,
       runLookupOnce,
       anilistUsername,
-      onAddPath,
+      onAddAfterRow,
     ],
   );
 
@@ -482,7 +482,7 @@ export const Playlist = memo(function Playlist({
               anilistTitleTooltip={anilistLoggedIn ? anilistTitleTooltip(info) : undefined}
               episodeOrderWarning={orderWarningIds.has(item.id)}
               missingLocal={isMissingLocal(item.source)}
-              onAddPath={onAddPath}
+              onAddAfterRow={onAddAfterRow}
               onAddMarker={setMarkerAfter}
               inSection={sections[index] != null}
               hidden={view.hiddenBy[index] !== null}
