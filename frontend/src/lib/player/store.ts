@@ -49,6 +49,7 @@ import {
 } from "./server-samples";
 
 import { PLAYERS, PREFERRED_PLAYERS } from "./library";
+import { parseSwipeAction, type SwipeActionId, type SwipeDirection } from "./swipe-actions";
 import type { MediaItem, PlaybackStatus, SkipSeconds, ThemePreference } from "./types";
 
 export interface PlayerStoreState {
@@ -65,6 +66,9 @@ export interface PlayerStoreState {
   /** When false, silent-audio / Media Session is not started (saves battery). */
   mediaSessionEnabled: boolean;
   showRemaining: boolean;
+  /** Action of a left / right swipe on a playlist row; per browser. */
+  swipeLeft: SwipeActionId;
+  swipeRight: SwipeActionId;
   /** Backend reachable; false after consecutive poll failures. */
   backendOnline: boolean;
   /**
@@ -158,6 +162,7 @@ export interface PlayerStoreState {
   setTheme: (theme: ThemePreference) => void;
   setKeepAwake: (value: boolean) => void;
   toggleRemaining: () => void;
+  setSwipeAction: (direction: SwipeDirection, action: SwipeActionId) => void;
   tick: () => void;
   setMediaSessionReady: (value: boolean) => void;
   setMediaSessionEnabled: (value: boolean) => void;
@@ -333,6 +338,8 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
   mediaSessionReady: false,
   mediaSessionEnabled: persisted.mediaSessionEnabled ?? true,
   showRemaining: persisted.showRemaining ?? false,
+  swipeLeft: parseSwipeAction(persisted.swipeLeft, "left"),
+  swipeRight: parseSwipeAction(persisted.swipeRight, "right"),
   backendOnline: true,
   isLocal: false,
   autoplay: false,
@@ -557,6 +564,15 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
       persistSettings({ showRemaining });
       return { showRemaining };
     }),
+  setSwipeAction: (direction, action) => {
+    if (direction === "left") {
+      set({ swipeLeft: action });
+      persistSettings({ swipeLeft: action });
+    } else {
+      set({ swipeRight: action });
+      persistSettings({ swipeRight: action });
+    }
+  },
   setMediaSessionReady: (value) => set({ mediaSessionReady: value }),
   setMediaSessionEnabled: (value) => {
     set({

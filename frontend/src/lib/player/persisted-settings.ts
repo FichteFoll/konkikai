@@ -1,3 +1,4 @@
+import type { SwipeActionId } from "./swipe-actions";
 import type { SkipSeconds, ThemePreference } from "./types";
 
 const SETTINGS_KEY = "playerctl-web-settings-v1";
@@ -8,6 +9,8 @@ export type PersistedSettings = {
   keepAwake?: boolean;
   mediaSessionEnabled?: boolean;
   showRemaining?: boolean;
+  swipeLeft?: SwipeActionId;
+  swipeRight?: SwipeActionId;
   selectedPlayer?: string;
 };
 
