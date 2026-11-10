@@ -6,6 +6,11 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { copyToClipboard, vibrate } from "@/lib/player/feedback";
+import {
+  clampSwipeOffset,
+  swipeActsOnSelection,
+  type SwipeActionId,
+} from "@/lib/player/swipe-actions";
 
 export const SWIPE_THRESHOLD = 72;
 /** Hold row body this long (without moving): copy title, or range-select when multi-selecting. */
@@ -35,6 +40,8 @@ function releaseCapture(event: ReactPointerEvent<HTMLElement>) {
 /**
  * Touch and mouse gestures on a playlist row body: swipe left / right,
  * double-tap to play, long-press to copy or range-select, Shift+click.
+ * `swipeLeft` / `swipeRight` are the row's actions, already resolved by `swipeActionFor`;
+ * a direction set to "none" does not slide.
  */
 export function useRowGestures({
   id,
@@ -42,6 +49,8 @@ export function useRowGestures({
   playable,
   selecting,
   selected,
+  swipeLeft,
+  swipeRight,
   sharedSwipeOffset,
   sharedSwiping,
   onSharedSwipeOffset,
@@ -57,6 +66,8 @@ export function useRowGestures({
   playable: boolean;
   selecting: boolean;
   selected: boolean;
+  swipeLeft: SwipeActionId;
+  swipeRight: SwipeActionId;
   sharedSwipeOffset?: number;
   sharedSwiping?: boolean;
   onSharedSwipeOffset?: (offset: number, swiping: boolean) => void;
@@ -76,8 +87,13 @@ export function useRowGestures({
   /** Long-press on row body → copy title, or range-select when already multi-selecting. */
   const copyTimerRef = useRef<number | null>(null);
   const copyFiredRef = useRef(false);
-  /** Left-swipe on a selected row drives every selected row (Next). Right is always solo. */
-  const bulkLeftSwipe = selecting && selected && onSharedSwipeOffset != null;
+  /**
+   * A swipe on a selected row drives every selected row
+   * when its direction's action acts on the whole selection.
+   */
+  const bulkRow = selecting && selected && onSharedSwipeOffset != null;
+  const actsOnSelection = (offset: number) =>
+    offset < 0 ? swipeActsOnSelection(swipeLeft) : offset > 0 && swipeActsOnSelection(swipeRight);
 
   const resetSwipe = useCallback(() => {
     setOffsetX(0);
@@ -85,8 +101,8 @@ export function useRowGestures({
     startRef.current = null;
     axisRef.current = null;
     lastOffsetRef.current = 0;
-    if (bulkLeftSwipe) onSharedSwipeOffset?.(0, false);
-  }, [bulkLeftSwipe, onSharedSwipeOffset]);
+    if (bulkRow) onSharedSwipeOffset?.(0, false);
+  }, [bulkRow, onSharedSwipeOffset]);
 
   const clearCopyTimer = useCallback(() => {
     if (copyTimerRef.current != null) {
@@ -129,7 +145,7 @@ export function useRowGestures({
       if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
       clearCopyTimer();
       axisRef.current = Math.abs(dx) > Math.abs(dy) ? "h" : "v";
-      if (axisRef.current === "v") {
+      if (axisRef.current === "v" || (swipeLeft === "none" && swipeRight === "none")) {
         startRef.current = null;
         return;
       }
@@ -143,13 +159,13 @@ export function useRowGestures({
 
     if (axisRef.current !== "h") return;
     event.preventDefault();
-    const next = Math.max(-140, Math.min(140, dx));
+    const next = clampSwipeOffset(dx, { left: swipeLeft, right: swipeRight });
     lastOffsetRef.current = next;
     // Local update = this row's sheet + reveals move immediately.
-    // Shared offset only for left swipe on a multi-selected group (Next).
+    // Shared offset only for a selection-wide action on a multi-selected group.
     setOffsetX(next);
-    if (bulkLeftSwipe) {
-      if (next < 0) onSharedSwipeOffset!(next, true);
+    if (bulkRow) {
+      if (actsOnSelection(next)) onSharedSwipeOffset!(next, true);
       else onSharedSwipeOffset!(0, false);
     }
   };
@@ -173,10 +189,10 @@ export function useRowGestures({
     const fromChrome = isFromRowChrome(event.target);
     if (!fromChrome && axisRef.current === "h") {
       const finalOffset = lastOffsetRef.current;
-      if (finalOffset <= -SWIPE_THRESHOLD) {
+      if (finalOffset <= -SWIPE_THRESHOLD && swipeLeft !== "none") {
         onSwipeLeft();
         vibrate(12);
-      } else if (finalOffset >= SWIPE_THRESHOLD) {
+      } else if (finalOffset >= SWIPE_THRESHOLD && swipeRight !== "none") {
         onSwipeRight();
         vibrate(12);
       }
@@ -228,13 +244,12 @@ export function useRowGestures({
     if (playable) onPlay();
   };
 
-  // Active swiper: local offsetX. Other selected rows follow shared offset only for left (Next).
-  const sharedLeft =
-    selecting && selected && !swiping && (sharedSwipeOffset ?? 0) < 0
-      ? (sharedSwipeOffset ?? 0)
-      : 0;
-  const offset = sharedLeft !== 0 ? sharedLeft : offsetX;
-  const animating = !(swiping || !!(selecting && selected && sharedSwiping && sharedLeft !== 0));
+  // Active swiper: local offsetX. Other selected rows follow the shared offset
+  // only in a direction whose action acts on the whole selection.
+  const shared = sharedSwipeOffset ?? 0;
+  const sharedFollow = selecting && selected && !swiping && actsOnSelection(shared) ? shared : 0;
+  const offset = sharedFollow !== 0 ? sharedFollow : offsetX;
+  const animating = !(swiping || !!(selecting && selected && sharedSwiping && sharedFollow !== 0));
 
   return {
     handlers: { onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDoubleClick },

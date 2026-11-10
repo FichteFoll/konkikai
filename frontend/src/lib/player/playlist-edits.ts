@@ -27,6 +27,9 @@ type Row = { path: string; item: MediaItem };
 /** Rows moved by `moveRows`, and where they went in the remaining rows. */
 export type RowsMove = { next: PlaylistState; paths: string[]; to: number };
 
+/** A removed path and its index in the playlist it was removed from. */
+export type RemovedRow = { index: number; path: string };
+
 function currentId(state: PlaylistState): string | undefined {
   return state.playlist[state.currentIndex]?.id;
 }
@@ -139,38 +142,64 @@ export function reorderRows(state: PlaylistState, order: (number | string)[]): P
 /**
  * Remove the rows in `ids`, with the closing marker of every removed section.
  * The current index stays on the playing row, or on the row that took its place.
+ * `rows` lists the removed paths with their former indices, in ascending order.
  */
 export function removeRows(
   state: PlaylistState,
   ids: string[],
-): { next: PlaylistState; removed: string[] } | null {
+): { next: PlaylistState; removed: string[]; rows: RemovedRow[] } | null {
   const idSet = new Set(ids);
   for (const [end, start] of sectionEnds(state.playlistPaths)) {
     if (idSet.has(state.playlist[start]!.id)) idSet.add(state.playlist[end]!.id);
   }
   const keptPaths: string[] = [];
   const keptItems: MediaItem[] = [];
-  const removed: string[] = [];
+  const rows: RemovedRow[] = [];
   let removedBeforeCurrent = 0;
   state.playlist.forEach((item, i) => {
     const path = state.playlistPaths[i]!;
     if (idSet.has(item.id)) {
       if (i < state.currentIndex) removedBeforeCurrent += 1;
-      removed.push(path);
+      rows.push({ index: i, path });
       return;
     }
     keptPaths.push(path);
     keptItems.push(item);
   });
-  if (removed.length === 0) return null;
+  if (rows.length === 0) return null;
   const currentIndex =
     keptPaths.length === 0
       ? 0
       : clamp(state.currentIndex - removedBeforeCurrent, 0, keptPaths.length - 1);
   return {
     next: { playlistPaths: keptPaths, playlist: keptItems, currentIndex },
-    removed,
+    removed: rows.map((row) => row.path),
+    rows,
   };
+}
+
+/**
+ * Undo of `removeRows`: insert `rows` at their former indices, in ascending
+ * order and clamped to the playlist, skipping paths that are listed again.
+ * `inserted` holds each inserted path with the index it was inserted at.
+ * The current index stays on the playing row.
+ */
+export function restoreRows(
+  state: PlaylistState,
+  rows: RemovedRow[],
+): { next: PlaylistState; inserted: RemovedRow[] } | null {
+  const paths = [...state.playlistPaths];
+  const inserted: RemovedRow[] = [];
+  for (const row of [...rows].sort((a, b) => a.index - b.index)) {
+    if (isDuplicatePath(paths, row.path)) continue;
+    const index = clamp(row.index, 0, paths.length);
+    paths.splice(index, 0, row.path);
+    inserted.push({ index, path: row.path });
+  }
+  if (inserted.length === 0) return null;
+  const playlist = rowsForPaths(paths, state.playlist);
+  const restored = paths.map((path, i) => ({ path, item: playlist[i]! }));
+  return { next: fromRows(restored, currentId(state)), inserted };
 }
 
 /**

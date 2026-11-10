@@ -70,9 +70,9 @@ export function AppShell() {
   const playNext = usePlayerStore((s) => s.playNext);
   const playNextMany = usePlayerStore((s) => s.playNextMany);
   const removeMany = usePlayerStore((s) => s.removeMany);
+  const restoreRows = usePlayerStore((s) => s.restoreRows);
   const reorderMany = usePlayerStore((s) => s.reorderMany);
   const addToPlaylist = usePlayerStore((s) => s.addToPlaylist);
-  const removeFromPlaylist = usePlayerStore((s) => s.removeFromPlaylist);
   const updatePlaylistItem = usePlayerStore((s) => s.updatePlaylistItem);
   const setSkipSeconds = usePlayerStore((s) => s.setSkipSeconds);
   const setTheme = usePlayerStore((s) => s.setTheme);
@@ -111,12 +111,16 @@ export function AppShell() {
   }, []);
 
   const removeItems = useCallback(
-    (ids: string[]) => {
-      removeMany(ids);
-      toast(ids.length === 1 ? "Removed from playlist" : `Removed ${ids.length} items`);
+    (ids: string[], message?: string) => {
+      const rows = removeMany(ids);
       clearSelection();
+      if (!rows) return;
+      const fallback = ids.length === 1 ? "Removed from playlist" : `Removed ${ids.length} items`;
+      toast(message ?? fallback, {
+        action: { label: "Undo", onClick: () => restoreRows(rows) },
+      });
     },
-    [removeMany, clearSelection],
+    [removeMany, restoreRows, clearSelection],
   );
 
   const deleteSelected = useCallback(() => {
@@ -272,10 +276,6 @@ export function AppShell() {
               setPlaylistIndex(index);
               vibrate(10);
             }}
-            onRemove={(id) => {
-              removeFromPlaylist(id);
-              toast("Removed from playlist");
-            }}
             onPlayNext={(id) => {
               const paths = playlist.map((it) => it.source);
               const idx = playlist.findIndex((it) => it.id === id);
@@ -284,11 +284,15 @@ export function AppShell() {
               toast(queue ? "Queued" : "Play next");
             }}
             onPlayNextMany={playNextMany}
-            onRemoveMany={removeMany}
+            onRemoveMany={removeItems}
             onReorderMany={reorderMany}
             selectionClearEpoch={selectionClearEpoch}
             onSelectionChange={onSelectionChange}
             onUpdateItem={(id, next) => {
+              if (!next.trim()) {
+                removeItems([id]);
+                return;
+              }
               updatePlaylistItem(id, next);
               toast("Updated");
             }}

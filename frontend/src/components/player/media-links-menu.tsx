@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { playerctlApi } from "@/lib/player/api";
 import { lookupQueryFromFilename } from "@/lib/player/lookup-query";
+import { addNextEpisode, openAnilistPage } from "@/lib/player/row-lookups";
 
 export function AniListIcon({ className }: { className?: string }) {
   return (
@@ -204,25 +205,15 @@ function MediaLinksMenuInner({
   };
 
   const openAniList = async () => {
-    // Prefer the matched (relations-redirected) id so multi-cour shows open
-    // the right season, not a title search that lands on season 1.
     if (typeof anilistMediaId === "number" && anilistMediaId > 0) {
-      window.open(`https://anilist.co/anime/${anilistMediaId}/`, "_blank", "noopener,noreferrer");
+      // No await before window.open, so popup blockers allow it.
+      void openAnilistPage({ mediaId: anilistMediaId, query: anilistQuery });
       return;
     }
-    const q = lookupQuery();
-    if (!q || anilistBusy) return;
+    if (!lookupQuery() || anilistBusy) return;
     setAnilistBusy(true);
     try {
-      const res = await playerctlApi.anilistResolve(q);
-      if (res?.url) {
-        window.open(res.url, "_blank", "noopener,noreferrer");
-      } else {
-        toast.error("Could not open AniList");
-      }
-    } catch {
-      const fallback = `https://anilist.co/search/anime?search=${encodeURIComponent(q)}`;
-      window.open(fallback, "_blank", "noopener,noreferrer");
+      await openAnilistPage({ query: anilistQuery });
     } finally {
       setAnilistBusy(false);
     }
@@ -247,30 +238,13 @@ function MediaLinksMenuInner({
     }
   };
 
-  const addNextEpisode = async () => {
-    const q = lookupQuery();
+  const addNext = async () => {
     const user = (anilistUsername || "").trim();
-    if (!user || !q || nextBusy || !onAddPath) return;
+    if (!user || !lookupQuery() || nextBusy || !onAddPath) return;
     setNextBusy(true);
     try {
-      const res = await playerctlApi.anilistNextEpisode(user, q);
-      if (res?.ok && res.name) {
-        const ok = onAddPath(res.name);
-        if (ok) {
-          toast(res.episode != null ? `Added episode ${res.episode}` : "Added next episode");
-          setOpen(false);
-        } else {
-          toast.error(
-            res.episode != null
-              ? `Episode ${res.episode} is already in the playlist`
-              : "Already in playlist",
-          );
-        }
-      } else {
-        toast.error(res?.message || "Could not find next episode");
-      }
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Next episode lookup failed");
+      const added = await addNextEpisode({ username: user, query: anilistQuery, onAddPath });
+      if (added) setOpen(false);
     } finally {
       setNextBusy(false);
     }
@@ -342,7 +316,7 @@ function MediaLinksMenuInner({
             disabled={nextBusy}
             onSelect={(e) => {
               e.preventDefault();
-              void addNextEpisode();
+              void addNext();
             }}
             className="gap-2"
           >

@@ -157,6 +157,53 @@ function SegmentedButtons<T extends string | number>({
   );
 }
 
+/** A dropdown choosing one of `options`; applies immediately. */
+export function SelectSetting<T extends string>({
+  label,
+  hint,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  hint?: ReactNode;
+  value: T;
+  options: readonly { value: T; label: string }[];
+  onChange: (value: T) => void;
+}) {
+  return (
+    <SettingRow label={label} hint={hint}>
+      <SelectControl value={value} options={options} onChange={onChange} />
+    </SettingRow>
+  );
+}
+
+function SelectControl<T extends string>({
+  value,
+  options,
+  onChange,
+}: {
+  value: T;
+  options: readonly { value: T; label: string }[];
+  onChange: (value: T) => void;
+}) {
+  const row = useContext(SettingRowContext);
+  return (
+    <select
+      aria-labelledby={row?.labelId}
+      className="h-9 rounded-md bg-secondary px-3 text-sm text-foreground shadow-[var(--shadow-border)] outline-none focus-visible:ring-2 focus-visible:ring-ring/70"
+      value={value}
+      onChange={(e) => onChange(e.target.value as T)}
+    >
+      {options.map((option) => (
+        <option key={option.value} value={option.value}>
+          {option.label}
+        </option>
+      ))}
+    </select>
+  );
+}
+
 /** A checkbox setting; the whole row toggles, and the change applies immediately. */
 export function ToggleRow({
   label,

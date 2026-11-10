@@ -13,7 +13,9 @@ import {
   renameSection,
   reorderRows,
   replacePath,
+  restoreRows,
   rowIndices,
+  type RemovedRow,
   type RowsMove,
 } from "./playlist-edits";
 import {
@@ -49,6 +51,7 @@ import {
 } from "./server-samples";
 
 import { PLAYERS, PREFERRED_PLAYERS } from "./library";
+import { parseSwipeAction, type SwipeActionId, type SwipeDirection } from "./swipe-actions";
 import type { MediaItem, PlaybackStatus, SkipSeconds, ThemePreference } from "./types";
 
 export interface PlayerStoreState {
@@ -65,6 +68,9 @@ export interface PlayerStoreState {
   /** When false, silent-audio / Media Session is not started (saves battery). */
   mediaSessionEnabled: boolean;
   showRemaining: boolean;
+  /** Action of a left / right swipe on a playlist row; per browser. */
+  swipeLeft: SwipeActionId;
+  swipeRight: SwipeActionId;
   /** Backend reachable; false after consecutive poll failures. */
   backendOnline: boolean;
   /**
@@ -124,8 +130,10 @@ export interface PlayerStoreState {
   playNextMany: (ids: string[]) => void;
   /** Bulk: move selected ids to the end, preserving relative order. */
   moveToEndMany: (ids: string[]) => void;
-  /** Bulk: remove selected ids in one playlist write. */
-  removeMany: (ids: string[]) => void;
+  /** Bulk: remove selected ids in one playlist write. Returns the removed rows, for Undo. */
+  removeMany: (ids: string[]) => RemovedRow[] | null;
+  /** Undo of `removeMany`: re-insert the rows at their former indices. */
+  restoreRows: (rows: RemovedRow[]) => void;
   /**
    * Bulk: move selected ids as one block.
    * `to` is the destination index in the list *after* the selected rows are
@@ -158,6 +166,7 @@ export interface PlayerStoreState {
   setTheme: (theme: ThemePreference) => void;
   setKeepAwake: (value: boolean) => void;
   toggleRemaining: () => void;
+  setSwipeAction: (direction: SwipeDirection, action: SwipeActionId) => void;
   tick: () => void;
   setMediaSessionReady: (value: boolean) => void;
   setMediaSessionEnabled: (value: boolean) => void;
@@ -333,6 +342,8 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
   mediaSessionReady: false,
   mediaSessionEnabled: persisted.mediaSessionEnabled ?? true,
   showRemaining: persisted.showRemaining ?? false,
+  swipeLeft: parseSwipeAction(persisted.swipeLeft, "left"),
+  swipeRight: parseSwipeAction(persisted.swipeRight, "right"),
   backendOnline: true,
   isLocal: false,
   autoplay: false,
@@ -484,12 +495,25 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
 
   removeMany: (ids) => {
     const removal = removeRows(get(), ids);
-    if (!removal) return;
+    if (!removal) return null;
     removal.removed.forEach(forgetParsedTitle);
     // Hold the rebound index until the server rebinds current-by-path.
     grantPlaylistIndexTrust(removal.next.currentIndex);
     set(removal.next);
     void playerctlApi.applySyncplayPlaylistOps([{ op: "remove", paths: removal.removed }]);
+    return removal.rows;
+  },
+
+  restoreRows: (rows) => {
+    const restore = restoreRows(get(), rows);
+    if (!restore) return;
+    grantPlaylistIndexTrust(restore.next.currentIndex);
+    set(restore.next);
+    // Incremental adds, not a full replace, so concurrent edits of other clients survive.
+    void playerctlApi.applySyncplayPlaylistOps(
+      restore.inserted.map((row) => ({ op: "add", paths: [row.path], at: row.index })),
+    );
+    enrichPlaylistTitles(usePlayerStore);
   },
 
   addToPlaylist: (input) => {
@@ -557,6 +581,15 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
       persistSettings({ showRemaining });
       return { showRemaining };
     }),
+  setSwipeAction: (direction, action) => {
+    if (direction === "left") {
+      set({ swipeLeft: action });
+      persistSettings({ swipeLeft: action });
+    } else {
+      set({ swipeRight: action });
+      persistSettings({ swipeRight: action });
+    }
+  },
   setMediaSessionReady: (value) => set({ mediaSessionReady: value }),
   setMediaSessionEnabled: (value) => {
     set({

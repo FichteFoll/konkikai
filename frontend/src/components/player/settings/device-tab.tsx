@@ -2,6 +2,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import {
   SegmentedSetting,
+  SelectSetting,
   SettingBadge,
   ToggleRow,
 } from "@/components/player/settings/setting-controls";
@@ -12,6 +13,7 @@ import {
   notificationsEnabled,
   notificationsSupported,
 } from "@/lib/player/system-notifications";
+import { SWIPE_ACTION_OPTIONS } from "@/lib/player/swipe-actions";
 import type { SkipSeconds, ThemePreference } from "@/lib/player/types";
 import { isWakeLockSupported } from "@/lib/player/use-wake-lock";
 
@@ -55,6 +57,9 @@ export function DeviceTab({
 }: DeviceTabProps) {
   // The host UI runs next to mpv without a transport bar; both power settings are for phones.
   const isLocal = usePlayerStore((s) => s.isLocal);
+  const swipeLeft = usePlayerStore((s) => s.swipeLeft);
+  const swipeRight = usePlayerStore((s) => s.swipeRight);
+  const setSwipeAction = usePlayerStore((s) => s.setSwipeAction);
 
   return (
     <>
@@ -65,6 +70,20 @@ export function DeviceTab({
         value={skipSeconds}
         options={SEEK_OPTIONS}
         onChange={onSkip}
+      />
+      <SelectSetting
+        label="Swipe left"
+        hint="What swiping a playlist row to the left does"
+        value={swipeLeft}
+        options={SWIPE_ACTION_OPTIONS}
+        onChange={(action) => setSwipeAction("left", action)}
+      />
+      <SelectSetting
+        label="Swipe right"
+        hint="What swiping a playlist row to the right does"
+        value={swipeRight}
+        options={SWIPE_ACTION_OPTIONS}
+        onChange={(action) => setSwipeAction("right", action)}
       />
       {!isLocal ? (
         <>
