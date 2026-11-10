@@ -47,9 +47,10 @@ export function AudioSettingsPanel({ active }: { active: boolean }) {
   }, [active, load]);
 
   useEffect(() => {
+    const timers = volTimers.current;
     return () => {
-      for (const t of volTimers.current.values()) window.clearTimeout(t);
-      volTimers.current.clear();
+      for (const t of timers.values()) window.clearTimeout(t);
+      timers.clear();
     };
   }, []);
 
