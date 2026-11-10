@@ -8,13 +8,14 @@ and progress updates agree on the same media id.
 
 from __future__ import annotations
 
+import functools
 import json
 import logging
 import re
 import threading
 import time
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -73,6 +74,8 @@ _COLON_MAP = str.maketrans(
 _NON_ALNUM = re.compile(r"[^\w\s]", re.UNICODE)
 _KEY_SEASON_RE = re.compile(r"\b(?:(\d{1,2})(?:st|nd|rd|th) season|season (\d{1,2})|s(\d{1,2}))\b")
 _KEY_PART_RE = re.compile(r"\b(?:part|cour) (\d+)\b")
+# Release file names the frontend sends when aniparse was not confident.
+_MEDIA_EXTENSION_RE = re.compile(r"\.(?:mkv|mp4|avi|webm|mov|m4v|ts|m2ts|wmv|flv)$", re.I)
 
 
 def _config_dir() -> Path:
@@ -132,6 +135,11 @@ def title_key(title: str) -> TitleKey:
         part = int(m.group(1))
         text = _cut(text, m)
     return TitleKey(" ".join(text.split()), season, part)
+
+
+# Catalog names only ever get added, so their keys are cached without bound;
+# query keys are not, as every file name would stay in the cache.
+_name_key = functools.cache(title_key)
 
 
 def key_matches(query: TitleKey, media: TitleKey) -> bool:
@@ -439,6 +447,23 @@ def _similar_length(choices: list[str], folded_query: str) -> list[str]:
     ]
 
 
+def _entry_names(entry: dict[str, Any]) -> list[str]:
+    return list(entry.get("titles") or []) + list(entry.get("synonyms") or [])
+
+
+def _match_by_key(want: TitleKey) -> dict[str, Any] | None:
+    """The only catalog entry with a title or synonym of the wanted key, if exactly one."""
+    if not want.words:
+        return None
+    with _lock:
+        hits = [
+            entry
+            for entry in _catalog.values()
+            if any(key_matches(want, _name_key(t)) for t in _entry_names(entry))
+        ]
+    return hits[0] if len(hits) == 1 else None
+
+
 def try_match(query: str) -> dict[str, Any] | None:
     """Local match, resolve-shaped; `is_weak_match` tells a guess from a confident hit."""
     _load()
@@ -457,7 +482,17 @@ def try_match(query: str) -> dict[str, Any] | None:
         candidates_q.append(f"{base} S{season}")
         candidates_q.append(f"{base} Season {season}")
 
-    # 1) exact title_map hits
+    # 1) title key. Only a file name is reduced to its series: aniparse reads
+    # a trailing number of a title (`Steins;Gate 0`, `... Part 2`) as an episode
+    # and drops it.
+    want = title_key(display if _MEDIA_EXTENSION_RE.search(query) else query)
+    # The key does not read the season of a release stem such as `S02E05`.
+    if want.season == 1 and season and season >= 2:
+        want = replace(want, season=season)
+    if key_hit := _match_by_key(want):
+        return _apply_relations(_entry_to_result(key_hit, mode="catalog_key"), query)
+
+    # 2) exact title_map hits
     with _lock:
         for q in candidates_q:
             fq = _fold(q)
@@ -479,87 +514,47 @@ def try_match(query: str) -> dict[str, Any] | None:
     if not _HAS_FUZZ or not _catalog:
         return None
 
-    # 2) rapidfuzz against all titles + synonyms
-    choices: list[tuple[str, int]] = []  # (folded_title, media_id)
+    # 3) rapidfuzz against the series words of titles and synonyms of the wanted season
+    choice_map: dict[str, int] = {}  # title key words → first media id
     with _lock:
         for entry in _catalog.values():
             mid = entry.get("id")
             if not isinstance(mid, int):
                 continue
-            for t in list(entry.get("titles") or []) + list(entry.get("synonyms") or []):
-                ft = _fold(t)
-                if ft:
-                    choices.append((ft, mid))
-
-    if not choices:
+            keys = [k for k in map(_name_key, _entry_names(entry)) if k.words]
+            fitting = [k for k in keys if key_matches(want, replace(k, words=want.words))]
+            if not fitting:
+                continue
+            # An entry of the wanted season also offers its unmarked titles,
+            # such as the romaji `Boku no Hero Academia 4` of `... Season 4`.
+            unmarked = [k for k in keys if k.season == 1 and k.part is None]
+            for k in fitting + unmarked:
+                choice_map.setdefault(k.words, mid)
+    if not choice_map:
         return None
-
-    # Deduplicate choice strings keeping first media id
-    choice_map: dict[str, int] = {}
-    for ft, mid in choices:
-        choice_map.setdefault(ft, mid)
-    choice_list = list(choice_map.keys())
+    choice_list = list(choice_map)
 
     best_mid: int | None = None
     best_score = 0.0
     best_q = ""
+    scored: set[str] = set()
     for q in candidates_q:
-        fq = _fold(q)
-        if not fq or len(fq) < 2:
+        words = title_key(q).words
+        if len(words) < 2 or words in scored:
             continue
-        comparable = _similar_length(choice_list, fq)
+        scored.add(words)
         match = process.extractOne(
-            fq,
-            comparable,
+            words,
+            _similar_length(choice_list, words),
             scorer=fuzz.WRatio,
             score_cutoff=FUZZ_MIN,
         )
         if not match:
             continue
-        matched_str, score, _ = match
-        mid = choice_map[matched_str]
-        # Season preference
-        if season and season >= 2:
-            entry = _catalog.get(str(mid)) or {}
-            ms = _season_from_media_titles(entry.get("titles") or [])
-            if ms != season:
-                top = process.extract(fq, comparable, scorer=fuzz.WRatio, limit=12)
-                found = False
-                for mstr, sc, _ in top:
-                    if sc < FUZZ_MIN - 3:
-                        continue
-                    cand_id = choice_map[mstr]
-                    ent = _catalog.get(str(cand_id)) or {}
-                    if _season_from_media_titles(ent.get("titles") or []) == season:
-                        mid = cand_id
-                        score = sc
-                        matched_str = mstr
-                        found = True
-                        break
-                # Also try explicit "Season N" query against catalog
-                if not found and base:
-                    for phrase in (f"season {season}", f"{season}th season", f"{season}nd season", f"{season}rd season"):
-                        fq2 = _fold(f"{base} {phrase}")
-                        top2 = process.extract(
-                            fq2, _similar_length(choice_list, fq2), scorer=fuzz.WRatio, limit=6
-                        )
-                        for mstr, sc, _ in top2:
-                            if sc < FUZZ_MIN - 5:
-                                continue
-                            cand_id = choice_map[mstr]
-                            ent = _catalog.get(str(cand_id)) or {}
-                            if _season_from_media_titles(ent.get("titles") or []) == season:
-                                mid = cand_id
-                                score = max(sc, FUZZ_MIN)
-                                found = True
-                                break
-                        if found:
-                            break
-                if not found:
-                    continue
+        matched, score, _ = match
         if score > best_score:
             best_score = float(score)
-            best_mid = mid
+            best_mid = choice_map[matched]
             best_q = q
 
     if best_mid is None or best_score < FUZZ_MIN:
