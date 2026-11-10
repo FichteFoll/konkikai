@@ -2261,6 +2261,7 @@ class SyncplayConnection:
             path = st.get("path") or st.get("media_title")
             if not path and not st.get("duration"):
                 return False
+            before = float(st.get("position") or 0.0)
             paused = bool(self._room_paused)
             self._last_reported_pos = target
             self._last_reported_paused = paused
@@ -2270,13 +2271,15 @@ class SyncplayConnection:
                 self._suppress_local_seek_until, time.monotonic() + 2.0
             )
             mpv_ipc.set_pause(True)
-            if target > 0.05:
+            # A target of 0:00 needs a seek too: loadfile start= may have opened
+            # the file at a stale head of the previous episode.
+            if abs(before - target) > 0.5:
                 mpv_ipc.seek_absolute(target)
             mpv_ipc.set_pause(paused)
             # Verify — cold HD seeks can take a long time; do not claim success early
             st2 = mpv_ipc.get_playback_state()
             cur = float(st2.get("position") or 0.0)
-            ok = target <= 0.5 or abs(cur - target) <= 3.0
+            ok = abs(cur - target) <= 3.0
             if ok:
                 self._join_synced = True
                 if abs(cur - target) <= 2.0:

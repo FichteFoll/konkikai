@@ -803,3 +803,23 @@ def test_rate_nudges_resume_after_the_backoff(conn, stub, mpv_writes, monkeypatc
     _drift_ping(conn, stub, 97.0)
 
     assert _rate_writes(mpv_writes) == [0.96]
+
+
+def test_realign_seeks_to_a_room_head_at_zero(conn, stub, mpv_writes, monkeypatch):
+    """A file opened at a stale head must still be seeked back to a room head of 0:00."""
+    monkeypatch.setattr(
+        mpv_ipc,
+        "get_playback_state",
+        lambda: {"available": True, "path": "/media/b.mkv", "position": stub.position()},
+    )
+    stub.fresh["time-pos"] = 1482.0
+    conn._owns_player = True
+    conn._join_synced = conn._mpv_aligned = False
+    conn._room_pos = 0.0
+    conn._room_pos_mono = time.monotonic()
+    conn._room_paused = True
+
+    assert conn._maybe_seek_to_room(reason="realign", force=True)
+
+    assert ("seek_absolute", 0.0, {}) in mpv_writes
+    assert conn._mpv_aligned
