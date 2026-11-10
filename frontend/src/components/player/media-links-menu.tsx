@@ -243,7 +243,12 @@ function MediaLinksMenuInner({
     if (!user || !lookupQuery() || nextBusy || !onAddPath) return;
     setNextBusy(true);
     try {
-      const added = await addNextEpisode({ username: user, query: anilistQuery, onAddPath });
+      const added = await addNextEpisode({
+        username: user,
+        query: anilistQuery,
+        afterEpisode,
+        onAddPath,
+      });
       if (added) setOpen(false);
     } finally {
       setNextBusy(false);

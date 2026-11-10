@@ -38,13 +38,17 @@ export async function openAnilistPage(opts: {
 export async function addNextEpisode(opts: {
   username: string;
   query: string;
+  /** Add the episode after this one instead of the one after the AniList progress. */
+  afterEpisode?: number | null;
   onAddPath: (path: string) => boolean;
 }): Promise<boolean> {
   const q = lookupQuery(opts.query);
   const user = (opts.username || "").trim();
   if (!user || !q) return false;
   try {
-    const res = await playerctlApi.anilistNextEpisode(user, q);
+    const res = await playerctlApi.anilistNextEpisode(user, q, {
+      afterEpisode: opts.afterEpisode ?? undefined,
+    });
     if (res?.ok && res.name) {
       if (opts.onAddPath(res.name)) {
         toast(res.episode != null ? `Added episode ${res.episode}` : "Added next episode");

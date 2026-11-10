@@ -362,6 +362,7 @@ export const Playlist = memo(function Playlist({
             addNextEpisode({
               username: anilistUsername,
               query: seriesTitleForAnilist(item),
+              afterEpisode: episodeNumberFromLabel(item.episodeLabel),
               onAddPath,
             }),
           );
