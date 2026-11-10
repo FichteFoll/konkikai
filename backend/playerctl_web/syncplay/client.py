@@ -297,7 +297,7 @@ class SyncplayConnection:
             self._pending_mpv_load = True
         self._notify_ui("playlist")
         logger.debug("eof: advancing playlist %s → %s (%r)", from_idx, next_idx, nxt)
-        self._log_line(f"Next after EOF → {self._syncplay_filename(nxt) or nxt}")
+        self._log_line(f"Next after EOF → \"{self._syncplay_filename(nxt) or nxt}\"")
         try:
             self._send({"Set": {"playlistIndex": {"index": next_idx}}})
         except Exception as e:
@@ -752,9 +752,9 @@ class SyncplayConnection:
         if base == self._room_selection:
             return
         if self._room_selection is None or not who:
-            self._log_line(f"playlist → {base}")
+            self._log_line(f"playlist → \"{base}\"")
         else:
-            self._log_line(f"{who} changed the playlist selection to {base}")
+            self._log_line(f"{who} changed the playlist selection to \"{base}\"")
         self._room_selection = base
 
     def _set_current_from_playlist(self, idx: int) -> None:
@@ -849,7 +849,7 @@ class SyncplayConnection:
     def _playlist_entry_label(self, entry: str) -> str:
         if self._is_separator_line(entry):
             return entry.strip()
-        return self._basename(entry)
+        return f'"{self._basename(entry)}"'
 
     def _basename(self, path_or_name: str) -> str:
         """Last path segment for comparisons (URLs, user:pass@host/…, local paths)."""
@@ -1183,7 +1183,7 @@ class SyncplayConnection:
                     logger.debug("advertise skipped — file not found locally: %r", base)
                     return
                 self._missing_advertise_logged = base
-                self._log_line(f"Not advertising missing file: {base}")
+                self._log_line(f"Not advertising missing file: \"{base}\"")
                 return
             self._missing_advertise_logged = None
         name = self._syncplay_filename(path_or_name)

@@ -499,9 +499,9 @@ def test_playlist_updates_log_what_changed(conn, monkeypatch):
         return [line.split("] ", 1)[1] for line in conn.get_log()[before:]]
 
     assert change(["a.mkv", "b.mkv", "c.mkv"]) == ["playlist loaded (3 items)"]
-    assert change(["a.mkv", "b.mkv", "c.mkv", "x.mkv"]) == ["bob added x.mkv to the playlist"]
-    assert change(["a.mkv", "c.mkv", "x.mkv"]) == ["bob removed b.mkv from the playlist"]
-    assert change(["c.mkv", "x.mkv", "a.mkv"]) == ["bob moved a.mkv from position 1 to 3"]
+    assert change(["a.mkv", "b.mkv", "c.mkv", "x.mkv"]) == ['bob added "x.mkv" to the playlist']
+    assert change(["a.mkv", "c.mkv", "x.mkv"]) == ['bob removed "b.mkv" from the playlist']
+    assert change(["c.mkv", "x.mkv", "a.mkv"]) == ['bob moved "a.mkv" from position 1 to 3']
     assert change(["c.mkv", "y.mkv", "z.mkv"]) == [
         "bob removed 2 items from the playlist",
         "bob added 2 items to the playlist",
@@ -522,13 +522,13 @@ def test_selection_is_logged_only_when_the_item_changes(conn, monkeypatch):
         conn._process_message({"Set": {"playlistIndex": {"user": user, "index": index}}})
         return [line.split("] ", 1)[1] for line in conn.get_log()[before:]]
 
-    assert step(["a.mkv", "b.mkv", "c.mkv"], 1) == ["playlist loaded (3 items)", "playlist → b.mkv"]
-    assert step(None, 2) == ["bob changed the playlist selection to c.mkv"]
-    assert step(["x.mkv", "a.mkv", "b.mkv", "c.mkv"], 3) == ["bob added x.mkv to the playlist"]
-    assert step(["x.mkv", "b.mkv", "c.mkv"], 2) == ["bob removed a.mkv from the playlist"]
+    assert step(["a.mkv", "b.mkv", "c.mkv"], 1) == ["playlist loaded (3 items)", 'playlist → "b.mkv"']
+    assert step(None, 2) == ['bob changed the playlist selection to "c.mkv"']
+    assert step(["x.mkv", "a.mkv", "b.mkv", "c.mkv"], 3) == ['bob added "x.mkv" to the playlist']
+    assert step(["x.mkv", "b.mkv", "c.mkv"], 2) == ['bob removed "a.mkv" from the playlist']
 
     conn.set_playlist_index(1)
-    assert step(None, 1, user="me") == ["me changed the playlist selection to b.mkv"]
+    assert step(None, 1, user="me") == ['me changed the playlist selection to "b.mkv"']
 
 
 def test_messages_of_a_torn_down_connection_are_dropped(conn, monkeypatch):
