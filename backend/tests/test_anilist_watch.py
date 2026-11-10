@@ -614,6 +614,143 @@ def test_next_episode_unresolved_title_status(monkeypatch, resolved, status):
     assert response.status_code == status
 
 
+SHOW_MEDIA = {
+    "id": 7,
+    "episodes": 12,
+    "title": {"romaji": "Show", "english": None, "native": None, "userPreferred": "Show"},
+    "synonyms": [],
+}
+
+
+@pytest.fixture
+def media_root(monkeypatch, tmp_path):
+    from playerctl_web.media import browser
+
+    monkeypatch.setattr(browser, "_load_roots", lambda: [tmp_path])
+    return tmp_path
+
+
+def _fake_graphql(monkeypatch, payload):
+    calls = []
+
+    def fake(query, variables):
+        calls.append(variables)
+        return payload
+
+    monkeypatch.setattr(anilist_resolve, "_graphql", fake)
+    return calls
+
+
+def _fake_file_resolves_to_media(monkeypatch, accepted: str):
+    calls = []
+
+    def fake(name, media_id):
+        calls.append((name, media_id == 7 and name == accepted))
+        return calls[-1][1]
+
+    monkeypatch.setattr(anilist_resolve, "_file_resolves_to_media", fake)
+    return calls
+
+
+def _post_next_episode(body: dict):
+    return server.app.test_client().post(
+        "/api/anilist_next_episode",
+        json=body,
+        environ_base={ENV_KEY: "local"},
+    )
+
+
+def test_next_episode_after_row_needs_no_username(monkeypatch, media_root):
+    (media_root / "Another Show - 04.mkv").touch()
+    (media_root / "Show - 04.mkv").touch()
+    monkeypatch.setattr(
+        anilist_resolve,
+        "_resolve",
+        lambda title: {"id": 7, "mode": "catalog_map", "title": "Show"},
+    )
+    graphql_calls = _fake_graphql(monkeypatch, {"data": {"Media": SHOW_MEDIA}})
+    resolves_calls = _fake_file_resolves_to_media(monkeypatch, "Show - 04.mkv")
+
+    response = _post_next_episode({"title": "Show", "afterEpisode": 3})
+
+    assert response.status_code == 200
+    body = response.get_json()
+    assert body["name"] == "Show - 04.mkv"
+    assert body["episode"] == 4
+    assert body["match"] == "anilist"
+    assert ("Another Show - 04.mkv", False) in resolves_calls
+    assert not any("userName" in variables for variables in graphql_calls)
+
+
+@pytest.mark.parametrize(
+    "resolved",
+    [
+        {"id": None, "mode": "search"},
+        {"id": None, "mode": "unavailable", "rateLimited": False},
+        {"id": None, "mode": "rate_limited", "rateLimited": True},
+        {"id": 7, "mode": "catalog_map"},
+    ],
+    ids=["search", "unavailable", "rate_limited", "media_query_failed"],
+)
+def test_next_episode_after_row_falls_back_to_title_match(monkeypatch, media_root, resolved):
+    (media_root / "Another Show - 04.mkv").touch()
+    (media_root / "Show - 04.mkv").touch()
+    monkeypatch.setattr(anilist_resolve, "_resolve", lambda title: resolved)
+    _fake_graphql(monkeypatch, None)
+
+    response = _post_next_episode({"title": "Show", "afterEpisode": 3})
+
+    assert response.status_code == 200
+    body = response.get_json()
+    assert body["name"] == "Show - 04.mkv"
+    assert body["match"] == "title"
+    assert body["mediaId"] is None
+
+
+def test_next_episode_after_row_past_last_episode(monkeypatch, media_root):
+    (media_root / "Show - 13.mkv").touch()
+    monkeypatch.setattr(
+        anilist_resolve,
+        "_resolve",
+        lambda title: {"id": 7, "mode": "catalog_map", "title": "Show"},
+    )
+    _fake_graphql(monkeypatch, {"data": {"Media": SHOW_MEDIA}})
+    _fake_file_resolves_to_media(monkeypatch, "Show - 13.mkv")
+
+    response = _post_next_episode({"title": "Show", "afterEpisode": 12})
+
+    assert response.status_code == 404
+    assert response.get_json()["error"] == "completed"
+
+
+def test_next_episode_by_progress_still_works(monkeypatch, media_root):
+    (media_root / "Show - 04.mkv").touch()
+    monkeypatch.setattr(
+        anilist_resolve,
+        "_resolve",
+        lambda title: {"id": 7, "mode": "catalog_map", "title": "Show"},
+    )
+    graphql_calls = _fake_graphql(
+        monkeypatch,
+        {"data": {"MediaList": {"progress": 3, "status": "CURRENT"}, "Media": SHOW_MEDIA}},
+    )
+    _fake_file_resolves_to_media(monkeypatch, "Show - 04.mkv")
+
+    response = _post_next_episode({"username": "u", "title": "Show"})
+
+    assert response.status_code == 200
+    body = response.get_json()
+    assert body["episode"] == 4
+    assert body["mode"] == "anilist_progress"
+    assert any(variables.get("userName") == "u" for variables in graphql_calls)
+
+
+def test_next_episode_by_progress_requires_username(media_root):
+    response = _post_next_episode({"title": "Show"})
+
+    assert response.status_code == 400
+
+
 def test_resolve_many_prefers_catalog_match(monkeypatch):
     local = {"id": 7, "mode": "catalog_map", "title": "Show"}
 

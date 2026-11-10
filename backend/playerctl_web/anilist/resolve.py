@@ -1112,6 +1112,22 @@ query ($userName: String!, $mediaId: Int!) {
 }
 """.strip()
 
+MEDIA_EPISODES_QUERY = """
+query ($mediaId: Int!) {
+  Media(id: $mediaId) {
+    id
+    episodes
+    title {
+      romaji
+      english
+      native
+      userPreferred
+    }
+    synonyms
+  }
+}
+""".strip()
+
 
 def _graphql(query: str, variables: dict[str, Any]) -> dict[str, Any] | None:
     if not _wait_turn():
@@ -1277,12 +1293,15 @@ def _find_episode_file(
     episode: int,
     *,
     media_id: int | None = None,
+    series_title: str | None = None,
 ) -> dict[str, Any] | None:
     """Walk media roots for episode `episode` belonging to AniList media_id.
 
     Coarse title filter ranks candidates; acceptance requires the same media id
     the rest of the app would assign (catalog try_match / resolve). Never return
     a file for a different show just because the episode number matches.
+    Without a media id, `series_title` restricts hits to files whose parsed
+    series title equals it.
     """
     from playerctl_web.media.browser import _is_video_filename, _load_roots
 
@@ -1350,7 +1369,13 @@ def _find_episode_file(
     hits.sort(key=lambda h: (-h["score"], h["name"].lower()))
 
     if media_id is None:
-        return hits[0]
+        if series_title is None:
+            return hits[0]
+        wanted = _fold(series_title)
+        return next(
+            (h for h in hits if _fold(_series_query_from_filename(h["name"])) == wanted),
+            None,
+        )
 
     for hit in hits:
         if _file_resolves_to_media(hit["name"], int(media_id)):
@@ -1365,12 +1390,86 @@ def _find_episode_file(
 
 
 
-def _next_episode_for_user(
-    username: str,
-    title: str,
-    *,
-    after_episode: int | None = None,
-) -> dict[str, Any]:
+def _media_for_next_episode(title: str) -> dict[str, Any] | None:
+    """AniList media details of `title` when it resolves to a single show."""
+    resolved = _resolve(title)
+    if not resolved.get("id") or resolved.get("mode") in ("search", "rate_limited", "unavailable"):
+        return None
+    payload = _graphql(MEDIA_EPISODES_QUERY, {"mediaId": int(resolved["id"])})
+    media = ((payload or {}).get("data") or {}).get("Media")
+    if not isinstance(media, dict) or not media.get("id"):
+        return None
+    return media
+
+
+def _next_episode_after(title: str, episode: int) -> dict[str, Any]:
+    """Episode `episode + 1` of the show `title`, needing no AniList user.
+
+    The show is identified through public AniList data; when that fails,
+    files are matched on their parsed series title instead.
+    """
+    title = " ".join((title or "").split())
+    if not title:
+        return {"ok": False, "error": "no_title", "message": "No title to look up"}
+    next_ep = episode + 1
+
+    media = _media_for_next_episode(title)
+    if media is None:
+        logger.debug("next episode: matching files by title for %r", title)
+        media_id = None
+        titles = [title]
+        total_i = None
+    else:
+        media_id = int(media["id"])
+        titles = _media_search_titles(media)
+        if title not in titles:
+            titles = [title] + titles
+        try:
+            total_i = int(media["episodes"]) if media.get("episodes") is not None else None
+        except (TypeError, ValueError):
+            total_i = None
+
+    if total_i is not None and next_ep > total_i:
+        return {
+            "ok": False,
+            "error": "completed",
+            "message": f"Episode {next_ep} is past the end of this show ({total_i} episodes)",
+            "episodes": total_i,
+            "mediaId": media_id,
+        }
+
+    hit = _find_episode_file(
+        titles,
+        next_ep,
+        media_id=media_id,
+        series_title=None if media_id else title,
+    )
+    if not hit:
+        return {
+            "ok": False,
+            "error": "no_file",
+            "message": f"No local video for “{titles[0]}” episode {next_ep}",
+            "episode": next_ep,
+            "titles": titles,
+            "mediaId": media_id,
+        }
+
+    return {
+        "ok": True,
+        "name": hit["name"],
+        "rel": hit["rel"],
+        "root": hit["root"],
+        "episode": next_ep,
+        "mediaId": media_id,
+        "titles": titles,
+        "anilistTitle": titles[0],
+        "mode": "after_row",
+        "afterEpisode": episode,
+        "match": "anilist" if media_id else "title",
+    }
+
+
+def _next_episode_for_user(username: str, title: str) -> dict[str, Any]:
     username = " ".join((username or "").split())
     title = " ".join((title or "").split())
     if not username:
@@ -1423,13 +1522,7 @@ def _next_episode_for_user(
         except (TypeError, ValueError):
             progress = 0
 
-    # Playlist context menu: next after *this* row. AniList list: next after progress.
-    if after_episode is not None and after_episode >= 0:
-        next_ep = int(after_episode) + 1
-        mode = "after_row"
-    else:
-        next_ep = progress + 1
-        mode = "anilist_progress"
+    next_ep = progress + 1
 
     total = media.get("episodes")
     try:
@@ -1440,9 +1533,7 @@ def _next_episode_for_user(
         return {
             "ok": False,
             "error": "completed",
-            "message": f"Already finished ({progress}/{total_i} episodes on AniList)"
-            if mode == "anilist_progress"
-            else f"Episode {next_ep} is past the end of this show ({total_i} episodes)",
+            "message": f"Already finished ({progress}/{total_i} episodes on AniList)",
             "progress": progress,
             "episodes": total_i,
             "mediaId": media_id,
@@ -1477,8 +1568,8 @@ def _next_episode_for_user(
         "mediaId": media_id,
         "titles": titles,
         "anilistTitle": titles[0] if titles else resolved.get("title"),
-        "mode": mode,
-        "afterEpisode": after_episode,
+        "mode": "anilist_progress",
+        "afterEpisode": None,
     }
 
 
@@ -1818,9 +1909,12 @@ def register_anilist_resolve(app: Flask) -> None:
     @app.post("/api/anilist_next_episode")
     def anilist_next_episode():
         """
-        Resolve title → unique show, read AniList user progress, find next episode file.
+        Find the local file of a show's next episode.
 
-        Body JSON: { "username": "...", "title": "..." }
+        Body JSON: { "title": "...", "afterEpisode": N } looks up episode N + 1
+        without an AniList user, ignoring "username".
+        Body JSON: { "username": "...", "title": "..." } looks up the episode
+        after the user's AniList progress.
         """
         body = json_object()
         username = body.get("username")
@@ -1832,9 +1926,14 @@ def register_anilist_resolve(app: Flask) -> None:
                 after_episode = int(after_raw)
             except (TypeError, ValueError):
                 return jsonify({"ok": False, "error": "bad_request", "message": "afterEpisode must be an integer"}), 400
-        if not isinstance(username, str) or not isinstance(title, str):
+        if not isinstance(title, str):
+            return jsonify({"ok": False, "error": "bad_request", "message": "title required"}), 400
+        if after_episode is not None and after_episode >= 0:
+            result = _next_episode_after(title, after_episode)
+        elif not isinstance(username, str):
             return jsonify({"ok": False, "error": "bad_request", "message": "username and title required"}), 400
-        result = _next_episode_for_user(username, title, after_episode=after_episode)
+        else:
+            result = _next_episode_for_user(username, title)
         status = 200 if result.get("ok") else 404 if result.get("error") in ("no_file", "ambiguous", "completed") else 400
         if result.get("error") == "anilist_down":
             status = 503
