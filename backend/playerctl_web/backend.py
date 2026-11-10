@@ -15,6 +15,7 @@ import threading
 from playerctl_web import init_syncplay
 from playerctl_web.web import server as server_mod
 from playerctl_web.web.dual_server import DualServer
+from playerctl_web.mpv.client import get_mpv_client
 from playerctl_web.mpv.ipc import owns_mpv
 from playerctl_web.mpv.manager import MpvStartError, get_mpv_manager
 
@@ -125,6 +126,8 @@ class Backend:
         if self._syncplay is not None:
             self._syncplay.stop()
         self._dual.shutdown()
+        # The client would otherwise reconnect to mpv while it shuts down.
+        get_mpv_client().stop()
         self._mpv.stop()
 
     def _on_signal(self, signum, _frame) -> None:
@@ -132,4 +135,5 @@ class Backend:
 
     def _on_mpv_exit(self, code: int | None) -> None:
         # Runs on the mpv watch thread, also when stop() ends mpv.
+        get_mpv_client().stop()
         self.request_shutdown(f"mpv exited (code={code})")
