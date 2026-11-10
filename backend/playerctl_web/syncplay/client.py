@@ -1910,12 +1910,9 @@ class SyncplayConnection:
             and aged is not None
             and self._leases.should_apply_inbound(POSITION, forced=True)
         ):
-            self._log_line(
-                f"jump due to time difference with {who}"
-                f" ({aged - pos:+.1f}s → {fmt_duration(aged)})"
-            )
-            self._show_osd(
+            self._log_and_show(
                 f"{who} jumped from {fmt_duration(pos)} to {fmt_duration(aged)}"
+                f" ({aged - pos:+.1f}s)"
             )
             pos = self._seek_mpv_to_room(aged, pos, what="remote seek apply")
             self._mpv_set_rate(1.0)

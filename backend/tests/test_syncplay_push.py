@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import threading
 import time
 from typing import Any
@@ -172,14 +173,17 @@ def test_remote_pause_is_not_echoed_as_local_intent(conn, stub, mpv_writes):
     assert len(conn.connection.sent) == sent_before
 
 
-def test_remote_pause_unpause_and_seek_show_the_user_on_the_osd(conn, stub, osd):
+def test_remote_pause_unpause_and_seek_show_the_user_in_log_and_osd(conn, stub, osd):
     conn._handle_ping_owned_player({"position": 100.0, "paused": True, "setBy": "bob", "doSeek": False})
     stub.cache["pause"] = True
     conn._handle_ping_owned_player({"position": 100.0, "paused": False, "setBy": "bob", "doSeek": False})
     stub.cache["pause"] = False
     conn._handle_ping_owned_player({"position": 3725.0, "paused": False, "setBy": "amy", "doSeek": True})
 
-    assert osd == ["bob paused at 01:40", "bob unpaused", "amy jumped from 01:40 to 1:02:05"]
+    assert osd[:2] == ["bob paused at 01:40", "bob unpaused"]
+    # The room head is extrapolated with the wall clock, so the distance may be off by 0.1s.
+    assert re.fullmatch(r"amy jumped from 01:40 to 1:02:05 \(\+362\d\.\ds\)", osd[2])
+    assert [line.split("] ", 1)[1] for line in conn._log_lines[-3:]] == osd
 
 
 def test_own_state_echo_shows_nothing_on_the_osd(conn, osd):
