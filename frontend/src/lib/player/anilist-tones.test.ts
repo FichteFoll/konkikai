@@ -68,6 +68,7 @@ describe("anilistEpisodeTone", () => {
 
   it("marks the next and the watched episodes", () => {
     assert.equal(anilistEpisodeTone(5, 4, { aboveCurrent: false, isCurrent: true }), "green");
+    assert.equal(anilistEpisodeTone(5, 5, { aboveCurrent: false, isCurrent: true }), null);
     assert.equal(anilistEpisodeTone(5, 4, below), "green");
     assert.equal(anilistEpisodeTone(3, 4, below), "blue");
   });
@@ -105,7 +106,8 @@ describe("anilistEpisodeTone", () => {
       currentIndex: 1,
     });
     for (const thisIndex of [0, 1, 2]) {
-      assert.equal(anilistEpisodeTone(5, 5, at(thisIndex)), "green");
+      assert.equal(anilistEpisodeTone(5, 4, at(thisIndex)), "green");
+      assert.equal(anilistEpisodeTone(5, 5, at(thisIndex)), null);
       assert.equal(anilistEpisodeTone(5, 3, at(thisIndex)), "yellow");
     }
   });

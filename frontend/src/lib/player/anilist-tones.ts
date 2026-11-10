@@ -63,7 +63,7 @@ export const ANILIST_TONE_CLASS: Record<Exclude<AnilistListTone, null>, string> 
 export const ANILIST_EPISODE_TONE_MEANING: Record<"red" | "yellow" | "green" | "blue", string> = {
   red: "Not watched yet, but above the current item, so it was skipped",
   yellow: "Playing the queue up to here misses episodes you have not watched yet",
-  green: "Next episode for AniList, or the current episode when it is already counted",
+  green: "Next episode for AniList",
   blue: "Already watched, and queued after the current item",
 };
 
@@ -122,7 +122,11 @@ export function anilistEpisodeTone(
   // Nothing lies between the current row and itself, so any gap is unfilled.
   // Another copy of the current episode is colored like the current row.
   const currentEp = positions?.find((x) => x.index === currentIndex)?.ep;
-  if (opts.isCurrent || ep === currentEp) return p >= ep - 1 ? "green" : "yellow";
+  // Once AniList counts the current episode, it shows plain.
+  if (opts.isCurrent || ep === currentEp) {
+    if (p >= ep) return null;
+    return p === ep - 1 ? "green" : "yellow";
+  }
   // Every unwatched episode above the current row was jumped over,
   // including the next one for AniList.
   if (opts.aboveCurrent) return p < ep ? "red" : null;
