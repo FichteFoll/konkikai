@@ -19,6 +19,7 @@ from playerctl_web.anilist import sessions
 from playerctl_web.anilist import sync as anilist_sync
 from playerctl_web.anilist import user_lists
 from playerctl_web.anilist.sync import WatchSettings
+from playerctl_web.media.parse import ANIPARSE_AVAILABLE
 from playerctl_web.web import events, server
 from playerctl_web.web.dual_server import ENV_KEY
 
@@ -632,3 +633,9 @@ def test_episode_and_title_from_nested_aniparse_series():
 
     assert anilist_sync._parse_episode_from_name(name) == 99
     assert anilist_sync._series_title_from_name(name) == "Pocket Monsters"
+
+
+@pytest.mark.skipif(not ANIPARSE_AVAILABLE, reason="aniparse not installed")
+@pytest.mark.parametrize("name", ["Show - 04.mkv", "Season 1/Show - 04.mkv", "Season 1\\Show - 04.mkv"])
+def test_series_query_reads_the_nested_aniparse_title(name):
+    assert anilist_resolve._series_query_from_filename(name) == "Show"

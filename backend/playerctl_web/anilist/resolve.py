@@ -1226,6 +1226,11 @@ def _series_query_from_filename(name: str) -> str:
                     val = parsed.get(key)
                     if isinstance(val, str) and val.strip():
                         return val.strip()
+                nested = parsed.get("series")
+                if isinstance(nested, list) and nested and isinstance(nested[0], dict):
+                    val = nested[0].get("title")
+                    if isinstance(val, str) and val.strip():
+                        return val.strip()
     except Exception:
         pass
     return Path(base).stem
