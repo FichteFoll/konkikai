@@ -12,7 +12,7 @@ import { joinFtpPath, useFtpBrowser } from "@/components/player/add-sheet/use-ft
 import { rootLabel, useMediaBrowser } from "@/components/player/add-sheet/use-media-browser";
 import { useMediaSearch, type SearchMode } from "@/components/player/add-sheet/use-media-search";
 import { useFileSelection } from "@/components/player/add-sheet/use-file-selection";
-import { AniListIcon } from "@/components/player/media-links-menu";
+import { AnilistIcon } from "@/components/player/anilist-icon";
 import { playerctlApi } from "@/lib/player/api";
 import { vibrate } from "@/lib/player/feedback";
 import { isQueueActionForAppended } from "@/lib/player/playlist-markers";
@@ -335,7 +335,7 @@ function AddSheetBody({
               title="Add next episodes from your AniList watching list"
               onClick={() => setWatchingOpen(true)}
             >
-              <AniListIcon className="size-3.5 shrink-0" />
+              <AnilistIcon />
               Add
             </Button>
           ) : null}

@@ -6,7 +6,8 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { Check, GripVertical, ListPlus, Play, Plus, Trash2 } from "lucide-react";
-import { AniListIcon, MediaLinksMenu } from "@/components/player/media-links-menu";
+import { AnilistIcon } from "@/components/player/anilist-icon";
+import { MediaLinksMenu } from "@/components/player/media-links-menu";
 import { MarkerLine } from "@/components/player/playlist/marker-rows";
 import { SWIPE_THRESHOLD, useRowGestures } from "@/components/player/playlist/use-row-gestures";
 import {
@@ -91,7 +92,7 @@ const SWIPE_ICONS: Record<Exclude<SwipeActionId, "none">, ComponentType<{ classN
   toggleSelect: Check,
   remove: Trash2,
   playNow: Play,
-  openAnilist: AniListIcon,
+  openAnilist: AnilistIcon,
   addNextEpisode: Plus,
 };
 

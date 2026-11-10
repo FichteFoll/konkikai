@@ -17,20 +17,9 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { playerctlApi } from "@/lib/player/api";
+import { AnilistIcon } from "@/components/player/anilist-icon";
 import { lookupQueryFromFilename } from "@/lib/player/lookup-query";
-import {
-  addEpisodeAfter,
-  addNextFromAnilistList,
-  openAnilistPage,
-} from "@/lib/player/row-lookups";
-
-export function AniListIcon({ className }: { className?: string }) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="currentColor" aria-hidden>
-      <path d="M6.361 2.943 2.5 20.057h3.24l1.012-4.328h5.257l1.012 4.328h3.24L12.3 2.943H6.361zm3.062 9.764L10.8 7.12l1.377 5.587H9.423zM16.5 2.943V20.057h3V2.943h-3z" />
-    </svg>
-  );
-}
+import { addEpisodeAfter, addNextFromAnilistList, openAnilistPage } from "@/lib/player/row-lookups";
 
 function ImdbIcon({ className }: { className?: string }) {
   return (
@@ -289,7 +278,7 @@ function MediaLinksMenuInner({
               }}
               className="gap-2"
             >
-              <AniListIcon className="size-3.5 shrink-0" />
+              <AnilistIcon />
               {anilistBusy ? "AniList…" : "AniList"}
             </DropdownMenuItem>
             <DropdownMenuItem
