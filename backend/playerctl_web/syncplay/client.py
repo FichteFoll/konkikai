@@ -7,6 +7,7 @@ from playerctl_web.media import warmup as media_warmup
 from playerctl_web.mpv import client as mpv_client
 from playerctl_web.mpv import ipc as mpv_ipc
 from playerctl_web.syncplay.file_match import same_duration, same_filename, same_filesize
+from playerctl_web.syncplay.playlist_diff import diff_playlists
 from playerctl_web.syncplay.playlist_markers import close_sections, name_section_ends
 from playerctl_web.syncplay.local_leases import LocalChangeGate, POSITION, PAUSE, SPEED
 from playerctl_web.mpv.client import MpvEvent
@@ -168,6 +169,8 @@ class SyncplayConnection:
         self._list_refresh_stop = threading.Event()
         self.connection = None
         self.playlist = []
+        # Last playlist the room confirmed, the baseline for logging its changes
+        self._room_playlist: list[str] | None = None
         self.current_item = None
         self.playlist_index = None
         # Last List/Set snapshot of room members: name -> {file, position, paused, ready, ...}
@@ -396,6 +399,7 @@ class SyncplayConnection:
         with self.lock:
             self.room_users = {}
             self.playlist = []
+            self._room_playlist = None
             self.playlist_index = None
             self.current_item = None
             self._advertised_file = None
@@ -618,11 +622,7 @@ class SyncplayConnection:
                     raw_files = list(set_data["playlistChange"].get("files") or [])
                     files = normalize_playlist(raw_files)
                     self.playlist = files
-                    who = set_data["playlistChange"].get("user")
-                    if who:
-                        self._log_line(f"{who} updated the playlist")
-                    else:
-                        self._log_line(f"playlist updated ({len(files)} items)")
+                    self._log_playlist_change(set_data["playlistChange"].get("user"), files)
                     if files != raw_files:
                         logger.info(
                             "playlistChange: normalized %s to %s entries",
@@ -780,6 +780,41 @@ class SyncplayConnection:
                     self._room_pos = None
                     self._awaiting_room_head = True
                 self._room_state_seen = False
+
+    def _log_playlist_change(self, who: str | None, files: list[str]) -> None:
+        """Log what an inbound playlist changed against the last one the room confirmed.
+
+        Diffing against ``self.playlist`` would miss our own edits, which update it
+        before their echo arrives. Must run with self.lock held.
+        """
+        if self._room_playlist is None:
+            # The join playlist names the room's last state setter, not an editor.
+            self._log_line(f"playlist loaded ({len(files)} items)")
+        else:
+            who = who or "Someone"
+            diff = diff_playlists(self._room_playlist, files)
+            if len(diff.removed) == 1:
+                self._log_line(f"{who} removed {self._playlist_entry_label(diff.removed[0])} from the playlist")
+            elif diff.removed:
+                self._log_line(f"{who} removed {len(diff.removed)} items from the playlist")
+            if len(diff.added) == 1:
+                self._log_line(f"{who} added {self._playlist_entry_label(diff.added[0])} to the playlist")
+            elif diff.added:
+                self._log_line(f"{who} added {len(diff.added)} items to the playlist")
+            if len(diff.moved) == 1:
+                [move] = diff.moved
+                self._log_line(
+                    f"{who} moved {self._playlist_entry_label(move.entry)}"
+                    f" from position {move.old_index + 1} to {move.new_index + 1}"
+                )
+            elif diff.moved:
+                self._log_line(f"{who} moved {len(diff.moved)} items in the playlist")
+        self._room_playlist = list(files)
+
+    def _playlist_entry_label(self, entry: str) -> str:
+        if self._is_separator_line(entry):
+            return entry.strip()
+        return self._basename(entry)
 
     def _basename(self, path_or_name: str) -> str:
         """Last path segment for comparisons (URLs, user:pass@host/…, local paths)."""

@@ -489,6 +489,27 @@ def test_inbound_playlist_with_a_stale_closing_marker_is_fixed_and_republished(c
     assert {"Set": {"playlistChange": {"files": [start, "a.mkv", fixed]}}} in conn.connection.sent
 
 
+def test_playlist_updates_log_what_changed(conn, monkeypatch):
+    monkeypatch.setattr(syncplay_client.threading, "Thread", IdleThread)
+    monkeypatch.setattr(conn, "_notify_ui", lambda *topics: None)
+
+    def change(files: list[str]) -> list[str]:
+        before = len(conn.get_log())
+        conn._process_message({"Set": {"playlistChange": {"user": "bob", "files": files}}})
+        return [line.split("] ", 1)[1] for line in conn.get_log()[before:]]
+
+    assert change(["a.mkv", "b.mkv", "c.mkv"]) == ["playlist loaded (3 items)"]
+    assert change(["a.mkv", "b.mkv", "c.mkv", "x.mkv"]) == ["bob added x.mkv to the playlist"]
+    assert change(["a.mkv", "c.mkv", "x.mkv"]) == ["bob removed b.mkv from the playlist"]
+    assert change(["c.mkv", "x.mkv", "a.mkv"]) == ["bob moved a.mkv from position 1 to 3"]
+    assert change(["c.mkv", "y.mkv", "z.mkv"]) == [
+        "bob removed 2 items from the playlist",
+        "bob added 2 items to the playlist",
+    ]
+    assert change(["z.mkv", "y.mkv", "c.mkv"]) == ["bob moved 2 items in the playlist"]
+    assert change(["z.mkv", "y.mkv", "c.mkv"]) == []
+
+
 class IdleThread:
     """Replaces ``threading.Thread``: records ``start()`` and stays alive until ``exit()``."""
 

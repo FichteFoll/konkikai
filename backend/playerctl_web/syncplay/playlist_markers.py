@@ -30,6 +30,12 @@ def _section_marker(line: str) -> tuple[bool, str] | None:
     return bool(m.group(1)), m.group(2).strip()
 
 
+def is_section_end(line: str) -> bool:
+    """Whether ``line`` is a closing section marker ``-----[/name]-----``."""
+    marker = _section_marker(line)
+    return marker is not None and marker[0]
+
+
 def _padding_length(line: str) -> int:
     return _NAME_RE.sub("", line, count=1).count("-")
 
