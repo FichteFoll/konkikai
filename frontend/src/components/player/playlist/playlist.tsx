@@ -76,7 +76,7 @@ export const Playlist = memo(function Playlist({
   onRemove: (id: string) => void;
   onPlayNext: (id: string) => void;
   onPlayNextMany: (ids: string[]) => void;
-  onRemoveMany: (ids: string[]) => void;
+  onRemoveMany: (ids: string[], message?: string) => void;
   onReorderMany: (ids: string[], to: number) => void;
   onUpdateItem: (id: string, nextRaw: string) => void;
   onSelectionChange?: (state: PlaylistSelectionChange) => void;
@@ -434,10 +434,12 @@ export const Playlist = memo(function Playlist({
               : `It contains ${sectionRemoval.memberIds.length} playlist items, which are removed as well unless you keep them.`
           }
           confirmLabel="Remove all"
-          onConfirm={() => {
-            onRemoveMany([sectionRemoval.id, ...sectionRemoval.memberIds]);
-            toast(`Removed section ${sectionRemoval.name}`);
-          }}
+          onConfirm={() =>
+            onRemoveMany(
+              [sectionRemoval.id, ...sectionRemoval.memberIds],
+              `Removed section ${sectionRemoval.name}`,
+            )
+          }
           alternativeLabel="Markers only"
           onAlternative={() => onRemove(sectionRemoval.id)}
           onClose={() => setSectionRemoval(null)}

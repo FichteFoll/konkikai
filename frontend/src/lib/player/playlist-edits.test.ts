@@ -8,6 +8,7 @@ import {
   playRowsNext,
   removeRows,
   renameSection,
+  restoreRows,
   type PlaylistState,
 } from "./playlist-edits.ts";
 import { pathToMediaItem } from "./playlist-items.ts";
@@ -88,6 +89,61 @@ describe("removeRows", () => {
     const removal = removeRows(state(["a", "b", "c"], 2), ["c"])!;
     assert.equal(removal.next.currentIndex, 1);
     assert.equal(removeRows(state(["a"]), ["x"]), null);
+  });
+});
+
+describe("restoreRows", () => {
+  function roundTrip(paths: string[], ids: string[], currentIndex = 0) {
+    const removal = removeRows(state(paths, currentIndex), ids)!;
+    return restoreRows(removal.next, removal.rows)?.next;
+  }
+
+  it("puts a middle row back", () => {
+    assert.deepEqual(roundTrip(["a", "b", "c"], ["b"])?.playlistPaths, ["a", "b", "c"]);
+  });
+
+  it("puts two non-adjacent rows back", () => {
+    const paths = ["a", "b", "c", "d", "e"];
+    assert.deepEqual(roundTrip(paths, ["b", "d"])?.playlistPaths, paths);
+  });
+
+  it("puts a section back with its members and closing marker", () => {
+    const paths = ["a", START, "b", END, "c"];
+    const removal = removeRows(state(paths), [START, "b"])!;
+    assert.deepEqual(removal.rows, [
+      { index: 1, path: START },
+      { index: 2, path: "b" },
+      { index: 3, path: END },
+    ]);
+    assert.deepEqual(restoreRows(removal.next, removal.rows)?.next.playlistPaths, paths);
+  });
+
+  it("keeps the current index on the playing row", () => {
+    const next = roundTrip(["a", "b", "c", "d"], ["a", "b"], 3);
+    assert.equal(next?.currentIndex, 3);
+    assert.equal(next && current(next), "d");
+  });
+
+  it("skips paths that are listed again", () => {
+    const removal = removeRows(state(["a", "b", "c", "d"]), ["b", "c"])!;
+    const restore = restoreRows(state(["a", "d", "c"]), removal.rows);
+    assert.deepEqual(restore?.next.playlistPaths, ["a", "b", "d", "c"]);
+    assert.deepEqual(restore?.inserted, [{ index: 1, path: "b" }]);
+  });
+
+  it("clamps indices beyond a shortened playlist to the end", () => {
+    const removal = removeRows(state(["a", "b", "c", "d", "e"]), ["d", "e"])!;
+    const restore = restoreRows(state(["a"]), removal.rows);
+    assert.deepEqual(restore?.next.playlistPaths, ["a", "d", "e"]);
+    assert.deepEqual(restore?.inserted, [
+      { index: 1, path: "d" },
+      { index: 2, path: "e" },
+    ]);
+  });
+
+  it("returns null when every path is listed again", () => {
+    const removal = removeRows(state(["a", "b", "c"]), ["b"])!;
+    assert.equal(restoreRows(state(["a", "c", "b"]), removal.rows), null);
   });
 });
 
