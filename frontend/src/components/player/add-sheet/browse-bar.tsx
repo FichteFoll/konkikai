@@ -25,9 +25,6 @@ export function BrowseBar({
   return (
     <>
       <div className="flex shrink-0 items-center gap-2 overflow-x-auto px-3 py-2">
-        <p className="shrink-0 text-[10px] font-medium tracking-widest text-muted-foreground uppercase">
-          Browse
-        </p>
         {roots.map((r, i) => (
           <button
             key={r + i}

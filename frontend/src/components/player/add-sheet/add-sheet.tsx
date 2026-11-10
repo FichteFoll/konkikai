@@ -1,35 +1,51 @@
-import { useMemo, useState } from "react";
+import { useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Search, X } from "lucide-react";
 import { toast } from "sonner";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { AddFromWatchingDialog } from "@/components/player/add-sheet/add-from-watching-dialog";
 import { BrowseBar } from "@/components/player/add-sheet/browse-bar";
 import { MediaDirRow, MediaFileRow, MediaList } from "@/components/player/add-sheet/media-list";
+import { PathTab } from "@/components/player/add-sheet/path-tab";
 import { SelectionBar } from "@/components/player/add-sheet/selection-bar";
 import { joinFtpPath, useFtpBrowser } from "@/components/player/add-sheet/use-ftp-browser";
 import { rootLabel, useMediaBrowser } from "@/components/player/add-sheet/use-media-browser";
 import { useMediaSearch, type SearchMode } from "@/components/player/add-sheet/use-media-search";
 import { useFileSelection } from "@/components/player/add-sheet/use-file-selection";
+import { WatchingTab } from "@/components/player/add-sheet/watching-tab";
 import { AnilistIcon } from "@/components/player/anilist-icon";
+import { addSheetTabs, initialAddSheetTab, type AddSheetTabId } from "@/lib/player/add-sheet-tabs";
 import { playerctlApi } from "@/lib/player/api";
 import { vibrate } from "@/lib/player/feedback";
+import { loadPersistedSettings, persistSettings } from "@/lib/player/persisted-settings";
 import { isQueueActionForAppended } from "@/lib/player/playlist-markers";
 import { usePlayerStore } from "@/lib/player/store";
 import type { MediaItem } from "@/lib/player/types";
+import { cn } from "@/lib/utils";
 
 type AddSheetProps = {
   onOpenChange: (open: boolean) => void;
   onAdd: (value: string) => MediaItem | null;
   anilistUsername?: string;
   anilistLoggedIn?: boolean;
+  /** The logged-in AniList account, used by the AniList tab. */
+  anilistAccountName?: string;
+};
+
+const ARROW_STEPS: Record<string, number> = {
+  ArrowRight: 1,
+  ArrowDown: 1,
+  ArrowLeft: -1,
+  ArrowUp: -1,
 };
 
 export function AddSheet({ open, ...props }: AddSheetProps & { open: boolean }) {
   return (
     <Sheet open={open} onOpenChange={props.onOpenChange}>
-      <SheetContent side="bottom" className="flex max-h-[90dvh] flex-col overflow-hidden p-0">
+      <SheetContent
+        side="bottom"
+        className="flex h-[85dvh] flex-col overflow-hidden p-0 pb-safe md:h-[75dvh]"
+      >
         {/* Mounted only while open, so every open starts from a clean state. */}
         <AddSheetBody {...props} />
       </SheetContent>
@@ -56,26 +72,58 @@ function AddSheetBody({
   onAdd,
   anilistUsername = "",
   anilistLoggedIn = false,
+  anilistAccountName = "",
 }: AddSheetProps) {
   const playNextMany = usePlayerStore((s) => s.playNextMany);
   const playlistPaths = usePlayerStore((s) => s.playlistPaths);
   const currentIndex = usePlayerStore((s) => s.currentIndex);
   const queueOrNextLabel = isQueueActionForAppended(playlistPaths, currentIndex) ? "Queue" : "Next";
 
-  const [value, setValue] = useState("");
-  const [watchingOpen, setWatchingOpen] = useState(false);
+  const tabs = addSheetTabs(anilistLoggedIn);
+  const [requestedTab, setRequestedTab] = useState(() =>
+    initialAddSheetTab(tabs, loadPersistedSettings().addSheetTab),
+  );
+  // Re-checked on every render, so that a logout while open falls back to Browse.
+  const tab = initialAddSheetTab(tabs, requestedTab);
+  // Listing starts on the first visit to Browse and stays on, since both browsers re-list
+  // whenever they turn active and FTP listing is slow.
+  const [browseShown, setBrowseShown] = useState(tab === "browse");
+  // Also covers the fallback to Browse after a logout while the AniList tab was open.
+  if (tab === "browse" && !browseShown) setBrowseShown(true);
+  const [watchingBusy, setWatchingBusy] = useState(false);
+  const tabRefs = useRef(new Map<AddSheetTabId, HTMLButtonElement>());
+  const baseId = useId();
+  const tabId = (id: AddSheetTabId) => `${baseId}-tab-${id}`;
+  const panelId = `${baseId}-panel`;
+
   const [searchMode, setSearchMode] = useState<SearchMode>("local");
   /** Pseudo-root tab for FTP browsing. */
   const [ftpTab, setFtpTab] = useState(false);
   const selection = useFileSelection();
 
-  const browser = useMediaBrowser(!ftpTab);
+  const browser = useMediaBrowser(browseShown && !ftpTab);
   const search = useMediaSearch(searchMode, browser.available);
-  const ftp = useFtpBrowser(ftpTab && !search.searching);
+  const ftp = useFtpBrowser(browseShown && ftpTab && !search.searching);
   const { searching } = search;
 
   const close = () => onOpenChange(false);
   const addPath = (path: string) => Boolean(onAdd(path));
+
+  const selectTab = (id: AddSheetTabId) => {
+    if (id === tab) return;
+    setRequestedTab(id);
+    persistSettings({ addSheetTab: id });
+  };
+
+  const onTabKeyDown = (event: KeyboardEvent) => {
+    const step = ARROW_STEPS[event.key];
+    if (!step || watchingBusy) return;
+    event.preventDefault();
+    const index = tabs.findIndex((t) => t.id === tab);
+    const next = tabs[(index + step + tabs.length) % tabs.length];
+    selectTab(next.id);
+    tabRefs.current.get(next.id)?.focus();
+  };
 
   const finishAdd = (added: MediaItem[], skipped: number, queue: boolean) => {
     if (added.length > 0) {
@@ -240,7 +288,7 @@ function AddSheetBody({
     if (!browser.available && searchMode === "local") {
       return (
         <p className="px-2 py-6 text-center text-xs text-muted-foreground">
-          Media browser unavailable — type or paste a filename above.
+          Media browser unavailable - use the Path / URL tab.
         </p>
       );
     }
@@ -304,138 +352,157 @@ function AddSheetBody({
     );
   };
 
-  return (
+  const renderBrowse = () => (
     <>
-      <div className="shrink-0 px-4 pt-2 pb-3">
-        <SheetHeader>
-          <SheetTitle className="sr-only">Add files</SheetTitle>
-        </SheetHeader>
-
-        <form
-          className="flex gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            submit(value);
-          }}
-        >
+      <div className="shrink-0 px-3 pt-2 pb-1">
+        <div className="relative">
+          <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
-            value={value}
-            onChange={(e) => setValue(e.target.value)}
-            placeholder="Filename or URL…"
+            value={search.query}
+            onChange={(e) => search.setQuery(e.target.value)}
+            placeholder="Search all media directories…"
             autoComplete="off"
             autoCapitalize="off"
             spellCheck={false}
-            className="font-mono text-sm"
+            className="h-9 pr-9 pl-9 text-sm"
           />
-          {anilistLoggedIn ? (
-            <Button
-              type="button"
-              variant="secondary"
-              className="inline-flex shrink-0 items-center gap-1.5"
-              title="Add next episodes from your AniList watching list"
-              onClick={() => setWatchingOpen(true)}
-            >
-              <AnilistIcon />
-              Add
-            </Button>
-          ) : null}
-          <Button type="submit" className="shrink-0">
-            Add
-          </Button>
-        </form>
-      </div>
-
-      <div className="flex min-h-0 flex-1 flex-col border-t border-border">
-        <div className="shrink-0 px-3 pt-2 pb-1">
-          <div className="relative">
-            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              value={search.query}
-              onChange={(e) => search.setQuery(e.target.value)}
-              placeholder="Search all media directories…"
-              autoComplete="off"
-              autoCapitalize="off"
-              spellCheck={false}
-              className="h-9 pr-9 pl-9 text-sm"
-            />
-            {search.query ? (
-              <button
-                type="button"
-                className="absolute top-1/2 right-1.5 inline-flex size-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary"
-                aria-label="Clear search"
-                onClick={() => search.setQuery("")}
-              >
-                <X className="size-3.5" />
-              </button>
-            ) : null}
-          </div>
-        </div>
-
-        {!searching ? (
-          <BrowseBar
-            roots={browser.roots}
-            rootIndex={browser.rootIndex}
-            ftpTab={ftpTab}
-            segments={ftpTab ? ftp.segments : browser.segments}
-            onSelectRoot={selectRoot}
-            onSelectFtp={selectFtp}
-            onHome={ftpTab ? ftp.goRoot : browser.goRoot}
-            onCrumb={ftpTab ? ftp.goCrumb : browser.goCrumb}
-          />
-        ) : (
-          <div className="flex shrink-0 items-center justify-between gap-2 px-3 py-2">
-            <p className="text-xs text-muted-foreground">
-              {search.loading
-                ? "Searching…"
-                : `${search.hits.length} result${search.hits.length === 1 ? "" : "s"}`}
-              {search.truncated ? " (truncated)" : ""}
-            </p>
-          </div>
-        )}
-
-        {filesInView.size > 0 ? (
-          <div className="flex shrink-0 items-center justify-between gap-2 px-3 pb-1">
+          {search.query ? (
             <button
               type="button"
-              onClick={() => selection.setAll(filesInView, ftpSelecting, allVisibleSelected)}
-              className="text-xs font-medium text-muted-foreground hover:text-foreground"
+              className="absolute top-1/2 right-1.5 inline-flex size-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary"
+              aria-label="Clear search"
+              onClick={() => search.setQuery("")}
             >
-              {allVisibleSelected ? "Deselect all" : "Select all"}
+              <X className="size-3.5" />
             </button>
-            {selectedCount > 0 ? (
-              <span className="font-mono text-xs tabular-nums text-muted-foreground">
-                {selectedCount} selected
-              </span>
-            ) : null}
-          </div>
-        ) : null}
-
-        {/* Whole list scrolls horizontally so long names stay readable; checkbox sticks left. */}
-        <div className="min-h-0 flex-1 overflow-x-auto overflow-y-auto overscroll-contain px-0 pb-4 select-none">
-          {renderList()}
+          ) : null}
         </div>
-
-        {searching ? (
-          <div className="shrink-0 border-t border-border px-3 py-2">
-            <Button type="button" variant="secondary" className="w-full" onClick={toggleSearchMode}>
-              {searchMode === "ftp" ? "Local search" : "FTP search"}
-            </Button>
-          </div>
-        ) : null}
-
-        {selectedCount > 0 ? (
-          <SelectionBar count={selectedCount} queueLabel={queueOrNextLabel} onAdd={addSelected} />
-        ) : null}
       </div>
 
-      {watchingOpen ? (
-        <AddFromWatchingDialog
-          anilistUsername={anilistUsername}
-          onAdd={onAdd}
-          onClose={() => setWatchingOpen(false)}
-          onAdded={close}
+      {!searching ? (
+        <BrowseBar
+          roots={browser.roots}
+          rootIndex={browser.rootIndex}
+          ftpTab={ftpTab}
+          segments={ftpTab ? ftp.segments : browser.segments}
+          onSelectRoot={selectRoot}
+          onSelectFtp={selectFtp}
+          onHome={ftpTab ? ftp.goRoot : browser.goRoot}
+          onCrumb={ftpTab ? ftp.goCrumb : browser.goCrumb}
         />
+      ) : (
+        <div className="flex shrink-0 items-center justify-between gap-2 px-3 py-2">
+          <p className="text-xs text-muted-foreground">
+            {search.loading
+              ? "Searching…"
+              : `${search.hits.length} result${search.hits.length === 1 ? "" : "s"}`}
+            {search.truncated ? " (truncated)" : ""}
+          </p>
+        </div>
+      )}
+
+      {filesInView.size > 0 ? (
+        <div className="flex shrink-0 items-center justify-between gap-2 px-3 pb-1">
+          <button
+            type="button"
+            onClick={() => selection.setAll(filesInView, ftpSelecting, allVisibleSelected)}
+            className="text-xs font-medium text-muted-foreground hover:text-foreground"
+          >
+            {allVisibleSelected ? "Deselect all" : "Select all"}
+          </button>
+          {selectedCount > 0 ? (
+            <span className="font-mono text-xs tabular-nums text-muted-foreground">
+              {selectedCount} selected
+            </span>
+          ) : null}
+        </div>
       ) : null}
+
+      {/* Whole list scrolls horizontally so long names stay readable; checkbox sticks left. */}
+      <div className="min-h-0 flex-1 overflow-x-auto overflow-y-auto overscroll-contain px-0 pb-4 select-none">
+        {renderList()}
+      </div>
+
+      {searching ? (
+        <div className="shrink-0 border-t border-border px-3 py-2">
+          <Button type="button" variant="secondary" className="w-full" onClick={toggleSearchMode}>
+            {searchMode === "ftp" ? "Local search" : "FTP search"}
+          </Button>
+        </div>
+      ) : null}
+
+      {selectedCount > 0 ? (
+        <SelectionBar count={selectedCount} queueLabel={queueOrNextLabel} onAdd={addSelected} />
+      ) : null}
+    </>
+  );
+
+  const renderPanel = () => {
+    if (tab === "path") return <PathTab onSubmit={submit} />;
+    if (tab === "anilist") {
+      return (
+        <WatchingTab
+          accountName={anilistAccountName}
+          onAdd={onAdd}
+          onAdded={close}
+          onBusyChange={setWatchingBusy}
+        />
+      );
+    }
+    return renderBrowse();
+  };
+
+  return (
+    <>
+      <SheetHeader>
+        <SheetTitle className="sr-only">Add files</SheetTitle>
+      </SheetHeader>
+
+      <div
+        role="tablist"
+        aria-label="Add from"
+        className="flex shrink-0 gap-2 overflow-x-auto border-b border-border px-4 pt-2 pb-3"
+        onKeyDown={onTabKeyDown}
+      >
+        {tabs.map(({ id, label }) => {
+          const selected = id === tab;
+          return (
+            <button
+              key={id}
+              ref={(el) => {
+                if (el) tabRefs.current.set(id, el);
+                else tabRefs.current.delete(id);
+              }}
+              id={tabId(id)}
+              type="button"
+              role="tab"
+              aria-selected={selected}
+              aria-controls={panelId}
+              tabIndex={selected ? 0 : -1}
+              disabled={watchingBusy}
+              className={cn(
+                "inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full px-4 text-sm font-medium whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-ring/70 focus-visible:outline-none disabled:opacity-50",
+                selected
+                  ? "bg-primary text-primary-foreground"
+                  : "bg-secondary text-muted-foreground hover:text-foreground",
+              )}
+              onClick={() => selectTab(id)}
+            >
+              {id === "anilist" ? <AnilistIcon /> : null}
+              {label}
+            </button>
+          );
+        })}
+      </div>
+
+      <div
+        id={panelId}
+        role="tabpanel"
+        aria-labelledby={tabId(tab)}
+        className="flex min-h-0 flex-1 flex-col"
+      >
+        {renderPanel()}
+      </div>
     </>
   );
 }

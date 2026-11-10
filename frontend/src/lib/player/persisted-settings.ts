@@ -1,3 +1,4 @@
+import type { AddSheetTabId } from "./add-sheet-tabs";
 import type { SwipeActionId } from "./swipe-actions";
 import type { SkipSeconds, ThemePreference } from "./types";
 
@@ -12,6 +13,7 @@ export type PersistedSettings = {
   swipeLeft?: SwipeActionId;
   swipeRight?: SwipeActionId;
   selectedPlayer?: string;
+  addSheetTab?: AddSheetTabId;
 };
 
 let settingsCache: PersistedSettings | null = null;

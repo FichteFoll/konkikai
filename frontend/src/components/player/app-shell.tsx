@@ -309,6 +309,7 @@ export function AppShell() {
           onAdd={(value) => addToPlaylist(value)}
           anilistUsername={anilist.username}
           anilistLoggedIn={anilist.loggedIn}
+          anilistAccountName={anilist.accountName}
         />
         <SettingsSheet
           open={settingsOpen}
