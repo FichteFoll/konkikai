@@ -21,6 +21,7 @@ import { loadPersistedSettings, persistSettings } from "@/lib/player/persisted-s
 import { isQueueActionForAppended } from "@/lib/player/playlist-markers";
 import { usePlayerStore } from "@/lib/player/store";
 import type { MediaItem } from "@/lib/player/types";
+import type { AnilistAccountStatus } from "@/lib/player/use-anilist-account";
 import { cn } from "@/lib/utils";
 
 type AddSheetProps = {
@@ -30,6 +31,9 @@ type AddSheetProps = {
   anilistLoggedIn?: boolean;
   /** The logged-in AniList account, used by the AniList tab. */
   anilistAccountName?: string;
+  anilistAccountStatus?: AnilistAccountStatus;
+  /** Loads the AniList status again, offered when it failed. */
+  onAnilistRetry?: () => void;
 };
 
 const ARROW_STEPS: Record<string, number> = {
@@ -73,6 +77,8 @@ function AddSheetBody({
   anilistUsername = "",
   anilistLoggedIn = false,
   anilistAccountName = "",
+  anilistAccountStatus = "loading",
+  onAnilistRetry = () => {},
 }: AddSheetProps) {
   const playNextMany = usePlayerStore((s) => s.playNextMany);
   const playlistPaths = usePlayerStore((s) => s.playlistPaths);
@@ -443,6 +449,8 @@ function AddSheetBody({
       return (
         <WatchingTab
           accountName={anilistAccountName}
+          accountStatus={anilistAccountStatus}
+          onRetry={onAnilistRetry}
           onAdd={onAdd}
           onAdded={close}
           onBusyChange={setWatchingBusy}

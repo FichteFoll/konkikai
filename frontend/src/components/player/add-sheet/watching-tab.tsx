@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { playerctlApi } from "@/lib/player/api";
 import type { MediaItem } from "@/lib/player/types";
+import type { AnilistAccountStatus } from "@/lib/player/use-anilist-account";
 
 const WATCHING_EXTRAS_KEY = "pctl-anilist-watching-extras";
 
@@ -29,15 +30,57 @@ function saveWatchingExtras(extras: string[]) {
   }
 }
 
+/** Names the account whose progress is followed, or why it is not known. */
+function AccountLine({
+  accountName,
+  accountStatus,
+  onRetry,
+}: {
+  accountName: string;
+  accountStatus: AnilistAccountStatus;
+  onRetry: () => void;
+}) {
+  if (accountName) {
+    return (
+      <p className="text-sm">
+        Next episodes follow the progress of <strong className="font-medium">{accountName}</strong>.
+      </p>
+    );
+  }
+  if (accountStatus === "loading") {
+    return <p className="text-sm text-muted-foreground">Checking the AniList login…</p>;
+  }
+  if (accountStatus === "failed") {
+    return (
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-sm text-destructive">Could not check the AniList login.</p>
+        <Button type="button" variant="secondary" size="sm" className="shrink-0" onClick={onRetry}>
+          Retry
+        </Button>
+      </div>
+    );
+  }
+  return (
+    <p className="text-sm text-destructive">
+      The AniList login reports no account name. Log in again in the settings.
+    </p>
+  );
+}
+
 /** Adds the next episodes of the shows on the AniList watching list. */
 export function WatchingTab({
   accountName,
+  accountStatus,
+  onRetry,
   onAdd,
   onAdded,
   onBusyChange,
 }: {
-  /** The logged-in AniList account; empty while its status loads. */
+  /** The logged-in AniList account; empty until its status loaded. */
   accountName: string;
+  accountStatus: AnilistAccountStatus;
+  /** Loads the AniList status again after it failed. */
+  onRetry: () => void;
   onAdd: (value: string) => MediaItem | null;
   /** Called after files were added, unless the tab has unmounted meanwhile. */
   onAdded: () => void;
@@ -105,13 +148,10 @@ export function WatchingTab({
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-3 pb-4">
-      <p className="text-xs text-muted-foreground">
-        {accountName ? (
-          <>
-            Next episodes follow the progress of{" "}
-            <strong className="font-medium text-foreground">{accountName}</strong>.{" "}
-          </>
-        ) : null}
+      <div role="status">
+        <AccountLine accountName={accountName} accountStatus={accountStatus} onRetry={onRetry} />
+      </div>
+      <p className="mt-1 text-xs text-muted-foreground">
         Extra usernames only keep shows that appear on every watching list.
       </p>
       <label className="mt-3 flex flex-col gap-1 text-xs">
@@ -186,7 +226,7 @@ export function WatchingTab({
         disabled={busy || !accountName}
         onClick={() => void submit()}
       >
-        {!accountName ? "Loading AniList account…" : busy ? "Working…" : "Add"}
+        {busy ? "Working…" : "Add"}
       </Button>
     </div>
   );

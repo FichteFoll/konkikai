@@ -20,6 +20,9 @@ import {
   writeAnilistLoggedIn,
 } from "@/lib/player/use-anilist-sync";
 
+/** Whether the AniList status was loaded; `accountName` is only known once it was. */
+export type AnilistAccountStatus = "loading" | "failed" | "loaded";
+
 /** Lets a later status replace or close the toast of a dropped login. */
 const NOTICE_TOAST_ID = "anilist-notice";
 
@@ -47,6 +50,7 @@ export function useAnilistAccount({
   const [loggedIn, setLoggedIn] = useState(() => readAnilistLoggedIn());
   /** The logged-in account; `username` is also an editable lookup name. */
   const [accountName, setAccountName] = useState("");
+  const [accountStatus, setAccountStatus] = useState<AnilistAccountStatus>("loading");
   const [syncState, setSyncState] = useState<AnilistSyncState | null>(null);
   const [watchEnabled, setWatchEnabled] = useState(true);
   const [notice, setNotice] = useState<AnilistNotice | null>(null);
@@ -90,13 +94,16 @@ export function useAnilistAccount({
    */
   const loadStatus = useCallback(async () => {
     const request = ++statusRequestRef.current;
+    setAccountStatus("loading");
     let res: Awaited<ReturnType<typeof playerctlApi.anilistAuthStatus>>;
     try {
       res = await playerctlApi.anilistAuthStatus();
     } catch {
+      if (request === statusRequestRef.current) setAccountStatus("failed");
       return undefined;
     }
     if (request !== statusRequestRef.current) return undefined;
+    setAccountStatus("loaded");
     const sync = res.loggedIn ? (res.sync ?? null) : null;
     setLoggedIn(res.loggedIn);
     writeAnilistLoggedIn(res.loggedIn);
@@ -245,6 +252,7 @@ export function useAnilistAccount({
     username,
     loggedIn,
     accountName,
+    accountStatus,
     syncState,
     watchEnabled,
     notice,

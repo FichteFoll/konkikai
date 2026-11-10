@@ -310,6 +310,8 @@ export function AppShell() {
           anilistUsername={anilist.username}
           anilistLoggedIn={anilist.loggedIn}
           anilistAccountName={anilist.accountName}
+          anilistAccountStatus={anilist.accountStatus}
+          onAnilistRetry={() => void anilist.refresh()}
         />
         <SettingsSheet
           open={settingsOpen}
