@@ -625,3 +625,10 @@ def test_resolve_many_prefers_catalog_match(monkeypatch):
 
     assert anilist_resolve.resolve_many(["Show"]) == {"Show": local}
     assert anilist_resolve._resolve("Show") == local
+
+
+def test_episode_and_title_from_nested_aniparse_series():
+    name = "[Tsuki-Subs] Pocket Monsters (2023) 099 (1080p HEVC 10-bit) v2 [1A2B3C4D].mkv"
+
+    assert anilist_sync._parse_episode_from_name(name) == 99
+    assert anilist_sync._series_title_from_name(name) == "Pocket Monsters"

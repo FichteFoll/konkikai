@@ -1088,9 +1088,31 @@ def _aniparse_dict(name: str) -> dict[str, Any] | None:
         return None
 
 
+def _aniparse_first_series(parsed: dict[str, Any]) -> dict[str, Any] | None:
+    """Return the first entry of the nested ``series`` list of newer aniparse output."""
+    series = parsed.get("series")
+    if isinstance(series, list) and series and isinstance(series[0], dict):
+        return series[0]
+    return None
+
+
+def _aniparse_series_episode(parsed: dict[str, Any]) -> int | None:
+    s0 = _aniparse_first_series(parsed)
+    episodes = s0.get("episode") if s0 else None
+    if not isinstance(episodes, list) or not episodes or not isinstance(episodes[0], dict):
+        return None
+    n = episodes[0].get("number")
+    if isinstance(n, int) and n >= 1:
+        return n
+    return None
+
+
 def _parse_episode_from_name(name: str) -> int | None:
     parsed = _aniparse_dict(name)
     if parsed:
+        episode = _aniparse_series_episode(parsed)
+        if episode is not None:
+            return episode
         for key in ("episode_number", "episode", "episodes"):
             val = parsed.get(key)
             if isinstance(val, (int, float)) and int(val) >= 1:
@@ -1133,6 +1155,10 @@ def _series_title_from_name(name: str) -> str:
             val = parsed.get(key)
             if isinstance(val, str) and val.strip():
                 return val.strip()
+        s0 = _aniparse_first_series(parsed)
+        val = s0.get("title") if s0 else None
+        if isinstance(val, str) and val.strip():
+            return val.strip()
     t = _basename(name)
     t = re.sub(r"\.[^.]+$", "", t)
     t = re.sub(r"[\s._-]*\[[^\]]*\]", "", t)
