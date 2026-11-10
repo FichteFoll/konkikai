@@ -772,8 +772,7 @@ def _resolve_rounds(
                 continue
             del variants_by_title[title]
             result = _search_result(_miss_search_query(variants))
-            _remember_miss(title, _fold(title) or title, result, save=False)
-            results[title] = result
+            results[title] = _remember_miss(title, _fold(title) or title, result, save=False)
             changed = True
         if not query_by_title:
             break
@@ -907,12 +906,7 @@ def _fuzzy_token_cover(media: dict[str, Any], query: str) -> bool:
     return False
 
 
-def _catalog_match(title: str, cache_key: str) -> dict[str, Any] | None:
-    """Local catalog / title_map (rapidfuzz) match, cached like a GraphQL success.
-
-    Every lookup path consults it first, so colors, links and progress agree
-    on the id for a title.
-    """
+def _catalog_lookup(title: str) -> dict[str, Any] | None:
     try:
         local = anilist_catalog.try_match(title)
     except Exception as e:
@@ -920,7 +914,27 @@ def _catalog_match(title: str, cache_key: str) -> dict[str, Any] | None:
         return None
     if not local or not isinstance(local.get("id"), int):
         return None
+    return local
+
+
+def _catalog_match(title: str, cache_key: str) -> dict[str, Any] | None:
+    """Confident local catalog / title_map (rapidfuzz) match, cached like a GraphQL success.
+
+    Every lookup path consults it first, so colors, links and progress agree
+    on the id for a title.
+    """
+    local = _catalog_lookup(title)
+    if local is None or anilist_catalog.is_weak_match(local):
+        return None
     _cache_set(cache_key, local, TTL_SUCCESS)
+    return local
+
+
+def _weak_catalog_match(title: str) -> dict[str, Any] | None:
+    """The catalog's guess for a title AniList's search could not settle."""
+    local = _catalog_lookup(title)
+    if local is None or not anilist_catalog.is_weak_match(local):
+        return None
     return local
 
 
@@ -956,16 +970,19 @@ def _known_result(title: str, cache_key: str) -> dict[str, Any] | None:
     url = anilist_catalog.known_miss(title)
     if url is None:
         return None
-    result = {**_search_result(title), "url": url}
+    result = _weak_catalog_match(title) or {**_search_result(title), "url": url}
     _cache_set(cache_key, result, TTL_SEARCH)
     return result
 
 
 def _remember_miss(
     title: str, cache_key: str, result: dict[str, Any], *, save: bool = True
-) -> None:
-    _cache_set(cache_key, result, TTL_SEARCH)
+) -> dict[str, Any]:
+    """Remember that AniList has no unique match; the answer is the catalog's guess, if any."""
     anilist_catalog.remember_misses({title: result["url"]}, save=save)
+    answer = _weak_catalog_match(title) or result
+    _cache_set(cache_key, answer, TTL_SEARCH)
+    return answer
 
 
 def _remember_match(
@@ -992,7 +1009,13 @@ def _miss_search_query(variants: list[str]) -> str:
 
 
 def _deferred_result(title: str) -> dict[str, Any]:
-    """Placeholder for a title AniList could not be asked about yet; never cached."""
+    """The catalog's guess or a placeholder for a title AniList could not be asked about yet.
+
+    Never cached, so the next lookup asks AniList.
+    """
+    weak = _weak_catalog_match(title)
+    if weak is not None:
+        return weak
     limited = is_rate_limited()
     return {
         "url": _search_url(title),
@@ -1019,7 +1042,7 @@ def _resolve(title: str) -> dict[str, Any]:
         return known
 
     if is_rate_limited():
-        return {
+        return _weak_catalog_match(title) or {
             "url": _search_url(title),
             "mode": "rate_limited",
             "id": None,
@@ -1030,9 +1053,7 @@ def _resolve(title: str) -> dict[str, Any]:
 
     variants = _query_variants(title)
     if not variants:
-        result = _search_result(title)
-        _remember_miss(title, cache_key, result)
-        return result
+        return _remember_miss(title, cache_key, _search_result(title))
 
     transport_failed = False
     best_list: list[dict[str, Any]] = []
@@ -1080,7 +1101,7 @@ def _resolve(title: str) -> dict[str, Any]:
             logger.info("AniList fallback search page for %r", search_q)
     if transport_failed or is_rate_limited():
         # Do NOT cache rate-limit / transport failures as "no match".
-        return {
+        return _weak_catalog_match(title) or {
             "url": result.get("url") or _search_url(title),
             "mode": "rate_limited" if is_rate_limited() else "unavailable",
             "id": None,
@@ -1088,8 +1109,7 @@ def _resolve(title: str) -> dict[str, Any]:
             "rateLimited": is_rate_limited(),
             "rateLimitedFor": round(rate_limited_remaining(), 1),
         }
-    _remember_miss(title, cache_key, result)
-    return result
+    return _remember_miss(title, cache_key, result)
 
 
 PROGRESS_QUERY = """
@@ -1271,7 +1291,12 @@ def _file_resolves_to_media(name: str, media_id: int) -> bool:
             from playerctl_web.anilist import catalog as anilist_catalog
 
             hit = anilist_catalog.try_match(q)
-            if isinstance(hit, dict) and hit.get("id") == media_id:
+            # A weak hit is left to `_resolve`, which asks AniList first
+            if (
+                isinstance(hit, dict)
+                and hit.get("id") == media_id
+                and not anilist_catalog.is_weak_match(hit)
+            ):
                 return True
         except Exception:
             pass

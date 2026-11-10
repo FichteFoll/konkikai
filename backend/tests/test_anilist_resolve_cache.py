@@ -305,3 +305,53 @@ def test_title_cached_while_claiming_is_not_asked_again(batches, monkeypatch):
     assert anilist_resolve.resolve_many(["Nüwu"]) == {"Nüwu": cached}
     assert log == []
     assert anilist_resolve._inflight == {}
+
+
+MAO = {"id": 196012, "title": {"romaji": "MAO"}}
+MAOU_2098 = {"id": 2098, "title": {"romaji": "Maou 2098"}}
+MAOU_2099 = {"id": 163135, "title": {"romaji": "Maou 2099", "english": "DEMON LORD 2099"}}
+
+
+def test_short_catalog_title_does_not_match_a_longer_one(searches):
+    anilist_catalog.remember_media(MAO, save=False)
+
+    file_name = "Maou 2099 E07 [1080p][AAC][JapDub][GerEngSub][Web-DL].mkv"
+
+    assert anilist_catalog.try_match(file_name) is None
+
+
+def test_weak_catalog_match_asks_anilist_first(searches):
+    log, state = searches
+    anilist_catalog.remember_media(MAOU_2098, save=False)
+    state["answer"] = [MAOU_2099]
+
+    assert anilist_catalog.is_weak_match(anilist_catalog.try_match("Maou 2099"))
+    assert anilist_resolve._resolve("Maou 2099")["id"] == 163135
+    assert log
+
+
+def test_weak_catalog_match_answers_when_anilist_has_none(searches):
+    anilist_catalog.remember_media(MAOU_2098, save=False)
+
+    assert anilist_resolve._resolve("Maou 2099")["id"] == 2098
+    _restart()
+    anilist_catalog.remember_media(MAOU_2098, save=False)
+    assert anilist_resolve._resolve("Maou 2099")["id"] == 2098
+
+
+def test_weak_catalog_match_answers_while_rate_limited(searches, monkeypatch):
+    anilist_catalog.remember_media(MAOU_2098, save=False)
+    monkeypatch.setattr(anilist_resolve, "is_rate_limited", lambda: True)
+
+    assert anilist_resolve._resolve("Maou 2099")["id"] == 2098
+    assert anilist_resolve.resolve_many(["Maou 2099"])["Maou 2099"]["id"] == 2098
+    assert anilist_resolve._cache == {}
+
+
+def test_batch_asks_anilist_before_a_weak_catalog_match(batches):
+    log, answers = batches
+    anilist_catalog.remember_media(MAOU_2098, save=False)
+    answers["Maou 2099"] = [MAOU_2099]
+
+    assert anilist_resolve.resolve_many(["Maou 2099"])["Maou 2099"]["id"] == 163135
+    assert log

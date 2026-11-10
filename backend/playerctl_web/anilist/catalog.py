@@ -37,7 +37,14 @@ except Exception:  # pragma: no cover
 
 # High confidence — prefer miss over wrong show (S1 vs S2 is especially costly)
 FUZZ_MIN = 88
+# A fuzzy hit below this is only a guess: resolve asks AniList's search first
+# and falls back to the guess when AniList has no unique match or can't be asked.
 FUZZ_STRONG = 94
+_WEAK_MODE = "catalog_weak"
+# rapidfuzz's WRatio scores strings whose lengths differ by this factor or more
+# by their best-matching substring, so the title MAO would score 90 against
+# "Maou 2099". Such pairs are no catalog match and are left to AniList.
+_PARTIAL_LENGTH_RATIO = 1.5
 # Titles and covers hardly ever change on AniList; a cache flush refreshes them.
 _TITLE_MAP_TTL = 180 * 24 * 3600  # 180 days
 # Short, so a show AniList adds later (or a better query) gets picked up soon.
@@ -371,8 +378,21 @@ def _entry_to_result(entry: dict[str, Any], mode: str = "catalog") -> dict[str, 
     }
 
 
+def is_weak_match(result: dict[str, Any]) -> bool:
+    """True for a fuzzy `try_match` hit below `FUZZ_STRONG`."""
+    return str(result.get("mode") or "").startswith(_WEAK_MODE)
+
+
+def _similar_length(choices: list[str], folded_query: str) -> list[str]:
+    """Choices WRatio compares as a whole with the query, not by substring."""
+    n = len(folded_query)
+    return [
+        c for c in choices if max(n, len(c)) < _PARTIAL_LENGTH_RATIO * min(n, len(c))
+    ]
+
+
 def try_match(query: str) -> dict[str, Any] | None:
-    """High-confidence local match. Returns resolve-shaped dict or None."""
+    """Local match, resolve-shaped; `is_weak_match` tells a guess from a confident hit."""
     _load()
     if not query or not query.strip():
         return None
@@ -439,9 +459,10 @@ def try_match(query: str) -> dict[str, Any] | None:
         fq = _fold(q)
         if not fq or len(fq) < 2:
             continue
+        comparable = _similar_length(choice_list, fq)
         match = process.extractOne(
             fq,
-            choice_list,
+            comparable,
             scorer=fuzz.WRatio,
             score_cutoff=FUZZ_MIN,
         )
@@ -454,7 +475,7 @@ def try_match(query: str) -> dict[str, Any] | None:
             entry = _catalog.get(str(mid)) or {}
             ms = _season_from_media_titles(entry.get("titles") or [])
             if ms != season:
-                top = process.extract(fq, choice_list, scorer=fuzz.WRatio, limit=12)
+                top = process.extract(fq, comparable, scorer=fuzz.WRatio, limit=12)
                 found = False
                 for mstr, sc, _ in top:
                     if sc < FUZZ_MIN - 3:
@@ -471,7 +492,9 @@ def try_match(query: str) -> dict[str, Any] | None:
                 if not found and base:
                     for phrase in (f"season {season}", f"{season}th season", f"{season}nd season", f"{season}rd season"):
                         fq2 = _fold(f"{base} {phrase}")
-                        top2 = process.extract(fq2, choice_list, scorer=fuzz.WRatio, limit=6)
+                        top2 = process.extract(
+                            fq2, _similar_length(choice_list, fq2), scorer=fuzz.WRatio, limit=6
+                        )
                         for mstr, sc, _ in top2:
                             if sc < FUZZ_MIN - 5:
                                 continue
@@ -498,21 +521,21 @@ def try_match(query: str) -> dict[str, Any] | None:
     if not entry:
         return None
 
-    # Record title_map for strong hits
-    if best_score >= FUZZ_STRONG:
-        remember_media(
-            {
-                "id": best_mid,
-                "title": {"userPreferred": (entry.get("titles") or [None])[0]},
-                "coverImage": entry.get("coverImage"),
-                "siteUrl": entry.get("siteUrl"),
-                "episodes": entry.get("episodes"),
-                "synonyms": entry.get("synonyms") or [],
-            },
-            query=best_q,
-            score=best_score,
-        )
+    if best_score < FUZZ_STRONG:
+        return _apply_relations(_entry_to_result(entry, mode=_WEAK_MODE), query)
 
+    remember_media(
+        {
+            "id": best_mid,
+            "title": {"userPreferred": (entry.get("titles") or [None])[0]},
+            "coverImage": entry.get("coverImage"),
+            "siteUrl": entry.get("siteUrl"),
+            "episodes": entry.get("episodes"),
+            "synonyms": entry.get("synonyms") or [],
+        },
+        query=best_q,
+        score=best_score,
+    )
     return _apply_relations(_entry_to_result(entry, mode="catalog_fuzz"), query)
 
 
