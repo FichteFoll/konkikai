@@ -140,6 +140,9 @@ _BASENAME_SCANNING: bool = False
 _BASENAME_SCAN_LOCK = threading.Lock()
 _BASENAME_RESCAN_MIN_INTERVAL = 600.0  # seconds between forced rescans
 _BASENAME_LAST_RESCAN_AT = 0.0
+# Missing basenames from the last availability check; the UI polls that
+# endpoint, so only a changed set is worth a log line.
+_LAST_MISSING_BASES: frozenset[str] = frozenset()
 
 
 
@@ -237,6 +240,26 @@ def request_rescan(*, reason: str = "", force: bool = False) -> bool:
             _BASENAME_SCANNING = False
     threading.Thread(target=_run, name="media-rescan", daemon=True).start()
     return True
+
+
+def _log_missing_change(missing: set[str], index_size: int) -> None:
+    global _LAST_MISSING_BASES
+    import logging
+    current = frozenset(missing)
+    if current == _LAST_MISSING_BASES:
+        return
+    _LAST_MISSING_BASES = current
+    log = logging.getLogger(__name__)
+    if not current:
+        log.debug("media available: all requested files found")
+        return
+    log.debug(
+        "media available: %d not found under %s (index=%d): %s",
+        len(current),
+        [str(r) for r in _load_roots()],
+        index_size,
+        ", ".join(sorted(current, key=str.lower)),
+    )
 
 
 def _basename_index(max_age_s: float = 600.0) -> set[str]:
@@ -451,8 +474,6 @@ def register_media_browser(app: Flask) -> None:
         (`SyncplayConnection._resolve_media_path`): an existing absolute path,
         or a basename found under the media roots.
         """
-        import logging
-        log = logging.getLogger(__name__)
         body = json_object()
         names = body.get("names") or []
         if not isinstance(names, list):
@@ -479,24 +500,14 @@ def register_media_browser(app: Flask) -> None:
             unresolved[raw] = base
         # The cached index may predate a download; check the misses live.
         hits = find_basename_paths(set(unresolved.values()))
+        missing: set[str] = set()
         for raw, base in unresolved.items():
             ok = base.lower() in hits
             if ok:
                 mark_basename_present(base)
             else:
-                log.debug(
-                    "media available=False base=%r index_size=%s",
-                    base,
-                    len(index) if index else 0,
-                )
+                missing.add(base)
             out[base] = ok
             out[raw] = ok
-        missing = sum(1 for v in out.values() if not v)
-        if missing:
-            log.debug(
-                "media available: %s keys missing of %s (index=%s)",
-                missing,
-                len(out),
-                len(index) if index else 0,
-            )
+        _log_missing_change(missing, len(index) if index else 0)
         return jsonify({"available": out, "index_size": len(index) if index else 0})
