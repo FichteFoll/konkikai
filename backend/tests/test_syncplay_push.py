@@ -510,6 +510,27 @@ def test_playlist_updates_log_what_changed(conn, monkeypatch):
     assert change(["z.mkv", "y.mkv", "c.mkv"]) == []
 
 
+def test_selection_is_logged_only_when_the_item_changes(conn, monkeypatch):
+    monkeypatch.setattr(syncplay_client.threading, "Thread", IdleThread)
+    monkeypatch.setattr(conn, "_notify_ui", lambda *topics: None)
+    monkeypatch.setattr(conn, "_advertise_file_and_ready", lambda *a, **k: None)
+
+    def step(files: list[str] | None, index: int, user: str = "bob") -> list[str]:
+        before = len(conn.get_log())
+        if files is not None:
+            conn._process_message({"Set": {"playlistChange": {"user": "bob", "files": files}}})
+        conn._process_message({"Set": {"playlistIndex": {"user": user, "index": index}}})
+        return [line.split("] ", 1)[1] for line in conn.get_log()[before:]]
+
+    assert step(["a.mkv", "b.mkv", "c.mkv"], 1) == ["playlist loaded (3 items)", "playlist → b.mkv"]
+    assert step(None, 2) == ["bob changed the playlist selection to c.mkv"]
+    assert step(["x.mkv", "a.mkv", "b.mkv", "c.mkv"], 3) == ["bob added x.mkv to the playlist"]
+    assert step(["x.mkv", "b.mkv", "c.mkv"], 2) == ["bob removed a.mkv from the playlist"]
+
+    conn.set_playlist_index(1)
+    assert step(None, 1, user="me") == ["me changed the playlist selection to b.mkv"]
+
+
 class IdleThread:
     """Replaces ``threading.Thread``: records ``start()`` and stays alive until ``exit()``."""
 
