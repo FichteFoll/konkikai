@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+import socket
 import threading
 import time
 
@@ -102,6 +104,56 @@ def test_reconnects_after_mpv_exit(client, fake_mpv):
     assert _wait_until(lambda: client.get("path") == "/a.mkv")
     assert _wait_until(lambda: client.events.count(MpvEvent("connected", None)) == 2)
     assert sum(c[0] == "observe_property" for c in fake_mpv.commands) == 2 * observes
+
+
+def test_no_reconnect_right_after_disconnect(client, fake_mpv):
+    fake_mpv.close_clients()
+
+    assert _wait_until(lambda: MpvEvent("disconnected", None) in client.events)
+    with pytest.raises(FileNotFoundError):
+        client.command(["get_property", "volume"], timeout=0.2)
+    assert fake_mpv.connections == 1
+    assert _wait_until(lambda: fake_mpv.connections == 2)
+
+
+def test_failed_connect_holds_off_all_callers(tmp_path, caplog):
+    path = tmp_path / "dead.sock"
+    # Bound but not listening, so connecting to it fails with ECONNREFUSED.
+    dead = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        dead.bind(str(path))
+        client = MpvClient(lambda: str(path))
+
+        with caplog.at_level(logging.DEBUG, logger="playerctl_web.mpv.client"):
+            first = client.ensure_connected(0.2)
+            second = client.ensure_connected(0.2)
+    finally:
+        dead.close()
+
+    assert first is False
+    assert second is False
+    assert sum("connect to" in r.getMessage() for r in caplog.records) == 1
+
+
+def test_connection_reset_is_a_normal_close(caplog):
+    class ResettingSocket:
+        closed = False
+
+        def recv(self, _size):
+            raise ConnectionResetError(104, "Connection reset by peer")
+
+        def close(self):
+            self.closed = True
+
+    client = MpvClient(lambda: None)
+    stub = ResettingSocket()
+
+    with caplog.at_level(logging.DEBUG, logger="playerctl_web.mpv.client"):
+        client._read_until_closed(stub)
+
+    assert not any("read failed" in r.getMessage() for r in caplog.records)
+    assert stub.closed
+    assert client._events.get_nowait() == MpvEvent("disconnected", None)
 
 
 def test_stop_is_final(client, fake_mpv):

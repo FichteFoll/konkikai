@@ -7,7 +7,9 @@ values in a cache and hands every property change and mpv event to
 subscribers. Commands share the connection and are matched to their replies
 by ``request_id``. When mpv goes away the cache is cleared, pending requests
 fail with ``ConnectionError`` and the client reconnects (every 0.5s) and
-observes again.
+observes again. It does not reconnect within 0.5s of a disconnect or of a
+failed connect attempt, so that it leaves an mpv that is shutting down alone;
+``command()`` fails fast with ``FileNotFoundError`` during that time.
 
 Design notes:
 
@@ -76,6 +78,8 @@ class MpvClient:
         self._state_lock = threading.Lock()
         self._sock: socket.socket | None = None
         self._socket_path: str | None = None
+        # time.monotonic() before which no connect is attempted; guarded by _connect_lock.
+        self._hold_off_until = 0.0
         self._cache: dict[str, Any] = {}
         self._pending: dict[int, _PendingRequest] = {}
         self._request_ids = itertools.count(1)
@@ -215,6 +219,10 @@ class MpvClient:
                 return False
             if self._sock is not None:
                 return True
+            # Checked under the lock: a command() caller may have seen _sock as
+            # None without it and waited here while a disconnect stamped the hold-off.
+            if time.monotonic() < self._hold_off_until:
+                return False
             try:
                 path = self._provider()
             except Exception:
@@ -228,10 +236,15 @@ class MpvClient:
                 sock.settimeout(remaining)
                 sock.connect(path)
                 sock.settimeout(None)
-                sock.sendall(_observe_lines())
             except OSError as exc:
                 logger.debug("mpv IPC connect to %s failed: %s", path, exc)
-                sock.close()
+                self._fail_connect(sock)
+                return False
+            try:
+                sock.sendall(_observe_lines())
+            except OSError as exc:
+                logger.debug("mpv IPC dropped the connection to %s before observing: %s", path, exc)
+                self._fail_connect(sock)
                 return False
             self._sock = sock
             self._socket_path = path
@@ -241,6 +254,10 @@ class MpvClient:
         self._events.put(MpvEvent("connected", None))
         self._wake.set()
         return True
+
+    def _fail_connect(self, sock: socket.socket) -> None:
+        self._hold_off_until = time.monotonic() + _RECONNECT_INTERVAL_S
+        sock.close()
 
     def _connector_loop(self) -> None:
         while not self._stop.is_set():
@@ -263,6 +280,9 @@ class MpvClient:
                     line, buf = buf.split(b"\n", 1)
                     if line.strip():
                         self._handle_line(line)
+        except ConnectionResetError:
+            # mpv closed while our bytes were unread on its side: a normal close.
+            pass
         except OSError as exc:
             logger.debug("mpv IPC read failed: %s", exc)
         self._handle_disconnect(sock)
@@ -308,6 +328,7 @@ class MpvClient:
 
     def _handle_disconnect(self, sock: socket.socket) -> None:
         with self._connect_lock:
+            self._hold_off_until = time.monotonic() + _RECONNECT_INTERVAL_S
             if self._sock is sock:
                 self._sock = None
                 self._socket_path = None
