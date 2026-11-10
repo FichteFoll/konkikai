@@ -44,12 +44,14 @@ import {
   playlistSections,
   sectionEnds as findSectionEnds,
 } from "@/lib/player/playlist-markers";
+import { addNextEpisode, openAnilistPage } from "@/lib/player/row-lookups";
 import { usePlayerStore } from "@/lib/player/store";
+import type { SwipeActionId } from "@/lib/player/swipe-actions";
 import type { MediaItem } from "@/lib/player/types";
-import { showAnilistToast } from "@/lib/player/use-anilist-sync";
+import { seriesTitleForAnilist, showAnilistToast } from "@/lib/player/use-anilist-sync";
 
 /**
- * The Syncplay playlist with sections, multi-select, swipe actions,
+ * The Syncplay playlist with sections, multi-select, configurable swipe actions,
  * pointer reordering and AniList color hints.
  */
 export const Playlist = memo(function Playlist({
@@ -57,7 +59,6 @@ export const Playlist = memo(function Playlist({
   currentId,
   playing,
   onPlay,
-  onRemove,
   onPlayNext,
   onPlayNextMany,
   onRemoveMany,
@@ -73,7 +74,6 @@ export const Playlist = memo(function Playlist({
   currentId: string | null;
   playing: boolean;
   onPlay: (index: number) => void;
-  onRemove: (id: string) => void;
   onPlayNext: (id: string) => void;
   onPlayNextMany: (ids: string[]) => void;
   onRemoveMany: (ids: string[], message?: string) => void;
@@ -92,34 +92,44 @@ export const Playlist = memo(function Playlist({
   const [markerAfter, setMarkerAfter] = useState<number | null>(null);
   const { collapsedSections, toggleSection, renameCollapsedSection } = useCollapsedSections(items);
   const playlistFilter = usePlayerStore((s) => s.playlistFilter);
+  const swipeLeft = usePlayerStore((s) => s.swipeLeft);
+  const swipeRight = usePlayerStore((s) => s.swipeRight);
   const view = useMemo(
     () => playlistView(items, { query: playlistFilter, collapsed: collapsedSections, currentId }),
     [items, playlistFilter, collapsedSections, currentId],
   );
-  /** Non-empty section whose removal awaits a choice: with or without its rows. */
+  /**
+   * Removal of non-empty sections that awaits a choice: with or without their rows.
+   * `ids` are removed either way (the section markers, plus other selected rows),
+   * `memberIds` only with "Remove all".
+   */
   const [sectionRemoval, setSectionRemoval] = useState<{
-    id: string;
-    name: string;
+    ids: string[];
+    names: string[];
     memberIds: string[];
   } | null>(null);
-  const removeRow = useCallback(
-    (id: string) => {
-      const index = items.findIndex((it) => it.id === id);
-      const marker = parsePlaylistMarker(items[index]?.source ?? "");
-      if (marker?.kind !== "section") {
-        onRemove(id);
-        return;
-      }
+  /** Remove `ids`, asking first when they include the start of a section with other rows. */
+  const removeRows = useCallback(
+    (ids: string[]) => {
       const sections = playlistSections(items.map((it) => it.source));
-      const members = items.filter((_, i) => sections[i] === index).map((it) => it.id);
-      if (members.length === 0) {
-        onRemove(id);
-        return;
-      }
-      setSectionRemoval({ id, name: marker.name, memberIds: members });
+      const removing = new Set(ids);
+      const names: string[] = [];
+      const memberIds: string[] = [];
+      items.forEach((item, index) => {
+        if (!removing.has(item.id)) return;
+        const marker = parsePlaylistMarker(item.source);
+        if (marker?.kind !== "section") return;
+        const members = items.filter((it, i) => sections[i] === index && !removing.has(it.id));
+        if (members.length === 0) return;
+        names.push(marker.name);
+        memberIds.push(...members.map((it) => it.id));
+      });
+      if (memberIds.length > 0) setSectionRemoval({ ids, names, memberIds });
+      else onRemoveMany(ids);
     },
-    [items, onRemove],
+    [items, onRemoveMany],
   );
+  const removeRow = useCallback((id: string) => removeRows([id]), [removeRows]);
   const anilistInfo = useAnilistRowInfo(items, anilistLoggedIn);
   /** Latest info for the mark-watched handler, which stays stable for the memoized rows. */
   const anilistInfoRef = useRef(anilistInfo);
@@ -292,6 +302,86 @@ export const Playlist = memo(function Playlist({
     [selecting, enterSelect, toggleSelect, onSharedSwipeOffset],
   );
 
+  /** Remove: the whole selection on a selected row, else the row (non-empty sections ask first). */
+  const swipeRemove = useCallback(
+    (id: string) => {
+      preserveScroll(() => {
+        if (!selecting || !selectedIds.has(id)) {
+          removeRow(id);
+          return;
+        }
+        removeRows(items.filter((it) => selectedIds.has(it.id)).map((it) => it.id));
+        onSharedSwipeOffset(0, false);
+      });
+    },
+    [items, selecting, selectedIds, removeRow, removeRows, preserveScroll, onSharedSwipeOffset],
+  );
+
+  /** Swipe lookups in flight, by action and row; a repeated swipe waits for the first. */
+  const lookupsInFlight = useRef(new Set<string>());
+  const runLookupOnce = useCallback((key: string, lookup: () => Promise<unknown>) => {
+    const inFlight = lookupsInFlight.current;
+    if (inFlight.has(key)) return;
+    inFlight.add(key);
+    void lookup().finally(() => inFlight.delete(key));
+  }, []);
+
+  // Stays synchronous up to `openAnilistPage`, so a known media id opens the tab
+  // within the pointer-up event and popup blockers allow it.
+  const runSwipeAction = useCallback(
+    (action: SwipeActionId, id: string) => {
+      const index = items.findIndex((it) => it.id === id);
+      const item = items[index];
+      if (!item) return;
+      switch (action) {
+        case "playNext":
+          swipePlayNext(id);
+          return;
+        case "toggleSelect":
+          swipeToggleSelect(id);
+          return;
+        case "remove":
+          swipeRemove(id);
+          return;
+        case "playNow":
+          onPlay(index);
+          return;
+        case "openAnilist":
+          // `runLookupOnce` calls the lookup synchronously, so a known media id still
+          // opens the tab within the pointer-up event.
+          runLookupOnce(`${action}:${id}`, () =>
+            openAnilistPage({
+              mediaId: anilistInfoRef.current[item.source]?.mediaId ?? null,
+              query: seriesTitleForAnilist(item),
+            }),
+          );
+          return;
+        case "addNextEpisode":
+          if (!onAddPath) return;
+          runLookupOnce(`${action}:${id}`, () =>
+            addNextEpisode({
+              username: anilistUsername,
+              query: seriesTitleForAnilist(item),
+              onAddPath,
+            }),
+          );
+          return;
+        case "none":
+          return;
+      }
+    },
+    [
+      items,
+      swipePlayNext,
+      swipeToggleSelect,
+      swipeRemove,
+      onPlay,
+      runLookupOnce,
+      anilistUsername,
+      onAddPath,
+    ],
+  );
+
   const { overlayRef, cancelZoneRef, onGripPointerDown } = usePlaylistDrag({
     items,
     hiddenBy: view.hiddenBy,
@@ -373,7 +463,9 @@ export const Playlist = memo(function Playlist({
               onFixMatch={setMappingItem}
               markWatchedEpisode={markTarget?.episode}
               onMarkWatched={markRowWatched}
-              leftActionLabel={isQueueAboveSeparatorAction(index, lines) ? "Queue" : "Next"}
+              swipeLeft={swipeLeft}
+              swipeRight={swipeRight}
+              queueAction={isQueueAboveSeparatorAction(index, lines)}
               anilistUsername={anilistUsername}
               anilistMediaId={info?.mediaId ?? null}
               anilistCoverUrl={info?.coverImage ?? null}
@@ -398,8 +490,7 @@ export const Playlist = memo(function Playlist({
               sharedSwipeOffset={bulkSwipeOffset}
               sharedSwiping={bulkSwiping}
               onSharedSwipeOffset={onSharedSwipeOffset}
-              onSwipePlayNext={swipePlayNext}
-              onSwipeToggleSelect={swipeToggleSelect}
+              onSwipeAction={runSwipeAction}
             />
           );
         })}
@@ -426,22 +517,9 @@ export const Playlist = memo(function Playlist({
       ) : null}
 
       {sectionRemoval ? (
-        <ConfirmDialog
-          title={`Remove section ${sectionRemoval.name}?`}
-          message={
-            sectionRemoval.memberIds.length === 1
-              ? "It contains 1 playlist item, which is removed as well unless you keep it."
-              : `It contains ${sectionRemoval.memberIds.length} playlist items, which are removed as well unless you keep them.`
-          }
-          confirmLabel="Remove all"
-          onConfirm={() =>
-            onRemoveMany(
-              [sectionRemoval.id, ...sectionRemoval.memberIds],
-              `Removed section ${sectionRemoval.name}`,
-            )
-          }
-          alternativeLabel="Markers only"
-          onAlternative={() => onRemove(sectionRemoval.id)}
+        <SectionRemovalDialog
+          {...sectionRemoval}
+          onRemoveMany={onRemoveMany}
           onClose={() => setSectionRemoval(null)}
         />
       ) : null}
@@ -484,3 +562,40 @@ export const Playlist = memo(function Playlist({
     </>
   );
 });
+
+/** Asks whether removing non-empty sections takes their rows along. */
+function SectionRemovalDialog({
+  ids,
+  names,
+  memberIds,
+  onRemoveMany,
+  onClose,
+}: {
+  ids: string[];
+  names: string[];
+  memberIds: string[];
+  onRemoveMany: (ids: string[], message?: string) => void;
+  onClose: () => void;
+}) {
+  const single = names.length === 1;
+  const contents =
+    memberIds.length === 1
+      ? "1 playlist item, which is removed as well unless you keep it."
+      : `${memberIds.length} playlist items, which are removed as well unless you keep them.`;
+  return (
+    <ConfirmDialog
+      title={single ? `Remove section ${names[0]}?` : `Remove ${names.length} sections?`}
+      message={single ? `It contains ${contents}` : `They contain ${contents}`}
+      confirmLabel="Remove all"
+      onConfirm={() =>
+        onRemoveMany(
+          [...ids, ...memberIds],
+          single && ids.length === 1 ? `Removed section ${names[0]}` : undefined,
+        )
+      }
+      alternativeLabel="Markers only"
+      onAlternative={() => onRemoveMany(ids)}
+      onClose={onClose}
+    />
+  );
+}

@@ -276,7 +276,6 @@ export function AppShell() {
               setPlaylistIndex(index);
               vibrate(10);
             }}
-            onRemove={(id) => removeItems([id])}
             onPlayNext={(id) => {
               const paths = playlist.map((it) => it.source);
               const idx = playlist.findIndex((it) => it.id === id);

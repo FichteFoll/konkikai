@@ -7,6 +7,11 @@ import {
   ANILIST_TONE_CLASS,
 } from "@/lib/player/anilist-tones";
 import { usePlayerStore } from "@/lib/player/store";
+import {
+  swipeActionHelp,
+  type SwipeActionId,
+  type SwipeDirection,
+} from "@/lib/player/swipe-actions";
 import { cn } from "@/lib/utils";
 
 type HelpEntry = { gesture: string; effect: string };
@@ -21,7 +26,7 @@ const MENU_HELP: HelpEntry = {
 const TRANSPORT_EFFECT =
   "On the transport bar: jumps to the previous or next playlist item. A tap or click skips chapters when the file has them.";
 
-const TOUCH_HELP: HelpEntry[] = [
+const TOUCH_HELP_BEFORE_SWIPES: HelpEntry[] = [
   {
     gesture: "Drag the grip",
     effect:
@@ -36,12 +41,9 @@ const TOUCH_HELP: HelpEntry[] = [
     effect:
       "Starts multi-select. Tap rows to add or remove them, drag a selected grip to move all of them. The header then offers Queue or Next, Group and Delete.",
   },
-  {
-    gesture: "Swipe left",
-    effect:
-      "Plays the row next, or queues it above the separator line when it is below it. On a selected row, does this for the whole selection.",
-  },
-  { gesture: "Swipe right", effect: "Selects or deselects the row." },
+];
+
+const TOUCH_HELP_AFTER_SWIPES: HelpEntry[] = [
   { gesture: "Double-tap a row", effect: "Plays it now." },
   {
     gesture: "Long-press a row",
@@ -102,9 +104,24 @@ const MOUSE_HELP: HelpEntry[] = [
   { gesture: "?", effect: "Opens this help." },
 ];
 
+function touchHelp(swipes: Record<SwipeDirection, SwipeActionId>): HelpEntry[] {
+  const swipeEntries: HelpEntry[] = [];
+  if (swipes.left !== "none") {
+    swipeEntries.push({ gesture: "Swipe left", effect: swipeActionHelp(swipes.left) });
+  }
+  if (swipes.right !== "none") {
+    swipeEntries.push({ gesture: "Swipe right", effect: swipeActionHelp(swipes.right) });
+  }
+  return [...TOUCH_HELP_BEFORE_SWIPES, ...swipeEntries, ...TOUCH_HELP_AFTER_SWIPES];
+}
+
 /** The transport bar exists only on LAN clients, so its entry is left out on the host. */
-function helpEntries(mode: InputMode, isLocal: boolean): HelpEntry[] {
-  const entries = mode === "touch" ? TOUCH_HELP : MOUSE_HELP;
+function helpEntries(
+  mode: InputMode,
+  isLocal: boolean,
+  swipes: Record<SwipeDirection, SwipeActionId>,
+): HelpEntry[] {
+  const entries = mode === "touch" ? touchHelp(swipes) : MOUSE_HELP;
   if (isLocal) return entries;
   const gesture = mode === "touch" ? "Long-press previous / next" : "Hold previous / next";
   return [...entries, { gesture, effect: TRANSPORT_EFFECT }];
@@ -138,6 +155,8 @@ function PlaylistHelpContent() {
   const [mode, setMode] = useState<InputMode>(() => (prefersTouch() ? "touch" : "mouse"));
   const other: InputMode = mode === "touch" ? "mouse" : "touch";
   const isLocal = usePlayerStore((s) => s.isLocal);
+  const swipeLeft = usePlayerStore((s) => s.swipeLeft);
+  const swipeRight = usePlayerStore((s) => s.swipeRight);
 
   return (
     <div className="space-y-6">
@@ -157,7 +176,7 @@ function PlaylistHelpContent() {
             {other === "touch" ? "Show touch" : "Show mouse and keyboard"}
           </button>
         </div>
-        <HelpList entries={helpEntries(mode, isLocal)} />
+        <HelpList entries={helpEntries(mode, isLocal, { left: swipeLeft, right: swipeRight })} />
       </section>
       <AnilistLegend />
     </div>

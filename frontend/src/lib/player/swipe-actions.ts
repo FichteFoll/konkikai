@@ -71,7 +71,8 @@ const HELP: Record<SwipeActionId, string> = {
   playNext:
     "Plays the row next, or queues it above the separator line when it is below it. On a selected row, does this for the whole selection.",
   toggleSelect: "Selects or deselects the row.",
-  remove: "Removes the row, or the whole selection on a selected row. The toast offers Undo.",
+  remove:
+    "Removes the row, or the whole selection on a selected row. Sections with rows ask first. The toast offers Undo.",
   playNow: "Plays it now.",
   openAnilist: "Opens the show on AniList.",
   addNextEpisode: "Adds the show's next episode after your AniList progress.",

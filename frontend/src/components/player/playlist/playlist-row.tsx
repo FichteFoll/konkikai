@@ -1,11 +1,12 @@
 import {
   memo,
   useCallback,
+  type ComponentType,
   type CSSProperties,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import { Check, GripVertical, ListPlus } from "lucide-react";
-import { MediaLinksMenu } from "@/components/player/media-links-menu";
+import { Check, GripVertical, ListPlus, Play, Plus, Trash2 } from "lucide-react";
+import { AniListIcon, MediaLinksMenu } from "@/components/player/media-links-menu";
 import { MarkerLine } from "@/components/player/playlist/marker-rows";
 import { SWIPE_THRESHOLD, useRowGestures } from "@/components/player/playlist/use-row-gestures";
 import {
@@ -15,6 +16,7 @@ import {
 } from "@/lib/player/anilist-tones";
 import { formatTime, isNetworkMediaPath, isResolvableVideoUrl } from "@/lib/player/format";
 import { parsePlaylistMarker } from "@/lib/player/playlist-markers";
+import { swipeActionFor, swipeRevealLabel, type SwipeActionId } from "@/lib/player/swipe-actions";
 import type { MediaItem } from "@/lib/player/types";
 import { seriesTitleForAnilist } from "@/lib/player/use-anilist-sync";
 import { cn } from "@/lib/utils";
@@ -84,6 +86,54 @@ const RowMenu = memo(function RowMenu({
   );
 });
 
+const SWIPE_ICONS: Record<Exclude<SwipeActionId, "none">, ComponentType<{ className?: string }>> = {
+  playNext: ListPlus,
+  toggleSelect: Check,
+  remove: Trash2,
+  playNow: Play,
+  openAnilist: AniListIcon,
+  addNextEpisode: Plus,
+};
+
+/** Panel uncovered by the sliding row: on the left side for a right swipe, and vice versa. */
+function SwipeReveal({
+  action,
+  side,
+  offset,
+  label,
+  selected,
+}: {
+  action: SwipeActionId;
+  side: "left" | "right";
+  offset: number;
+  label: string;
+  selected: boolean;
+}) {
+  if (action === "none") return null;
+  const Icon = SWIPE_ICONS[action];
+  const shown = side === "left" ? offset > 24 : offset < -24;
+  return (
+    <div
+      className={cn(
+        "pointer-events-none absolute inset-y-0 z-0 flex w-16 flex-col items-center justify-center gap-0.5",
+        side === "left" ? "left-0" : "right-0",
+        action === "remove"
+          ? "bg-destructive/40 text-destructive"
+          : action === "toggleSelect" && selected
+            ? "bg-muted text-muted-foreground"
+            : "bg-playing/40 text-playing",
+      )}
+      aria-hidden
+      style={{
+        opacity: shown ? Math.min(1, Math.abs(offset) / SWIPE_THRESHOLD) : 0,
+      }}
+    >
+      <Icon className="size-4" />
+      <span className="text-[9px] font-semibold tracking-wide uppercase">{label}</span>
+    </div>
+  );
+}
+
 export const PlaylistRow = memo(function PlaylistRow({
   item,
   index,
@@ -100,14 +150,14 @@ export const PlaylistRow = memo(function PlaylistRow({
   onGripPointerDown,
   onToggleSelect,
   onShiftSelect,
-  onSwipePlayNext,
-  onSwipeToggleSelect,
-  /** When set, this row follows a shared multi-select swipe offset (left only). */
+  swipeLeft,
+  swipeRight,
+  queueAction,
+  onSwipeAction,
+  /** When set, this row follows a shared multi-select swipe offset (selection-wide actions only). */
   sharedSwipeOffset,
   sharedSwiping,
   onSharedSwipeOffset,
-  /** Left-swipe reveal label: "Next" (play next) or "Queue" (above separator). */
-  leftActionLabel = "Next",
   anilistUsername = "",
   anilistMediaId = null,
   anilistCoverUrl = null,
@@ -143,14 +193,15 @@ export const PlaylistRow = memo(function PlaylistRow({
   onToggleSelect: (id: string) => void;
   /** Shift+click — enter multi-select or extend a range. */
   onShiftSelect: (id: string) => void;
-  /** Left swipe: Next (whole selection when multi-selected). */
-  onSwipePlayNext: (id: string) => void;
-  /** Right swipe: select/deselect this row only. */
-  onSwipeToggleSelect: (id: string) => void;
+  /** Configured swipe actions; the row resolves which of them apply to it. */
+  swipeLeft: SwipeActionId;
+  swipeRight: SwipeActionId;
+  /** Play next queues above the separator for this row: "Queue" instead of "Next". */
+  queueAction: boolean;
+  onSwipeAction: (action: SwipeActionId, id: string) => void;
   sharedSwipeOffset?: number;
   sharedSwiping?: boolean;
   onSharedSwipeOffset?: (offset: number, swiping: boolean) => void;
-  leftActionLabel?: string;
   anilistUsername?: string;
   /** Matched AniList media id, so that the menu opens this season instead of a title search. */
   anilistMediaId?: number | null;
@@ -193,20 +244,33 @@ export const PlaylistRow = memo(function PlaylistRow({
   const marker = parsePlaylistMarker(item.source);
   const handleToggleSection = useCallback(() => onToggleSection?.(index), [onToggleSection, index]);
 
+  const swipeRow = { isMarker: marker != null, hasAnilistUser: anilistUsername.trim() !== "" };
+  const leftAction = swipeActionFor(swipeLeft, swipeRow);
+  const rightAction = swipeActionFor(swipeRight, swipeRow);
+  const revealRow = { selected, queue: queueAction };
+  const leftLabel = swipeRevealLabel(leftAction, revealRow);
+  const rightLabel = swipeRevealLabel(rightAction, revealRow);
+  const swipeHints = [
+    rightAction !== "none" ? `Swipe right for ${rightLabel}` : "",
+    leftAction !== "none" ? `Swipe left for ${leftLabel}` : "",
+  ].filter(Boolean);
+
   const { handlers, resetSwipe, offset, animating } = useRowGestures({
     id: item.id,
     copyLabel,
     playable: !marker,
     selecting,
     selected,
+    swipeLeft: leftAction,
+    swipeRight: rightAction,
     sharedSwipeOffset,
     sharedSwiping,
     onSharedSwipeOffset,
     onPlay: () => onPlay(index),
     onToggleSelect: () => onToggleSelect(item.id),
     onShiftSelect: () => onShiftSelect(item.id),
-    onSwipeLeft: () => onSwipePlayNext(item.id),
-    onSwipeRight: () => onSwipeToggleSelect(item.id),
+    onSwipeLeft: () => onSwipeAction(leftAction, item.id),
+    onSwipeRight: () => onSwipeAction(rightAction, item.id),
   });
 
   const sheetStyle: CSSProperties = {
@@ -214,8 +278,6 @@ export const PlaylistRow = memo(function PlaylistRow({
     transition: animating ? "transform 160ms ease" : undefined,
   };
 
-  const showPlayNext = offset < -24;
-  const showToggleSelect = offset > 24;
   const meta = item.subtitle || item.artist || "";
   const dur = item.duration > 0 ? formatTime(item.duration) : "";
   const sub = [meta, dur].filter(Boolean).join(" · ");
@@ -229,31 +291,20 @@ export const PlaylistRow = memo(function PlaylistRow({
         selecting && selected && "ring-1 ring-inset ring-playing/50",
       )}
     >
-      <div
-        className={cn(
-          "pointer-events-none absolute inset-y-0 left-0 z-0 flex w-16 flex-col items-center justify-center gap-0.5",
-          selected ? "bg-muted text-muted-foreground" : "bg-playing/40 text-playing",
-        )}
-        aria-hidden
-        style={{
-          opacity: showToggleSelect ? Math.min(1, Math.abs(offset) / SWIPE_THRESHOLD) : 0,
-        }}
-      >
-        <Check className="size-4" />
-        <span className="text-[9px] font-semibold tracking-wide uppercase">
-          {selected ? "Unpick" : "Select"}
-        </span>
-      </div>
-      <div
-        className="pointer-events-none absolute inset-y-0 right-0 z-0 flex w-16 flex-col items-center justify-center gap-0.5 bg-playing/40 text-playing"
-        aria-hidden
-        style={{
-          opacity: showPlayNext ? Math.min(1, Math.abs(offset) / SWIPE_THRESHOLD) : 0,
-        }}
-      >
-        <ListPlus className="size-4" />
-        <span className="text-[9px] font-semibold tracking-wide uppercase">{leftActionLabel}</span>
-      </div>
+      <SwipeReveal
+        action={rightAction}
+        side="left"
+        offset={offset}
+        label={rightLabel}
+        selected={selected}
+      />
+      <SwipeReveal
+        action={leftAction}
+        side="right"
+        offset={offset}
+        label={leftLabel}
+        selected={selected}
+      />
 
       <div
         style={sheetStyle}
@@ -312,8 +363,18 @@ export const PlaylistRow = memo(function PlaylistRow({
             marker
               ? item.source
               : selecting
-                ? `Tap row to toggle · Long-press for range select · Swipe left for ${leftActionLabel} · Clear exits multi-select`
-                : `Double-click to play · Swipe right to select · Swipe left for ${leftActionLabel} · Long-press to copy title · Shift+click to multi-select`
+                ? [
+                    "Tap row to toggle",
+                    "Long-press for range select",
+                    ...swipeHints,
+                    "Clear exits multi-select",
+                  ].join(" · ")
+                : [
+                    "Double-click to play",
+                    ...swipeHints,
+                    "Long-press to copy title",
+                    "Shift+click to multi-select",
+                  ].join(" · ")
           }
         >
           {marker ? (
