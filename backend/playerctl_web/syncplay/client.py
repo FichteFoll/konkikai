@@ -182,6 +182,8 @@ class SyncplayConnection:
         self._log_max = 200
         self.last_update = 0
         self.message_queue = queue.Queue()
+        # Bumped on every teardown; queued messages carry the generation they were received in.
+        self._conn_generation = 0
         self.running = False
         self._connected = False
         self.lock = threading.RLock()
@@ -403,6 +405,7 @@ class SyncplayConnection:
             self.playlist = []
             self._room_playlist = None
             self._room_selection = None
+            self._conn_generation += 1
             self.playlist_index = None
             self.current_item = None
             self._advertised_file = None
@@ -465,6 +468,9 @@ class SyncplayConnection:
         with self._conn_lock:
             self.connection = conn
             self._connected = True
+        # Read before the check: a switch_room after it either fails the check or
+        # bumps the generation, and any later teardown makes first_msg stale too.
+        generation = self._conn_generation
         # A switch_room during the Hello found no connection to tear down;
         # one after this check sets room and server first and tears this connection down.
         if (self.room, self.server) != (room, server):
@@ -475,7 +481,7 @@ class SyncplayConnection:
         self._notify_ui("playlist", "room")
         if first_msg is not None:
             logger.debug("post-Hello first message keys=%s", list(first_msg.keys()))
-            self.message_queue.put(first_msg)
+            self.message_queue.put((generation, first_msg))
         try:
             conn.send({"List": None})
             logger.debug("sent List request after Hello")
@@ -529,6 +535,8 @@ class SyncplayConnection:
                 if self.connection is None:
                     self._connect_and_hello()
                     attempt = 0
+                # Read before the blocking recv: a teardown during it makes its result stale.
+                generation = self._conn_generation
                 msg = self.connection.recv()
                 if msg is None:
                     # Timeout with no full line — normal; keep looping so sends stay free.
@@ -551,7 +559,7 @@ class SyncplayConnection:
                             self._handle_ping(state_data)
                     except Exception:
                         logger.exception("State/ping reply failed")
-                self.message_queue.put(msg)
+                self.message_queue.put((generation, msg))
             except (
                 ConnectionResetError,
                 BrokenPipeError,
@@ -586,22 +594,28 @@ class SyncplayConnection:
     def _process_loop(self):
         while self.running:
             try:
-                msg = self.message_queue.get(timeout=1)
+                generation, msg = self.message_queue.get(timeout=1)
             except queue.Empty:
                 continue
             try:
-                self._process_message(msg)
+                self._process_message(msg, generation)
             except Exception as e:
                 logger.exception("Failed to process Syncplay message: %s", e)
 
-    def _process_message(self, msg):
+    def _process_message(self, msg, generation: int | None = None):
         """
         Handle one server message. Matches vanilla JSONCommandProtocol.handleMessages:
         every top-level key is handled independently (not elif).
 
         State/ping is answered in the receive loop; here we only apply side effects.
+        ``generation`` is the connection generation the message was received in;
+        None means the current one. A teardown can happen between the checks
+        below and the room-state writes, so the writes re-check under the lock.
         """
         if not isinstance(msg, dict):
+            return
+        if self._is_stale(generation):
+            logger.debug("dropping message of a torn-down connection keys=%s", list(msg.keys()))
             return
         logger.log(TRACE, "process_message keys=%s", list(msg.keys()))
 
@@ -621,6 +635,8 @@ class SyncplayConnection:
             set_data = msg["Set"] or {}
             logger.debug("Set keys=%s", list(set_data.keys()) if isinstance(set_data, dict) else set_data)
             with self.lock:
+                if self._is_stale(generation):
+                    return
                 if "playlistChange" in set_data:
                     raw_files = list(set_data["playlistChange"].get("files") or [])
                     files = normalize_playlist(raw_files)
@@ -672,6 +688,8 @@ class SyncplayConnection:
             room_users = (msg.get("List") or {}).get(self.room) or {}
             if isinstance(room_users, dict):
                 with self.lock:
+                    if self._is_stale(generation):
+                        return
                     prev = set(self.room_users.keys()) if isinstance(self.room_users, dict) else set()
                     self.room_users = dict(room_users)
                     now = set(room_users.keys())
@@ -722,6 +740,9 @@ class SyncplayConnection:
                 adv = self._advertised_file
             if item and (meta_dirty or item != adv):
                 self._advertise_file_and_ready(item, force=False)
+
+    def _is_stale(self, generation: int | None) -> bool:
+        return generation is not None and generation != self._conn_generation
 
     def _log_room_selection(self, item: str, who: str | None) -> None:
         """Log the room's selection when the selected item, not just its index, changed.

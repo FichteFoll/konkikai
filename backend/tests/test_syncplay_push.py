@@ -531,6 +531,24 @@ def test_selection_is_logged_only_when_the_item_changes(conn, monkeypatch):
     assert step(None, 1, user="me") == ["me changed the playlist selection to b.mkv"]
 
 
+def test_messages_of_a_torn_down_connection_are_dropped(conn, monkeypatch):
+    monkeypatch.setattr(conn, "_notify_ui", lambda *topics: None)
+    msg = {"Set": {"playlistChange": {"user": "bob", "files": ["a.mkv"]}}, "List": {"room": {"bob": {}}}}
+    generation = conn._conn_generation
+    conn._teardown_connection()
+    log = conn.get_log()
+
+    conn._process_message(msg, generation)
+
+    assert conn.get_playlist() == []
+    assert conn.room_users == {}
+    assert conn.get_log() == log
+
+    conn._process_message(msg, conn._conn_generation)
+
+    assert conn.get_playlist() == ["a.mkv"]
+
+
 class IdleThread:
     """Replaces ``threading.Thread``: records ``start()`` and stays alive until ``exit()``."""
 
