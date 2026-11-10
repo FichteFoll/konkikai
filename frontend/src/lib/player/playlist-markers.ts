@@ -29,48 +29,45 @@ export function isPlaylistSeparator(path: string): boolean {
 }
 
 /**
- * Index of the uppermost (first) separator among `paths`, skipping any indices
- * listed in `excludeIndices`. Returns -1 when none are present.
+ * Bounds `[start, end)` of the region around line `index`: the lines between
+ * the nearest marker lines above and below it. Markers in `exclude` do not
+ * bound regions, since they are about to move.
  */
-export function findUppermostSeparatorIndex(
+export function playlistRegion(
   paths: readonly string[],
-  excludeIndices?: ReadonlySet<number>,
-): number {
-  for (let i = 0; i < paths.length; i++) {
-    if (excludeIndices?.has(i)) continue;
-    if (isPlaylistSeparator(paths[i]!)) return i;
-  }
-  return -1;
-}
-
-/** True when the playlist has a separator line (append lands in the queue zone). */
-export function playlistHasSeparator(paths: readonly string[]): boolean {
-  return findUppermostSeparatorIndex(paths) >= 0;
+  index: number,
+  exclude?: ReadonlySet<number>,
+): [number, number] {
+  const isBound = (i: number) => !exclude?.has(i) && isPlaylistSeparator(paths[i]!);
+  let start = index;
+  while (start > 0 && !isBound(start - 1)) start--;
+  let end = index + 1;
+  while (end < paths.length && !isBound(end)) end++;
+  return [start, end];
 }
 
 /**
- * True when "play next" parks above the uppermost separator (queue), not
- * immediately after the playing item. Items already above the separator use
- * true play-next instead.
+ * True when "play next" of the lines at `indices` turns into "queue":
+ * some of them lie outside of the region of the playing line `current`,
+ * so they go to the end of that region instead of right after it.
  */
-export function isQueueAboveSeparatorAction(fromIndex: number, paths: readonly string[]): boolean {
-  if (fromIndex < 0 || fromIndex >= paths.length) return false;
-  const sep = findUppermostSeparatorIndex(paths, new Set([fromIndex]));
-  if (sep < 0) return false;
-  // Already above the separator → real play-next, not queue.
-  return fromIndex >= sep;
+export function isQueueAction(
+  indices: readonly number[],
+  paths: readonly string[],
+  current: number,
+): boolean {
+  if (current < 0 || current >= paths.length) return false;
+  const [start, end] = playlistRegion(paths, current, new Set(indices));
+  return indices.some((i) => i !== current && (i < start || i >= end));
 }
 
-/** Multi-select: queue if any selected row is at/below the separator. */
-export function isQueueAboveSeparatorActionMany(
-  indices: number[],
-  paths: readonly string[],
-): boolean {
-  if (indices.length === 0) return false;
-  const exclude = new Set(indices);
-  const sep = findUppermostSeparatorIndex(paths, exclude);
-  if (sep < 0) return false;
-  return indices.some((i) => i >= sep);
+/**
+ * True when "play next" of rows appended to the playlist turns into "queue":
+ * a marker follows the playing line `current`.
+ */
+export function isQueueActionForAppended(paths: readonly string[], current: number): boolean {
+  if (current < 0 || current >= paths.length) return false;
+  return playlistRegion(paths, current)[1] < paths.length;
 }
 
 /**

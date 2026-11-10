@@ -6,7 +6,7 @@ import { PlaylistHelpSheet } from "@/components/player/playlist/playlist-help-sh
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { playlistFilterCounts } from "@/lib/player/playlist-filter";
-import { isQueueAboveSeparatorActionMany } from "@/lib/player/playlist-markers";
+import { isQueueAction } from "@/lib/player/playlist-markers";
 import { usePlayerStore } from "@/lib/player/store";
 
 /**
@@ -28,6 +28,7 @@ export function PlaylistHeader({
   onClearSelection: () => void;
 }) {
   const playlist = usePlayerStore((s) => s.playlist);
+  const currentIndex = usePlayerStore((s) => s.currentIndex);
   const playNextMany = usePlayerStore((s) => s.playNextMany);
   const insertSection = usePlayerStore((s) => s.insertSection);
   const playlistFilter = usePlayerStore((s) => s.playlistFilter);
@@ -53,9 +54,10 @@ export function PlaylistHeader({
   const filtering = playlistFilter.trim() !== "";
 
   const count = selectedIds.length;
-  const queue = isQueueAboveSeparatorActionMany(
+  const queue = isQueueAction(
     selectedIds.map((id) => playlist.findIndex((it) => it.id === id)).filter((i) => i >= 0),
     playlist.map((it) => it.source),
+    currentIndex,
   );
 
   const playSelectionNext = () => {

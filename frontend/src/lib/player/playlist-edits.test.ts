@@ -52,6 +52,22 @@ describe("playRowsNext", () => {
     assert.equal(move.to, 2);
   });
 
+  it("queues rows at the end of the playing row's section", () => {
+    const move = playRowsNext(state(["a", START, "b", "c", END, "d"], 2), ["a", "d"])!;
+    assert.deepEqual(move.next.playlistPaths, [START, "b", "c", "a", "d", END]);
+    assert.equal(current(move.next), "b");
+  });
+
+  it("queues rows at the end of the playlist below the last marker", () => {
+    const move = playRowsNext(state(["a", SEP, "b", "c"], 2), ["a"])!;
+    assert.deepEqual(move.next.playlistPaths, [SEP, "b", "c", "a"]);
+  });
+
+  it("plays rows within the playing row's section next", () => {
+    const move = playRowsNext(state([SEP, "a", "b", "c", SEP + "-"], 1), ["c"])!;
+    assert.deepEqual(move.next.playlistPaths, [SEP, "a", "c", "b", SEP + "-"]);
+  });
+
   it("plays rows above the separator next", () => {
     const move = playRowsNext(state(["a", "b", "c", SEP, "d"]), ["c"])!;
     assert.deepEqual(move.next.playlistPaths, ["a", "c", "b", SEP, "d"]);

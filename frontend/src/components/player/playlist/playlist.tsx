@@ -37,8 +37,7 @@ import { playerctlApi, type AnilistMarkWatchedResult } from "@/lib/player/api";
 import { playlistView } from "@/lib/player/playlist-filter";
 import {
   formatPlaylistMarker,
-  isQueueAboveSeparatorAction,
-  isQueueAboveSeparatorActionMany,
+  isQueueAction,
   markerInsertIndex,
   parsePlaylistMarker,
   playlistSections,
@@ -269,7 +268,11 @@ export const Playlist = memo(function Playlist({
         const indices = ids
           .map((rowId) => items.findIndex((it) => it.id === rowId))
           .filter((i) => i >= 0);
-        const queue = isQueueAboveSeparatorActionMany(indices, paths);
+        const queue = isQueueAction(
+          indices,
+          paths,
+          items.findIndex((it) => it.id === currentId),
+        );
         onPlayNextMany(ids);
         if (ids.length > 1) {
           toast(queue ? `Queued ${ids.length}` : `${ids.length} play next`);
@@ -282,6 +285,7 @@ export const Playlist = memo(function Playlist({
     },
     [
       items,
+      currentId,
       selecting,
       selectedIds,
       onPlayNext,
@@ -466,7 +470,7 @@ export const Playlist = memo(function Playlist({
               onMarkWatched={markRowWatched}
               swipeLeft={swipeLeft}
               swipeRight={swipeRight}
-              queueAction={isQueueAboveSeparatorAction(index, lines)}
+              queueAction={isQueueAction([index], lines, currentIndex)}
               anilistUsername={anilistUsername}
               anilistMediaId={info?.mediaId ?? null}
               anilistCoverUrl={info?.coverImage ?? null}

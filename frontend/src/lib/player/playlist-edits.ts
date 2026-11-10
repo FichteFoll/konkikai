@@ -6,7 +6,7 @@
 import { clamp, isNetworkMediaPath, isResolvableVideoUrl, mediaBasename } from "./format.ts";
 import {
   isPlaylistSeparator,
-  isQueueAboveSeparatorActionMany,
+  isQueueAction,
   parsePlaylistMarker,
   renameSectionMarker,
   sanitizeSectionName,
@@ -92,20 +92,21 @@ function moveRows(
 }
 
 /**
- * Play next / queue: insert after the playing row, or, when some row sits
- * at or below a separator (10+ leading '-'), park just above that separator.
- * The playing row itself stays where it is.
+ * Play next / queue: insert right after the playing row, or, when some row
+ * lies outside of the playing row's region between marker lines, at the end
+ * of that region. The playing row itself stays where it is.
  */
 export function playRowsNext(state: PlaylistState, ids: string[]): RowsMove | null {
   const playingId = currentId(state);
   const moving = new Set(ids);
   if (playingId != null) moving.delete(playingId);
   const indices = state.playlist.flatMap((item, i) => (moving.has(item.id) ? [i] : []));
-  const queue = isQueueAboveSeparatorActionMany(indices, state.playlistPaths);
+  const queue = isQueueAction(indices, state.playlistPaths, state.currentIndex);
   return moveRows(state, moving, (rest) => {
-    const separator = queue ? rest.findIndex((row) => isPlaylistSeparator(row.path)) : -1;
-    if (separator >= 0) return separator;
-    return rest.findIndex((row) => row.item.id === playingId) + 1;
+    const after = rest.findIndex((row) => row.item.id === playingId) + 1;
+    if (!queue) return after;
+    const marker = rest.findIndex((row, i) => i >= after && isPlaylistSeparator(row.path));
+    return marker >= 0 ? marker : rest.length;
   });
 }
 

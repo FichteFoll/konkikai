@@ -18,7 +18,7 @@ import { Button } from "@/components/ui/button";
 import { playerctlApi } from "@/lib/player/api";
 import type { SettingsTabId } from "@/lib/player/settings-tabs";
 import { vibrate } from "@/lib/player/feedback";
-import { isQueueAboveSeparatorAction } from "@/lib/player/playlist-markers";
+import { isQueueAction } from "@/lib/player/playlist-markers";
 import { getActiveTrack } from "@/lib/player/player-runtime";
 import { startPlayerBackendSync } from "@/lib/player/backend-sync";
 import { usePlayerStore } from "@/lib/player/store";
@@ -279,7 +279,7 @@ export function AppShell() {
             onPlayNext={(id) => {
               const paths = playlist.map((it) => it.source);
               const idx = playlist.findIndex((it) => it.id === id);
-              const queue = isQueueAboveSeparatorAction(idx, paths);
+              const queue = isQueueAction([idx], paths, currentIndex);
               playNext(id);
               toast(queue ? "Queued" : "Play next");
             }}

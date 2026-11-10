@@ -1,13 +1,13 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
-  findUppermostSeparatorIndex,
   formatPlaylistMarker,
-  isQueueAboveSeparatorAction,
-  isQueueAboveSeparatorActionMany,
+  isQueueAction,
+  isQueueActionForAppended,
   markerInsertIndex,
   moveWithSections,
   parsePlaylistMarker,
+  playlistRegion,
   playlistSections,
   renameSectionMarker,
   sectionBlock,
@@ -247,24 +247,40 @@ describe("wrapInSection", () => {
   });
 });
 
-describe("separator queueing", () => {
-  const lines = ["a", "b", `${SIDE}${SIDE}`, "c", `${SIDE}[s]${SIDE}`, "d"];
+describe("play next queueing", () => {
+  const sep = `${SIDE}${SIDE}`;
+  const start = `${SIDE}[s]${SIDE}`;
+  const end = `${SIDE}[/s]${SIDE}-`;
+  const lines = ["a", "b", sep, "c", start, "d", "e", end, "f"];
 
-  it("finds the uppermost separator outside of the excluded lines", () => {
-    assert.equal(findUppermostSeparatorIndex(lines), 2);
-    assert.equal(findUppermostSeparatorIndex(lines, new Set([2])), 4);
-    assert.equal(findUppermostSeparatorIndex(["a"]), -1);
+  it("finds the region between the nearest markers", () => {
+    assert.deepEqual(playlistRegion(lines, 0), [0, 2]);
+    assert.deepEqual(playlistRegion(lines, 3), [3, 4]);
+    assert.deepEqual(playlistRegion(lines, 6), [5, 7]);
+    assert.deepEqual(playlistRegion(lines, 8), [8, 9]);
+    assert.deepEqual(playlistRegion(lines, 3, new Set([4])), [3, 7]);
   });
 
-  it("queues only rows at or below the separator", () => {
-    assert.equal(isQueueAboveSeparatorAction(0, lines), false);
-    assert.equal(isQueueAboveSeparatorAction(3, lines), true);
-    assert.equal(isQueueAboveSeparatorAction(9, lines), false);
+  it("queues only rows outside of the playing row's region", () => {
+    assert.equal(isQueueAction([1], lines, 0), false);
+    assert.equal(isQueueAction([3], lines, 0), true);
+    assert.equal(isQueueAction([6], lines, 5), false);
+    assert.equal(isQueueAction([1], lines, 5), true);
+    assert.equal(isQueueAction([8], lines, 5), true);
+    assert.equal(isQueueAction([5], lines, 5), false);
+    assert.equal(isQueueAction([1], lines, -1), false);
   });
 
-  it("queues a selection when any row is at or below the separator", () => {
-    assert.equal(isQueueAboveSeparatorActionMany([0, 1], lines), false);
-    assert.equal(isQueueAboveSeparatorActionMany([0, 5], lines), true);
-    assert.equal(isQueueAboveSeparatorActionMany([], lines), false);
+  it("queues a selection when any row is outside of the region", () => {
+    assert.equal(isQueueAction([0, 1], lines, 0), false);
+    assert.equal(isQueueAction([1, 5], lines, 0), true);
+    assert.equal(isQueueAction([], lines, 0), false);
+  });
+
+  it("queues appended rows when a marker follows the playing row", () => {
+    assert.equal(isQueueActionForAppended(lines, 6), true);
+    assert.equal(isQueueActionForAppended(lines, 8), false);
+    assert.equal(isQueueActionForAppended(["a"], 0), false);
+    assert.equal(isQueueActionForAppended([], 0), false);
   });
 });
