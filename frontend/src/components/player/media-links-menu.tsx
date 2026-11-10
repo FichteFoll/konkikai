@@ -71,6 +71,10 @@ function MediaLinksMenuInner({
   /** Post-relations AniList media id when known. */
   anilistMediaId?: number | null;
   anilistUsername?: string;
+  /**
+   * Episode of the playlist row the menu belongs to; `null` for a row without one,
+   * which then offers neither next-episode entry. Omitted outside of the playlist.
+   */
   afterEpisode?: number | null;
   onAddPath?: (path: string) => boolean;
   onAddMarker?: () => void;
@@ -328,7 +332,7 @@ function MediaLinksMenuInner({
             {nextBusy ? "Next episode…" : `Add episode ${afterEpisode + 1}`}
           </DropdownMenuItem>
         ) : null}
-        {showLookups && username && onAddPath ? (
+        {showLookups && username && afterEpisode !== null && onAddPath ? (
           <DropdownMenuItem
             disabled={nextBusy}
             onSelect={(e) => {
