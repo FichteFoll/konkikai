@@ -38,7 +38,8 @@ playerctl_web/
   anilist/           AniList OAuth, sessions, title resolution and manual title mappings,
                      watch-progress sync, shared user list collections
   media/             local media browser, SFTP/FTP search,
-                     downloads with progress, pausing and a reorderable queue,
+                     downloads with progress, pausing, a reorderable queue
+                     and resumable partial files,
                      title parsing and resolving, next-item warmup
 tests/               pytest suite (`mise run test`)
 ```

@@ -13,6 +13,7 @@ from types import SimpleNamespace
 import pytest
 
 from playerctl_web.media import ftp as ftp_search
+from playerctl_web.mpv.client import MpvEvent
 from playerctl_web.web import server
 
 
@@ -167,6 +168,7 @@ def downloads(tmp_path, monkeypatch):
     monkeypatch.setattr(ftp_search, "_stops", {}, raising=False)
     monkeypatch.setattr(ftp_search, "_procs", {}, raising=False)
     monkeypatch.setattr(ftp_search, "_shutting_down", False, raising=False)
+    monkeypatch.setattr(ftp_search, "_last_mpv_path", None, raising=False)
     monkeypatch.setattr(ftp_search, "_lookup_total_async", lambda *_a: None, raising=False)
     monkeypatch.setattr(ftp_search, "PROGRESS_INTERVAL_S", 0.01, raising=False)
     monkeypatch.setattr(ftp_search, "_notify_downloads", record_states, raising=False)
@@ -683,3 +685,131 @@ def test_pause_resume_move_routes(downloads):
 
     assert post("/api/ftp/download/move", {"path": b, "index": 0}) == (200, {"ok": True, "index": 0})
     assert listed() == [(b, "queued"), (a, "queued")]
+
+
+def test_marker_records_the_remote_path(downloads, monkeypatch):
+    dest = downloads.dir / "Show - 01.mkv"
+    monkeypatch.setattr(subprocess, "Popen", _FakeCurl(b"partial", 18))
+    with pytest.raises(RuntimeError, match="kept partial"):
+        ftp_search._ftp_download("dir//Show - 01.mkv", dest)
+
+    assert ftp_search._incomplete_marker(dest).read_text(encoding="utf-8").strip() == "/dir/Show - 01.mkv"
+
+
+def _partial(downloads, name: str = "Show - 01.mkv", remote: str = "/dir/Show - 01.mkv"):
+    """A partial file in the download directory whose marker holds `remote`."""
+    dest = downloads.dir / name
+    dest.write_bytes(b"partial")
+    ftp_search._incomplete_marker(dest).write_text(remote + "\n" if remote else "", encoding="utf-8")
+    return dest
+
+
+def test_playing_a_partial_resumes_its_download(downloads):
+    partial = _partial(downloads)
+    ftp_search.start_download("/dir/Other - 01.mkv")
+
+    ftp_search.resume_partial_for_playback(str(partial))
+
+    assert ftp_search._order == ["/dir/Show - 01.mkv", "/dir/Other - 01.mkv"]
+    entry = ftp_search._downloads["/dir/Show - 01.mkv"]
+    assert (entry["status"], entry["bytes"]) == ("queued", 7)
+
+
+def test_playing_a_queued_partial_moves_it_to_the_top(downloads):
+    partial = _partial(downloads)
+    a, b, p, c = "/dir/A - 01.mkv", "/dir/B - 01.mkv", "/dir/Show - 01.mkv", "/dir/C - 01.mkv"
+    for path in (a, b, p, c):
+        ftp_search.start_download(path)
+    assert ftp_search._order.index(p) == 2
+
+    ftp_search.resume_partial_for_playback(str(partial))
+
+    assert ftp_search._order == [p, a, b, c]
+
+
+def test_playing_a_paused_partial_resumes_it(downloads):
+    partial = _partial(downloads)
+    a, p, b = "/dir/A - 01.mkv", "/dir/Show - 01.mkv", "/dir/B - 01.mkv"
+    for path in (a, p, b):
+        ftp_search.start_download(path)
+    ftp_search.pause_download(p)
+    assert _status(p) == "paused"
+
+    ftp_search.resume_partial_for_playback(str(partial))
+
+    assert ftp_search._order == [p, a, b]
+    assert _status(p) == "queued"
+
+
+def test_playing_a_partial_without_remote_path_reports_a_failure(downloads):
+    partial = _partial(downloads, remote="")
+
+    ftp_search.resume_partial_for_playback(str(partial))
+
+    [item] = ftp_search.downloads_snapshot()["items"]
+    assert (item["name"], item["status"], item["bytes"]) == ("Show - 01.mkv", "error", 7)
+    assert "remote path" in item["error"]
+    assert str(downloads.dir) not in json.dumps(item)
+    assert ftp_search._order == []
+    assert downloads.states
+
+
+def test_playing_a_complete_file_does_nothing(downloads):
+    complete = downloads.dir / "Show - 01.mkv"
+    complete.write_bytes(b"complete")
+
+    ftp_search.resume_partial_for_playback(str(complete))
+    ftp_search.resume_partial_for_playback("https://example.org/Show - 01.mkv")
+
+    assert ftp_search._downloads == {}
+    assert ftp_search._order == []
+    assert downloads.states == []
+
+
+def test_partial_resume_route(downloads):
+    client = server.app.test_client()
+
+    def post(body):
+        response = client.post("/api/ftp/partial/resume", json=body)
+        return response.status_code, response.get_json()
+
+    name_required = (400, {"ok": False, "error": "name required"})
+    for name in (None, "", "/", "///", ".", "..", "sub/.."):
+        assert post({} if name is None else {"name": name}) == name_required, name
+    assert post({"name": "Nope - 01.mkv"}) == (404, {"ok": False, "error": "not_partial"})
+
+    _partial(downloads, name="Unknown - 01.mkv", remote="")
+    assert post({"name": "Unknown - 01.mkv"}) == (409, {"ok": False, "error": "remote_unknown"})
+
+    _partial(downloads)
+    status, body = post({"name": "sub/Show - 01.mkv"})
+    assert (status, body["status"], body["path"]) == (200, "queued", "/dir/Show - 01.mkv")
+    assert str(downloads.dir) not in json.dumps(body)
+
+
+def test_mpv_path_change_resumes_partials(monkeypatch):
+    seen: list[object] = []
+    monkeypatch.setattr(ftp_search, "on_mpv_path", seen.append)
+
+    server._resume_partial_on_load(MpvEvent("property", "path", "/x.mkv"))
+    server._resume_partial_on_load(MpvEvent("property", "pause", True))
+    server._resume_partial_on_load(MpvEvent("event", "file-loaded", None))
+
+    assert seen == ["/x.mkv"]
+
+
+def test_repeated_mpv_path_is_ignored(downloads, monkeypatch):
+    seen: list[str] = []
+    monkeypatch.setattr(ftp_search, "resume_partial_for_playback", seen.append)
+
+    def select(path):
+        ftp_search.on_mpv_path(path)
+        _join_threads("ftp-resume")
+
+    select("/a.mkv")
+    select("/a.mkv")
+    assert seen == ["/a.mkv"]
+
+    select(None)
+    select("/a.mkv")
+    assert seen == ["/a.mkv", "/a.mkv"]

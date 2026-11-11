@@ -14,6 +14,7 @@ from playerctl_web.anilist import overrides as anilist_overrides
 from playerctl_web.anilist import sessions as anilist_sessions
 from playerctl_web.anilist import sync as anilist_sync
 from playerctl_web.anilist import user_lists as anilist_user_lists
+from playerctl_web.media import ftp as ftp_search
 from playerctl_web.mpv import client as mpv_client
 from playerctl_web.mpv import ipc as mpv_ipc
 from playerctl_web.mpv.client import MpvEvent
@@ -256,6 +257,9 @@ def test_mpv_topics_match_their_routes(monkeypatch, state):
         "failing": _patch_mpv_failing,
     }[state](monkeypatch)
 
+    played: list[object] = []
+    monkeypatch.setattr(ftp_search, "on_mpv_path", played.append, raising=False)
+
     server._register_event_topics()
 
     assert list(registering.producers) == [
@@ -275,3 +279,6 @@ def test_mpv_topics_match_their_routes(monkeypatch, state):
     [callback] = fake_client.callbacks
     callback(MpvEvent("property", "pause", True))
     assert registering.notified == ["status"]
+    assert played == []
+    callback(MpvEvent("property", "path", "/x.mkv"))
+    assert played == ["/x.mkv"]

@@ -191,9 +191,17 @@ def _register_event_topics() -> None:
     hub.register("status", _status_event, dedupe=False)
     hub.register("tracks", _tracks_event)
     hub.register("chapters", _chapters_event)
-    mpv_client.get_mpv_client().subscribe(
-        lambda ev: events.get_hub().notify(*events.mpv_event_topics(ev))
-    )
+    mpv_client.get_mpv_client().subscribe(_on_mpv_event)
+
+
+def _on_mpv_event(ev: mpv_client.MpvEvent) -> None:
+    events.get_hub().notify(*events.mpv_event_topics(ev))
+    _resume_partial_on_load(ev)
+
+
+def _resume_partial_on_load(ev: mpv_client.MpvEvent) -> None:
+    if ev.kind == "property" and ev.name == "path":
+        ftp_search.on_mpv_path(ev.value)
 
 
 _register_event_topics()

@@ -12,6 +12,10 @@ Clients can pause, resume and move entries;
 a running download pushed out of that range is displaced:
 curl stops, the partial file is kept, and it continues once it is back in range.
 A queued download gets its remote size looked up in the background.
+A partial file is marked by a hidden ``.<name>.incomplete`` file next to it
+that holds the remote path (empty for markers of older versions).
+Playing a partial file from the download directory resumes its download at the top of the queue,
+and ``POST /api/ftp/partial/resume`` resumes one by name.
 The download list is pushed to every tab as the ``downloads`` event topic
 and readable via ``GET /api/ftp/downloads``.
 
@@ -95,6 +99,11 @@ _stops: dict[str, _StopRequest] = {}
 _procs: dict[str, subprocess.Popen] = {}
 # Set by `shutdown_downloads`; nothing starts once it is set.
 _shutting_down = False
+# Last `path` mpv reported; mpv re-sends it after a reconnect, which must not count as a new selection.
+_last_mpv_path: str | None = None
+# Its own lock: `on_mpv_path` runs on the mpv dispatch thread,
+# and `_downloads_lock` is held during filesystem calls on a possibly rclone-mounted directory.
+_last_mpv_path_lock = threading.Lock()
 
 
 def _notify_downloads() -> None:
@@ -510,8 +519,16 @@ def _incomplete_marker(local_path: Path) -> Path:
 
     It outlives a backend restart, unlike the in-memory `_downloads` status,
     so a kept partial is resumed instead of being reported as done.
+    It holds the normalized remote path, or nothing when written by an older version.
     """
     return local_path.with_name(f".{local_path.name}.incomplete")
+
+
+def _marker_remote(marker: Path) -> str | None:
+    try:
+        return marker.read_text(encoding="utf-8").strip() or None
+    except (OSError, UnicodeDecodeError):
+        return None
 
 
 def _netrc_quote(value: str) -> str:
@@ -642,7 +659,7 @@ def _ftp_download(
             if _shutting_down:
                 raise DownloadStopped("shutdown")
         marker = _incomplete_marker(local_path)
-        marker.touch()
+        marker.write_text(norm + "\n", encoding="utf-8")
         proc = subprocess.Popen(
             cmd,
             stdout=subprocess.PIPE,
@@ -1100,6 +1117,83 @@ def move_download(remote_path: str, index: int) -> tuple[dict[str, Any], int]:
     return {"ok": True, "index": index}, 200
 
 
+def resume_partial(local_path: Path, *, to_front: bool = False) -> tuple[dict[str, Any], int]:
+    """Resume the download of the partial file `local_path` from the remote path in its marker.
+
+    With `to_front`, the download moves to the top of the queue in the same step, so it starts at once.
+    """
+    marker = _incomplete_marker(local_path)
+    if not marker.exists():
+        return {"ok": False, "error": "not_partial"}, 404
+    # `start_download` always downloads to `_download_dir() / basename`.
+    if local_path.resolve().parent != _download_dir().resolve():
+        return {"ok": False, "error": "outside_download_dir"}, 409
+    remote = _marker_remote(marker)
+    if remote is None:
+        return {"ok": False, "error": "remote_unknown"}, 409
+    index = 0 if to_front else None
+    with _downloads_lock:
+        paused = (_downloads.get(_download_key(remote)) or {}).get("status") == "paused"
+    if paused:
+        return resume_download(remote, index=index)
+    body = start_download(remote, index=index)
+    body.pop("local_path", None)
+    return body, 409 if body.get("error") == "shutting_down" else 200
+
+
+def _record_unknown_remote(local_path: Path) -> None:
+    """List a played partial without remote path as a failed download, keyed by its basename."""
+    name = local_path.name
+    size = _local_size(local_path)
+    with _downloads_lock:
+        # Re-inserted, so it moves to the end of the list like a re-queued download.
+        _downloads.pop(name, None)
+        _downloads[name] = {
+            "status": "error",
+            "name": name,
+            "local_path": str(local_path),
+            "bytes": size,
+            "total": None,
+            "error": "Cannot resume: the remote path of this partial file is unknown",
+        }
+    _notify_downloads()
+
+
+def resume_partial_for_playback(path: str) -> None:
+    """Resume the download of a partial file mpv started playing, at the top of the queue."""
+    if "://" in path or not os.path.isabs(path):
+        return
+    local_path = Path(path)
+    try:
+        body, _status = resume_partial(local_path, to_front=True)
+        error = body.get("error")
+        if error == "outside_download_dir":
+            logger.warning("Not resuming partial file outside the download directory: %s", local_path)
+        elif error == "remote_unknown":
+            logger.warning("Cannot resume partial file without remote path: %s", local_path)
+            _record_unknown_remote(local_path)
+        elif body.get("ok"):
+            logger.info("Resuming download of played partial file: %s", local_path.name)
+    except Exception:
+        logger.exception("Resuming the played partial file failed: %s", local_path)
+
+
+def on_mpv_path(path: object) -> None:
+    """Resume the download of a newly played partial file; a `None` or empty path resets the selection."""
+    global _last_mpv_path
+    selected = path if isinstance(path, str) and path else None
+    with _last_mpv_path_lock:
+        if selected == _last_mpv_path:
+            return
+        _last_mpv_path = selected
+    if selected is None:
+        return
+    # Off the mpv dispatch thread: a stat on an rclone mount can block.
+    threading.Thread(
+        target=resume_partial_for_playback, args=(selected,), name="ftp-resume", daemon=True,
+    ).start()
+
+
 def shutdown_downloads(timeout: float = 5.0) -> None:
     """Drop the queue and kill running curl processes, keeping their partial files for a resume.
 
@@ -1230,6 +1324,16 @@ def register_ftp_search(app: Flask) -> None:
         if not isinstance(index, int) or isinstance(index, bool):
             return jsonify({"ok": False, "error": "index required"}), 400
         body, status = move_download(path, index)
+        return jsonify(body), status
+
+    @app.post("/api/ftp/partial/resume")
+    def ftp_partial_resume():
+        name = json_object().get("name")
+        base = _basename(name) if isinstance(name, str) else ""
+        # `_basename` returns "/" unchanged, and "." or ".." would leave the download directory.
+        if not base.strip() or base in (".", "..") or "/" in base:
+            return jsonify({"ok": False, "error": "name required"}), 400
+        body, status = resume_partial(_download_dir() / base)
         return jsonify(body), status
 
     @app.get("/api/ftp/downloads")
