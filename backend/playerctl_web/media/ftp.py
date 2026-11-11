@@ -5,6 +5,12 @@ Search never walks the remote tree: it runs the configured ``searchScript``.
 
 Interactive browse lists one SFTP directory at a time (user navigation only).
 
+Downloads run curl, at most ``MAX_CONCURRENT_DOWNLOADS`` at once,
+and report their progress (the local file size) every ``PROGRESS_INTERVAL_S``.
+A queued download gets its remote size looked up in the background.
+The download list is pushed to every tab as the ``downloads`` event topic
+and readable via ``GET /api/ftp/downloads``.
+
 Env:
   FTP_PORT / SFTP_PORT SFTP port (default 22)
   FTP_TIMEOUT          socket timeout seconds (default 90)
@@ -27,21 +33,31 @@ import shutil
 import subprocess
 import threading
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from flask import Flask, jsonify, request
 
+from playerctl_web.web import events
 from playerctl_web.web.request_body import json_object
 
 logger = logging.getLogger(__name__)
 
-# path -> {status, error?, local_path?}
+# normalized remote path -> {status, name, local_path, bytes, total, error?};
+# entries are mutated in place, except that every queued run gets a new dict.
 _downloads: dict[str, dict[str, Any]] = {}
 _downloads_lock = threading.Lock()
 # FIFO of remote_path strings waiting to run; at most MAX_CONCURRENT active.
 _download_queue: list[str] = []
 _download_active = 0
 MAX_CONCURRENT_DOWNLOADS = 2
+PROGRESS_INTERVAL_S = 1.0
+# Each lookup opens its own SFTP session; a "watching next" batch queues many at once.
+_size_lookup_slots = threading.BoundedSemaphore(2)
+
+
+def _notify_downloads() -> None:
+    """Mark the ``downloads`` topic dirty; never call it while holding `_downloads_lock`."""
+    events.get_hub().notify("downloads")
 
 
 def _ini() -> dict[str, str]:
@@ -290,6 +306,48 @@ def _normalize_ftp_path(path: str) -> str:
     return "/" + "/".join(parts) if parts else "/"
 
 
+def _download_key(remote_path: str) -> str:
+    """Key of a download in `_downloads`, normalized as `_ftp_download` does."""
+    return _normalize_ftp_path(" ".join(remote_path.split()))
+
+
+def _remote_size(remote_path: str) -> int | None:
+    remote = _normalize_ftp_path(remote_path).lstrip("/")
+    sftp = None
+    try:
+        sftp = _sftp_connect()
+        return int(sftp.stat(remote).st_size)
+    except Exception as e:
+        logger.debug("SFTP size lookup failed for %s: %s", remote_path, e)
+        return None
+    finally:
+        if sftp is not None:
+            _sftp_close(sftp)
+
+
+def _lookup_total_async(remote_path: str, entry: dict[str, Any]) -> None:
+    """Set `entry["total"]` from the remote size, unless the entry was replaced or finished meanwhile.
+
+    It runs in the background because `_sftp_connect` may block for minutes.
+    """
+
+    def lookup() -> None:
+        with _size_lookup_slots:
+            total = _remote_size(remote_path)
+        if total is None:
+            return
+        with _downloads_lock:
+            wrote = _downloads.get(remote_path) is entry and entry.get("status") in ("queued", "downloading")
+            if wrote:
+                entry["total"] = total
+        if wrote:
+            _notify_downloads()
+
+    threading.Thread(
+        target=lookup, name=f"ftp-size-{_basename(remote_path)[:40]}", daemon=True
+    ).start()
+
+
 def list_ftp_dir(path: str = "/") -> dict:
     """List one SFTP directory (non-recursive)."""
     import stat as stat_mod
@@ -426,12 +484,25 @@ def _netrc_quote(value: str) -> str:
     return f'"{escaped}"'
 
 
-def _ftp_download(remote_path: str, local_path: Path) -> None:
+def _local_size(path: Path) -> int:
+    try:
+        return int(path.stat().st_size) if path.is_file() else 0
+    except OSError:
+        return 0
+
+
+def _ftp_download(
+    remote_path: str,
+    local_path: Path,
+    on_progress: Callable[[int], None] | None = None,
+) -> None:
     """Download over SFTP with curl, writing directly to the final filename.
 
     Syncplay (and mpv) can read the file as it grows — no .part staging.
     As soon as the local file has data, request an rclone VFS refresh so the
     path is visible on an rclone mount without waiting for the full transfer.
+    While curl runs, `on_progress` gets the local file size every `PROGRESS_INTERVAL_S`,
+    and once more with the final size on success.
     curl is used instead of paramiko get: the SFTP server with paramiko aborts ~1–2MB
     with [Errno 9] Bad file descriptor.
     """
@@ -534,6 +605,11 @@ def _ftp_download(remote_path: str, local_path: Path) -> None:
                 pass
             time.sleep(0.25)
 
+        while proc.poll() is None:
+            if on_progress is not None:
+                on_progress(_local_size(local_path))
+            time.sleep(PROGRESS_INTERVAL_S)
+
         stdout, stderr = proc.communicate()
         if proc.returncode != 0:
             err = (stderr or stdout or "").strip() or f"curl exit {proc.returncode}"
@@ -559,6 +635,8 @@ def _ftp_download(remote_path: str, local_path: Path) -> None:
         # If the file appeared only after curl exited (tiny file / fast finish)
         if not refreshed:
             _rclone_vfs_refresh_download(local_path)
+        if on_progress is not None:
+            on_progress(size)
         logger.info(
             "SFTP download ok remote=%s → %s (%d bytes)",
             remote,
@@ -579,6 +657,13 @@ def _ftp_download(remote_path: str, local_path: Path) -> None:
 
 
 
+def _public_error(e: Exception) -> str:
+    """Error text for the snapshot, which LAN clients receive: an `OSError` names a local path."""
+    if isinstance(e, OSError):
+        return e.strerror or type(e).__name__
+    return str(e)
+
+
 def _pump_download_queue() -> None:
     """Start queued downloads until MAX_CONCURRENT_DOWNLOADS are active."""
     global _download_active
@@ -589,20 +674,32 @@ def _pump_download_queue() -> None:
             if not _download_queue:
                 return
             remote_path = _download_queue.pop(0)
-            info = _downloads.get(remote_path) or {}
-            name = info.get("name") or _basename(remote_path)
-            dest = Path(info["local_path"]) if info.get("local_path") else _download_dir() / name
-            _downloads[remote_path] = {
-                "status": "downloading",
-                "name": name,
-                "local_path": str(dest),
-            }
+            entry = _downloads.get(remote_path)
+            if entry is None:
+                continue
+            name = entry.get("name") or _basename(remote_path)
+            dest = Path(entry["local_path"]) if entry.get("local_path") else _download_dir() / name
+            entry["status"] = "downloading"
+            entry["name"] = name
+            entry["local_path"] = str(dest)
             _download_active += 1
             active = _download_active
             queued = len(_download_queue)
+        _notify_downloads()
 
-        def worker(path: str = remote_path, dest_path: Path = dest, label: str = name) -> None:
+        def worker(
+            path: str = remote_path,
+            dest_path: Path = dest,
+            label: str = name,
+            entry: dict[str, Any] = entry,
+        ) -> None:
             global _download_active
+
+            def on_progress(size: int) -> None:
+                with _downloads_lock:
+                    entry["bytes"] = size
+                _notify_downloads()
+
             try:
                 logger.info(
                     "SFTP download running (%d active, %d queued): %s",
@@ -610,26 +707,22 @@ def _pump_download_queue() -> None:
                     queued,
                     label,
                 )
-                _ftp_download(path, dest_path)
+                _ftp_download(path, dest_path, on_progress=on_progress)
                 with _downloads_lock:
-                    _downloads[path] = {
-                        "status": "done",
-                        "name": label,
-                        "local_path": str(dest_path),
-                    }
+                    entry["status"] = "done"
+                    entry.pop("error", None)
+                    if entry.get("total") is None:
+                        entry["total"] = entry.get("bytes", 0)
                 logger.debug("FTP download done: %s → %s", path, dest_path)
             except Exception as e:
                 logger.warning("FTP download failed for %s: %s", path, e)
                 with _downloads_lock:
-                    _downloads[path] = {
-                        "status": "error",
-                        "name": label,
-                        "local_path": str(dest_path),
-                        "error": str(e),
-                    }
+                    entry["status"] = "error"
+                    entry["error"] = _public_error(e)
             finally:
                 with _downloads_lock:
                     _download_active = max(0, _download_active - 1)
+                _notify_downloads()
                 _pump_download_queue()
 
         threading.Thread(
@@ -641,6 +734,7 @@ def start_download(remote_path: str) -> dict[str, Any]:
     remote_path = (remote_path or "").strip()
     if not remote_path:
         return {"ok": False, "error": "path_required"}
+    remote_path = _download_key(remote_path)
 
     name = _basename(remote_path)
     dest = _download_dir() / name
@@ -660,35 +754,49 @@ def start_download(remote_path: str) -> dict[str, Any]:
             }
         # A failed download keeps its partial file for a resume; do not report it as done.
         resume = bool(cur and cur.get("status") == "error") or _incomplete_marker(dest).exists()
-        if not resume and dest.is_file() and dest.stat().st_size > 0:
+        existing = _local_size(dest)
+        already_done = not resume and existing > 0
+        # A new dict at the end of `_downloads`, so a re-queued finished path moves to the end of the list.
+        _downloads.pop(remote_path, None)
+        if already_done:
             _downloads[remote_path] = {
                 "status": "done",
                 "local_path": str(dest),
                 "name": name,
+                "bytes": existing,
+                "total": existing,
             }
-            try:
-                from playerctl_web.media.browser import invalidate_basename_index
-                invalidate_basename_index()
-            except Exception:
-                pass
-            return {
-                "ok": True,
-                "status": "done",
-                "path": remote_path,
+        else:
+            entry = {
+                "status": "queued",
                 "name": name,
                 "local_path": str(dest),
-                "message": "Already downloaded",
+                "bytes": existing,
+                "total": None,
             }
-        _downloads[remote_path] = {
-            "status": "queued",
+            _downloads[remote_path] = entry
+            if remote_path not in _download_queue:
+                _download_queue.append(remote_path)
+            position = _download_queue.index(remote_path) + 1
+            will_wait = _download_active >= MAX_CONCURRENT_DOWNLOADS
+
+    _notify_downloads()
+    if already_done:
+        try:
+            from playerctl_web.media.browser import invalidate_basename_index
+            invalidate_basename_index()
+        except Exception:
+            pass
+        return {
+            "ok": True,
+            "status": "done",
+            "path": remote_path,
             "name": name,
             "local_path": str(dest),
+            "message": "Already downloaded",
         }
-        if remote_path not in _download_queue:
-            _download_queue.append(remote_path)
-        position = _download_queue.index(remote_path) + 1
-        will_wait = _download_active >= MAX_CONCURRENT_DOWNLOADS
 
+    _lookup_total_async(remote_path, entry)
     _pump_download_queue()
 
     with _downloads_lock:
@@ -712,6 +820,23 @@ def start_download(remote_path: str) -> dict[str, Any]:
             else "Queued"
         ),
     }
+
+
+def downloads_snapshot() -> dict[str, Any]:
+    """Download list for the UI; it never contains local paths, since LAN clients receive it too."""
+    with _downloads_lock:
+        items = [
+            {
+                "path": path,
+                "name": entry.get("name") or _basename(path),
+                "status": entry.get("status"),
+                "bytes": int(entry.get("bytes") or 0),
+                "total": entry.get("total"),
+                "error": entry.get("error"),
+            }
+            for path, entry in _downloads.items()
+        ]
+    return {"configured": bool(_ftp_host()), "items": items}
 
 
 def register_ftp_search(app: Flask) -> None:
@@ -747,6 +872,10 @@ def register_ftp_search(app: Flask) -> None:
         if not isinstance(path, str):
             return jsonify({"ok": False, "error": "path required"}), 400
         return jsonify(start_download(path))
+
+    @app.get("/api/ftp/downloads")
+    def ftp_downloads():
+        return jsonify(downloads_snapshot())
 
     @app.get("/api/ftp/status")
     def ftp_status():

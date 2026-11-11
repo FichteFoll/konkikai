@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import json
 import netrc
 import subprocess
+import threading
+from types import SimpleNamespace
 
 import pytest
 
@@ -43,9 +46,79 @@ class _FakeCurl:
         return "", "" if self.returncode == 0 else "curl: (18) transfer closed"
 
 
+class _GrowingCurl:
+    """Stands in for `subprocess.Popen`, appending one chunk to the `-o` target per `poll()`.
+
+    After `chunks` polls it exits with `returncode`,
+    or, with `until_killed`, keeps running without writing until `kill()`.
+    """
+
+    def __init__(self, chunks: int = 3, *, chunk: bytes = b"x" * 8, returncode: int = 0,
+                 until_killed: bool = False):
+        self.chunks = chunks
+        self.chunk = chunk
+        self.returncode_after = returncode
+        self.until_killed = until_killed
+        self.returncode = None
+        self.killed = False
+        self.out = None
+        self.polls = 0
+
+    def __call__(self, cmd, **_kwargs):
+        self.out = cmd[cmd.index("-o") + 1]
+        return self
+
+    def poll(self):
+        if self.returncode is not None:
+            return self.returncode
+        if self.polls < self.chunks:
+            self.polls += 1
+            with open(self.out, "ab") as fh:
+                fh.write(self.chunk)
+            return None
+        if self.until_killed:
+            return None
+        self.returncode = self.returncode_after
+        return self.returncode
+
+    def kill(self):
+        self.killed = True
+        if self.returncode is None:
+            self.returncode = -9
+
+    def communicate(self):
+        return "", "" if self.returncode == 0 else "curl: (18) transfer closed"
+
+
+def _join_threads(prefix: str, timeout: float = 5.0) -> None:
+    for thread in threading.enumerate():
+        if thread.name.startswith(prefix):
+            thread.join(timeout)
+            assert not thread.is_alive(), f"{thread.name} still running"
+
+
 @pytest.fixture
 def downloads(tmp_path, monkeypatch):
+    """Isolated download state.
+
+    `states` records the snapshot items, as `(path, status, bytes, total)`,
+    at every `_notify_downloads()` call.
+    `originals` holds the real functions that the fixture patches out.
+    """
+    originals = SimpleNamespace(
+        lookup_total_async=getattr(ftp_search, "_lookup_total_async", None),
+        pump_download_queue=ftp_search._pump_download_queue,
+    )
+    states: list[list[tuple]] = []
+
+    def record_states() -> None:
+        states.append([
+            (i["path"], i["status"], i["bytes"], i["total"])
+            for i in ftp_search.downloads_snapshot()["items"]
+        ])
+
     monkeypatch.setenv("FTP_DOWNLOAD_DIR", str(tmp_path))
+    monkeypatch.setattr(ftp_search, "_ftp_host", lambda: "host")
     monkeypatch.setattr(ftp_search, "_ftp_hostname", lambda: "host")
     monkeypatch.setattr(ftp_search, "_ftp_port", lambda: 22)
     monkeypatch.setattr(ftp_search, "_netrc_auth", lambda _host: ("user", "pw"))
@@ -53,11 +126,14 @@ def downloads(tmp_path, monkeypatch):
     monkeypatch.setattr(ftp_search, "_pump_download_queue", lambda: None)
     monkeypatch.setattr(ftp_search, "_downloads", {})
     monkeypatch.setattr(ftp_search, "_download_queue", [])
-    return tmp_path
+    monkeypatch.setattr(ftp_search, "_lookup_total_async", lambda *_a: None, raising=False)
+    monkeypatch.setattr(ftp_search, "PROGRESS_INTERVAL_S", 0.01, raising=False)
+    monkeypatch.setattr(ftp_search, "_notify_downloads", record_states, raising=False)
+    return SimpleNamespace(dir=tmp_path, states=states, originals=originals)
 
 
 def test_failed_download_keeps_marker_and_is_resumed_after_restart(downloads, monkeypatch):
-    dest = downloads / "Show - 01.mkv"
+    dest = downloads.dir / "Show - 01.mkv"
     monkeypatch.setattr(subprocess, "Popen", _FakeCurl(b"partial", 18))
     with pytest.raises(RuntimeError, match="kept partial"):
         ftp_search._ftp_download("/dir/Show - 01.mkv", dest)
@@ -71,7 +147,7 @@ def test_failed_download_keeps_marker_and_is_resumed_after_restart(downloads, mo
 
 
 def test_finished_download_drops_marker_and_is_reported_done(downloads, monkeypatch):
-    dest = downloads / "Show - 01.mkv"
+    dest = downloads.dir / "Show - 01.mkv"
     monkeypatch.setattr(subprocess, "Popen", _FakeCurl(b"complete", 0))
     ftp_search._ftp_download("/dir/Show - 01.mkv", dest)
     assert not ftp_search._incomplete_marker(dest).exists()
@@ -79,6 +155,65 @@ def test_finished_download_drops_marker_and_is_reported_done(downloads, monkeypa
     result = ftp_search.start_download("/dir/Show - 01.mkv")
     assert result["status"] == "done"
     assert result["message"] == "Already downloaded"
+
+
+def test_running_download_reports_progress(downloads, monkeypatch):
+    dest = downloads.dir / "Show - 01.mkv"
+    monkeypatch.setattr(subprocess, "Popen", _GrowingCurl(chunks=4))
+    reports: list[int] = []
+
+    ftp_search._ftp_download("/dir/Show - 01.mkv", dest, on_progress=reports.append)
+
+    assert reports == sorted(reports)
+    assert len(set(reports)) >= 2
+    assert reports[-1] == dest.stat().st_size == 32
+
+
+def test_queued_download_gets_its_remote_size(downloads, monkeypatch):
+    monkeypatch.setattr(ftp_search, "_lookup_total_async", downloads.originals.lookup_total_async)
+    monkeypatch.setattr(ftp_search, "_remote_size", lambda _path: 24, raising=False)
+
+    ftp_search.start_download("/dir/Show - 01.mkv")
+    _join_threads("ftp-size-")
+
+    [item] = ftp_search.downloads_snapshot()["items"]
+    assert (item["status"], item["total"]) == ("queued", 24)
+    assert [("/dir/Show - 01.mkv", "queued", 0, 24)] in downloads.states
+
+    monkeypatch.setattr(ftp_search, "_remote_size", lambda _path: None)
+    ftp_search.start_download("/dir/Show - 02.mkv")
+    _join_threads("ftp-size-")
+
+    second = ftp_search.downloads_snapshot()["items"][1]
+    assert (second["path"], second["status"], second["total"]) == ("/dir/Show - 02.mkv", "queued", None)
+
+
+def test_download_snapshot_lists_entries_without_local_paths(downloads, monkeypatch):
+    (downloads.dir / "Show - 02.mkv").write_bytes(b"complete")
+
+    ftp_search.start_download("/dir/Show - 01.mkv")
+    assert len(downloads.states) == 1
+    ftp_search.start_download("/dir/Show - 02.mkv")
+    assert len(downloads.states) == 2
+
+    snapshot = ftp_search.downloads_snapshot()
+    assert snapshot == {
+        "configured": True,
+        "items": [
+            {"path": "/dir/Show - 01.mkv", "name": "Show - 01.mkv", "status": "queued",
+             "bytes": 0, "total": None, "error": None},
+            {"path": "/dir/Show - 02.mkv", "name": "Show - 02.mkv", "status": "done",
+             "bytes": 8, "total": 8, "error": None},
+        ],
+    }
+    assert str(downloads.dir) not in json.dumps(snapshot)
+    assert downloads.states[-1] == [
+        ("/dir/Show - 01.mkv", "queued", 0, None),
+        ("/dir/Show - 02.mkv", "done", 8, 8),
+    ]
+
+    monkeypatch.setattr(ftp_search, "_ftp_host", lambda: "")
+    assert ftp_search.downloads_snapshot()["configured"] is False
 
 
 @pytest.mark.parametrize(
@@ -101,3 +236,21 @@ def test_sftp_endpoint_prefers_the_env_port_and_ignores_web_ports(monkeypatch, f
     monkeypatch.setattr(ftp_search, "_ftp_host", lambda: ftp_host)
 
     assert ftp_search._parse_sftp_endpoint() == expected
+
+
+def test_local_failure_reports_its_reason_without_the_local_path(downloads, monkeypatch):
+    monkeypatch.setattr(ftp_search, "_pump_download_queue", downloads.originals.pump_download_queue)
+    marker = downloads.dir / ".Show - 01.mkv.incomplete"
+
+    def fail(_remote_path, _local_path, on_progress=None):
+        raise PermissionError(13, "Permission denied", str(marker))
+
+    monkeypatch.setattr(ftp_search, "_ftp_download", fail)
+
+    ftp_search.start_download("/dir/Show - 01.mkv")
+    _join_threads("ftp-dl-")
+
+    [item] = ftp_search.downloads_snapshot()["items"]
+    assert item["status"] == "error"
+    assert item["error"] == "Permission denied"
+    assert str(downloads.dir) not in item["error"]

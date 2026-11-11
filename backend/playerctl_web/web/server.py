@@ -185,6 +185,7 @@ def _register_event_topics() -> None:
     )
     hub.register("room", lambda: _room_payload(80), local_only=True)
     hub.register("sync", _sync_payload, local_only=True)
+    hub.register("downloads", ftp_search.downloads_snapshot)
     if not mpv_ipc.owns_mpv():
         return
     hub.register("status", _status_event, dedupe=False)
