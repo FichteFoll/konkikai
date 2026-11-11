@@ -52,6 +52,8 @@ logger = logging.getLogger(__name__)
 # (displaced, paused and resumed entries keep theirs).
 _downloads: dict[str, dict[str, Any]] = {}
 _downloads_lock = threading.Lock()
+# Notified whenever a worker frees its slot.
+_downloads_cond = threading.Condition(_downloads_lock)
 # Pending (queued, downloading, paused) remote paths in priority order.
 _order: list[str] = []
 _download_active = 0
@@ -88,6 +90,11 @@ class DownloadStopped(RuntimeError):
 
 # remote_path -> stop request of its running download
 _stops: dict[str, _StopRequest] = {}
+# remote_path -> curl process of its running download, so shutdown can kill it directly:
+# a worker may sit in `_rclone_vfs_refresh_download` for seconds before it checks its stop request.
+_procs: dict[str, subprocess.Popen] = {}
+# Set by `shutdown_downloads`; nothing starts once it is set.
+_shutting_down = False
 
 
 def _notify_downloads() -> None:
@@ -539,7 +546,7 @@ def _ftp_download(
     path is visible on an rclone mount without waiting for the full transfer.
     While curl runs, `on_progress` gets the local file size every `PROGRESS_INTERVAL_S`,
     and once more with the final size on success.
-    A set `stop` kills curl and raises `DownloadStopped`;
+    A set `stop` kills curl and raises `DownloadStopped`, as does `shutdown_downloads`;
     only the reason ``"abort"`` deletes the partial file and its marker.
     curl is used instead of paramiko get: the SFTP server with paramiko aborts ~1–2MB
     with [Errno 9] Bad file descriptor.
@@ -631,6 +638,9 @@ def _ftp_download(
             )
         else:
             logger.info("SFTP curl download start → %s", local_path.name)
+        with _downloads_lock:
+            if _shutting_down:
+                raise DownloadStopped("shutdown")
         marker = _incomplete_marker(local_path)
         marker.touch()
         proc = subprocess.Popen(
@@ -639,6 +649,15 @@ def _ftp_download(
             stderr=subprocess.PIPE,
             text=True,
         )
+        # Shutdown may have copied `_procs` between the check above and `Popen`.
+        with _downloads_lock:
+            _procs[remote_path] = proc
+            shutting_down = _shutting_down
+            if shutting_down:
+                proc.kill()
+        if shutting_down:
+            proc.communicate()
+            raise DownloadStopped("shutdown")
 
         # Wait until the growing file exists with at least one byte, then refresh
         # VFS so Syncplay/mpv can open it mid-download.
@@ -703,11 +722,15 @@ def _ftp_download(
             size,
         )
     finally:
-        if proc is not None and proc.poll() is None:
-            try:
-                proc.kill()
-            except Exception:
-                pass
+        if proc is not None:
+            with _downloads_lock:
+                if _procs.get(remote_path) is proc:
+                    del _procs[remote_path]
+            if proc.poll() is None:
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
         if netrc_path:
             try:
                 os.unlink(netrc_path)
@@ -767,6 +790,8 @@ def _pump_download_queue() -> None:
     global _download_active
     started: list[tuple[str, Path, str, dict[str, Any], _StopRequest]] = []
     with _downloads_lock:
+        if _shutting_down:
+            return
         wanted: list[str] = []
         for path in _order:
             if len(wanted) >= MAX_CONCURRENT_DOWNLOADS:
@@ -833,6 +858,15 @@ def _run_download(
         entry.pop("error", None)
         _leave_order(path)
 
+    def record_shutdown() -> None:
+        """Keep the partial and leave the entry `downloading`.
+
+        The process is ending: an `error` would alert every open tab while the listeners are still up.
+        Call it under `_downloads_lock`.
+        """
+        _leave_order(path)
+
+    shut_down = False
     try:
         logger.info("SFTP download running (%d active, %d queued): %s", active, queued, label)
         _ftp_download(path, dest_path, on_progress=on_progress, stop=stop)
@@ -848,8 +882,11 @@ def _run_download(
         with _downloads_lock:
             # Read here, not from the exception: an abort may have outranked the reason `_ftp_download` saw.
             reason = stop.reason
+            shut_down = reason == "shutdown"
             if reason == "abort":
                 record_abort()
+            elif shut_down:
+                record_shutdown()
             else:
                 entry["status"] = _STOPPED_STATUSES[reason]
                 entry.pop("error", None)
@@ -857,23 +894,29 @@ def _run_download(
         logger.info("FTP download stopped (%s): %s", reason, path)
     except Exception as e:
         with _downloads_lock:
-            # curl may have failed on its own just before an abort; the user asked for an abort, not an alert.
-            aborted = stop.reason == "abort"
-            if aborted:
+            # curl may have failed on its own just before an abort or a shutdown,
+            # which ask for no failure alert.
+            reason = stop.reason
+            shut_down = reason == "shutdown"
+            if reason == "abort":
                 record_abort()
+            elif shut_down:
+                record_shutdown()
             else:
                 entry["status"] = "error"
                 entry["error"] = _public_error(e)
                 _leave_order(path)
             _drop_stop(path, stop)
-        if aborted:
-            logger.info("FTP download aborted after it failed (%s): %s", e, path)
+        if reason in ("abort", "shutdown"):
+            logger.info("FTP download stopped (%s) after it failed (%s): %s", reason, e, path)
         else:
             logger.warning("FTP download failed for %s: %s", path, e)
     finally:
         with _downloads_lock:
             _download_active = max(0, _download_active - 1)
-        _notify_downloads()
+            _downloads_cond.notify_all()
+        if not shut_down:
+            _notify_downloads()
         _pump_download_queue()
 
 
@@ -914,6 +957,8 @@ def start_download(remote_path: str, *, index: int | None = None) -> dict[str, A
     response = {"ok": True, "path": remote_path, "name": name, "local_path": str(dest)}
 
     with _downloads_lock:
+        if _shutting_down:
+            return {"ok": False, "error": "shutting_down"}
         cur = _downloads.get(remote_path)
         pending = cur is not None and cur.get("status") in _PENDING_STATUSES
         if pending:
@@ -1028,6 +1073,8 @@ def resume_download(remote_path: str, *, index: int | None = None) -> tuple[dict
     """
     remote_path = _download_key(remote_path or "")
     with _downloads_lock:
+        if _shutting_down:
+            return {"ok": False, "error": "shutting_down"}, 409
         entry = _downloads.get(remote_path) or {}
         if entry.get("status") != "paused":
             return {"ok": False, "error": "not_found"}, 404
@@ -1043,12 +1090,43 @@ def move_download(remote_path: str, index: int) -> tuple[dict[str, Any], int]:
     """Move a pending download to `index` of the queue, which may displace a running one."""
     remote_path = _download_key(remote_path or "")
     with _downloads_lock:
+        if _shutting_down:
+            return {"ok": False, "error": "shutting_down"}, 409
         if remote_path not in _order:
             return {"ok": False, "error": "not_found"}, 404
         index = _place(remote_path, index)
     _notify_downloads()
     _pump_download_queue()
     return {"ok": True, "index": index}, 200
+
+
+def shutdown_downloads(timeout: float = 5.0) -> None:
+    """Drop the queue and kill running curl processes, keeping their partial files for a resume.
+
+    Waits at most `timeout` seconds for the workers to finish.
+    """
+    global _shutting_down
+    with _downloads_lock:
+        _shutting_down = True
+        dropped = [path for path in _order if (_downloads.get(path) or {}).get("status") in ("queued", "paused")]
+        for path in dropped:
+            _leave_order(path)
+            _downloads.pop(path, None)
+        for stop in _stops.values():
+            stop.request("shutdown")
+        stopped = len(_stops)
+        procs = list(_procs.values())
+    for proc in procs:
+        try:
+            proc.kill()
+        except OSError:
+            pass
+    with _downloads_cond:
+        finished = _downloads_cond.wait_for(lambda: _download_active == 0, timeout)
+    logger.info("Downloads shut down: %d stopped, %d dropped from the queue", stopped, len(dropped))
+    if not finished:
+        logger.warning("Download workers still running after %.0f s", timeout)
+    _notify_downloads()
 
 
 def clear_finished_downloads() -> int:
@@ -1115,7 +1193,8 @@ def register_ftp_search(app: Flask) -> None:
         path = body.get("path")
         if not isinstance(path, str):
             return jsonify({"ok": False, "error": "path required"}), 400
-        return jsonify(start_download(path))
+        result = start_download(path)
+        return jsonify(result), 409 if result.get("error") == "shutting_down" else 200
 
     @app.post("/api/ftp/download/cancel")
     def ftp_download_cancel():

@@ -3,6 +3,7 @@ Lifecycle of the backend process, shared by `playerctl_web.__main__` and the Sim
 
 The managed mpv and the HTTP listeners share one lifetime:
 SIGINT, SIGTERM and the exit of mpv all end the backend.
+Stopping ends running downloads and keeps their partial files for a resume.
 """
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ import signal
 import threading
 
 from playerctl_web import init_syncplay
+from playerctl_web.media import ftp
 from playerctl_web.web import server as server_mod
 from playerctl_web.web.dual_server import DualServer
 from playerctl_web.mpv.client import get_mpv_client
@@ -122,6 +124,10 @@ class Backend:
         self._shutdown_requested.wait()
 
     def stop(self) -> None:
+        try:
+            ftp.shutdown_downloads()
+        except Exception:
+            logger.exception("Stopping the downloads failed")
         # Leave the room first, so that mpv shutting down is not reported to it.
         if self._syncplay is not None:
             self._syncplay.stop()

@@ -165,6 +165,8 @@ def downloads(tmp_path, monkeypatch):
     monkeypatch.setattr(ftp_search, "_order", [], raising=False)
     monkeypatch.setattr(ftp_search, "_download_active", 0)
     monkeypatch.setattr(ftp_search, "_stops", {}, raising=False)
+    monkeypatch.setattr(ftp_search, "_procs", {}, raising=False)
+    monkeypatch.setattr(ftp_search, "_shutting_down", False, raising=False)
     monkeypatch.setattr(ftp_search, "_lookup_total_async", lambda *_a: None, raising=False)
     monkeypatch.setattr(ftp_search, "PROGRESS_INTERVAL_S", 0.01, raising=False)
     monkeypatch.setattr(ftp_search, "_notify_downloads", record_states, raising=False)
@@ -510,6 +512,31 @@ def test_resuming_a_paused_download_competes_by_position(downloads, scheduler):
     assert second.start_size == partial > 0
     assert ftp_search._order == [a, b]
     assert scheduler.max_live == 1
+
+
+def test_shutdown_stops_downloads_and_keeps_partials(downloads, scheduler):
+    a, b, c = "/dir/Show - 01.mkv", "/dir/Show - 02.mkv", "/dir/Show - 03.mkv"
+    dest_a = downloads.dir / "Show - 01.mkv"
+    _start_running(a)
+    ftp_search.start_download(b)
+    ftp_search.start_download(c)
+    ftp_search.pause_download(c)
+    recorded = len(downloads.states)
+
+    ftp_search.shutdown_downloads()
+
+    [curl_a] = scheduler.curls(dest_a)
+    assert curl_a.killed
+    assert ftp_search._download_active == 0
+    assert ftp_search._order == []
+    assert b not in ftp_search._downloads
+    assert c not in ftp_search._downloads
+    assert dest_a.stat().st_size > 0
+    assert ftp_search._incomplete_marker(dest_a).exists()
+    after = downloads.states[recorded:]
+    assert after
+    assert all(status != "error" for state in after for _path, status, *_rest in state)
+    assert ftp_search.start_download("/dir/Show - 04.mkv") == {"ok": False, "error": "shutting_down"}
 
 
 def test_abort_overrides_a_pending_displacement():
