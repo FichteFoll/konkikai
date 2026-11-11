@@ -1,0 +1,160 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import {
+  downloadIndicator,
+  dropIndex,
+  groupDownloads,
+  newlyFailedDownloads,
+  newlySettledDownloads,
+  type DownloadItem,
+  type DownloadStatus,
+} from "./downloads.ts";
+
+function item(
+  path: string,
+  status: DownloadStatus,
+  bytes = 0,
+  total: number | null = null,
+): DownloadItem {
+  return { path, name: path, status, bytes, total, error: status === "error" ? "boom" : null };
+}
+
+describe("downloadIndicator", () => {
+  it("is idle without items", () => {
+    assert.deepEqual(downloadIndicator([]), { kind: "idle", fraction: null });
+  });
+
+  it("is indeterminate for queued items without a total", () => {
+    assert.deepEqual(downloadIndicator([item("a", "queued")]), {
+      kind: "progress",
+      fraction: null,
+    });
+  });
+
+  it("counts queued, downloading and paused items with a total", () => {
+    const items = [
+      item("a", "downloading", 50, 100),
+      item("b", "queued", 0, 100),
+      item("c", "paused", 30, 100),
+    ];
+    assert.deepEqual(downloadIndicator(items), { kind: "progress", fraction: 80 / 300 });
+  });
+
+  it("ignores items without a total in both sums", () => {
+    const items = [item("a", "downloading", 500), item("b", "queued", 25, 100)];
+    assert.deepEqual(downloadIndicator(items), { kind: "progress", fraction: 0.25 });
+  });
+
+  it("clamps the fraction to 1", () => {
+    assert.deepEqual(downloadIndicator([item("a", "downloading", 200, 100)]), {
+      kind: "progress",
+      fraction: 1,
+    });
+  });
+
+  it("is paused when only paused and finished items remain", () => {
+    const items = [item("a", "paused", 10, 100), item("b", "done", 100, 100)];
+    assert.deepEqual(downloadIndicator(items), { kind: "paused", fraction: null });
+  });
+
+  it("is done when everything is done", () => {
+    assert.deepEqual(downloadIndicator([item("a", "done", 1, 1), item("b", "done", 1, 1)]), {
+      kind: "done",
+      fraction: null,
+    });
+  });
+
+  it("warns for done plus aborted", () => {
+    assert.deepEqual(downloadIndicator([item("a", "done"), item("b", "aborted")]), {
+      kind: "warning",
+      fraction: null,
+    });
+  });
+
+  it("warns for done plus error", () => {
+    assert.deepEqual(downloadIndicator([item("a", "done"), item("b", "error")]), {
+      kind: "warning",
+      fraction: null,
+    });
+  });
+});
+
+describe("groupDownloads", () => {
+  it("splits into queue and finished and keeps the input order", () => {
+    const items = [
+      item("a", "downloading"),
+      item("b", "queued"),
+      item("c", "paused"),
+      item("d", "error"),
+      item("e", "done"),
+      item("f", "aborted"),
+    ];
+    const { queue, finished } = groupDownloads(items);
+    assert.deepEqual(
+      queue.map((i) => i.path),
+      ["a", "b", "c"],
+    );
+    assert.deepEqual(
+      finished.map((i) => i.path),
+      ["d", "e", "f"],
+    );
+  });
+});
+
+describe("dropIndex", () => {
+  const mids = [10, 30, 50];
+
+  it("is 0 above all rows", () => {
+    assert.equal(dropIndex(mids, 0), 0);
+  });
+
+  it("counts the midpoints above the pointer", () => {
+    assert.equal(dropIndex(mids, 35), 2);
+  });
+
+  it("is the row count below all rows", () => {
+    assert.equal(dropIndex(mids, 100), 3);
+  });
+});
+
+describe("newlyFailedDownloads", () => {
+  it("reports nothing for the first payload", () => {
+    assert.deepEqual(newlyFailedDownloads(null, [item("a", "error")]), []);
+  });
+
+  it("reports downloading -> error", () => {
+    const next = [item("a", "error")];
+    assert.deepEqual(newlyFailedDownloads([item("a", "downloading")], next), next);
+  });
+
+  it("reports absent -> error", () => {
+    const next = [item("a", "error")];
+    assert.deepEqual(newlyFailedDownloads([], next), next);
+  });
+
+  it("does not report error -> error", () => {
+    assert.deepEqual(newlyFailedDownloads([item("a", "error")], [item("a", "error")]), []);
+  });
+
+  it("does not report downloading -> aborted", () => {
+    assert.deepEqual(newlyFailedDownloads([item("a", "downloading")], [item("a", "aborted")]), []);
+  });
+});
+
+describe("newlySettledDownloads", () => {
+  it("is false for the first payload", () => {
+    assert.equal(newlySettledDownloads(null, [item("a", "done")]), false);
+  });
+
+  it("is true for downloading -> done", () => {
+    assert.equal(newlySettledDownloads([item("a", "downloading")], [item("a", "done")]), true);
+  });
+
+  it("is true for downloading -> paused", () => {
+    assert.equal(newlySettledDownloads([item("a", "downloading")], [item("a", "paused")]), true);
+  });
+
+  it("is false for done -> done", () => {
+    assert.equal(newlySettledDownloads([item("a", "done")], [item("a", "done")]), false);
+  });
+});

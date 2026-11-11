@@ -1,4 +1,5 @@
 import type { MarkWatchedChoice } from "@/lib/player/anilist-mark";
+import type { DownloadsPayload } from "@/lib/player/downloads";
 
 /**
  * Backend base URL resolution.
@@ -641,9 +642,12 @@ export const playerctlApi = {
       reason: opts?.reason || "ui",
     }),
   mediaAvailable: (names: string[]) =>
-    postJson<{ available: Record<string, boolean> }>("/api/media/available", {
-      names,
-    }),
+    postJson<{ available: Record<string, boolean>; partial?: Record<string, boolean> }>(
+      "/api/media/available",
+      {
+        names,
+      },
+    ),
   mediaSearch: (q: string) =>
     getJson<{
       q: string;
@@ -685,6 +689,35 @@ export const playerctlApi = {
       message?: string;
       error?: string;
     }>("/api/ftp/download", { path }),
+
+  ftpDownloads: () => getJson<DownloadsPayload>("/api/ftp/downloads"),
+  ftpCancelDownload: (path: string) =>
+    postJsonResult<
+      { ok: true; status: "removed" | "aborting" | "aborted" } | { ok: false; error: string }
+    >("/api/ftp/download/cancel", { path }),
+  ftpPauseDownload: (path: string) =>
+    postJsonResult<{ ok: true; status: "paused" | "pausing" } | { ok: false; error: string }>(
+      "/api/ftp/download/pause",
+      { path },
+    ),
+  ftpResumeDownload: (path: string) =>
+    postJsonResult<{ ok: true; status: "queued" } | { ok: false; error: string }>(
+      "/api/ftp/download/resume",
+      { path },
+    ),
+  ftpMoveDownload: (path: string, index: number) =>
+    postJsonResult<{ ok: true; index: number } | { ok: false; error: string }>(
+      "/api/ftp/download/move",
+      { path, index },
+    ),
+  ftpClearDownloads: () =>
+    postJson<{ ok: boolean; removed: number }>("/api/ftp/downloads/clear", {}),
+  /** `status` is the download's state when the backend reports one. */
+  ftpResumePartial: (name: string) =>
+    postJsonResult<
+      | { ok: true; status?: "queued" | "downloading" | "paused" }
+      | { ok: false; error: "not_partial" | "outside_download_dir" | "remote_unknown" | string }
+    >("/api/ftp/partial/resume", { name }),
 
   /** Server-side yt-dlp -J title lookup (avoids browser CORS on oEmbed). */
   audioSinks: () =>
