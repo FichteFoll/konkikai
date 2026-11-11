@@ -32,6 +32,7 @@ import os
 import shutil
 import subprocess
 import threading
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
@@ -53,6 +54,32 @@ MAX_CONCURRENT_DOWNLOADS = 2
 PROGRESS_INTERVAL_S = 1.0
 # Each lookup opens its own SFTP session; a "watching next" batch queues many at once.
 _size_lookup_slots = threading.BoundedSemaphore(2)
+_FINISHED_STATUSES = ("done", "error", "aborted")
+# A stronger reason replaces a weaker one, so an abort after a displacement still deletes the partial.
+_STOP_REASON_RANKS = {"displace": 0, "pause": 1, "shutdown": 2, "abort": 3}
+
+
+@dataclass
+class _StopRequest:
+    """Asks a running download to kill curl; `reason` says what happens to its partial."""
+
+    event: threading.Event = field(default_factory=threading.Event)
+    reason: str | None = None
+
+    def request(self, reason: str) -> None:
+        if self.reason is None or _STOP_REASON_RANKS[reason] > _STOP_REASON_RANKS[self.reason]:
+            self.reason = reason
+        self.event.set()
+
+
+class DownloadStopped(RuntimeError):
+    def __init__(self, reason: str | None):
+        super().__init__(f"download stopped ({reason})")
+        self.reason = reason
+
+
+# remote_path -> stop request of its running download
+_stops: dict[str, _StopRequest] = {}
 
 
 def _notify_downloads() -> None:
@@ -495,6 +522,7 @@ def _ftp_download(
     remote_path: str,
     local_path: Path,
     on_progress: Callable[[int], None] | None = None,
+    stop: _StopRequest | None = None,
 ) -> None:
     """Download over SFTP with curl, writing directly to the final filename.
 
@@ -503,6 +531,8 @@ def _ftp_download(
     path is visible on an rclone mount without waiting for the full transfer.
     While curl runs, `on_progress` gets the local file size every `PROGRESS_INTERVAL_S`,
     and once more with the final size on success.
+    A set `stop` kills curl and raises `DownloadStopped`;
+    only the reason ``"abort"`` deletes the partial file and its marker.
     curl is used instead of paramiko get: the SFTP server with paramiko aborts ~1–2MB
     with [Errno 9] Bad file descriptor.
     """
@@ -531,6 +561,20 @@ def _ftp_download(
     url = f"sftp://{host}:{port}/{url_path}"
 
     timeout = float(os.environ.get("FTP_TIMEOUT") or "0")  # 0 = unlimited in curl
+
+    def stop_requested() -> bool:
+        return stop is not None and stop.event.is_set()
+
+    def stopped() -> DownloadStopped:
+        if stop.reason == "abort":
+            local_path.unlink(missing_ok=True)
+            marker.unlink(missing_ok=True)
+        return DownloadStopped(stop.reason)
+
+    def kill_stopped() -> DownloadStopped:
+        proc.kill()
+        proc.communicate()
+        return stopped()
 
     netrc_path = None
     proc = None
@@ -595,6 +639,8 @@ def _ftp_download(
             _rclone_vfs_refresh_download(local_path)
         deadline = time.monotonic() + 120.0
         while proc.poll() is None and time.monotonic() < deadline:
+            if stop_requested():
+                raise kill_stopped()
             try:
                 if local_path.is_file() and local_path.stat().st_size > 0:
                     if not refreshed:
@@ -606,12 +652,17 @@ def _ftp_download(
             time.sleep(0.25)
 
         while proc.poll() is None:
+            if stop_requested():
+                raise kill_stopped()
             if on_progress is not None:
                 on_progress(_local_size(local_path))
             time.sleep(PROGRESS_INTERVAL_S)
 
         stdout, stderr = proc.communicate()
         if proc.returncode != 0:
+            # curl may have been killed from outside before a loop saw the request.
+            if stop_requested():
+                raise stopped()
             err = (stderr or stdout or "").strip() or f"curl exit {proc.returncode}"
             partial = 0
             try:
@@ -664,6 +715,12 @@ def _public_error(e: Exception) -> str:
     return str(e)
 
 
+def _drop_stop(remote_path: str, stop: _StopRequest) -> None:
+    """Forget `stop` unless a newer run of the same path has replaced it; call it under `_downloads_lock`."""
+    if _stops.get(remote_path) is stop:
+        del _stops[remote_path]
+
+
 def _pump_download_queue() -> None:
     """Start queued downloads until MAX_CONCURRENT_DOWNLOADS are active."""
     global _download_active
@@ -682,6 +739,8 @@ def _pump_download_queue() -> None:
             entry["status"] = "downloading"
             entry["name"] = name
             entry["local_path"] = str(dest)
+            stop = _StopRequest()
+            _stops[remote_path] = stop
             _download_active += 1
             active = _download_active
             queued = len(_download_queue)
@@ -692,6 +751,7 @@ def _pump_download_queue() -> None:
             dest_path: Path = dest,
             label: str = name,
             entry: dict[str, Any] = entry,
+            stop: _StopRequest = stop,
         ) -> None:
             global _download_active
 
@@ -707,18 +767,26 @@ def _pump_download_queue() -> None:
                     queued,
                     label,
                 )
-                _ftp_download(path, dest_path, on_progress=on_progress)
+                _ftp_download(path, dest_path, on_progress=on_progress, stop=stop)
                 with _downloads_lock:
                     entry["status"] = "done"
                     entry.pop("error", None)
                     if entry.get("total") is None:
                         entry["total"] = entry.get("bytes", 0)
+                    _drop_stop(path, stop)
                 logger.debug("FTP download done: %s → %s", path, dest_path)
+            except DownloadStopped as e:
+                logger.info("FTP download stopped (%s): %s", e.reason, path)
+                with _downloads_lock:
+                    entry["status"] = "aborted"
+                    entry.pop("error", None)
+                    _drop_stop(path, stop)
             except Exception as e:
                 logger.warning("FTP download failed for %s: %s", path, e)
                 with _downloads_lock:
                     entry["status"] = "error"
                     entry["error"] = _public_error(e)
+                    _drop_stop(path, stop)
             finally:
                 with _downloads_lock:
                     _download_active = max(0, _download_active - 1)
@@ -822,6 +890,36 @@ def start_download(remote_path: str) -> dict[str, Any]:
     }
 
 
+def cancel_download(remote_path: str) -> tuple[dict[str, Any], int]:
+    """Drop a queued download, or abort a running one, which deletes its partial file."""
+    remote_path = _download_key(remote_path or "")
+    with _downloads_lock:
+        entry = _downloads.get(remote_path) or {}
+        status = entry.get("status")
+        stop = _stops.get(remote_path)
+        if status == "downloading" and stop is not None:
+            # The worker marks the entry `aborted` once curl is dead.
+            stop.request("abort")
+            return {"ok": True, "status": "aborting"}, 200
+        if status != "queued":
+            return {"ok": False, "error": "not_found"}, 404
+        del _downloads[remote_path]
+        if remote_path in _download_queue:
+            _download_queue.remove(remote_path)
+    _notify_downloads()
+    return {"ok": True, "status": "removed"}, 200
+
+
+def clear_finished_downloads() -> int:
+    with _downloads_lock:
+        finished = [path for path, entry in _downloads.items() if entry.get("status") in _FINISHED_STATUSES]
+        for path in finished:
+            del _downloads[path]
+    if finished:
+        _notify_downloads()
+    return len(finished)
+
+
 def downloads_snapshot() -> dict[str, Any]:
     """Download list for the UI; it never contains local paths, since LAN clients receive it too."""
     with _downloads_lock:
@@ -873,9 +971,21 @@ def register_ftp_search(app: Flask) -> None:
             return jsonify({"ok": False, "error": "path required"}), 400
         return jsonify(start_download(path))
 
+    @app.post("/api/ftp/download/cancel")
+    def ftp_download_cancel():
+        path = json_object().get("path")
+        if not isinstance(path, str):
+            return jsonify({"ok": False, "error": "path required"}), 400
+        body, status = cancel_download(path)
+        return jsonify(body), status
+
     @app.get("/api/ftp/downloads")
     def ftp_downloads():
         return jsonify(downloads_snapshot())
+
+    @app.post("/api/ftp/downloads/clear")
+    def ftp_downloads_clear():
+        return jsonify({"ok": True, "removed": clear_finished_downloads()})
 
     @app.get("/api/ftp/status")
     def ftp_status():
