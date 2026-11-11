@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import netrc
+import os
 import subprocess
 import threading
 import time
@@ -92,6 +93,33 @@ class _GrowingCurl:
         return "", "" if self.returncode == 0 else "curl: (18) transfer closed"
 
 
+class _CurlFactory:
+    """Stands in for `subprocess.Popen`, creating one `_GrowingCurl` per call.
+
+    It keeps the fakes by their `-o` target, records the size of that file when each one started,
+    and the maximum number of fakes alive at once.
+    """
+
+    def __init__(self, **curl_kwargs):
+        self.curl_kwargs = curl_kwargs
+        self.by_out: dict[str, list[_GrowingCurl]] = {}
+        self.max_live = 0
+        self._lock = threading.Lock()
+
+    def __call__(self, cmd, **kwargs):
+        curl = _GrowingCurl(**self.curl_kwargs)(cmd, **kwargs)
+        curl.start_size = os.path.getsize(curl.out) if os.path.exists(curl.out) else 0
+        with self._lock:
+            self.by_out.setdefault(curl.out, []).append(curl)
+            live = sum(c.returncode is None for curls in self.by_out.values() for c in curls)
+            self.max_live = max(self.max_live, live)
+        return curl
+
+    def curls(self, dest) -> list[_GrowingCurl]:
+        with self._lock:
+            return list(self.by_out.get(str(dest), []))
+
+
 def _wait_for(condition, timeout: float = 5.0) -> None:
     deadline = time.monotonic() + timeout
     while not condition():
@@ -134,12 +162,20 @@ def downloads(tmp_path, monkeypatch):
     monkeypatch.setattr(ftp_search, "_rclone_vfs_refresh_download", lambda *_a: None)
     monkeypatch.setattr(ftp_search, "_pump_download_queue", lambda: None)
     monkeypatch.setattr(ftp_search, "_downloads", {})
-    monkeypatch.setattr(ftp_search, "_download_queue", [])
+    monkeypatch.setattr(ftp_search, "_order", [], raising=False)
+    monkeypatch.setattr(ftp_search, "_download_active", 0)
     monkeypatch.setattr(ftp_search, "_stops", {}, raising=False)
     monkeypatch.setattr(ftp_search, "_lookup_total_async", lambda *_a: None, raising=False)
     monkeypatch.setattr(ftp_search, "PROGRESS_INTERVAL_S", 0.01, raising=False)
     monkeypatch.setattr(ftp_search, "_notify_downloads", record_states, raising=False)
-    return SimpleNamespace(dir=tmp_path, states=states, originals=originals)
+    yield SimpleNamespace(dir=tmp_path, states=states, originals=originals)
+
+    # Stop workers left running by a test, before the patched state is restored under them.
+    with ftp_search._downloads_lock:
+        ftp_search._order.clear()
+        for stop in ftp_search._stops.values():
+            stop.request("abort")
+    _join_threads("ftp-dl-")
 
 
 def test_failed_download_keeps_marker_and_is_resumed_after_restart(downloads, monkeypatch):
@@ -153,7 +189,7 @@ def test_failed_download_keeps_marker_and_is_resumed_after_restart(downloads, mo
     ftp_search._downloads.clear()
     result = ftp_search.start_download("/dir/Show - 01.mkv")
     assert result["status"] == "queued"
-    assert ftp_search._download_queue == ["/dir/Show - 01.mkv"]
+    assert ftp_search._order == ["/dir/Show - 01.mkv"]
 
 
 def test_finished_download_drops_marker_and_is_reported_done(downloads, monkeypatch):
@@ -324,7 +360,7 @@ def test_cancelling_a_queued_download_removes_it(downloads):
     ftp_search.start_download(path)
 
     assert ftp_search.cancel_download(path) == ({"ok": True, "status": "removed"}, 200)
-    assert ftp_search._download_queue == []
+    assert ftp_search._order == []
     assert ftp_search.downloads_snapshot()["items"] == []
     assert downloads.states[-1] == []
 
@@ -371,3 +407,252 @@ def test_download_routes_cancel_and_clear(downloads):
     response = client.post("/api/ftp/downloads/clear")
     assert (response.status_code, response.get_json()) == (200, {"ok": True, "removed": 1})
     assert listed() == []
+
+
+@pytest.fixture
+def scheduler(downloads, monkeypatch):
+    """The real scheduler with one slot, and curl fakes that run until killed.
+
+    `held` records, for every run the pump starts, how many slots other runs held at that moment.
+    The pump creates the run's stop request under `_downloads_lock` before taking the slot,
+    so this does not depend on timing: a displaced worker holds its slot until its `finally`.
+    """
+    monkeypatch.setattr(ftp_search, "_pump_download_queue", downloads.originals.pump_download_queue)
+    monkeypatch.setattr(ftp_search, "MAX_CONCURRENT_DOWNLOADS", 1)
+    factory = _CurlFactory(chunks=1, until_killed=True)
+    factory.held = []
+
+    class RecordingStopRequest(ftp_search._StopRequest):
+        def __init__(self, *args, **kwargs):
+            factory.held.append(ftp_search._download_active)
+            super().__init__(*args, **kwargs)
+
+    monkeypatch.setattr(ftp_search, "_StopRequest", RecordingStopRequest)
+    monkeypatch.setattr(subprocess, "Popen", factory)
+    return factory
+
+
+def _status(path: str) -> str | None:
+    with ftp_search._downloads_lock:
+        return (ftp_search._downloads.get(path) or {}).get("status")
+
+
+def _start_running(path: str) -> None:
+    ftp_search.start_download(path)
+    _wait_for(lambda: _status(path) == "downloading" and ftp_search._downloads[path]["bytes"] > 0)
+
+
+def test_dragging_a_queued_download_into_a_running_slot_displaces_the_last_running(downloads, scheduler):
+    a, b = "/dir/Show - 01.mkv", "/dir/Show - 02.mkv"
+    dest_a = downloads.dir / "Show - 01.mkv"
+    _start_running(a)
+    ftp_search.start_download(b)
+    assert _status(b) == "queued"
+
+    assert ftp_search.move_download(b, 0) == ({"ok": True, "index": 0}, 200)
+    _wait_for(lambda: _status(a) == "queued" and _status(b) == "downloading")
+
+    [curl_a] = scheduler.curls(dest_a)
+    assert curl_a.killed
+    assert ftp_search._order == [b, a]
+    assert dest_a.stat().st_size > 0
+    assert ftp_search._incomplete_marker(dest_a).exists()
+    assert ftp_search._downloads[a]["bytes"] > 0
+    assert scheduler.max_live == 1
+    assert scheduler.held == [0, 0]
+
+
+def test_pausing_a_running_download_keeps_the_partial_and_starts_the_next(downloads, scheduler):
+    a, b = "/dir/Show - 01.mkv", "/dir/Show - 02.mkv"
+    dest_a = downloads.dir / "Show - 01.mkv"
+    _start_running(a)
+    ftp_search.start_download(b)
+
+    assert ftp_search.pause_download(a) == ({"ok": True, "status": "pausing"}, 200)
+    _wait_for(lambda: _status(a) == "paused" and _status(b) == "downloading")
+
+    assert ftp_search._order.index(a) == 0
+    assert dest_a.stat().st_size > 0
+    assert ftp_search._incomplete_marker(dest_a).exists()
+    assert scheduler.max_live == 1
+
+
+def test_pausing_a_queued_download_holds_it(downloads, scheduler):
+    a, b, c = "/dir/Show - 01.mkv", "/dir/Show - 02.mkv", "/dir/Show - 03.mkv"
+    _start_running(a)
+    ftp_search.start_download(b)
+    ftp_search.start_download(c)
+
+    assert ftp_search.pause_download(b) == ({"ok": True, "status": "paused"}, 200)
+    assert ftp_search.cancel_download(a) == ({"ok": True, "status": "aborting"}, 200)
+    _wait_for(lambda: _status(c) == "downloading")
+
+    assert _status(a) == "aborted"
+    assert _status(b) == "paused"
+    assert ftp_search._order == [b, c]
+
+
+def test_resuming_a_paused_download_competes_by_position(downloads, scheduler):
+    a, b = "/dir/Show - 01.mkv", "/dir/Show - 02.mkv"
+    dest_a, dest_b = downloads.dir / "Show - 01.mkv", downloads.dir / "Show - 02.mkv"
+    _start_running(a)
+    ftp_search.start_download(b)
+    ftp_search.pause_download(a)
+    _wait_for(lambda: _status(a) == "paused" and _status(b) == "downloading")
+    partial = dest_a.stat().st_size
+
+    assert ftp_search.resume_download(a) == ({"ok": True, "status": "queued"}, 200)
+    _wait_for(lambda: _status(a) == "downloading" and _status(b) == "queued")
+
+    [curl_b] = scheduler.curls(dest_b)
+    assert curl_b.killed
+    first, second = scheduler.curls(dest_a)
+    assert second.start_size == partial > 0
+    assert ftp_search._order == [a, b]
+    assert scheduler.max_live == 1
+
+
+def test_abort_overrides_a_pending_displacement():
+    stop = ftp_search._StopRequest()
+    stop.request("displace")
+    stop.request("abort")
+    assert stop.reason == "abort"
+
+    stop = ftp_search._StopRequest()
+    stop.request("abort")
+    stop.request("pause")
+    assert stop.reason == "abort"
+
+
+def test_abort_after_curl_died_from_a_displacement_still_deletes(downloads, monkeypatch):
+    monkeypatch.setattr(ftp_search, "_pump_download_queue", downloads.originals.pump_download_queue)
+    path = "/dir/Show - 01.mkv"
+    dest = downloads.dir / "Show - 01.mkv"
+
+    def displaced_then_aborted(_remote_path, local_path, *, stop, **_kwargs):
+        local_path.write_bytes(b"partial")
+        ftp_search._incomplete_marker(local_path).touch()
+        stop.request("displace")
+        # curl is dead and the displacement was read; the abort arrives before the worker records it.
+        stop.request("abort")
+        raise ftp_search.DownloadStopped("displace")
+
+    monkeypatch.setattr(ftp_search, "_ftp_download", displaced_then_aborted)
+
+    ftp_search.start_download(path)
+    _join_threads("ftp-dl-")
+
+    assert _status(path) == "aborted"
+    assert path not in ftp_search._order
+    assert not dest.exists()
+    assert not ftp_search._incomplete_marker(dest).exists()
+
+
+def test_abort_wins_over_a_curl_failure_it_raced_with(downloads, monkeypatch):
+    monkeypatch.setattr(ftp_search, "_pump_download_queue", downloads.originals.pump_download_queue)
+    path = "/dir/Show - 01.mkv"
+    dest = downloads.dir / "Show - 01.mkv"
+
+    def aborted_then_failed(_remote_path, local_path, *, stop, **_kwargs):
+        local_path.write_bytes(b"partial")
+        ftp_search._incomplete_marker(local_path).touch()
+        # curl failed on its own after the last stop check; the abort arrives before the worker records it.
+        stop.request("abort")
+        raise RuntimeError("curl: (18) transfer closed (kept partial 7 bytes for resume)")
+
+    monkeypatch.setattr(ftp_search, "_ftp_download", aborted_then_failed)
+
+    ftp_search.start_download(path)
+    _join_threads("ftp-dl-")
+
+    [item] = ftp_search.downloads_snapshot()["items"]
+    assert (item["status"], item["error"]) == ("aborted", None)
+    assert path not in ftp_search._order
+    assert not dest.exists()
+    assert not ftp_search._incomplete_marker(dest).exists()
+
+
+def test_queue_position_counts_only_waiting_downloads(downloads, scheduler, monkeypatch):
+    monkeypatch.setattr(ftp_search, "MAX_CONCURRENT_DOWNLOADS", 2)
+    _start_running("/dir/Show - 01.mkv")
+    _start_running("/dir/Show - 02.mkv")
+
+    result = ftp_search.start_download("/dir/Show - 03.mkv")
+
+    assert result["message"] == "Queued (position 1, max 2 concurrent)"
+
+
+def test_aborting_a_paused_download_deletes_its_partial(downloads):
+    path = "/dir/Show - 01.mkv"
+    dest = downloads.dir / "Show - 01.mkv"
+    dest.write_bytes(b"partial")
+    ftp_search._incomplete_marker(dest).touch()
+    ftp_search._downloads[path] = {
+        "status": "paused", "name": dest.name, "local_path": str(dest), "bytes": 7, "total": None,
+    }
+    ftp_search._order.append(path)
+
+    assert ftp_search.cancel_download(path) == ({"ok": True, "status": "aborted"}, 200)
+
+    assert _status(path) == "aborted"
+    assert ftp_search._order == []
+    assert not dest.exists()
+    assert not ftp_search._incomplete_marker(dest).exists()
+    assert downloads.states[-1] == [(path, "aborted", 7, None)]
+
+
+def test_snapshot_lists_the_queue_in_order(downloads):
+    a, b, c, done = (f"/dir/Show - 0{n}.mkv" for n in range(1, 5))
+    (downloads.dir / "Show - 04.mkv").write_bytes(b"complete")
+    ftp_search.start_download(a)
+    ftp_search.start_download(done)
+    ftp_search.start_download(b)
+    ftp_search.start_download(c)
+
+    assert ftp_search.move_download(c, 0) == ({"ok": True, "index": 0}, 200)
+    assert ftp_search.move_download(a, 99) == ({"ok": True, "index": 2}, 200)
+    assert ftp_search.move_download(b, -5) == ({"ok": True, "index": 0}, 200)
+
+    items = ftp_search.downloads_snapshot()["items"]
+    assert [(i["path"], i["status"]) for i in items] == [
+        (b, "queued"), (c, "queued"), (a, "queued"), (done, "done"),
+    ]
+    assert [s[0] for s in downloads.states[-1]] == [b, c, a, done]
+
+
+def test_pause_resume_move_routes(downloads):
+    client = server.app.test_client()
+    a, b = "/dir/Show - 01.mkv", "/dir/Show - 02.mkv"
+
+    def post(route, body):
+        response = client.post(route, json=body)
+        return response.status_code, response.get_json()
+
+    def listed():
+        return [(i["path"], i["status"]) for i in client.get("/api/ftp/downloads").get_json()["items"]]
+
+    ftp_search.start_download(a)
+    ftp_search.start_download(b)
+
+    path_required = (400, {"ok": False, "error": "path required"})
+    assert post("/api/ftp/download/pause", {}) == path_required
+    assert post("/api/ftp/download/resume", {}) == path_required
+    assert post("/api/ftp/download/move", {"index": 0}) == path_required
+    index_required = (400, {"ok": False, "error": "index required"})
+    assert post("/api/ftp/download/move", {"path": a}) == index_required
+    assert post("/api/ftp/download/move", {"path": a, "index": "1"}) == index_required
+
+    not_found = (404, {"ok": False, "error": "not_found"})
+    assert post("/api/ftp/download/pause", {"path": "/dir/unknown.mkv"}) == not_found
+    assert post("/api/ftp/download/resume", {"path": "/dir/unknown.mkv"}) == not_found
+    assert post("/api/ftp/download/move", {"path": "/dir/unknown.mkv", "index": 0}) == not_found
+    assert post("/api/ftp/download/resume", {"path": b}) == not_found
+
+    assert post("/api/ftp/download/pause", {"path": a}) == (200, {"ok": True, "status": "paused"})
+    assert listed() == [(a, "paused"), (b, "queued")]
+
+    assert post("/api/ftp/download/resume", {"path": a}) == (200, {"ok": True, "status": "queued"})
+    assert listed() == [(a, "queued"), (b, "queued")]
+
+    assert post("/api/ftp/download/move", {"path": b, "index": 0}) == (200, {"ok": True, "index": 0})
+    assert listed() == [(b, "queued"), (a, "queued")]

@@ -37,7 +37,8 @@ playerctl_web/
                      shared playlist markers, local-intent leases
   anilist/           AniList OAuth, sessions, title resolution and manual title mappings,
                      watch-progress sync, shared user list collections
-  media/             local media browser, SFTP/FTP search, downloads with progress,
+  media/             local media browser, SFTP/FTP search,
+                     downloads with progress, pausing and a reorderable queue,
                      title parsing and resolving, next-item warmup
 tests/               pytest suite (`mise run test`)
 ```
