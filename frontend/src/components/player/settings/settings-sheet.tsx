@@ -215,7 +215,6 @@ function ActiveTab({
           keepAwake={keepAwake}
           mediaSessionEnabled={mediaSessionEnabled}
           mediaSessionReady={mediaSessionReady}
-          anilistLoggedIn={anilistLoggedIn}
           onTheme={onTheme}
           onSkip={onSkip}
           onKeepAwake={onKeepAwake}
