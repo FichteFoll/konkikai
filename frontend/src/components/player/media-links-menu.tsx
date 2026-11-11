@@ -52,6 +52,7 @@ function MediaLinksMenuInner({
   triggerClassName,
   showLookups = true,
   missingLocal = false,
+  partialLocal = false,
   sourceName = "",
 }: {
   /** Accessible name for the trigger (usually the filename or title). */
@@ -82,6 +83,8 @@ function MediaLinksMenuInner({
   showLookups?: boolean;
   /** Show Download when file is missing under media dirs */
   missingLocal?: boolean;
+  /** Show Resume download instead of Download when the local file is a partial download */
+  partialLocal?: boolean;
   /** Playlist source (filename) used for parse + search */
   sourceName?: string;
 }) {
@@ -92,7 +95,9 @@ function MediaLinksMenuInner({
   const [downloadBusy, setDownloadBusy] = useState(false);
   // Parent missingLocal is the same flag as underline-red (basename under media dirs).
   // Never gate on display title — that produced false "missing" for every white row.
-  const showDownload = showLookups && Boolean(missingLocal);
+  // A partial whose remote path is unknown falls back to the search-based download.
+  const showDownload = showLookups && (missingLocal || partialLocal);
+  const showResume = showLookups && partialLocal;
 
   const downloadMissing = async () => {
     if (!showDownload || downloadBusy) return;
@@ -193,6 +198,34 @@ function MediaLinksMenuInner({
     } finally {
       setDownloadBusy(false);
     }
+  };
+
+  const resumePartial = async () => {
+    if (!showResume || downloadBusy) return;
+    const raw = (sourceName || "").trim();
+    if (!raw) {
+      toast.error("No playlist filename for this row");
+      return;
+    }
+    const base = raw.replace(/\\/g, "/").split("/").pop() || raw;
+    setDownloadBusy(true);
+    let fallback = false;
+    try {
+      const res = await playerctlApi.ftpResumePartial(base);
+      if (res.ok) {
+        toast(`Resuming ${base}…`);
+        window.dispatchEvent(new Event("simulplay-media-available"));
+      } else if (res.error === "remote_unknown") {
+        fallback = true;
+      } else {
+        toast.error(`Cannot resume download: ${res.error}`);
+      }
+    } catch {
+      toast.error("Resume download failed");
+    } finally {
+      setDownloadBusy(false);
+    }
+    if (fallback) await downloadMissing();
   };
 
   const lookupQuery = () => {
@@ -336,7 +369,19 @@ function MediaLinksMenuInner({
             {nextBusy ? "Next episode…" : "Add next from AniList list"}
           </DropdownMenuItem>
         ) : null}
-        {showDownload ? (
+        {showResume ? (
+          <DropdownMenuItem
+            disabled={downloadBusy}
+            onSelect={(e) => {
+              e.preventDefault();
+              void resumePartial();
+            }}
+            className="gap-2"
+          >
+            <Download className="size-3.5 shrink-0" />
+            {downloadBusy ? "Resume download…" : "Resume download"}
+          </DropdownMenuItem>
+        ) : showDownload ? (
           <DropdownMenuItem
             disabled={downloadBusy}
             onSelect={(e) => {

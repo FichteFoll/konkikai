@@ -186,7 +186,10 @@ export const Playlist = memo(function Playlist({
   } = selection;
 
   const listRef = useRef<HTMLUListElement>(null);
-  const isMissingLocal = useMissingLocalSources(items, currentId);
+  const { isMissing: isMissingLocal, isPartial: isPartialLocal } = useMissingLocalSources(
+    items,
+    currentId,
+  );
   const insertIntoPlaylist = usePlayerStore((s) => s.insertIntoPlaylist);
   const insertSection = usePlayerStore((s) => s.insertSection);
   const renameSection = usePlayerStore((s) => s.renameSection);
@@ -377,15 +380,7 @@ export const Playlist = memo(function Playlist({
           return;
       }
     },
-    [
-      items,
-      swipePlayNext,
-      swipeToggleSelect,
-      swipeRemove,
-      onPlay,
-      runLookupOnce,
-      onAddAfterRow,
-    ],
+    [items, swipePlayNext, swipeToggleSelect, swipeRemove, onPlay, runLookupOnce, onAddAfterRow],
   );
 
   const { overlayRef, cancelZoneRef, onGripPointerDown } = usePlaylistDrag({
@@ -483,6 +478,7 @@ export const Playlist = memo(function Playlist({
               anilistTitleTooltip={anilistLoggedIn ? anilistTitleTooltip(info) : undefined}
               episodeOrderWarning={orderWarningIds.has(item.id)}
               missingLocal={isMissingLocal(item.source)}
+              partialLocal={isPartialLocal(item.source)}
               onAddAfterRow={onAddAfterRow}
               onAddMarker={setMarkerAfter}
               inSection={sections[index] != null}
