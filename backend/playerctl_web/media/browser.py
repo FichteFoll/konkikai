@@ -468,18 +468,34 @@ def register_media_browser(app: Flask) -> None:
     def media_available():
         """Body: {"names": ["file.mkv", ...]}.
 
-        Returns {"available": {<basename>: bool, ...}, "index_size": N}.
+        Returns {"available": {<basename>: bool, ...},
+        "partial": {<basename>: True, ...}, "index_size": N}.
         Keys are the requested names plus their basenames (never display
         titles). Follows the same rules as mpv loadfile resolve
         (`SyncplayConnection._resolve_media_path`): an existing absolute path,
         or a basename found under the media roots.
+        `partial` holds only the available names whose basename has an
+        `.incomplete` marker in the download directory.
         """
         body = json_object()
         names = body.get("names") or []
         if not isinstance(names, list):
             return jsonify({"error": "names must be a list"}), 400
         index = _basename_index()
+        from playerctl_web.media import ftp
+
         out: dict[str, bool] = {}
+        partial: dict[str, bool] = {}
+        download_dir: Path | None = None
+
+        def flag_if_partial(raw: str, base: str) -> None:
+            nonlocal download_dir
+            if download_dir is None:
+                download_dir = ftp._download_dir()
+            if ftp._incomplete_marker(download_dir / base).exists():
+                partial[base] = True
+                partial[raw] = True
+
         unresolved: dict[str, str] = {}  # raw name -> basename
         for n in names:
             if not isinstance(n, str) or not n.strip():
@@ -496,6 +512,7 @@ def register_media_browser(app: Flask) -> None:
             if base.lower() in index or (raw.startswith("/") and os.path.isfile(raw)):
                 out[base] = True
                 out[raw] = True
+                flag_if_partial(raw, base)
                 continue
             unresolved[raw] = base
         # The cached index may predate a download; check the misses live.
@@ -505,9 +522,16 @@ def register_media_browser(app: Flask) -> None:
             ok = base.lower() in hits
             if ok:
                 mark_basename_present(base)
+                flag_if_partial(raw, base)
             else:
                 missing.add(base)
             out[base] = ok
             out[raw] = ok
         _log_missing_change(missing, len(index) if index else 0)
-        return jsonify({"available": out, "index_size": len(index) if index else 0})
+        return jsonify(
+            {
+                "available": out,
+                "partial": partial,
+                "index_size": len(index) if index else 0,
+            }
+        )
