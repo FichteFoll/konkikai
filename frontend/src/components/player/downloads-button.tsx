@@ -10,6 +10,7 @@ import {
   groupDownloads,
   newlyFailedDownloads,
   newlySettledDownloads,
+  newPlaybackResume,
   type DownloadIndicator,
   type DownloadItem,
   type DownloadsPayload,
@@ -26,7 +27,14 @@ import { showSystemNotification } from "@/lib/player/system-notifications";
 const RING_RADIUS = 9;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 
-function announceTransitions(previous: DownloadItem[] | null, next: DownloadItem[]) {
+function announceTransitions(
+  previousPayload: DownloadsPayload | null,
+  nextPayload: DownloadsPayload,
+) {
+  const previous = previousPayload?.items ?? null;
+  const next = nextPayload.items;
+  const resume = newPlaybackResume(previousPayload, nextPayload);
+  if (resume) toast(`Resuming download of ${resume.name}`);
   for (const item of newlyFailedDownloads(previous, next)) {
     const error = item.error ?? "Unknown error";
     toast.error(`Download failed: ${item.name}`, { description: error });
@@ -43,7 +51,7 @@ function announceTransitions(previous: DownloadItem[] | null, next: DownloadItem
 /** Header button with the aggregate download state; opens the queue and finished downloads. */
 export function DownloadsButton() {
   const [payload, setPayload] = useState<DownloadsPayload | null>(null);
-  const previousItemsRef = useRef<DownloadItem[] | null>(null);
+  const previousRef = useRef<DownloadsPayload | null>(null);
 
   // Downloads streamed when possible, else polled.
   useEffect(() => {
@@ -55,8 +63,8 @@ export function DownloadsButton() {
     let lastStaleFetch = 0;
     const apply = (data: DownloadsPayload | undefined) => {
       if (cancelled || !data || !Array.isArray(data.items)) return;
-      announceTransitions(previousItemsRef.current, data.items);
-      previousItemsRef.current = data.items;
+      announceTransitions(previousRef.current, data);
+      previousRef.current = data;
       setPayload(data);
     };
     const tick = () => {

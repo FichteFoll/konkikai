@@ -9,7 +9,14 @@ export type DownloadItem = {
   error: string | null;
 };
 
-export type DownloadsPayload = { configured: boolean; items: DownloadItem[] };
+/** The last download that playing its partial file resumed; `seq` grows with each one. */
+export type PlaybackResume = { path: string; name: string; seq: number };
+
+export type DownloadsPayload = {
+  configured: boolean;
+  items: DownloadItem[];
+  playback_resume?: PlaybackResume | null;
+};
 
 export type DownloadIndicator = {
   kind: "idle" | "progress" | "paused" | "done" | "warning";
@@ -86,4 +93,14 @@ export function newlySettledDownloads(
 ): boolean {
   if (previous === null) return false;
   return changedTo(previous, next, ["done", "error", "aborted", "paused"]).length > 0;
+}
+
+/** `previous` is `null` for the first payload, which only sets the baseline. */
+export function newPlaybackResume(
+  previous: DownloadsPayload | null,
+  next: DownloadsPayload,
+): PlaybackResume | null {
+  const resume = next.playback_resume ?? null;
+  if (previous === null || resume === null) return null;
+  return resume.seq === previous.playback_resume?.seq ? null : resume;
 }
