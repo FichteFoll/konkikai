@@ -16,6 +16,7 @@ A partial file is marked by a hidden ``.<name>.incomplete`` file next to it
 that holds the remote path (empty for markers of older versions).
 Playing a partial file from the download directory resumes its download at the top of the queue,
 and ``POST /api/ftp/partial/resume`` resumes one by name.
+The snapshot names the last download resumed by playback (``playback_resume``), so the UI can announce it.
 The download list is pushed to every tab as the ``downloads`` event topic
 and readable via ``GET /api/ftp/downloads``.
 
@@ -99,6 +100,9 @@ _stops: dict[str, _StopRequest] = {}
 _procs: dict[str, subprocess.Popen] = {}
 # Set by `shutdown_downloads`; nothing starts once it is set.
 _shutting_down = False
+# The last download that playing its partial file resumed, for the UI to announce;
+# `seq` grows with each one, so a client tells a new resume from a re-sent snapshot.
+_playback_resume: dict[str, Any] | None = None
 # Last `path` mpv reported; mpv re-sends it after a reconnect, which must not count as a new selection.
 _last_mpv_path: str | None = None
 # Its own lock: `on_mpv_path` runs on the mpv dispatch thread,
@@ -1135,7 +1139,8 @@ def resume_partial(local_path: Path, *, to_front: bool = False) -> tuple[dict[st
     with _downloads_lock:
         paused = (_downloads.get(_download_key(remote)) or {}).get("status") == "paused"
     if paused:
-        return resume_download(remote, index=index)
+        body, status = resume_download(remote, index=index)
+        return body | {"path": _download_key(remote)}, status
     body = start_download(remote, index=index)
     body.pop("local_path", None)
     return body, 409 if body.get("error") == "shutting_down" else 200
@@ -1159,6 +1164,14 @@ def _record_unknown_remote(local_path: Path) -> None:
     _notify_downloads()
 
 
+def _announce_playback_resume(remote_path: str) -> None:
+    global _playback_resume
+    with _downloads_lock:
+        seq = (_playback_resume or {}).get("seq", 0) + 1
+        _playback_resume = {"path": remote_path, "name": _basename(remote_path), "seq": seq}
+    _notify_downloads()
+
+
 def resume_partial_for_playback(path: str) -> None:
     """Resume the download of a partial file mpv started playing, at the top of the queue."""
     if "://" in path or not os.path.isabs(path):
@@ -1174,6 +1187,7 @@ def resume_partial_for_playback(path: str) -> None:
             _record_unknown_remote(local_path)
         elif body.get("ok"):
             logger.info("Resuming download of played partial file: %s", local_path.name)
+            _announce_playback_resume(body["path"])
     except Exception:
         logger.exception("Resuming the played partial file failed: %s", local_path)
 
@@ -1252,7 +1266,8 @@ def downloads_snapshot() -> dict[str, Any]:
             }
             for path, entry in pending + rest
         ]
-    return {"configured": bool(_ftp_host()), "items": items}
+        playback_resume = dict(_playback_resume) if _playback_resume else None
+    return {"configured": bool(_ftp_host()), "items": items, "playback_resume": playback_resume}
 
 
 def register_ftp_search(app: Flask) -> None:

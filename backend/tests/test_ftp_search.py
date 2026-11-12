@@ -169,6 +169,7 @@ def downloads(tmp_path, monkeypatch):
     monkeypatch.setattr(ftp_search, "_procs", {}, raising=False)
     monkeypatch.setattr(ftp_search, "_shutting_down", False, raising=False)
     monkeypatch.setattr(ftp_search, "_last_mpv_path", None, raising=False)
+    monkeypatch.setattr(ftp_search, "_playback_resume", None, raising=False)
     monkeypatch.setattr(ftp_search, "_lookup_total_async", lambda *_a: None, raising=False)
     monkeypatch.setattr(ftp_search, "PROGRESS_INTERVAL_S", 0.01, raising=False)
     monkeypatch.setattr(ftp_search, "_notify_downloads", record_states, raising=False)
@@ -255,6 +256,7 @@ def test_download_snapshot_lists_entries_without_local_paths(downloads, monkeypa
             {"path": "/dir/Show - 02.mkv", "name": "Show - 02.mkv", "status": "done",
              "bytes": 8, "total": 8, "error": None},
         ],
+        "playback_resume": None,
     }
     assert str(downloads.dir) not in json.dumps(snapshot)
     assert downloads.states[-1] == [
@@ -739,6 +741,24 @@ def test_playing_a_paused_partial_resumes_it(downloads):
 
     assert ftp_search._order == [p, a, b]
     assert _status(p) == "queued"
+
+
+def test_playing_a_partial_announces_the_resume(downloads):
+    partial = _partial(downloads)
+    paused = _partial(downloads, "Show - 02.mkv", "/dir/Show - 02.mkv")
+    ftp_search.start_download("/dir/Show - 02.mkv")
+    ftp_search.pause_download("/dir/Show - 02.mkv")
+    assert ftp_search.downloads_snapshot()["playback_resume"] is None
+
+    ftp_search.resume_partial_for_playback(str(partial))
+    assert ftp_search.downloads_snapshot()["playback_resume"] == {
+        "path": "/dir/Show - 01.mkv", "name": "Show - 01.mkv", "seq": 1,
+    }
+
+    ftp_search.resume_partial_for_playback(str(paused))
+    assert ftp_search.downloads_snapshot()["playback_resume"] == {
+        "path": "/dir/Show - 02.mkv", "name": "Show - 02.mkv", "seq": 2,
+    }
 
 
 def test_playing_a_partial_without_remote_path_reports_a_failure(downloads):
