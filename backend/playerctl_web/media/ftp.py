@@ -16,6 +16,7 @@ A partial file is marked by a hidden ``.<name>.incomplete`` file next to it
 that holds the remote path (empty for markers of older versions).
 Playing a partial file from the download directory resumes its download at the top of the queue,
 and ``POST /api/ftp/partial/resume`` resumes one by name.
+At startup, the partial files in the download directory are listed as paused downloads.
 The snapshot names the last download resumed by playback (``playback_resume``), so the UI can announce it.
 The download list is pushed to every tab as the ``downloads`` event topic
 and readable via ``GET /api/ftp/downloads``.
@@ -1162,6 +1163,51 @@ def _record_unknown_remote(local_path: Path) -> None:
             "error": "Cannot resume: the remote path of this partial file is unknown",
         }
     _notify_downloads()
+
+
+def discover_partials() -> int:
+    """List the partial files in the download directory as paused downloads, in name order.
+
+    Run it once at startup, off the main thread: the directory may be on an rclone mount.
+    A partial whose marker lacks the remote path cannot be resumed and is skipped.
+    Returns the number of downloads added.
+    """
+    marker_suffix = ".incomplete"
+    try:
+        markers = sorted(_download_dir().glob(f".*{marker_suffix}"))
+    except OSError as e:
+        logger.warning("Looking for partial downloads failed: %s", e)
+        return 0
+    added: list[tuple[str, dict[str, Any]]] = []
+    for marker in markers:
+        dest = marker.with_name(marker.name[1 : -len(marker_suffix)])
+        if not dest.is_file():
+            continue
+        remote = _marker_remote(marker)
+        if remote is None:
+            logger.info("Not listing partial file without remote path: %s", dest.name)
+            continue
+        remote_path = _download_key(remote)
+        entry = {
+            "status": "paused",
+            "name": dest.name,
+            "local_path": str(dest),
+            "bytes": _local_size(dest),
+            "total": None,
+        }
+        with _downloads_lock:
+            if _shutting_down or remote_path in _downloads:
+                continue
+            _downloads[remote_path] = entry
+            _order.append(remote_path)
+        added.append((remote_path, entry))
+    if not added:
+        return 0
+    logger.info("Listed %d partial downloads as paused", len(added))
+    _notify_downloads()
+    for remote_path, entry in added:
+        _lookup_total_async(remote_path, entry)
+    return len(added)
 
 
 def _announce_playback_resume(remote_path: str) -> None:

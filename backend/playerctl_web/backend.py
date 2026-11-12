@@ -99,6 +99,9 @@ class Backend:
             except MpvStartError as e:
                 raise BackendStartError(f"mpv did not start: {e}") from e
 
+        # A thread, since the download directory may be on an rclone mount whose stat can block.
+        threading.Thread(target=ftp.discover_partials, name="ftp-discover", daemon=True).start()
+
         # Syncplay after mpv + SIMULPLAY_OWN_MPV so we are a real client (no suffix).
         self._syncplay = init_syncplay()
 

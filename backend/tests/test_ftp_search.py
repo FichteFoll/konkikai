@@ -833,3 +833,41 @@ def test_repeated_mpv_path_is_ignored(downloads, monkeypatch):
     select(None)
     select("/a.mkv")
     assert seen == ["/a.mkv", "/a.mkv"]
+
+
+def test_startup_lists_partials_as_paused(downloads):
+    _partial(downloads, "B - 01.mkv", "/dir/B - 01.mkv")
+    _partial(downloads, "A - 01.mkv", "/dir//A - 01.mkv")
+    _partial(downloads, "Old - 01.mkv", remote="")
+    (downloads.dir / "Done - 01.mkv").write_bytes(b"complete")
+    ftp_search._incomplete_marker(downloads.dir / "Gone - 01.mkv").write_text("/dir/Gone - 01.mkv\n")
+    ftp_search.start_download("/dir/B - 01.mkv")
+
+    assert ftp_search.discover_partials() == 1
+
+    assert ftp_search._order == ["/dir/B - 01.mkv", "/dir/A - 01.mkv"]
+    assert downloads.states[-1] == [
+        ("/dir/B - 01.mkv", "queued", 7, None),
+        ("/dir/A - 01.mkv", "paused", 7, None),
+    ]
+
+
+def test_startup_listing_looks_up_sizes(downloads, monkeypatch):
+    monkeypatch.setattr(ftp_search, "_lookup_total_async", downloads.originals.lookup_total_async)
+    monkeypatch.setattr(ftp_search, "_remote_size", lambda _path: 24)
+    _partial(downloads)
+
+    ftp_search.discover_partials()
+    _join_threads("ftp-size-")
+
+    [item] = ftp_search.downloads_snapshot()["items"]
+    assert (item["status"], item["bytes"], item["total"]) == ("paused", 7, 24)
+
+
+def test_playing_a_discovered_partial_resumes_it(downloads):
+    partial = _partial(downloads)
+    ftp_search.discover_partials()
+
+    ftp_search.resume_partial_for_playback(str(partial))
+
+    assert _status("/dir/Show - 01.mkv") == "queued"
