@@ -1182,8 +1182,8 @@ class SyncplayConnection:
                 return
             if "://" not in path_or_name and not self._resolve_media_path(path_or_name):
                 base = self._basename(path_or_name)
+                # Called on every ping; the room log line below is written once per file.
                 if base == self._missing_advertise_logged:
-                    logger.debug("advertise skipped — file not found locally: %r", base)
                     return
                 self._missing_advertise_logged = base
                 self._log_line(f"Not advertising missing file: \"{base}\"")
