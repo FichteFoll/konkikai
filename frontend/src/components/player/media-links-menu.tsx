@@ -185,10 +185,9 @@ function MediaLinksMenuInner({
         toast.error("Search hit had no path");
         return;
       }
-      toast.message(`Downloading ${best.h.name || path}…`);
       const dl = await playerctlApi.ftpDownload(path);
       if (dl?.ok) {
-        toast.success(dl.message || `Queued: ${dl.name || path}`);
+        toast.success(`${dl.message || "Queued"}: ${dl.name || best.h.name || path}`);
         window.dispatchEvent(new Event("simulplay-media-available"));
       } else {
         toast.error(dl?.message || dl?.error || "Download failed");
