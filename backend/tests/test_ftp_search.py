@@ -871,3 +871,27 @@ def test_playing_a_discovered_partial_resumes_it(downloads):
     ftp_search.resume_partial_for_playback(str(partial))
 
     assert _status("/dir/Show - 01.mkv") == "queued"
+
+
+def test_requesting_a_paused_download_resumes_it(downloads):
+    a, b = "/dir/A - 01.mkv", "/dir/B - 01.mkv"
+    for path in (a, b):
+        ftp_search.start_download(path)
+    ftp_search.pause_download(b)
+    notified = len(downloads.states)
+
+    response = ftp_search.start_download(b)
+
+    assert (response["status"], response["message"]) == ("queued", "Download resumed")
+    assert ftp_search._order == [a, b]
+    assert len(downloads.states) == notified + 1
+
+
+def test_requesting_a_queued_download_keeps_it(downloads):
+    ftp_search.start_download("/dir/A - 01.mkv")
+    notified = len(downloads.states)
+
+    response = ftp_search.start_download("/dir/A - 01.mkv")
+
+    assert (response["status"], response["message"]) == ("queued", "Download already in progress")
+    assert len(downloads.states) == notified

@@ -967,7 +967,7 @@ def _new_entry(remote_path: str, name: str, dest: Path) -> dict[str, Any]:
 def start_download(remote_path: str, *, index: int | None = None) -> dict[str, Any]:
     """Queue a download at the end of `_order`, or at `index`.
 
-    A pending path is only moved to `index`, when given.
+    A pending path is only moved to `index`, when given, and resumed when paused.
     """
     remote_path = (remote_path or "").strip()
     if not remote_path:
@@ -984,11 +984,14 @@ def start_download(remote_path: str, *, index: int | None = None) -> dict[str, A
         cur = _downloads.get(remote_path)
         pending = cur is not None and cur.get("status") in _PENDING_STATUSES
         if pending:
+            resumed = cur["status"] == "paused"
+            if resumed:
+                cur["status"] = "queued"
             if index is not None:
                 _place(remote_path, index)
             response |= {
                 "status": cur["status"],
-                "message": "Download is paused" if cur["status"] == "paused" else "Download already in progress",
+                "message": "Download resumed" if resumed else "Download already in progress",
                 "active": _download_active,
                 "queued": _queued_count(),
             }
@@ -1001,7 +1004,7 @@ def start_download(remote_path: str, *, index: int | None = None) -> dict[str, A
                 will_wait = _download_active >= MAX_CONCURRENT_DOWNLOADS
 
     if pending:
-        if index is not None:
+        if resumed or index is not None:
             _notify_downloads()
             _pump_download_queue()
         return response
@@ -1136,13 +1139,7 @@ def resume_partial(local_path: Path, *, to_front: bool = False) -> tuple[dict[st
     remote = _marker_remote(marker)
     if remote is None:
         return {"ok": False, "error": "remote_unknown"}, 409
-    index = 0 if to_front else None
-    with _downloads_lock:
-        paused = (_downloads.get(_download_key(remote)) or {}).get("status") == "paused"
-    if paused:
-        body, status = resume_download(remote, index=index)
-        return body | {"path": _download_key(remote)}, status
-    body = start_download(remote, index=index)
+    body = start_download(remote, index=0 if to_front else None)
     body.pop("local_path", None)
     return body, 409 if body.get("error") == "shutting_down" else 200
 
