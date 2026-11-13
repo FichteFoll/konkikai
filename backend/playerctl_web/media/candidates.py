@@ -131,12 +131,17 @@ def _local_candidates(key: EpisodeKey) -> dict[str, dict[str, Any]]:
             continue
         for path in _walk_videos(root_resolved):
             fn = path.name
-            if fn.casefold() in found or not _prefilter(key, fn):
+            known = found.get(fn.casefold())
+            if (known and not known["partial"]) or not _prefilter(key, fn):
                 continue
             # Symlinked files are kept, as mpv's name resolution plays them.
             if not path.is_file() or episode_key(fn) != key:
                 continue
-            found[fn.casefold()] = _local_entry(path, download_dir)
+            entry = _local_entry(path, download_dir)
+            # A complete copy wins over a partial download of the same name,
+            # whichever the walk reaches first, so it is never downloaded again.
+            if known is None or not entry["partial"]:
+                found[fn.casefold()] = entry
     return found
 
 

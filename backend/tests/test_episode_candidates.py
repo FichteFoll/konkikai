@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import pytest
 from flask import Flask
 
 from playerctl_web.media import candidates
@@ -95,3 +96,83 @@ def test_episode_candidates_route(tmp_path, monkeypatch):
         {"name": GERJAPDUB, "exact": False, "local": True, "partial": False, "remote_path": None},
         {"name": CR, "exact": False, "local": True, "partial": True, "remote_path": f"/r/{CR}"},
     ]
+
+
+
+def _media_setup(tmp_path, monkeypatch, roots, hits=(), download_root=None):
+    """Media roots in config order, downloads in `download_root` (default: the first root),
+    and a fixed remote search."""
+    for root in roots:
+        root.mkdir(parents=True)
+    downloads = (download_root or roots[0]) / "downloads"
+    downloads.mkdir()
+    ini = tmp_path / "syncplay.ini"
+    ini.write_text(f"[client_settings]\nmediaSearchDirectories = {[str(r) for r in roots]!r}\n")
+    monkeypatch.setenv("SYNCPLAY_CONFIG_PATH", str(ini))
+    monkeypatch.setenv("FTP_DOWNLOAD_DIR", str(downloads))
+    results = [{"name": name, "path": f"/r/{name}", "source": "sftp"} for name in hits]
+    monkeypatch.setattr(ftp, "unified_search", lambda q: {"ok": True, "results": results})
+    return downloads
+
+
+def _flags(payload):
+    return [(c["name"], c["exact"], c["local"], c["partial"]) for c in payload["candidates"]]
+
+
+@pytest.mark.parametrize("partial_root_first", [True, False])
+def test_complete_copy_wins_over_partial_of_same_name(tmp_path, monkeypatch, partial_root_first):
+    partial_root, complete_root = tmp_path / "partial", tmp_path / "complete"
+    roots = [partial_root, complete_root] if partial_root_first else [complete_root, partial_root]
+    downloads = _media_setup(tmp_path, monkeypatch, roots, download_root=partial_root)
+    (downloads / GERJAPDUB).touch()
+    (downloads / f".{GERJAPDUB}.incomplete").write_text(f"/r/{GERJAPDUB}\n")
+    (complete_root / GERJAPDUB).touch()
+
+    assert _flags(candidates.find_episode_candidates(JAPDUB)) == [(GERJAPDUB, False, True, False)]
+
+
+def test_other_shows_parts_and_episodes_are_excluded(tmp_path, monkeypatch):
+    aot = "Shingeki no Kyojin The Final Season Part 2 - 05.mkv"
+    aot_release = "[Grp] Shingeki no Kyojin The Final Season Part 2 - 05 [1080p].mkv"
+    hits = (
+        "Kaguya-sama S4 E17.mkv",
+        "Shingeki no Kyojin The Final Season Part 1 - 05.mkv",
+        "Shingeki no Kyojin The Final Season Part 2 - 06.mkv",
+        aot_release,
+    )
+    _media_setup(tmp_path, monkeypatch, [tmp_path / "media"], hits)
+
+    assert _flags(candidates.find_episode_candidates(JAPDUB)) == []
+    assert _flags(candidates.find_episode_candidates(aot)) == [(aot_release, False, False, False)]
+
+
+def test_exact_local_file_is_matched_case_insensitively(tmp_path, monkeypatch):
+    media = tmp_path / "media"
+    _media_setup(tmp_path, monkeypatch, [media], hits=(JAPDUB,))
+    (media / JAPDUB).touch()
+
+    payload = candidates.find_episode_candidates(JAPDUB.lower())
+
+    assert _flags(payload) == [(JAPDUB, True, True, False)]
+    assert payload["candidates"][0]["remote_path"] == f"/r/{JAPDUB}"
+
+
+def test_walk_keeps_symlinked_files_and_skips_hidden_and_symlinked_dirs(tmp_path, monkeypatch):
+    media, outside = tmp_path / "media", tmp_path / "outside"
+    outside.mkdir()
+    _media_setup(tmp_path, monkeypatch, [media])
+    (outside / GERJAPDUB).touch()
+    (outside / CR).touch()
+    (media / GERJAPDUB).symlink_to(outside / GERJAPDUB)
+    (media / "linked").symlink_to(outside, target_is_directory=True)
+    (media / ".hidden").mkdir()
+    (media / ".hidden" / JAPDUB).touch()
+    (media / f".{E18}").touch()
+
+    assert _flags(candidates.find_episode_candidates(JAPDUB)) == [(GERJAPDUB, False, True, False)]
+
+
+def test_parser_unavailable(monkeypatch):
+    monkeypatch.setattr(candidates.parse, "ANIPARSE_AVAILABLE", False)
+
+    assert candidates.find_episode_candidates(JAPDUB) == {"ok": False, "error": "parser_unavailable"}
