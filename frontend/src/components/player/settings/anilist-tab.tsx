@@ -201,18 +201,24 @@ export function AnilistTab({
               </Button>
             </div>
           ) : null}
-          <div className="flex gap-2">
-            <Input
-              value={username}
-              onChange={(e) => onUsername(e.target.value.trimStart())}
-              onBlur={(e) => onUsername(e.target.value.trim())}
-              placeholder="AniList username"
-              aria-label="AniList username"
-              autoComplete="username"
-              autoCapitalize="off"
-              spellCheck={false}
-              className="min-w-0 flex-1 font-mono text-sm"
-            />
+          <div className="flex items-center gap-2">
+            {loggedIn ? (
+              <p className="min-w-0 flex-1 truncate text-sm">
+                Logged in as <span className="font-mono">{username || "unknown user"}</span>
+              </p>
+            ) : (
+              <Input
+                value={username}
+                onChange={(e) => onUsername(e.target.value.trimStart())}
+                onBlur={(e) => onUsername(e.target.value.trim())}
+                placeholder="AniList username"
+                aria-label="AniList username"
+                autoComplete="username"
+                autoCapitalize="off"
+                spellCheck={false}
+                className="min-w-0 flex-1 font-mono text-sm"
+              />
+            )}
             <Button
               type="button"
               variant="secondary"
