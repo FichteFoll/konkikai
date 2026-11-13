@@ -428,11 +428,6 @@ export const PlaylistRow = memo(function PlaylistRow({
                 >
                   {item.title}
                 </span>
-                {showPartial ? (
-                  <span className="shrink-0 text-xs font-medium text-amber-600 dark:text-amber-400">
-                    partial
-                  </span>
-                ) : null}
                 {item.episodeLabel ? (
                   <span
                     className={cn(
@@ -449,6 +444,14 @@ export const PlaylistRow = memo(function PlaylistRow({
                         ⚠️
                       </span>
                     ) : null}
+                  </span>
+                ) : null}
+                {showPartial ? (
+                  <span
+                    className="shrink-0 self-center rounded-full border border-amber-500/60 bg-amber-500/10 px-1.5 text-[10px] font-semibold uppercase leading-4 tracking-wide text-amber-600 dark:text-amber-400"
+                    title="Partially downloaded; playing it resumes the download"
+                  >
+                    partial
                   </span>
                 ) : null}
                 {playing && active ? (
