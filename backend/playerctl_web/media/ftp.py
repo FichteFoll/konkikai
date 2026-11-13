@@ -4,6 +4,8 @@ Catalog search + SFTP browse/download for PlayerCTL-Web.
 Search never walks the remote tree: it runs the configured ``searchScript``.
 
 Interactive browse lists one SFTP directory at a time (user navigation only).
+Browse and the remote size lookups of queued downloads share one SFTP session,
+which is closed after ``SFTP_IDLE_TIMEOUT_S`` without use.
 
 Downloads run curl and report their progress (the local file size) every ``PROGRESS_INTERVAL_S``.
 The queue is one ordered priority list of pending downloads:
@@ -42,9 +44,10 @@ import os
 import shutil
 import subprocess
 import threading
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, TypeVar
 
 from flask import Flask, jsonify, request
 
@@ -52,6 +55,8 @@ from playerctl_web.web import events
 from playerctl_web.web.request_body import json_object
 
 logger = logging.getLogger(__name__)
+
+T = TypeVar("T")
 
 # normalized remote path -> {status, name, local_path, bytes, total, error?};
 # entries are mutated in place; only `start_download` replaces one with a new dict
@@ -65,7 +70,7 @@ _order: list[str] = []
 _download_active = 0
 MAX_CONCURRENT_DOWNLOADS = 2
 PROGRESS_INTERVAL_S = 1.0
-# Each lookup opens its own SFTP session; a "watching next" batch queues many at once.
+# A "watching next" batch queues many lookups at once.
 _size_lookup_slots = threading.BoundedSemaphore(2)
 _PENDING_STATUSES = ("queued", "downloading", "paused")
 _FINISHED_STATUSES = ("done", "error", "aborted")
@@ -345,6 +350,124 @@ def _sftp_close(sftp) -> None:
             pass
 
 
+# Long enough to keep the session open while clicking through folders.
+SFTP_IDLE_TIMEOUT_S = 60.0
+# Keeps a half-open connection from blocking a read, and thereby holding `_session_lock`, forever.
+SFTP_OP_TIMEOUT_S = 30.0
+# Shutdown does not wait for an operation holding the session, e.g. a cold connect,
+# since the process exits right after and takes paramiko's daemon threads with it.
+SFTP_SHUTDOWN_WAIT_S = 2.0
+
+# One shared `SFTPClient`, used by one operation at a time:
+# paramiko does not document it as safe for concurrent use from several threads.
+_session_lock = threading.Lock()
+_session = None
+_session_endpoint: tuple[str, int] | None = None
+_session_last_used = 0.0
+_session_timer: threading.Timer | None = None
+
+
+def _session_usable(endpoint: tuple[str, int]) -> bool:
+    if _session is None or _session_endpoint != endpoint:
+        return False
+    transport = getattr(_session, "_playerctl_transport", None)
+    if transport is None or not transport.is_active():
+        return False
+    # A server may close the SFTP channel while keeping the transport.
+    return not _session.get_channel().closed
+
+
+def _open_session(endpoint: tuple[str, int]) -> None:
+    global _session, _session_endpoint
+    sftp = _sftp_connect()
+    try:
+        sftp.get_channel().settimeout(SFTP_OP_TIMEOUT_S)
+    except Exception:
+        _sftp_close(sftp)
+        raise
+    _session = sftp
+    _session_endpoint = endpoint
+    logger.debug("SFTP session opened %s:%d", *endpoint)
+
+
+def _drop_session() -> None:
+    """Close and forget the shared session; the caller holds `_session_lock`."""
+    global _session, _session_endpoint, _session_timer
+    if _session is not None:
+        _sftp_close(_session)
+    _session = None
+    _session_endpoint = None
+    if _session_timer is not None:
+        _session_timer.cancel()
+    _session_timer = None
+
+
+def _is_connection_error(exc: Exception) -> bool:
+    import paramiko
+
+    return isinstance(exc, (EOFError, paramiko.SSHException, ConnectionError, TimeoutError))
+
+
+def _with_sftp(op: Callable[[Any], T]) -> T:
+    """Run `op` on the shared SFTP session, opening it or reopening a dropped one."""
+    global _session_last_used, _session_timer
+    with _session_lock:
+        try:
+            endpoint = (_ftp_hostname(), _ftp_port())
+            if _session is not None and not _session_usable(endpoint):
+                _drop_session()
+            if _session is None:
+                _open_session(endpoint)
+            try:
+                return op(_session)
+            except Exception as e:
+                if not _is_connection_error(e) and _session_usable(endpoint):
+                    raise
+                _drop_session()
+                logger.debug("SFTP session dropped, reconnecting: %s", e)
+            _open_session(endpoint)
+            try:
+                return op(_session)
+            except Exception:
+                if not _session_usable(endpoint):
+                    _drop_session()
+                raise
+        finally:
+            _session_last_used = time.monotonic()
+            if _session_timer is not None:
+                _session_timer.cancel()
+                _session_timer = None
+            if _session is not None:
+                _session_timer = threading.Timer(SFTP_IDLE_TIMEOUT_S, _close_idle_session)
+                _session_timer.daemon = True
+                _session_timer.start()
+
+
+def _close_idle_session() -> None:
+    with _session_lock:
+        if _session is None:
+            return
+        idle = time.monotonic() - _session_last_used
+        if idle < SFTP_IDLE_TIMEOUT_S:
+            return
+        _drop_session()
+        logger.debug("SFTP session closed after %.0fs idle", idle)
+
+
+def close_sftp_session() -> None:
+    """Close the shared SFTP session, if one is open, and cancel its idle timer."""
+    if not _session_lock.acquire(timeout=SFTP_SHUTDOWN_WAIT_S):
+        logger.debug("SFTP session busy at shutdown, leaving it open")
+        return
+    try:
+        had_session = _session is not None
+        _drop_session()
+    finally:
+        _session_lock.release()
+    if had_session:
+        logger.debug("SFTP session closed at shutdown")
+
+
 def _normalize_ftp_path(path: str) -> str:
     """Normalize to absolute-style path without '..' segments."""
     raw = (path or "").replace("\\", "/").strip()
@@ -369,22 +492,17 @@ def _download_key(remote_path: str) -> str:
 
 def _remote_size(remote_path: str) -> int | None:
     remote = _normalize_ftp_path(remote_path).lstrip("/")
-    sftp = None
     try:
-        sftp = _sftp_connect()
-        return int(sftp.stat(remote).st_size)
+        return int(_with_sftp(lambda sftp: sftp.stat(remote)).st_size)
     except Exception as e:
         logger.debug("SFTP size lookup failed for %s: %s", remote_path, e)
         return None
-    finally:
-        if sftp is not None:
-            _sftp_close(sftp)
 
 
 def _lookup_total_async(remote_path: str, entry: dict[str, Any]) -> None:
     """Set `entry["total"]` from the remote size, unless the entry was replaced or finished meanwhile.
 
-    It runs in the background because `_sftp_connect` may block for minutes.
+    It runs in the background because opening the SFTP session may block for minutes.
     """
 
     def lookup() -> None:
@@ -409,8 +527,8 @@ def list_ftp_dir(path: str = "/") -> dict:
     import stat as stat_mod
 
     target = _normalize_ftp_path(path)
-    sftp = _sftp_connect()
-    try:
+
+    def list_with(sftp) -> dict:
         remote = "." if target == "/" else target.lstrip("/")
         try:
             attrs = sftp.listdir_attr(remote if remote else ".")
@@ -442,8 +560,8 @@ def list_ftp_dir(path: str = "/") -> dict:
             "entries": combined,
             "truncated": truncated,
         }
-    finally:
-        _sftp_close(sftp)
+
+    return _with_sftp(list_with)
 
 
 def _rclone_vfs_dir_for_download() -> str | None:
