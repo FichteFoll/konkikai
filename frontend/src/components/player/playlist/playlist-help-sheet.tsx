@@ -44,7 +44,10 @@ const TOUCH_HELP_BEFORE_SWIPES: HelpEntry[] = [
 ];
 
 const TOUCH_HELP_AFTER_SWIPES: HelpEntry[] = [
-  { gesture: "Double-tap a row", effect: "Plays it now." },
+  {
+    gesture: "Double-tap a row",
+    effect: "Plays it now. A file missing locally also opens its download picker.",
+  },
   {
     gesture: "Long-press a row",
     effect:
@@ -62,7 +65,10 @@ const TOUCH_HELP_AFTER_SWIPES: HelpEntry[] = [
 ];
 
 const MOUSE_HELP: HelpEntry[] = [
-  { gesture: "Double-click a row", effect: "Plays it now." },
+  {
+    gesture: "Double-click a row",
+    effect: "Plays it now. A file missing locally also opens its download picker.",
+  },
   {
     gesture: "Shift+click",
     effect:

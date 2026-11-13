@@ -13,6 +13,7 @@ import { SectionEndRow } from "@/components/player/playlist/marker-rows";
 import { PlaylistRow } from "@/components/player/playlist/playlist-row";
 import { useAnilistRowInfo } from "@/components/player/playlist/use-anilist-row-info";
 import { useCollapsedSections } from "@/components/player/playlist/use-collapsed-sections";
+import { useDownloadPrompt } from "@/components/player/playlist/use-download-prompt";
 import { useMissingLocalSources } from "@/components/player/playlist/use-missing-local-sources";
 import { usePlaylistDrag } from "@/components/player/playlist/use-playlist-drag";
 import { usePlaylistFileDrop } from "@/components/player/playlist/use-playlist-file-drop";
@@ -90,7 +91,6 @@ export const Playlist = memo(function Playlist({
 }) {
   const [editing, setEditing] = useState<MediaItem | null>(null);
   const [mappingItem, setMappingItem] = useState<MediaItem | null>(null);
-  const [downloadItem, setDownloadItem] = useState<MediaItem | null>(null);
   /** Row index the new marker goes below, while the add-marker dialog is open. */
   const [markerAfter, setMarkerAfter] = useState<number | null>(null);
   const { collapsedSections, toggleSection, renameCollapsedSection } = useCollapsedSections(items);
@@ -193,6 +193,17 @@ export const Playlist = memo(function Playlist({
   const { isMissing: isMissingLocal, isPartial: isPartialLocal } = useMissingLocalSources(
     items,
     currentId,
+  );
+  const downloadPrompt = useDownloadPrompt(items, currentId, isMissingLocal);
+  const { openForFocus: openDownloadForFocus } = downloadPrompt;
+  /** Playing an entry missing locally offers its download, also when it is focused already. */
+  const playRow = useCallback(
+    (index: number) => {
+      const item = items[index];
+      if (item && isMissingLocal(item.source)) openDownloadForFocus(item);
+      onPlay(index);
+    },
+    [items, isMissingLocal, openDownloadForFocus, onPlay],
   );
   const insertIntoPlaylist = usePlayerStore((s) => s.insertIntoPlaylist);
   const insertSection = usePlayerStore((s) => s.insertSection);
@@ -325,7 +336,7 @@ export const Playlist = memo(function Playlist({
           swipeRemove(id);
           return;
         case "playNow":
-          onPlay(index);
+          playRow(index);
           return;
         case "openAnilist":
           // `runLookupOnce` calls the lookup synchronously, so a known media id still
@@ -354,7 +365,7 @@ export const Playlist = memo(function Playlist({
           return;
       }
     },
-    [items, swipePlayNext, swipeToggleSelect, swipeRemove, onPlay, runLookupOnce, onAddAfterRow],
+    [items, swipePlayNext, swipeToggleSelect, swipeRemove, playRow, runLookupOnce, onAddAfterRow],
   );
 
   const { overlayRef, cancelZoneRef, onGripPointerDown } = usePlaylistDrag({
@@ -384,6 +395,7 @@ export const Playlist = memo(function Playlist({
   }
 
   const orderWarningIds = episodeOrderWarningIds(items);
+  const downloadItem = downloadPrompt.prompt?.item ?? null;
   const editingMarker = editing ? parsePlaylistMarker(editing.source) : null;
   const editingSection = editingMarker?.kind === "section" ? editingMarker : null;
   const lines = items.map((it) => it.source);
@@ -434,13 +446,13 @@ export const Playlist = memo(function Playlist({
               playing={playing}
               selecting={selecting}
               selected={selectedIds.has(item.id)}
-              onPlay={onPlay}
+              onPlay={playRow}
               onRemove={removeRow}
               onEdit={setEditing}
               onFixMatch={setMappingItem}
               markWatchedEpisode={markTarget?.episode}
               onMarkWatched={markRowWatched}
-              onDownload={setDownloadItem}
+              onDownload={downloadPrompt.openFromMenu}
               swipeLeft={swipeLeft}
               swipeRight={swipeRight}
               queueAction={isQueueAction([index], lines, currentIndex)}
@@ -540,7 +552,8 @@ export const Playlist = memo(function Playlist({
         <EpisodeDownloadDialog
           key={downloadItem.id}
           item={downloadItem}
-          onClose={() => setDownloadItem(null)}
+          onActionChosen={downloadPrompt.markActionChosen}
+          onClose={downloadPrompt.close}
           onAddBelow={(name) => {
             // Looked up now: the playlist may have changed while the dialog was open
             const index = items.findIndex((it) => it.id === downloadItem.id);

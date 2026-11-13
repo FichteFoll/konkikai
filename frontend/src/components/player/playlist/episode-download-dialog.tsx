@@ -47,10 +47,13 @@ async function startDownload(candidate: EpisodeCandidate, remotePath: string): P
  */
 export function EpisodeDownloadDialog({
   item,
+  onActionChosen,
   onAddBelow,
   onClose,
 }: {
   item: MediaItem;
+  /** A candidate was picked; the dialog no longer closes on its own. */
+  onActionChosen?: () => void;
   /** Insert `name` directly below the entry. */
   onAddBelow: (name: string) => void;
   onClose: () => void;
@@ -94,6 +97,7 @@ export function EpisodeDownloadDialog({
     if (choosing) return;
     const action = candidateAction(candidate);
     if (action === "unavailable") return;
+    onActionChosen?.();
     if (action === "download" && candidate.remote_path) {
       setChoosing(candidate.name);
       const started = await startDownload(candidate, candidate.remote_path);
