@@ -987,10 +987,13 @@ def start_download(remote_path: str, *, index: int | None = None) -> dict[str, A
             resumed = cur["status"] == "paused"
             if resumed:
                 cur["status"] = "queued"
+            moved = False
             if index is not None:
-                _place(remote_path, index)
+                old_index = _order.index(remote_path) if remote_path in _order else None
+                moved = _place(remote_path, index) != old_index
             response |= {
                 "status": cur["status"],
+                "changed": resumed or moved,
                 "message": "Download resumed" if resumed else "Download already in progress",
                 "active": _download_active,
                 "queued": _queued_count(),
@@ -1004,7 +1007,7 @@ def start_download(remote_path: str, *, index: int | None = None) -> dict[str, A
                 will_wait = _download_active >= MAX_CONCURRENT_DOWNLOADS
 
     if pending:
-        if resumed or index is not None:
+        if response["changed"]:
             _notify_downloads()
             _pump_download_queue()
         return response
@@ -1016,7 +1019,7 @@ def start_download(remote_path: str, *, index: int | None = None) -> dict[str, A
             invalidate_basename_index()
         except Exception:
             pass
-        return response | {"status": "done", "message": "Already downloaded"}
+        return response | {"status": "done", "changed": False, "message": "Already downloaded"}
 
     _lookup_total_async(remote_path, entry)
     _pump_download_queue()
@@ -1028,6 +1031,7 @@ def start_download(remote_path: str, *, index: int | None = None) -> dict[str, A
 
     return response | {
         "status": status,
+        "changed": True,
         "active": active,
         "queued": queued,
         "message": (
@@ -1228,7 +1232,7 @@ def resume_partial_for_playback(path: str) -> None:
         elif error == "remote_unknown":
             logger.warning("Cannot resume partial file without remote path: %s", local_path)
             _record_unknown_remote(local_path)
-        elif body.get("ok"):
+        elif body.get("ok") and body["changed"]:
             logger.info("Resuming download of played partial file: %s", local_path.name)
             _announce_playback_resume(body["path"])
     except Exception:

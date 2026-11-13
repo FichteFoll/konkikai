@@ -761,6 +761,16 @@ def test_playing_a_partial_announces_the_resume(downloads):
     }
 
 
+def test_replaying_a_resumed_partial_does_not_announce_again(downloads):
+    partial = _partial(downloads)
+    ftp_search.start_download("/dir/Other - 01.mkv")
+
+    ftp_search.resume_partial_for_playback(str(partial))
+    ftp_search.resume_partial_for_playback(str(partial))
+
+    assert ftp_search.downloads_snapshot()["playback_resume"]["seq"] == 1
+
+
 def test_playing_a_partial_without_remote_path_reports_a_failure(downloads):
     partial = _partial(downloads, remote="")
 
