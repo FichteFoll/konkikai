@@ -22,10 +22,6 @@ function basename(path: string): string {
   return path.replace(/\\/g, "/").split("/").pop() || path;
 }
 
-function announceMediaAvailable() {
-  window.dispatchEvent(new Event("simulplay-media-available"));
-}
-
 /** Starts a candidate's download; resolves whether the backend accepted it. */
 async function startDownload(candidate: EpisodeCandidate, remotePath: string): Promise<boolean> {
   try {
@@ -35,7 +31,7 @@ async function startDownload(candidate: EpisodeCandidate, remotePath: string): P
       return false;
     }
     toast.success(`${res.message || "Queued"}: ${candidate.name}`);
-    announceMediaAvailable();
+    window.dispatchEvent(new Event("simulplay-media-available"));
     return true;
   } catch {
     toast.error("Download failed");
@@ -119,7 +115,6 @@ export function EpisodeDownloadDialog({
   const confirmAdd = () => {
     if (!addCandidate) return;
     onAddBelow(addCandidate.name);
-    announceMediaAvailable();
     onClose();
   };
 
