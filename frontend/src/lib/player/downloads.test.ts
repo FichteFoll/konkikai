@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   downloadIndicator,
+  downloadsLabel,
   dropIndex,
   groupDownloads,
   newlyFailedDownloads,
@@ -199,5 +200,34 @@ describe("queueCountLabel", () => {
   it("caps at 9+", () => {
     assert.equal(queueCountLabel(10), "9+");
     assert.equal(queueCountLabel(123), "9+");
+  });
+});
+
+describe("downloadsLabel", () => {
+  it("is plain without downloads", () => {
+    assert.equal(downloadsLabel([]), "Downloads");
+  });
+
+  it("lists the progress and the counts per status", () => {
+    const items = [
+      item("a", "downloading", 30, 100),
+      item("b", "queued", 0, 100),
+      item("c", "queued"),
+      item("d", "paused", 50, 100),
+      item("e", "done", 100, 100),
+      item("f", "error"),
+    ];
+    assert.equal(
+      downloadsLabel(items),
+      "Downloads: 26%, 1 downloading, 2 queued, 1 paused, 1 done, 1 failed",
+    );
+  });
+
+  it("leaves out an unknown progress", () => {
+    assert.equal(downloadsLabel([item("a", "queued")]), "Downloads: 1 queued");
+  });
+
+  it("leaves out the progress when nothing runs", () => {
+    assert.equal(downloadsLabel([item("a", "paused", 50, 100)]), "Downloads: 1 paused");
   });
 });

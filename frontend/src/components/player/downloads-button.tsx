@@ -7,6 +7,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { playerctlApi } from "@/lib/player/api";
 import {
   downloadIndicator,
+  downloadsLabel,
   groupDownloads,
   newlyFailedDownloads,
   newlySettledDownloads,
@@ -109,7 +110,7 @@ export function DownloadsButton() {
   const indicator = downloadIndicator(items);
   const { queue, finished } = groupDownloads(items);
   const active = queue.filter((item) => item.status !== "paused").length;
-  const label = buttonLabel(indicator, active);
+  const label = downloadsLabel(items);
 
   const clearFinished = () => {
     void playerctlApi.ftpClearDownloads().catch((err: unknown) => {
@@ -162,12 +163,6 @@ export function DownloadsButton() {
       </PopoverContent>
     </Popover>
   );
-}
-
-function buttonLabel(indicator: DownloadIndicator, queued: number): string {
-  if (indicator.kind !== "progress") return "Downloads";
-  if (indicator.fraction === null) return `Downloads, ${queued} queued`;
-  return `Downloads ${Math.floor(indicator.fraction * 100)}%`;
 }
 
 function IndicatorIcon({ indicator, queued }: { indicator: DownloadIndicator; queued: number }) {

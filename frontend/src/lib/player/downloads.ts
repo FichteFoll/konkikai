@@ -62,6 +62,27 @@ export function downloadIndicator(items: DownloadItem[]): DownloadIndicator {
   return { kind: failed ? "warning" : "done", fraction: null };
 }
 
+const STATUS_WORDS: readonly [DownloadStatus, string][] = [
+  ["downloading", "downloading"],
+  ["queued", "queued"],
+  ["paused", "paused"],
+  ["done", "done"],
+  ["error", "failed"],
+  ["aborted", "aborted"],
+];
+
+/** The overall progress and the number of downloads per status, e.g. `Downloads: 42%, 2 queued`. */
+export function downloadsLabel(items: DownloadItem[]): string {
+  const parts: string[] = [];
+  const { kind, fraction } = downloadIndicator(items);
+  if (kind === "progress" && fraction !== null) parts.push(`${Math.floor(fraction * 100)}%`);
+  for (const [status, word] of STATUS_WORDS) {
+    const count = items.filter((item) => item.status === status).length;
+    if (count > 0) parts.push(`${count} ${word}`);
+  }
+  return parts.length === 0 ? "Downloads" : `Downloads: ${parts.join(", ")}`;
+}
+
 /** The queue size in at most two characters, for the progress ring. */
 export function queueCountLabel(count: number): string {
   return count >= 10 ? "9+" : String(count);
