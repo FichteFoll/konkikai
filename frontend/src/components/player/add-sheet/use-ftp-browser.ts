@@ -14,11 +14,11 @@ export function useFtpBrowser(active: boolean) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(async (next: string) => {
+  const load = useCallback(async (next: string, refresh = false) => {
     setLoading(true);
     setError(null);
     try {
-      const res = await playerctlApi.ftpList(next || "/");
+      const res = await playerctlApi.ftpList(next || "/", refresh);
       if (!res.ok) {
         setEntries([]);
         setError(res.message || res.error || "FTP list failed");
@@ -56,6 +56,7 @@ export function useFtpBrowser(active: boolean) {
     goRoot: () => navigate("/"),
     goCrumb: (index: number) => navigate("/" + segments.slice(0, index + 1).join("/")),
     openDir: (name: string) => navigate(joinFtpPath(path, name)),
+    refresh: () => void load(path, true),
     reset: () => setPath("/"),
   };
 }

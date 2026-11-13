@@ -1,4 +1,4 @@
-import { ChevronRight, Home } from "lucide-react";
+import { ChevronRight, Home, RefreshCw } from "lucide-react";
 import { rootLabel } from "@/components/player/add-sheet/use-media-browser";
 import { cn } from "@/lib/utils";
 
@@ -12,6 +12,8 @@ export function BrowseBar({
   onSelectFtp,
   onHome,
   onCrumb,
+  onRefresh,
+  refreshing,
 }: {
   roots: string[];
   rootIndex: number;
@@ -21,6 +23,8 @@ export function BrowseBar({
   onSelectFtp: () => void;
   onHome: () => void;
   onCrumb: (index: number) => void;
+  onRefresh?: () => void;
+  refreshing?: boolean;
 }) {
   return (
     <>
@@ -52,27 +56,41 @@ export function BrowseBar({
         </button>
       </div>
 
-      <div className="flex shrink-0 items-center gap-0.5 overflow-x-auto px-2 pb-2 text-xs">
-        <button
-          type="button"
-          onClick={onHome}
-          className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-secondary"
-          aria-label={ftpTab ? "FTP root" : "Media root"}
-        >
-          <Home className="size-3.5" />
-        </button>
-        {segments.map((seg, i) => (
-          <span key={i} className="flex items-center gap-0.5">
-            <ChevronRight className="size-3 text-muted-foreground" />
-            <button
-              type="button"
-              onClick={() => onCrumb(i)}
-              className="max-w-[8rem] truncate rounded-md px-1.5 py-1 hover:bg-secondary"
-            >
-              {seg}
-            </button>
-          </span>
-        ))}
+      <div className="flex shrink-0 items-center gap-0.5 px-2 pb-2 text-xs">
+        <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto">
+          <button
+            type="button"
+            onClick={onHome}
+            className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-secondary"
+            aria-label={ftpTab ? "FTP root" : "Media root"}
+          >
+            <Home className="size-3.5" />
+          </button>
+          {segments.map((seg, i) => (
+            <span key={i} className="flex items-center gap-0.5">
+              <ChevronRight className="size-3 text-muted-foreground" />
+              <button
+                type="button"
+                onClick={() => onCrumb(i)}
+                className="max-w-[8rem] truncate rounded-md px-1.5 py-1 hover:bg-secondary"
+              >
+                {seg}
+              </button>
+            </span>
+          ))}
+        </div>
+        {onRefresh && (
+          <button
+            type="button"
+            onClick={onRefresh}
+            disabled={refreshing}
+            className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-secondary"
+            aria-label="Refresh FTP folder"
+            title="Reload this folder from the server (clears the FTP folder cache)"
+          >
+            <RefreshCw className={cn("size-3.5", refreshing && "animate-spin")} />
+          </button>
+        )}
       </div>
     </>
   );

@@ -657,16 +657,20 @@ export const playerctlApi = {
       truncated?: boolean;
     }>("/api/media/search", { q }),
 
-  /** List one FTP directory (browse only — non-recursive). */
-  ftpList: (path = "/") =>
+  /**
+   * List one FTP directory (browse only, non-recursive).
+   * The backend caches listings; `refresh` discards that whole cache first.
+   */
+  ftpList: (path = "/", refresh = false) =>
     getJson<{
       ok: boolean;
       path?: string;
       entries: MediaListEntry[];
       truncated?: boolean;
+      cached?: boolean;
       message?: string;
       error?: string;
-    }>("/api/ftp/list", { path }),
+    }>("/api/ftp/list", refresh ? { path, refresh: 1 } : { path }),
 
   /** FTP catalog search (never walks the FTP tree). Soft-fails when offline. */
   ftpSearch: (q: string) =>

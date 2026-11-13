@@ -395,6 +395,8 @@ function AddSheetBody({
           onSelectFtp={selectFtp}
           onHome={ftpTab ? ftp.goRoot : browser.goRoot}
           onCrumb={ftpTab ? ftp.goCrumb : browser.goCrumb}
+          onRefresh={ftpTab ? ftp.refresh : undefined}
+          refreshing={ftpTab && ftp.loading}
         />
       ) : (
         <div className="flex shrink-0 items-center justify-between gap-2 px-3 py-2">
