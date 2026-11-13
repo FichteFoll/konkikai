@@ -16,6 +16,7 @@ from playerctl_web.anilist import sessions as anilist_sessions
 from playerctl_web.anilist import sync as anilist_sync
 from playerctl_web.anilist import user_lists as anilist_user_lists
 from playerctl_web.media import browser as media_browser
+from playerctl_web.media import candidates as episode_candidates
 from playerctl_web.media import ftp as ftp_search
 from playerctl_web.media import imdb as imdb_resolve
 from playerctl_web.media import parse as parse_media
@@ -101,6 +102,7 @@ anilist_mapping.register_anilist_mapping(app)
 imdb_resolve.register_imdb_resolve(app)
 mpv_ipc.register_mpv_ipc(app)
 ftp_search.register_ftp_search(app)
+episode_candidates.register_episode_candidates(app)
 audio_devices.register_audio_devices(app)
 anilist_sync.register_anilist_sync(app)
 
