@@ -1326,6 +1326,7 @@ def _record_unknown_remote(local_path: Path) -> None:
             "bytes": size,
             "total": None,
             "error": "Cannot resume: the remote path of this partial file is unknown",
+            "remote_unknown": True,
         }
     _notify_downloads()
 
@@ -1462,6 +1463,7 @@ def downloads_snapshot() -> dict[str, Any]:
     """Download list for the UI; it never contains local paths, since LAN clients receive it too.
 
     The pending entries come first, in queue order, then the others in insertion order.
+    A `retryable` failure resumes from its partial file when its path is requested again.
     """
     with _downloads_lock:
         pending = [(path, _downloads[path]) for path in _order if path in _downloads]
@@ -1474,6 +1476,7 @@ def downloads_snapshot() -> dict[str, Any]:
                 "bytes": int(entry.get("bytes") or 0),
                 "total": entry.get("total"),
                 "error": entry.get("error"),
+                "retryable": entry.get("status") == "error" and not entry.get("remote_unknown"),
             }
             for path, entry in pending + rest
         ]

@@ -252,9 +252,9 @@ def test_download_snapshot_lists_entries_without_local_paths(downloads, monkeypa
         "configured": True,
         "items": [
             {"path": "/dir/Show - 01.mkv", "name": "Show - 01.mkv", "status": "queued",
-             "bytes": 0, "total": None, "error": None},
+             "bytes": 0, "total": None, "error": None, "retryable": False},
             {"path": "/dir/Show - 02.mkv", "name": "Show - 02.mkv", "status": "done",
-             "bytes": 8, "total": 8, "error": None},
+             "bytes": 8, "total": 8, "error": None, "retryable": False},
         ],
         "playback_resume": None,
     }
@@ -306,6 +306,36 @@ def test_local_failure_reports_its_reason_without_the_local_path(downloads, monk
     assert item["status"] == "error"
     assert item["error"] == "Permission denied"
     assert str(downloads.dir) not in item["error"]
+
+
+def test_retrying_a_failed_download_resumes_its_partial(downloads, monkeypatch):
+    monkeypatch.setattr(ftp_search, "_pump_download_queue", downloads.originals.pump_download_queue)
+    dest = downloads.dir / "Show - 01.mkv"
+
+    def fail(_remote_path, local_path, **_kwargs):
+        local_path.write_bytes(b"partial")
+        raise RuntimeError("connection reset")
+
+    monkeypatch.setattr(ftp_search, "_ftp_download", fail)
+    ftp_search.start_download("/dir/Show - 01.mkv")
+    _join_threads("ftp-dl-")
+    [item] = ftp_search.downloads_snapshot()["items"]
+    assert (item["status"], item["retryable"]) == ("error", True)
+
+    resumed_from = []
+
+    def finish(_remote_path, local_path, **_kwargs):
+        resumed_from.append(local_path.read_bytes())
+        local_path.write_bytes(b"partial-complete")
+
+    monkeypatch.setattr(ftp_search, "_ftp_download", finish)
+    ftp_search.start_download("/dir/Show - 01.mkv")
+    _join_threads("ftp-dl-")
+
+    assert resumed_from == [b"partial"]
+    [item] = ftp_search.downloads_snapshot()["items"]
+    assert (item["status"], item["retryable"]) == ("done", False)
+    assert dest.read_bytes() == b"partial-complete"
 
 
 def test_cancelling_a_running_download_kills_curl_and_deletes_the_partial(downloads, monkeypatch):
@@ -779,6 +809,7 @@ def test_playing_a_partial_without_remote_path_reports_a_failure(downloads):
     [item] = ftp_search.downloads_snapshot()["items"]
     assert (item["name"], item["status"], item["bytes"]) == ("Show - 01.mkv", "error", 7)
     assert "remote path" in item["error"]
+    assert item["retryable"] is False
     assert str(downloads.dir) not in json.dumps(item)
     assert ftp_search._order == []
     assert downloads.states
