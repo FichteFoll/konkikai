@@ -87,3 +87,19 @@ def test_concurrent_rescan_requests_start_a_single_scan(monkeypatch):
         threading.Event().wait(0.01)
     assert len(scans) == 1
     assert not media_browser._BASENAME_SCANNING
+
+
+def test_partial_file_is_reported_partial(client, tmp_path, monkeypatch):
+    sub = tmp_path / "media" / "sub"
+    monkeypatch.setenv("FTP_DOWNLOAD_DIR", str(sub))
+    names = ["[Grp] Show - 01.mkv", "Other - 02.mkv"]
+
+    def check():
+        return client.post("/api/media/available", json={"names": names}).json
+
+    assert check()["partial"] == {}
+
+    (sub / ".[Grp] Show - 01.mkv.incomplete").touch()
+    body = check()
+    assert body["partial"] == {"[Grp] Show - 01.mkv": True}
+    assert body["available"]["[Grp] Show - 01.mkv"] is True

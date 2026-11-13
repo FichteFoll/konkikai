@@ -5,6 +5,7 @@ import { AddSheet } from "@/components/player/add-sheet/add-sheet";
 import { AnilistPill } from "@/components/player/anilist-pill";
 import { ConfirmDialog } from "@/components/player/confirm-dialog";
 import { ConnectionOverlay } from "@/components/player/connection-overlay";
+import { DownloadsButton } from "@/components/player/downloads-button";
 import { LocalRoomPanel } from "@/components/player/local-room-panel";
 import { APP_MAX_WIDTH } from "@/components/player/layout";
 import { NowPlaying } from "@/components/player/now-playing";
@@ -211,6 +212,7 @@ export function AppShell() {
                 onChanged={() => void anilist.refresh()}
                 onOpenSettings={openAnilistSettings}
               />
+              <DownloadsButton />
               <Button
                 type="button"
                 variant="secondary"

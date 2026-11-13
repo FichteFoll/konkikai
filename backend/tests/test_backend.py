@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from playerctl_web.backend import Backend, lan_enabled_by_env
+from playerctl_web.media import ftp
 
 
 @pytest.mark.parametrize(
@@ -32,6 +33,8 @@ def test_stop_stops_mpv_client_before_mpv(monkeypatch):
         lambda: _Recorder(calls, "client", "stop"),
         raising=False,
     )
+    # The real shutdown would leave the process-global `_shutting_down` set for every later test.
+    monkeypatch.setattr(ftp, "shutdown_downloads", lambda: calls.append("downloads"), raising=False)
     backend = Backend(lan=False)
     backend._syncplay = _Recorder(calls, "syncplay", "stop")
     backend._dual = _Recorder(calls, "dual", "shutdown")
@@ -39,7 +42,7 @@ def test_stop_stops_mpv_client_before_mpv(monkeypatch):
 
     backend.stop()
 
-    assert calls == ["syncplay", "dual", "client", "mpv"]
+    assert calls == ["downloads", "syncplay", "dual", "client", "mpv"]
 
 
 def test_mpv_exit_stops_mpv_client(monkeypatch):

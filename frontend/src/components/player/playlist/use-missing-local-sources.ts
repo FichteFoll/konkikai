@@ -4,11 +4,30 @@ import { isNetworkMediaPath, isResolvableVideoUrl } from "@/lib/player/format";
 import { isPlaylistSeparator } from "@/lib/player/playlist-markers";
 import type { MediaItem } from "@/lib/player/types";
 
-/** Whether a row is a local file that is not found under the media directories. */
+function baseName(source: string): string {
+  return source.replace(/\\/g, "/").split("/").pop() || "";
+}
+
+function addSourceKeys(keys: Set<string>, source: string, base: string) {
+  keys.add(source);
+  keys.add(base);
+  keys.add(base.toLowerCase());
+}
+
+function hasSourceKey(keys: Set<string>, source: string): boolean {
+  const base = baseName(source);
+  return keys.has(source) || keys.has(base) || keys.has(base.toLowerCase());
+}
+
+/**
+ * Whether a row is a local file that is not found under the media directories,
+ * or one that is only partially downloaded.
+ */
 export function useMissingLocalSources(items: MediaItem[], currentId: string | null) {
   const [missingLocalSources, setMissingLocalSources] = useState<Set<string>>(() => new Set());
+  const [partialLocalSources, setPartialLocalSources] = useState<Set<string>>(() => new Set());
 
-  // Red text for local files not found under mediaSearchDirectories
+  // Red text for local files not found under mediaSearchDirectories, amber for partial downloads
   useEffect(() => {
     let cancelled = false;
     const paths = items
@@ -18,6 +37,7 @@ export function useMissingLocalSources(items: MediaItem[], currentId: string | n
       );
     if (paths.length === 0) {
       setMissingLocalSources(new Set());
+      setPartialLocalSources(new Set());
       return;
     }
     // Interval, event and effect checks overlap; only the newest may apply,
@@ -29,16 +49,15 @@ export function useMissingLocalSources(items: MediaItem[], currentId: string | n
         (r) => {
           if (cancelled || seq !== latest || !r?.available) return;
           const miss = new Set<string>();
+          const partial = new Set<string>();
           for (const p of paths) {
-            const base = p.replace(/\\/g, "/").split("/").pop() || p;
+            const base = baseName(p) || p;
             const av = r.available[p] ?? r.available[base];
-            if (av === false) {
-              miss.add(p);
-              miss.add(base);
-              miss.add(base.toLowerCase());
-            }
+            if (av === false) addSourceKeys(miss, p, base);
+            if (r.partial?.[p] || r.partial?.[base]) addSourceKeys(partial, p, base);
           }
           setMissingLocalSources(miss);
+          setPartialLocalSources(partial);
         },
         () => {},
       );
@@ -58,15 +77,13 @@ export function useMissingLocalSources(items: MediaItem[], currentId: string | n
     };
   }, [items, currentId]);
 
-  return useCallback(
-    (source: string) => {
-      const base = source.replace(/\\/g, "/").split("/").pop() || "";
-      return (
-        missingLocalSources.has(source) ||
-        missingLocalSources.has(base) ||
-        missingLocalSources.has(base.toLowerCase())
-      );
-    },
+  const isMissing = useCallback(
+    (source: string) => hasSourceKey(missingLocalSources, source),
     [missingLocalSources],
   );
+  const isPartial = useCallback(
+    (source: string) => hasSourceKey(partialLocalSources, source),
+    [partialLocalSources],
+  );
+  return { isMissing, isPartial };
 }

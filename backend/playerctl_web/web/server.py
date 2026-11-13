@@ -16,6 +16,7 @@ from playerctl_web.anilist import sessions as anilist_sessions
 from playerctl_web.anilist import sync as anilist_sync
 from playerctl_web.anilist import user_lists as anilist_user_lists
 from playerctl_web.media import browser as media_browser
+from playerctl_web.media import candidates as episode_candidates
 from playerctl_web.media import ftp as ftp_search
 from playerctl_web.media import imdb as imdb_resolve
 from playerctl_web.media import parse as parse_media
@@ -101,6 +102,7 @@ anilist_mapping.register_anilist_mapping(app)
 imdb_resolve.register_imdb_resolve(app)
 mpv_ipc.register_mpv_ipc(app)
 ftp_search.register_ftp_search(app)
+episode_candidates.register_episode_candidates(app)
 audio_devices.register_audio_devices(app)
 anilist_sync.register_anilist_sync(app)
 
@@ -185,14 +187,23 @@ def _register_event_topics() -> None:
     )
     hub.register("room", lambda: _room_payload(80), local_only=True)
     hub.register("sync", _sync_payload, local_only=True)
+    hub.register("downloads", ftp_search.downloads_snapshot)
     if not mpv_ipc.owns_mpv():
         return
     hub.register("status", _status_event, dedupe=False)
     hub.register("tracks", _tracks_event)
     hub.register("chapters", _chapters_event)
-    mpv_client.get_mpv_client().subscribe(
-        lambda ev: events.get_hub().notify(*events.mpv_event_topics(ev))
-    )
+    mpv_client.get_mpv_client().subscribe(_on_mpv_event)
+
+
+def _on_mpv_event(ev: mpv_client.MpvEvent) -> None:
+    events.get_hub().notify(*events.mpv_event_topics(ev))
+    _resume_partial_on_load(ev)
+
+
+def _resume_partial_on_load(ev: mpv_client.MpvEvent) -> None:
+    if ev.kind == "property" and ev.name == "path":
+        ftp_search.on_mpv_path(ev.value)
 
 
 _register_event_topics()

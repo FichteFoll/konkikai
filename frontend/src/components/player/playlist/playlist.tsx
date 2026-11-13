@@ -6,6 +6,7 @@ import { AnilistMappingDialog } from "@/components/player/playlist/anilist-mappi
 import { DragCancelZone } from "@/components/player/playlist/drag-cancel-zone";
 import { DragGhost } from "@/components/player/playlist/drag-ghost";
 import { EditPathDialog } from "@/components/player/playlist/edit-path-dialog";
+import { EpisodeDownloadDialog } from "@/components/player/playlist/episode-download-dialog";
 import { MarkWatchedDialog } from "@/components/player/playlist/mark-watched-dialog";
 import { SectionEndRow } from "@/components/player/playlist/marker-rows";
 import { PlaylistRow } from "@/components/player/playlist/playlist-row";
@@ -87,6 +88,7 @@ export const Playlist = memo(function Playlist({
 }) {
   const [editing, setEditing] = useState<MediaItem | null>(null);
   const [mappingItem, setMappingItem] = useState<MediaItem | null>(null);
+  const [downloadItem, setDownloadItem] = useState<MediaItem | null>(null);
   /** Row index the new marker goes below, while the add-marker dialog is open. */
   const [markerAfter, setMarkerAfter] = useState<number | null>(null);
   const { collapsedSections, toggleSection, renameCollapsedSection } = useCollapsedSections(items);
@@ -186,7 +188,10 @@ export const Playlist = memo(function Playlist({
   } = selection;
 
   const listRef = useRef<HTMLUListElement>(null);
-  const isMissingLocal = useMissingLocalSources(items, currentId);
+  const { isMissing: isMissingLocal, isPartial: isPartialLocal } = useMissingLocalSources(
+    items,
+    currentId,
+  );
   const insertIntoPlaylist = usePlayerStore((s) => s.insertIntoPlaylist);
   const insertSection = usePlayerStore((s) => s.insertSection);
   const renameSection = usePlayerStore((s) => s.renameSection);
@@ -377,15 +382,7 @@ export const Playlist = memo(function Playlist({
           return;
       }
     },
-    [
-      items,
-      swipePlayNext,
-      swipeToggleSelect,
-      swipeRemove,
-      onPlay,
-      runLookupOnce,
-      onAddAfterRow,
-    ],
+    [items, swipePlayNext, swipeToggleSelect, swipeRemove, onPlay, runLookupOnce, onAddAfterRow],
   );
 
   const { overlayRef, cancelZoneRef, onGripPointerDown } = usePlaylistDrag({
@@ -469,6 +466,7 @@ export const Playlist = memo(function Playlist({
               onFixMatch={setMappingItem}
               markWatchedEpisode={markTarget?.episode}
               onMarkWatched={markRowWatched}
+              onDownload={setDownloadItem}
               swipeLeft={swipeLeft}
               swipeRight={swipeRight}
               queueAction={isQueueAction([index], lines, currentIndex)}
@@ -483,6 +481,7 @@ export const Playlist = memo(function Playlist({
               anilistTitleTooltip={anilistLoggedIn ? anilistTitleTooltip(info) : undefined}
               episodeOrderWarning={orderWarningIds.has(item.id)}
               missingLocal={isMissingLocal(item.source)}
+              partialLocal={isPartialLocal(item.source)}
               onAddAfterRow={onAddAfterRow}
               onAddMarker={setMarkerAfter}
               inSection={sections[index] != null}
@@ -559,6 +558,24 @@ export const Playlist = memo(function Playlist({
           choices={markChoice.choices}
           onChoose={(choice) => void markWatched(markChoice.target, markChoice.showTitle, choice)}
           onClose={() => setMarkChoice(null)}
+        />
+      ) : null}
+
+      {downloadItem ? (
+        <EpisodeDownloadDialog
+          key={downloadItem.id}
+          item={downloadItem}
+          onClose={() => setDownloadItem(null)}
+          onAddBelow={(name) => {
+            // Looked up now: the playlist may have changed while the dialog was open
+            const index = items.findIndex((it) => it.id === downloadItem.id);
+            if (index < 0) {
+              toast.error("The playlist entry is gone");
+              return;
+            }
+            if (insertIntoPlaylist(index + 1, name)) toast.success("Added below");
+            else toast.error("Already in playlist");
+          }}
         />
       ) : null}
 

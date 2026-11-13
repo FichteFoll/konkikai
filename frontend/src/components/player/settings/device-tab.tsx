@@ -35,7 +35,6 @@ export type DeviceTabProps = {
   keepAwake: boolean;
   mediaSessionEnabled: boolean;
   mediaSessionReady: boolean;
-  anilistLoggedIn: boolean;
   onTheme: (theme: ThemePreference) => void;
   onSkip: (value: SkipSeconds) => void;
   onKeepAwake: (value: boolean) => void;
@@ -49,7 +48,6 @@ export function DeviceTab({
   keepAwake,
   mediaSessionEnabled,
   mediaSessionReady,
-  anilistLoggedIn,
   onTheme,
   onSkip,
   onKeepAwake,
@@ -103,7 +101,7 @@ export function DeviceTab({
           <KeepScreenOnRow keepAwake={keepAwake} onKeepAwake={onKeepAwake} />
         </>
       ) : null}
-      {anilistLoggedIn ? <NotifyRow /> : null}
+      <NotifyRow />
     </>
   );
 }
@@ -152,10 +150,10 @@ function NotifyRow() {
 
   return (
     <ToggleRow
-      label="Notify on AniList updates"
+      label="Notify on AniList updates and failed downloads"
       hint={
         supported
-          ? "Shows a system notification when a show's progress is updated."
+          ? "Shows a system notification when a show's progress is updated or a download fails."
           : "Needs HTTPS or localhost and a browser with notifications."
       }
       checked={notify}

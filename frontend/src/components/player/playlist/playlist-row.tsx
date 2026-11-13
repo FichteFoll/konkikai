@@ -39,7 +39,9 @@ const RowMenu = memo(function RowMenu({
   isMarker,
   isSection,
   missingLocal,
+  partialLocal,
   sourceName,
+  onDownload,
 }: {
   title: string;
   anilistQuery: string;
@@ -57,7 +59,9 @@ const RowMenu = memo(function RowMenu({
   isMarker: boolean;
   isSection: boolean;
   missingLocal: boolean;
+  partialLocal: boolean;
   sourceName: string;
+  onDownload?: () => void;
 }) {
   return (
     <MediaLinksMenu
@@ -82,7 +86,9 @@ const RowMenu = memo(function RowMenu({
           : undefined
       }
       missingLocal={missingLocal}
+      partialLocal={partialLocal}
       sourceName={sourceName}
+      onDownload={onDownload}
     />
   );
 });
@@ -148,6 +154,7 @@ export const PlaylistRow = memo(function PlaylistRow({
   onFixMatch,
   markWatchedEpisode,
   onMarkWatched,
+  onDownload,
   onGripPointerDown,
   onToggleSelect,
   onShiftSelect,
@@ -168,6 +175,7 @@ export const PlaylistRow = memo(function PlaylistRow({
   anilistTitleTooltip,
   episodeOrderWarning = false,
   missingLocal = false,
+  partialLocal = false,
   onAddAfterRow,
   onAddMarker,
   inSection = false,
@@ -190,6 +198,8 @@ export const PlaylistRow = memo(function PlaylistRow({
   /** AniList episode this row can be marked watched at; unset when there is nothing to mark. */
   markWatchedEpisode?: number;
   onMarkWatched: (item: MediaItem) => void;
+  /** Open the picker of files to download for this entry's episode. */
+  onDownload: (item: MediaItem) => void;
   onGripPointerDown: (index: number, event: ReactPointerEvent<HTMLButtonElement>) => void;
   onToggleSelect: (id: string) => void;
   /** Shift+click — enter multi-select or extend a range. */
@@ -215,6 +225,8 @@ export const PlaylistRow = memo(function PlaylistRow({
   episodeOrderWarning?: boolean;
   /** True when basename is not under mediaSearchDirectories (local only). */
   missingLocal?: boolean;
+  /** True when the local file is an unfinished download that can be resumed. */
+  partialLocal?: boolean;
   onAddAfterRow?: (id: string, path: string) => boolean;
   /** Open the add-marker dialog for the slot below `index`. */
   onAddMarker: (index: number) => void;
@@ -236,10 +248,12 @@ export const PlaylistRow = memo(function PlaylistRow({
       .filter(Boolean)
       .join("\n") || undefined;
   const copyLabel = [item.title, item.episodeLabel].filter(Boolean).join(" · ");
+  const showPartial = partialLocal && !missingLocal;
 
   const handleEdit = useCallback(() => onEdit(item), [onEdit, item]);
   const handleFixMatch = useCallback(() => onFixMatch(item), [onFixMatch, item]);
   const handleMarkWatched = useCallback(() => onMarkWatched(item), [onMarkWatched, item]);
+  const handleDownload = useCallback(() => onDownload(item), [onDownload, item]);
   const handleRemove = useCallback(() => onRemove(item.id), [onRemove, item.id]);
   const handleAddPath = useCallback(
     (path: string) => onAddAfterRow?.(item.id, path) ?? false,
@@ -398,21 +412,25 @@ export const PlaylistRow = memo(function PlaylistRow({
                 <span
                   className={cn(
                     "min-w-0 truncate text-sm font-medium",
-                    // Priority: missing local (red) > network purple > anilist > default
+                    // Priority: missing local (red) > partial (amber) > network purple > anilist > default
                     missingLocal
                       ? "text-red-500 dark:text-red-400"
-                      : isNetworkMediaPath(item.source) && !isResolvableVideoUrl(item.source)
-                        ? "text-purple-400"
-                        : anilistTitleToneClass
-                          ? ANILIST_TONE_CLASS[anilistTitleToneClass]
-                          : active
-                            ? "text-foreground"
-                            : "text-foreground/90",
+                      : showPartial
+                        ? "text-amber-600 dark:text-amber-400"
+                        : isNetworkMediaPath(item.source) && !isResolvableVideoUrl(item.source)
+                          ? "text-purple-400"
+                          : anilistTitleToneClass
+                            ? ANILIST_TONE_CLASS[anilistTitleToneClass]
+                            : active
+                              ? "text-foreground"
+                              : "text-foreground/90",
                   )}
                   title={
                     missingLocal
                       ? `${item.title} — not found under media directories (⋯ → Download)`
-                      : [item.title, anilistTitleTooltip].filter(Boolean).join("\n")
+                      : showPartial
+                        ? `${item.title} - partially downloaded; playing it resumes the download (⋯ → Resume download)`
+                        : [item.title, anilistTitleTooltip].filter(Boolean).join("\n")
                   }
                 >
                   {item.title}
@@ -435,6 +453,14 @@ export const PlaylistRow = memo(function PlaylistRow({
                     ) : null}
                   </span>
                 ) : null}
+                {showPartial ? (
+                  <span
+                    className="shrink-0 self-center rounded-full border border-amber-500/60 bg-amber-500/10 px-1.5 text-[10px] font-semibold uppercase leading-4 tracking-wide text-amber-600 dark:text-amber-400"
+                    title="Partially downloaded; playing it resumes the download"
+                  >
+                    partial
+                  </span>
+                ) : null}
                 {playing && active ? (
                   <span className="shrink-0 text-[10px] font-medium tracking-widest text-playing uppercase">
                     Now
@@ -451,7 +477,7 @@ export const PlaylistRow = memo(function PlaylistRow({
 
           {!selecting ? (
             <RowMenu
-              key={`rm-${item.id}-${missingLocal ? "miss" : "ok"}`}
+              key={`rm-${item.id}-${missingLocal ? "miss" : partialLocal ? "partial" : "ok"}`}
               title={item.title}
               anilistQuery={seriesTitleForAnilist(item)}
               anilistMediaId={anilistMediaId}
@@ -468,7 +494,9 @@ export const PlaylistRow = memo(function PlaylistRow({
               isMarker={marker != null}
               isSection={marker?.kind === "section"}
               missingLocal={missingLocal}
+              partialLocal={showPartial}
               sourceName={item.source}
+              onDownload={marker ? undefined : handleDownload}
             />
           ) : null}
         </div>
