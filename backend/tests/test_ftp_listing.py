@@ -10,6 +10,7 @@ from types import SimpleNamespace
 import pytest
 
 from playerctl_web.media import ftp as ftp_search
+from playerctl_web.web import server
 
 
 class _FakeTransport:
@@ -87,6 +88,7 @@ def sftp(monkeypatch):
     monkeypatch.setattr(ftp_search, "_session_endpoint", None, raising=False)
     monkeypatch.setattr(ftp_search, "_session_timer", None, raising=False)
     monkeypatch.setattr(ftp_search, "_session_last_used", 0.0, raising=False)
+    monkeypatch.setattr(ftp_search, "_list_cache", {}, raising=False)
     yield state
     timer = getattr(ftp_search, "_session_timer", None)
     if timer is not None:
@@ -222,3 +224,84 @@ def test_shutdown_does_not_wait_for_a_busy_session(sftp, monkeypatch):
 
     assert waited < 1.0
     assert sftp.created[0]._playerctl_transport.is_active()
+
+
+def _listdir_calls(sftp) -> list[str]:
+    return [path for fake in sftp.created for name, path in fake.calls if name == "listdir_attr"]
+
+
+def test_listing_is_served_from_the_cache(sftp, monkeypatch):
+    first = ftp_search.list_ftp_dir("/a")
+    second = ftp_search.list_ftp_dir("/a")
+
+    assert _listdir_calls(sftp) == ["a"]
+    assert first["cached"] is False
+    assert second["cached"] is True
+    assert second["entries"] == first["entries"]
+
+    monkeypatch.setattr(ftp_search, "_ftp_port", lambda: 22)
+
+    third = ftp_search.list_ftp_dir("/a")
+
+    assert _listdir_calls(sftp) == ["a", "a"]
+    assert third["cached"] is False
+
+
+def test_expired_listing_is_listed_again(sftp, monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr(ftp_search, "time", SimpleNamespace(monotonic=lambda: now[0]))
+    assert ftp_search.LIST_CACHE_TTL_S == 600.0
+
+    ftp_search.list_ftp_dir("/a")
+    now[0] += 599.999
+    before_expiry = ftp_search.list_ftp_dir("/a")
+    now[0] = 1000.0 + 600.0
+    at_expiry = ftp_search.list_ftp_dir("/a")
+
+    assert before_expiry["cached"] is True
+    assert at_expiry["cached"] is False
+    assert _listdir_calls(sftp) == ["a", "a"]
+
+
+def test_changing_a_returned_listing_leaves_the_cache_intact(sftp):
+    first = ftp_search.list_ftp_dir("/a")
+    first["entries"][0]["name"] = "changed"
+    first["entries"].clear()
+    second = ftp_search.list_ftp_dir("/a")
+    second["entries"].append({"name": "added", "type": "file"})
+
+    third = ftp_search.list_ftp_dir("/a")
+
+    assert third["cached"] is True
+    assert third["entries"] == [{"name": "sub", "type": "dir"}, {"name": "x.mkv", "type": "file"}]
+
+
+def test_refresh_discards_the_whole_cache(sftp):
+    client = server.app.test_client()
+    client.get("/api/ftp/list", query_string={"path": "/a"})
+    client.get("/api/ftp/list", query_string={"path": "/b"})
+    sftp.dirs["/a"].append("new.mkv")
+
+    response = client.get("/api/ftp/list", query_string={"path": "/a", "refresh": "1"})
+
+    assert response.status_code == 200
+    body = response.get_json()
+    assert body["cached"] is False
+    assert {"name": "new.mkv", "type": "file"} in body["entries"]
+    assert client.get("/api/ftp/list", query_string={"path": "/b"}).get_json()["cached"] is False
+
+
+def test_failed_listing_is_not_cached(sftp):
+    client = server.app.test_client()
+
+    failed = client.get("/api/ftp/list", query_string={"path": "/missing"}).get_json()
+
+    assert failed["ok"] is False
+    assert failed["error"] == "list_failed"
+
+    sftp.dirs["/missing"] = ["m.mkv"]
+
+    listed = client.get("/api/ftp/list", query_string={"path": "/missing"}).get_json()
+
+    assert listed["ok"] is True
+    assert listed["cached"] is False

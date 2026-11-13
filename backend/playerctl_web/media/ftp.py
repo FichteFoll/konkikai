@@ -6,6 +6,8 @@ Search never walks the remote tree: it runs the configured ``searchScript``.
 Interactive browse lists one SFTP directory at a time (user navigation only).
 Browse and the remote size lookups of queued downloads share one SFTP session,
 which is closed after ``SFTP_IDLE_TIMEOUT_S`` without use.
+Folder listings are cached for ``LIST_CACHE_TTL_S`` per server and folder;
+``GET /api/ftp/list?refresh=1`` discards the whole cache before listing.
 
 Downloads run curl and report their progress (the local file size) every ``PROGRESS_INTERVAL_S``.
 The queue is one ordered priority list of pending downloads:
@@ -522,11 +524,55 @@ def _lookup_total_async(remote_path: str, entry: dict[str, Any]) -> None:
     ).start()
 
 
-def list_ftp_dir(path: str = "/") -> dict:
-    """List one SFTP directory (non-recursive)."""
-    import stat as stat_mod
+LIST_CACHE_TTL_S = 600.0
 
+# (hostname, port, normalized path) -> (time.monotonic() at listing, listing).
+# Never held together with `_session_lock`.
+_list_cache: dict[tuple[str, int, str], tuple[float, dict[str, Any]]] = {}
+_list_cache_lock = threading.Lock()
+
+
+def _cached_listing(key: tuple[str, int, str]) -> dict[str, Any] | None:
+    with _list_cache_lock:
+        hit = _list_cache.get(key)
+        if hit is None:
+            return None
+        listed_at, result = hit
+        # Strict, so that a TTL of 0 never hits even when the clock has not advanced.
+        if time.monotonic() - listed_at < LIST_CACHE_TTL_S:
+            return result
+        del _list_cache[key]
+        return None
+
+
+def _listing_copy(listing: dict[str, Any], *, cached: bool) -> dict[str, Any]:
+    """Copy `listing` down to its entries, so that callers cannot change the cached one."""
+    return {**listing, "entries": [dict(e) for e in listing["entries"]], "cached": cached}
+
+
+def list_ftp_dir(path: str = "/", *, refresh: bool = False) -> dict:
+    """List one SFTP directory (non-recursive), from the cache unless it expired.
+
+    `refresh` discards the cached listings of all folders first.
+    """
     target = _normalize_ftp_path(path)
+    if refresh:
+        with _list_cache_lock:
+            _list_cache.clear()
+        logger.debug("SFTP list cache cleared")
+    key = (_ftp_hostname(), _ftp_port(), target)
+    cached = _cached_listing(key)
+    if cached is not None:
+        logger.debug("SFTP list cache hit path=%s", target)
+        return _listing_copy(cached, cached=True)
+    result = _list_sftp_dir(target)
+    with _list_cache_lock:
+        _list_cache[key] = (time.monotonic(), result)
+    return _listing_copy(result, cached=False)
+
+
+def _list_sftp_dir(target: str) -> dict[str, Any]:
+    import stat as stat_mod
 
     def list_with(sftp) -> dict:
         remote = "." if target == "/" else target.lstrip("/")
@@ -1438,10 +1484,15 @@ def downloads_snapshot() -> dict[str, Any]:
 def register_ftp_search(app: Flask) -> None:
     @app.get("/api/ftp/list")
     def ftp_list():
-        """List a single FTP directory for the FTP browse tab (non-recursive)."""
+        """List a single FTP directory for the FTP browse tab (non-recursive).
+
+        Listings are served from the folder listing cache;
+        `refresh=1` (or `true`) discards that whole cache first.
+        """
         path = request.args.get("path") or "/"
+        refresh = request.args.get("refresh", "").lower() in ("1", "true")
         try:
-            return jsonify(list_ftp_dir(path))
+            return jsonify(list_ftp_dir(path, refresh=refresh))
         except Exception as e:
             logger.warning("FTP list failed for %r: %s", path, e)
             return jsonify(
