@@ -41,6 +41,7 @@ const RowMenu = memo(function RowMenu({
   missingLocal,
   partialLocal,
   sourceName,
+  onDownload,
 }: {
   title: string;
   anilistQuery: string;
@@ -60,6 +61,7 @@ const RowMenu = memo(function RowMenu({
   missingLocal: boolean;
   partialLocal: boolean;
   sourceName: string;
+  onDownload?: () => void;
 }) {
   return (
     <MediaLinksMenu
@@ -86,6 +88,7 @@ const RowMenu = memo(function RowMenu({
       missingLocal={missingLocal}
       partialLocal={partialLocal}
       sourceName={sourceName}
+      onDownload={onDownload}
     />
   );
 });
@@ -151,6 +154,7 @@ export const PlaylistRow = memo(function PlaylistRow({
   onFixMatch,
   markWatchedEpisode,
   onMarkWatched,
+  onDownload,
   onGripPointerDown,
   onToggleSelect,
   onShiftSelect,
@@ -194,6 +198,8 @@ export const PlaylistRow = memo(function PlaylistRow({
   /** AniList episode this row can be marked watched at; unset when there is nothing to mark. */
   markWatchedEpisode?: number;
   onMarkWatched: (item: MediaItem) => void;
+  /** Open the picker of files to download for this entry's episode. */
+  onDownload: (item: MediaItem) => void;
   onGripPointerDown: (index: number, event: ReactPointerEvent<HTMLButtonElement>) => void;
   onToggleSelect: (id: string) => void;
   /** Shift+click — enter multi-select or extend a range. */
@@ -247,6 +253,7 @@ export const PlaylistRow = memo(function PlaylistRow({
   const handleEdit = useCallback(() => onEdit(item), [onEdit, item]);
   const handleFixMatch = useCallback(() => onFixMatch(item), [onFixMatch, item]);
   const handleMarkWatched = useCallback(() => onMarkWatched(item), [onMarkWatched, item]);
+  const handleDownload = useCallback(() => onDownload(item), [onDownload, item]);
   const handleRemove = useCallback(() => onRemove(item.id), [onRemove, item.id]);
   const handleAddPath = useCallback(
     (path: string) => onAddAfterRow?.(item.id, path) ?? false,
@@ -489,6 +496,7 @@ export const PlaylistRow = memo(function PlaylistRow({
               missingLocal={missingLocal}
               partialLocal={showPartial}
               sourceName={item.source}
+              onDownload={marker ? undefined : handleDownload}
             />
           ) : null}
         </div>

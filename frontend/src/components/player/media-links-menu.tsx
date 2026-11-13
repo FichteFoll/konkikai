@@ -18,7 +18,6 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { playerctlApi } from "@/lib/player/api";
 import { AnilistIcon } from "@/components/player/anilist-icon";
-import { lookupQueryFromFilename } from "@/lib/player/lookup-query";
 import { addEpisodeAfter, addNextFromAnilistList, openAnilistPage } from "@/lib/player/row-lookups";
 
 function ImdbIcon({ className }: { className?: string }) {
@@ -54,6 +53,7 @@ function MediaLinksMenuInner({
   missingLocal = false,
   partialLocal = false,
   sourceName = "",
+  onDownload,
 }: {
   /** Accessible name for the trigger (usually the filename or title). */
   label: string;
@@ -85,8 +85,10 @@ function MediaLinksMenuInner({
   missingLocal?: boolean;
   /** Show Resume download instead of Download when the local file is a partial download */
   partialLocal?: boolean;
-  /** Playlist source (filename) used for parse + search */
+  /** Playlist source (filename) whose partial download Resume download continues */
   sourceName?: string;
+  /** Open the picker for this entry's file. */
+  onDownload?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [anilistBusy, setAnilistBusy] = useState(false);
@@ -95,109 +97,9 @@ function MediaLinksMenuInner({
   const [downloadBusy, setDownloadBusy] = useState(false);
   // Parent missingLocal is the same flag as underline-red (basename under media dirs).
   // Never gate on display title — that produced false "missing" for every white row.
-  // A partial whose remote path is unknown falls back to the search-based download.
+  // A partial whose remote path is unknown falls back to the picker.
   const showDownload = showLookups && (missingLocal || partialLocal);
   const showResume = showLookups && partialLocal;
-
-  const downloadMissing = async () => {
-    if (!showDownload || downloadBusy) return;
-    // Always use playlist source (filename), never display title
-    const raw = (sourceName || "").trim();
-    if (!raw) {
-      toast.error("No playlist filename for this row");
-      return;
-    }
-    setDownloadBusy(true);
-    try {
-      const base = raw.replace(/\\/g, "/").split("/").pop() || raw;
-      let series = "";
-      let ep: string | null = null;
-      try {
-        const parsed = await playerctlApi.parseMedia(base);
-        const p = parsed?.parsed as Record<string, unknown> | undefined;
-        if (p) {
-          series = String(p.anime_title || p.title || p.anime_title_romaji || "").trim() || "";
-          const en = p.episode_number ?? p.episode;
-          if (en != null && String(en).trim()) ep = String(en).trim();
-        }
-      } catch {
-        /* fall through */
-      }
-      if (!series) {
-        series = lookupQueryFromFilename(base);
-      }
-      // Match what works manually: "series title N"
-      const q = ep != null ? `${series} ${ep}`.trim() : series;
-      if (!q) {
-        toast.error("Could not parse a search title from this item");
-        return;
-      }
-      toast.message(`Searching for “${q}”…`);
-      const res = await playerctlApi.ftpSearch(q);
-      const hits = Array.isArray(res?.results) ? res.results : [];
-      if (!res?.ok || hits.length === 0) {
-        toast.error(res?.message || res?.error || "No search results");
-        return;
-      }
-      const VIDEO_EXT = /\.(mkv|mp4|avi|webm|mov|m4v|ts|m2ts|wmv|flv)$/i;
-      const seriesTokens = series
-        .toLowerCase()
-        .split(/\s+/)
-        .filter((tok) => tok.length > 2);
-      const epStr = ep;
-      const scored = hits
-        .map((h) => {
-          const path = `${h.path || ""}`;
-          const name = `${h.name || path}`.toLowerCase();
-          const full = `${name} ${path}`.toLowerCase();
-          // Reject non-video (e.g. .nfo pack files)
-          if (!VIDEO_EXT.test(path) && !VIDEO_EXT.test(h.name || "")) {
-            return { h, score: -1 };
-          }
-          let score = 0;
-          for (const tok of seriesTokens) {
-            if (full.includes(tok)) score += 1;
-          }
-          if (epStr) {
-            const epRe = new RegExp(
-              `(?:^|[^0-9])0*${epStr.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:[^0-9]|$)`,
-            );
-            // Prefer explicit Ep N / E0N patterns
-            const epLabel = new RegExp(
-              `(?:ep(?:isode)?\\s*|e)\\s*0*${epStr.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:[^0-9]|$)`,
-              "i",
-            );
-            if (epLabel.test(full)) score += 5;
-            else if (epRe.test(full)) score += 3;
-            else score -= 10; // have episode number but hit does not — discard
-          }
-          return { h, score };
-        })
-        .filter((x) => x.score > 0);
-      scored.sort((a, b) => b.score - a.score);
-      const best = scored[0];
-      if (!best) {
-        toast.error(ep ? `No video match for episode ${ep}` : "No video search results");
-        return;
-      }
-      const path = best.h.path || best.h.name;
-      if (!path) {
-        toast.error("Search hit had no path");
-        return;
-      }
-      const dl = await playerctlApi.ftpDownload(path);
-      if (dl?.ok) {
-        toast.success(`${dl.message || "Queued"}: ${dl.name || best.h.name || path}`);
-        window.dispatchEvent(new Event("simulplay-media-available"));
-      } else {
-        toast.error(dl?.message || dl?.error || "Download failed");
-      }
-    } catch {
-      toast.error("Download failed");
-    } finally {
-      setDownloadBusy(false);
-    }
-  };
 
   const resumePartial = async () => {
     if (!showResume || downloadBusy) return;
@@ -208,14 +110,14 @@ function MediaLinksMenuInner({
     }
     const base = raw.replace(/\\/g, "/").split("/").pop() || raw;
     setDownloadBusy(true);
-    let fallback = false;
     try {
       const res = await playerctlApi.ftpResumePartial(base);
       if (res.ok) {
         toast(`Resuming ${base}…`);
         window.dispatchEvent(new Event("simulplay-media-available"));
       } else if (res.error === "remote_unknown") {
-        fallback = true;
+        setOpen(false);
+        onDownload?.();
       } else {
         toast.error(`Cannot resume download: ${res.error}`);
       }
@@ -224,7 +126,6 @@ function MediaLinksMenuInner({
     } finally {
       setDownloadBusy(false);
     }
-    if (fallback) await downloadMissing();
   };
 
   const lookupQuery = () => {
@@ -380,17 +281,10 @@ function MediaLinksMenuInner({
             <Download className="size-3.5 shrink-0" />
             {downloadBusy ? "Resume download…" : "Resume download"}
           </DropdownMenuItem>
-        ) : showDownload ? (
-          <DropdownMenuItem
-            disabled={downloadBusy}
-            onSelect={(e) => {
-              e.preventDefault();
-              void downloadMissing();
-            }}
-            className="gap-2"
-          >
+        ) : showDownload && onDownload ? (
+          <DropdownMenuItem onSelect={onDownload} className="gap-2">
             <Download className="size-3.5 shrink-0" />
-            {downloadBusy ? "Download…" : "Download"}
+            Download
           </DropdownMenuItem>
         ) : null}
         {onAddMarker ? (
