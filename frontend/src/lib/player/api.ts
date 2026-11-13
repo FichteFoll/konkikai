@@ -1,5 +1,6 @@
 import type { MarkWatchedChoice } from "@/lib/player/anilist-mark";
 import type { DownloadsPayload } from "@/lib/player/downloads";
+import type { EpisodeCandidatesPayload } from "@/lib/player/episode-candidates";
 
 /**
  * Backend base URL resolution.
@@ -1017,6 +1018,12 @@ export const playerctlApi = {
       confidence?: number | null;
       error?: string;
     }>("/api/parse_media", { name }),
+
+  /** Local and remote files matching the episode of a playlist entry's file name. */
+  episodeCandidates: (name: string) =>
+    getJson<EpisodeCandidatesPayload>("/api/media/episode-candidates", {
+      name,
+    }),
 
   /** Batch parse — one round-trip for a whole playlist chunk (max 200 server-side). */
   parseMediaBatch: (names: string[]) =>
