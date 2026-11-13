@@ -7,6 +7,7 @@ import {
   newlyFailedDownloads,
   newPlaybackResume,
   newlySettledDownloads,
+  queueCountLabel,
   type DownloadItem,
   type DownloadStatus,
 } from "./downloads.ts";
@@ -186,5 +187,17 @@ describe("newPlaybackResume", () => {
 
   it("reports nothing without a resume", () => {
     assert.equal(newPlaybackResume(payload(null), payload(null)), null);
+  });
+});
+
+describe("queueCountLabel", () => {
+  it("shows counts below ten", () => {
+    assert.equal(queueCountLabel(1), "1");
+    assert.equal(queueCountLabel(9), "9");
+  });
+
+  it("caps at 9+", () => {
+    assert.equal(queueCountLabel(10), "9+");
+    assert.equal(queueCountLabel(123), "9+");
   });
 });

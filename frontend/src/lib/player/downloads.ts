@@ -62,6 +62,11 @@ export function downloadIndicator(items: DownloadItem[]): DownloadIndicator {
   return { kind: failed ? "warning" : "done", fraction: null };
 }
 
+/** The queue size in at most two characters, for the progress ring. */
+export function queueCountLabel(count: number): string {
+  return count >= 10 ? "9+" : String(count);
+}
+
 /** The queue index a dragged row lands at; `rowMidpoints` excludes the dragged row. */
 export function dropIndex(rowMidpoints: number[], pointerY: number): number {
   return rowMidpoints.filter((midpoint) => midpoint < pointerY).length;

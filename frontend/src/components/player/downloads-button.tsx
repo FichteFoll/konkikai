@@ -11,6 +11,7 @@ import {
   newlyFailedDownloads,
   newlySettledDownloads,
   newPlaybackResume,
+  queueCountLabel,
   type DownloadIndicator,
   type DownloadItem,
   type DownloadsPayload,
@@ -107,7 +108,8 @@ export function DownloadsButton() {
   const { items } = payload;
   const indicator = downloadIndicator(items);
   const { queue, finished } = groupDownloads(items);
-  const label = buttonLabel(indicator, queue.length);
+  const active = queue.filter((item) => item.status !== "paused").length;
+  const label = buttonLabel(indicator, active);
 
   const clearFinished = () => {
     void playerctlApi.ftpClearDownloads().catch((err: unknown) => {
@@ -121,7 +123,7 @@ export function DownloadsButton() {
     <Popover>
       <PopoverTrigger asChild>
         <Button type="button" variant="secondary" size="icon" aria-label={label} title={label}>
-          <IndicatorIcon indicator={indicator} />
+          <IndicatorIcon indicator={indicator} queued={active} />
         </Button>
       </PopoverTrigger>
       <PopoverContent className="flex w-80 max-w-[calc(100vw-2rem)] flex-col p-0">
@@ -168,7 +170,7 @@ function buttonLabel(indicator: DownloadIndicator, queued: number): string {
   return `Downloads ${Math.floor(indicator.fraction * 100)}%`;
 }
 
-function IndicatorIcon({ indicator }: { indicator: DownloadIndicator }) {
+function IndicatorIcon({ indicator, queued }: { indicator: DownloadIndicator; queued: number }) {
   switch (indicator.kind) {
     case "idle":
       return <Download className="size-4" />;
@@ -179,17 +181,28 @@ function IndicatorIcon({ indicator }: { indicator: DownloadIndicator }) {
     case "warning":
       return <TriangleAlert className="size-4 text-amber-700 dark:text-amber-300" />;
     case "progress":
-      return <ProgressRing fraction={indicator.fraction} />;
+      return <ProgressRing fraction={indicator.fraction} queued={queued} />;
   }
 }
 
-function ProgressRing({ fraction }: { fraction: number | null }) {
+function ProgressRing({ fraction, queued }: { fraction: number | null; queued: number }) {
   const arc = fraction === null ? RING_CIRCUMFERENCE / 4 : RING_CIRCUMFERENCE * fraction;
+  return (
+    <span className="relative inline-flex size-6 items-center justify-center" aria-hidden>
+      <QueueRingArc arc={arc} spinning={fraction === null} />
+      <span className="text-[0.5625rem] leading-none font-semibold tabular-nums">
+        {queueCountLabel(queued)}
+      </span>
+    </span>
+  );
+}
+
+// A sibling of the count, so that the count does not spin with an indeterminate ring.
+function QueueRingArc({ arc, spinning }: { arc: number; spinning: boolean }) {
   return (
     <svg
       viewBox="0 0 24 24"
-      aria-hidden
-      className={fraction === null ? "size-5 animate-spin" : "size-5"}
+      className={spinning ? "absolute inset-0 size-6 animate-spin" : "absolute inset-0 size-6"}
       fill="none"
       stroke="currentColor"
       strokeWidth={2.5}
