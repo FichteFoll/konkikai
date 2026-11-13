@@ -28,7 +28,10 @@ def test_episode_key_matching():
     assert candidates.episode_key(underscored) == key
     assert candidates._prefilter(key, underscored)
 
-    assert candidates.episode_key("Movie Title (2020).mkv") is None
+    movie = candidates.episode_key("Movie Title (2020).mkv")
+    assert movie is not None and movie.episode is None
+    assert candidates.episode_key("[Grp] Movie Title [1080p].mkv") == movie
+    assert candidates.episode_key("Movie Title - 01.mkv") != movie
     # A title of only a season marker folds to an empty series, which would match every show.
     assert candidates.episode_key("2nd Season - 01.mkv") is None
 
@@ -84,10 +87,6 @@ def test_episode_candidates_route(tmp_path, monkeypatch):
     res = client.get("/api/media/episode-candidates")
     assert res.status_code == 400
     assert res.json == {"ok": False, "error": "name_required"}
-
-    res = client.get("/api/media/episode-candidates", query_string={"name": "Movie Title (2020).mkv"})
-    assert res.status_code == 200
-    assert res.json == {"ok": False, "error": "unparsable"}
 
     search_result = {"ok": False, "error": "not_configured", "message": "Set searchScript", "results": []}
     res = client.get("/api/media/episode-candidates", query_string={"name": JAPDUB})
@@ -176,3 +175,31 @@ def test_parser_unavailable(monkeypatch):
     monkeypatch.setattr(candidates.parse, "ANIPARSE_AVAILABLE", False)
 
     assert candidates.find_episode_candidates(JAPDUB) == {"ok": False, "error": "parser_unavailable"}
+
+
+def test_entry_without_episode_is_searched_by_show_title(tmp_path, monkeypatch):
+    movie = "[Grp] Kimi no Na wa (2016) [1080p].mkv"
+    other_release = "Kimi no Na wa [BD 720p].mkv"
+    hits = (other_release, "Kimi no Na wa - 01.mkv", "Tenki no Ko [1080p].mkv")
+    _media_setup(tmp_path, monkeypatch, [tmp_path / "media"], hits)
+    queries = []
+    search = ftp.unified_search
+    monkeypatch.setattr(ftp, "unified_search", lambda q: queries.append(q) or search(q))
+
+    payload = candidates.find_episode_candidates(movie)
+
+    assert queries == ["Kimi no Na wa"]
+    assert payload["query"] == "Kimi no Na wa"
+    assert _flags(payload) == [(other_release, False, False, False)]
+
+
+def test_entry_without_show_title_matches_exact_file_name(tmp_path, monkeypatch):
+    name = "[1080p].mkv"
+    media = tmp_path / "media"
+    _media_setup(tmp_path, monkeypatch, [media], hits=(name.upper(), "[720p].mkv"))
+    (media / "[720p].mkv").touch()
+
+    payload = candidates.find_episode_candidates(name)
+
+    assert payload["query"] == name
+    assert _flags(payload) == [(name.upper(), True, False, False)]

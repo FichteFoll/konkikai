@@ -7,11 +7,15 @@ Files of the same episode as a playlist entry, for the frontend's download picke
 GET /api/media/episode-candidates?name=<playlist entry>
   - Lists local files under the media directories and remote search hits
     whose parsed series, season, part and episode equal the entry's.
+    An entry without an episode number, such as a movie,
+    matches files of the same series, season and part without one,
+    and is searched for by its show title only.
+    An entry without a parsable show title matches its exact file name only.
   - 200 { ok: true, name, query, remote_error,
           candidates: [{ name, exact, local, partial, remote_path }] },
     ordered exact first, then complete local, then partial, then remote-only.
     `local` means the file exists under the media directories, `partial` implies `local`.
-  - 200 { ok: false, error: "unparsable" | "parser_unavailable" }
+  - 200 { ok: false, error: "parser_unavailable" }
   - 400 { ok: false, error: "name_required" }
 """
 
@@ -19,6 +23,7 @@ from __future__ import annotations
 
 import os
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -36,7 +41,7 @@ class EpisodeKey:
     series: str
     season: int
     part: int
-    episode: int
+    episode: int | None
 
 
 def _basename(name: str) -> str:
@@ -51,7 +56,10 @@ def _first_number(entries: Any) -> int | None:
 
 
 def _episode_identity(name: str) -> tuple[EpisodeKey, str] | None:
-    """The episode key plus the aniparse series title of a file name."""
+    """The episode key plus the aniparse series title of a file name.
+
+    The episode is `None` when the name has no episode number.
+    """
     parsed = parse._parse_cached(_basename(name))
     if not parsed:
         return None
@@ -60,7 +68,7 @@ def _episode_identity(name: str) -> tuple[EpisodeKey, str] | None:
         return None
     title = series[0].get("title")
     episode = _first_number(series[0].get("episode"))
-    if not isinstance(title, str) or not title or episode is None or episode < 1:
+    if not isinstance(title, str) or not title or (episode is not None and episode < 1):
         return None
     key = catalog.title_key(title)
     if not key.series:
@@ -121,7 +129,7 @@ def _walk_videos(root: Path):
                 yield Path(dirpath) / fn
 
 
-def _local_candidates(key: EpisodeKey) -> dict[str, dict[str, Any]]:
+def _local_candidates(matches: Callable[[str], bool]) -> dict[str, dict[str, Any]]:
     download_dir = ftp._download_dir().resolve()
     found: dict[str, dict[str, Any]] = {}
     for root in browser._load_roots():
@@ -132,10 +140,10 @@ def _local_candidates(key: EpisodeKey) -> dict[str, dict[str, Any]]:
         for path in _walk_videos(root_resolved):
             fn = path.name
             known = found.get(fn.casefold())
-            if (known and not known["partial"]) or not _prefilter(key, fn):
+            if (known and not known["partial"]) or not matches(fn):
                 continue
             # Symlinked files are kept, as mpv's name resolution plays them.
-            if not path.is_file() or episode_key(fn) != key:
+            if not path.is_file():
                 continue
             entry = _local_entry(path, download_dir)
             # A complete copy wins over a partial download of the same name,
@@ -158,10 +166,12 @@ def _local_entry(path: Path, download_dir: Path) -> dict[str, Any]:
     return entry
 
 
-def _merge_remote(found: dict[str, dict[str, Any]], key: EpisodeKey, hits: list[dict]) -> None:
+def _merge_remote(
+    found: dict[str, dict[str, Any]], matches: Callable[[str], bool], hits: list[dict]
+) -> None:
     for hit in hits:
         fn = hit.get("name") or ""
-        if not browser._is_video_filename(fn) or episode_key(fn) != key:
+        if not browser._is_video_filename(fn) or not matches(fn):
             continue
         entry = found.get(fn.casefold())
         if entry is None:
@@ -187,26 +197,37 @@ def _order(candidate: dict[str, Any]) -> tuple[int, str]:
     return group, candidate["name"].casefold()
 
 
+def _query_and_matcher(name: str, wanted: str) -> tuple[str, Callable[[str], bool]]:
+    """The remote search query for `name` and the predicate that file names must satisfy."""
+    identity = _episode_identity(name)
+    if identity is None:
+        return name, lambda fn: fn.casefold() == wanted
+    key, title = identity
+
+    def matches(fn: str) -> bool:
+        return _prefilter(key, fn) and episode_key(fn) == key
+
+    query = _search_query(name) if key.episode is not None else title
+    return query, matches
+
+
 def find_episode_candidates(name: str) -> dict[str, Any]:
     name = _basename(name)
     if not name:
         return {"ok": False, "error": "name_required"}
     if not parse.ANIPARSE_AVAILABLE:
         return {"ok": False, "error": "parser_unavailable"}
-    key = episode_key(name)
-    if key is None:
-        return {"ok": False, "error": "unparsable"}
+    wanted = name.casefold()
+    query, matches = _query_and_matcher(name, wanted)
 
-    found = _local_candidates(key)
-    query = _search_query(name)
+    found = _local_candidates(matches)
     remote_error = None
     search = ftp.unified_search(query)
     if search.get("ok"):
-        _merge_remote(found, key, search.get("results") or [])
+        _merge_remote(found, matches, search.get("results") or [])
     else:
         remote_error = search.get("message") or search.get("error")
 
-    wanted = name.casefold()
     candidates = [
         {
             "name": c["name"],
