@@ -7,6 +7,8 @@ export type DownloadItem = {
   bytes: number;
   total: number | null;
   error: string | null;
+  /** A failure that requesting the path again resumes from its partial file. */
+  retryable: boolean;
 };
 
 /** The last download that playing its partial file resumed; `seq` grows with each one. */

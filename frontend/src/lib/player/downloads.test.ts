@@ -19,7 +19,16 @@ function item(
   bytes = 0,
   total: number | null = null,
 ): DownloadItem {
-  return { path, name: path, status, bytes, total, error: status === "error" ? "boom" : null };
+  const failed = status === "error";
+  return {
+    path,
+    name: path,
+    status,
+    bytes,
+    total,
+    error: failed ? "boom" : null,
+    retryable: failed,
+  };
 }
 
 describe("downloadIndicator", () => {

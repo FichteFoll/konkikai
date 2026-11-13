@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, Download, Pause, TriangleAlert } from "lucide-react";
+import { Check, Download, Pause, RotateCw, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 import { DownloadQueue } from "@/components/player/download-queue";
 import { Button } from "@/components/ui/button";
@@ -226,21 +226,64 @@ function SectionHeading({ children }: { children: string }) {
 
 function FinishedRow({ item }: { item: DownloadItem }) {
   return (
-    <li className="flex min-w-0 flex-col gap-0.5 px-1 py-1.5">
-      <p className="truncate text-sm" title={item.name}>
-        {item.name}
-      </p>
-      {item.status === "done" ? (
-        <p className="text-xs text-muted-foreground">
-          Done - {formatFileSize(item.total ?? item.bytes)}
+    <li className="flex items-center gap-1.5 px-1 py-1.5">
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <p className="truncate text-sm" title={item.name}>
+          {item.name}
         </p>
-      ) : item.status === "error" ? (
-        <p className="truncate text-xs text-destructive" title={item.error ?? undefined}>
-          Failed: {item.error ?? "Unknown error"}
-        </p>
-      ) : (
-        <p className="text-xs text-muted-foreground">Aborted</p>
-      )}
+        {item.status === "done" ? (
+          <p className="text-xs text-muted-foreground">
+            Done - {formatFileSize(item.total ?? item.bytes)}
+          </p>
+        ) : item.status === "error" ? (
+          <p className="truncate text-xs text-destructive" title={item.error ?? undefined}>
+            Failed: {item.error ?? "Unknown error"}
+          </p>
+        ) : (
+          <p className="text-xs text-muted-foreground">Aborted</p>
+        )}
+      </div>
+      {item.retryable ? <RetryButton path={item.path} /> : null}
     </li>
+  );
+}
+
+/** Requests the path again, which resumes the failed download from its partial file. */
+function RetryButton({ path }: { path: string }) {
+  const [busy, setBusy] = useState(false);
+
+  // A repeated request for a download that is already queued is harmless.
+  const retry = () => {
+    setBusy(true);
+    void playerctlApi
+      .ftpDownload(path)
+      .then(
+        (result) => {
+          if (result.ok) return;
+          toast.error("Could not resume download", {
+            description: result.error ?? result.message,
+          });
+        },
+        (err: unknown) => {
+          toast.error("Could not resume download", {
+            description: err instanceof Error ? err.message : String(err),
+          });
+        },
+      )
+      .finally(() => setBusy(false));
+  };
+
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon-sm"
+      aria-label="Resume download"
+      title="Resume download"
+      disabled={busy}
+      onClick={retry}
+    >
+      <RotateCw className="size-4" />
+    </Button>
   );
 }
