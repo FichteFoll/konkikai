@@ -7,6 +7,7 @@ import { DragCancelZone } from "@/components/player/playlist/drag-cancel-zone";
 import { DragGhost } from "@/components/player/playlist/drag-ghost";
 import { EditPathDialog } from "@/components/player/playlist/edit-path-dialog";
 import { EpisodeDownloadDialog } from "@/components/player/playlist/episode-download-dialog";
+import { FileDropZone } from "@/components/player/playlist/file-drop-zone";
 import { MarkWatchedDialog } from "@/components/player/playlist/mark-watched-dialog";
 import { SectionEndRow } from "@/components/player/playlist/marker-rows";
 import { PlaylistRow } from "@/components/player/playlist/playlist-row";
@@ -14,6 +15,7 @@ import { useAnilistRowInfo } from "@/components/player/playlist/use-anilist-row-
 import { useCollapsedSections } from "@/components/player/playlist/use-collapsed-sections";
 import { useMissingLocalSources } from "@/components/player/playlist/use-missing-local-sources";
 import { usePlaylistDrag } from "@/components/player/playlist/use-playlist-drag";
+import { usePlaylistFileDrop } from "@/components/player/playlist/use-playlist-file-drop";
 import {
   usePlaylistSelection,
   type PlaylistSelectionChange,
@@ -195,48 +197,18 @@ export const Playlist = memo(function Playlist({
   const insertIntoPlaylist = usePlayerStore((s) => s.insertIntoPlaylist);
   const insertSection = usePlayerStore((s) => s.insertSection);
   const renameSection = usePlayerStore((s) => s.renameSection);
-  const onFileDragOver = useCallback((e: React.DragEvent) => {
-    if (![...e.dataTransfer.types].includes("Files")) return;
-    e.preventDefault();
-    e.dataTransfer.dropEffect = "copy";
-  }, []);
-
-  const onFileDrop = useCallback(
-    (e: React.DragEvent) => {
-      if (![...e.dataTransfer.types].includes("Files")) return;
-      e.preventDefault();
-      e.stopPropagation();
-      const files = e.dataTransfer.files;
-      if (!files?.length) return;
-      const root = listRef.current;
-      let insertAt = items.length;
-      if (root) {
-        const y = e.clientY;
-        const rows = root.querySelectorAll<HTMLElement>("[data-playlist-index]");
-        insertAt = rows.length;
-        rows.forEach((el) => {
-          const r = el.getBoundingClientRect();
-          const mid = r.top + r.height / 2;
-          if (y < mid) {
-            const idx = Number(el.dataset.playlistIndex);
-            if (Number.isFinite(idx) && idx < insertAt) insertAt = idx;
-          }
-        });
-      }
+  const insertFiles = useCallback(
+    (files: File[], insertAt: number) => {
       let at = insertAt;
-      for (const f of Array.from(files)) {
-        const name = f.name;
-        if (!name) continue;
-        const item = insertIntoPlaylist(at, name);
-        if (item) at += 1;
+      for (const f of files) {
+        if (f.name && insertIntoPlaylist(at, f.name)) at += 1;
       }
-      if (at > insertAt) {
-        toast.success(
-          at - insertAt === 1 ? `Added ${files[0]?.name}` : `Added ${at - insertAt} files`,
-        );
-      }
+      if (at === insertAt) return;
+      toast.success(
+        at - insertAt === 1 ? `Added ${files[0]?.name}` : `Added ${at - insertAt} files`,
+      );
     },
-    [items.length, insertIntoPlaylist],
+    [insertIntoPlaylist],
   );
 
   /** Keep playlist scroll position stable across reorder / selection chrome changes. */
@@ -392,6 +364,12 @@ export const Playlist = memo(function Playlist({
     selection,
     onReorderMany,
   });
+  const { zoneRef: fileDropZoneRef } = usePlaylistFileDrop({
+    items,
+    hiddenBy: view.hiddenBy,
+    listRef,
+    onDropFiles: insertFiles,
+  });
 
   if (items.length === 0) {
     return (
@@ -400,6 +378,7 @@ export const Playlist = memo(function Playlist({
         <p className="mt-1 text-xs text-muted-foreground">
           Add a path or URL to start a Syncplay queue.
         </p>
+        <FileDropZone ref={fileDropZoneRef} />
       </div>
     );
   }
@@ -418,12 +397,7 @@ export const Playlist = memo(function Playlist({
 
   return (
     <>
-      <ul
-        ref={listRef}
-        className="flex select-none flex-col gap-0.5 [overflow-anchor:none]"
-        onDragOver={onFileDragOver}
-        onDrop={onFileDrop}
-      >
+      <ul ref={listRef} className="flex select-none flex-col gap-0.5 [overflow-anchor:none]">
         {items.map((item, index) => {
           if (sectionEnds.has(index)) {
             return (
@@ -503,6 +477,7 @@ export const Playlist = memo(function Playlist({
 
       <DragGhost ref={overlayRef} />
       <DragCancelZone ref={cancelZoneRef} />
+      <FileDropZone ref={fileDropZoneRef} />
 
       {markerAfter != null ? (
         <MarkerDialog

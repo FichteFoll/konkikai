@@ -12,6 +12,8 @@ export type DragBlock = {
   label?: { title: string; detail: string };
   /** The block contains whole sections, which keep their rows on drop. */
   keepsSections?: boolean;
+  /** Gap height for a block of rows that are not in the list yet, such as dropped files. */
+  gapHeight?: number;
 };
 
 type DropSlot = { rank: number; y: number };
@@ -207,7 +209,7 @@ export class DragLayout {
    * subpixels are exact (summing heights + (n-1)×gap under-counts by ~1 gap).
    */
   private measureBlockHeight() {
-    if (this.block.ids.size === 0) return 0;
+    if (this.block.ids.size === 0) return this.block.gapHeight ?? 0;
     const targets: HTMLElement[] = [];
     playlistRows(this.root).forEach((el) => {
       if (this.isDragged(rowIndex(el))) targets.push(el);
