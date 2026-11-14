@@ -31,6 +31,7 @@ def _sp():
     return _pctl.syncplay_connection
 from flask_caching import Cache
 from playerctl_web import logutil
+from playerctl_web.web.client_identity import client_key
 from playerctl_web.web.dual_server import DualServer, is_local_request
 from playerctl_web.web.request_body import json_object
 
@@ -416,14 +417,12 @@ def notifications_page():
     Without a valid ``after`` no entries are returned, only the newest ``seq``,
     which a browser without a stored cursor takes as its starting point.
     """
-    browser_id = (request.headers.get("X-Client-Id") or "").strip() or None
+    browser_id = client_key()
     page = notifications.read(browser_id, _browser_account(browser_id), _cursor_arg("after"))
     return jsonify({"ok": True, **page})
 
 
-def _browser_account(browser_id: str | None) -> int | None:
-    if browser_id is None:
-        return None
+def _browser_account(browser_id: str) -> int | None:
     user_id = (anilist_sessions.get_browser(browser_id) or {}).get("user_id")
     if isinstance(user_id, bool) or not isinstance(user_id, int):
         return None

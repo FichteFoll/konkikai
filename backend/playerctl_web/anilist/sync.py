@@ -56,7 +56,7 @@ from playerctl_web.anilist import sessions
 from playerctl_web.anilist import targets
 from playerctl_web.anilist import user_lists
 from playerctl_web.syncplay import ini as syncplay_ini
-from playerctl_web.web import notifications
+from playerctl_web.web import client_identity, notifications
 from playerctl_web.web.dual_server import is_local_request
 from playerctl_web.web.request_body import json_object
 
@@ -206,17 +206,6 @@ def _mark_request(body: dict[str, Any]) -> tuple[int, int]:
     return target.media_id, target.episode
 
 
-def _client_key() -> str:
-    cid = (request.headers.get("X-Client-Id") or "").strip()
-    if cid:
-        return cid
-    # Fallback: remote + UA hash-ish so anonymous still gets a bucket
-    remote = request.headers.get("X-Forwarded-For", request.remote_addr or "unknown")
-    if isinstance(remote, str) and "," in remote:
-        remote = remote.split(",")[0].strip()
-    return f"anon:{remote}"
-
-
 def _tab_id() -> str | None:
     tab = (request.headers.get("X-Tab-Id") or request.args.get("tab_id") or "").strip()
     return tab or None
@@ -230,7 +219,7 @@ def _request_device_label() -> str:
 
 
 def _get_session(client_key: str | None = None) -> dict[str, Any] | None:
-    key = client_key or _client_key()
+    key = client_key or client_identity.client_key()
     sess = sessions.get_browser(key)
     if sess and sess.get("access_token"):
         return sess
@@ -244,7 +233,7 @@ def _get_session(client_key: str | None = None) -> dict[str, Any] | None:
 
 def _store_login(sess: dict[str, Any]) -> dict[str, Any]:
     """Store a fresh login of this browser; a remote login holds its account on."""
-    browser = _client_key()
+    browser = client_identity.client_key()
     local = is_local_request()
     sessions.set_browser(
         browser, {**sess, "local": local, "device": _request_device_label()}
@@ -1508,7 +1497,7 @@ def register_anilist_sync(app: Flask) -> None:
 
     @app.get("/api/anilist/auth/status")
     def anilist_auth_status():
-        browser = _client_key()
+        browser = client_identity.client_key()
         sess = _get_session(browser)
         rl = anilist_resolve.rate_limited_remaining()
         if not sess:
@@ -1644,7 +1633,7 @@ def register_anilist_sync(app: Flask) -> None:
             "AniList login ok user=%s id=%s client=%s",
             sess["username"],
             sess["user_id"],
-            _client_key()[:16],
+            client_identity.client_key()[:16],
         )
         return jsonify(
             {
@@ -1691,7 +1680,7 @@ def register_anilist_sync(app: Flask) -> None:
 
     @app.post("/api/anilist/auth/logout")
     def anilist_auth_logout():
-        sessions.remove_browser(_client_key())
+        sessions.remove_browser(client_identity.client_key())
         return jsonify({"ok": True, "loggedIn": False})
 
     @app.post("/api/anilist/sync")
@@ -1710,7 +1699,7 @@ def register_anilist_sync(app: Flask) -> None:
         elif not tab:
             return jsonify({"ok": False, "error": "tab_id_required"}), 400
         else:
-            sessions.hold(user_id, _client_key(), tab)
+            sessions.hold(user_id, client_identity.client_key(), tab)
         return jsonify({"ok": True, "sync": sessions.sync_state(user_id, tab_id=tab)})
 
     @app.post("/api/anilist/sync/release")
@@ -1729,7 +1718,7 @@ def register_anilist_sync(app: Flask) -> None:
         return jsonify(
             {
                 "ok": True,
-                "accounts": sessions.accounts_overview(current_browser=_client_key()),
+                "accounts": sessions.accounts_overview(current_browser=client_identity.client_key()),
             }
         )
 
@@ -2068,7 +2057,7 @@ def register_anilist_sync(app: Flask) -> None:
             already_scored=_has_score(entry) or _has_score(saved_entry),
         )
         # The acting browser shows the toast from this answer.
-        browser = _client_key()
+        browser = client_identity.client_key()
         notifications.publish(
             "anilist_progress",
             {**toast, "username": sess.get("username")},

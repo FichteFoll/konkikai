@@ -148,6 +148,29 @@ def test_mark_watched_adds_a_show_missing_from_the_list(client, anilist):
     assert anilist_sync._reported == {}
 
 
+def test_mark_watched_without_a_client_id_hides_the_update_from_its_browser(anilist):
+    client = server.app.test_client()
+    anonymous = {"X-Tab-Id": "tab-anon", "X-Client-Device": "Pixel 8 - Chrome"}
+    login = client.post(
+        "/api/anilist/auth/login",
+        json={"accessToken": "secret-token"},
+        headers=anonymous,
+        environ_base=REMOTE_ENV,
+    )
+    assert login.status_code == 200
+
+    marked = client.post(
+        "/api/anilist/mark_watched",
+        json={"mediaId": MEDIA_ID, "episode": 3},
+        headers=anonymous,
+        environ_base=REMOTE_ENV,
+    )
+    assert marked.status_code == 200
+
+    page = client.get("/api/notifications?after=0", headers=anonymous, environ_base=REMOTE_ENV)
+    assert page.get_json()["entries"] == []
+
+
 def test_mark_watched_asks_before_resetting_to_episode_1(client, anilist):
     anilist.media_list = _entry("COMPLETED", 12)
 
