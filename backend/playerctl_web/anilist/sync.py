@@ -132,6 +132,7 @@ def match_result(resolved: dict[str, Any]) -> dict[str, Any]:
         "matched": isinstance(mid, int),
         "id": mid if isinstance(mid, int) else None,
         "title": resolved.get("title"),
+        "names": anilist_catalog.names_of(mid) if isinstance(mid, int) else {},
         "mode": resolved.get("mode"),
         "url": resolved.get("url"),
         "coverImage": resolved.get("coverImage"),

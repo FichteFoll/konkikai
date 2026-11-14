@@ -304,6 +304,27 @@ def _save() -> None:
     tmp.replace(path)
 
 
+# AniList title languages a user can pick for display; `titles` keeps no language.
+TITLE_LANGUAGES = ("romaji", "english", "native")
+
+
+def _language_names(title: dict[str, Any]) -> dict[str, str]:
+    names: dict[str, str] = {}
+    for key in TITLE_LANGUAGES:
+        v = title.get(key)
+        if isinstance(v, str) and v.strip():
+            names[key] = v.strip()
+    return names
+
+
+def names_of(media_id: int) -> dict[str, str]:
+    """The romaji, english and native title of a catalog entry, as far as known."""
+    _load()
+    with _lock:
+        entry = _catalog.get(str(media_id)) or {}
+        return dict(entry.get("names") or {})
+
+
 def remember_media(
     media: dict[str, Any],
     *,
@@ -325,6 +346,7 @@ def remember_media(
         v = t.get(key)
         if isinstance(v, str) and v.strip():
             titles.append(v.strip())
+    names = _language_names(t)
     synonyms = media.get("synonyms") or []
     if not isinstance(synonyms, list):
         synonyms = []
@@ -347,6 +369,7 @@ def remember_media(
         entry = {
             "id": mid,
             "titles": merged_titles,
+            "names": {**(prev.get("names") or {}), **names},
             "synonyms": merged_syn,
             "coverImage": cover or prev.get("coverImage"),
             "siteUrl": media.get("siteUrl") or prev.get("siteUrl"),
