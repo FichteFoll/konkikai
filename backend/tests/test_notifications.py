@@ -234,6 +234,31 @@ def test_publish_keeps_the_payload_as_it_was_published(clock, hub):
     assert notifications.read(None, None, after=0)["entries"][0]["payload"] == FAILED
 
 
+def test_publish_keeps_the_entry_when_notifying_the_hub_fails(clock, monkeypatch, caplog):
+    def failing_hub():
+        raise RuntimeError("hub broken")
+
+    monkeypatch.setattr(events, "get_hub", failing_hub)
+
+    seq = notifications.publish("download_failed", FAILED, ttl_s=DOWNLOAD_TTL_S)
+
+    assert [e["seq"] for e in notifications.read(None, None, after=0)["entries"]] == [seq]
+    assert "download_failed" in caplog.text
+
+
+@pytest.mark.parametrize("failing", ["_ensure_loaded_locked", "_prune_locked"])
+def test_publish_swallows_a_failure_to_record_the_entry(clock, hub, monkeypatch, caplog, failing):
+    def fail(*args):
+        raise RuntimeError("log broken")
+
+    monkeypatch.setattr(notifications, failing, fail)
+
+    assert notifications.publish("download_failed", FAILED, ttl_s=DOWNLOAD_TTL_S) is None
+    assert "download_failed" in caplog.text
+    assert notifications._lock.acquire(blocking=False)
+    notifications._lock.release()
+
+
 def test_route_reads_with_the_cursor_and_the_browser_binding(clock, hub):
     anilist_sessions.set_browser("b1", {"user_id": 1, "username": "user", "access_token": "t", "local": False})
     progress = notifications.publish(

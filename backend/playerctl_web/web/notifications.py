@@ -68,11 +68,36 @@ def publish(
     hint_unbound: bool = False,
     exclude_browser: str | None = None,
     persist: bool = False,
-) -> int:
+) -> int | None:
     """Append an entry and notify the ``notifications`` topic; returns its ``seq``.
 
+    Never raises: returns ``None`` when the entry could not be recorded, and
+    still returns the ``seq`` of a recorded entry when notifying the topic failed.
     Never call this while holding a lock that an SSE producer takes.
     """
+    # Logged, not raised: publishers announce work that is already done
+    # (an AniList write, a failed download) and must not be aborted by it.
+    try:
+        seq = _record(kind, payload, ttl_s, account, hint_unbound, exclude_browser, persist)
+    except Exception:
+        logger.exception("Could not record the %s notification", kind)
+        return None
+    try:
+        events.get_hub().notify(TOPIC)
+    except Exception:
+        logger.exception("Could not announce the %s notification", kind)
+    return seq
+
+
+def _record(
+    kind: str,
+    payload: dict[str, Any],
+    ttl_s: float,
+    account: int | None,
+    hint_unbound: bool,
+    exclude_browser: str | None,
+    persist: bool,
+) -> int:
     global _last_seq
     with _lock:
         _ensure_loaded_locked()
@@ -93,7 +118,6 @@ def publish(
         dropped_persisted = _prune_locked(now)
         if persist or dropped_persisted:
             _save_locked()
-    events.get_hub().notify(TOPIC)
     return seq
 
 

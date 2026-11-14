@@ -171,6 +171,19 @@ def test_mark_watched_without_a_client_id_hides_the_update_from_its_browser(anil
     assert page.get_json()["entries"] == []
 
 
+def test_mark_watched_answers_the_update_although_announcing_it_fails(client, anilist, monkeypatch):
+    def fail(now):
+        raise RuntimeError("log broken")
+
+    monkeypatch.setattr(notifications, "_prune_locked", fail)
+
+    response = _mark(client, {"mediaId": MEDIA_ID, "episode": 3})
+
+    assert response.status_code == 200
+    assert response.get_json()["updated"] is True
+    assert anilist.saves == [{"mediaId": MEDIA_ID, "progress": 3, "status": "CURRENT"}]
+
+
 def test_mark_watched_asks_before_resetting_to_episode_1(client, anilist):
     anilist.media_list = _entry("COMPLETED", 12)
 
