@@ -41,6 +41,8 @@ function MediaLinksMenuInner({
   anilistUsername,
   /** When set (playlist row), add the episode after this number — not AniList progress. */
   afterEpisode,
+  anilistNextFollows = false,
+  anilistNextEpisode,
   onAddPath,
   onAddMarker,
   onEdit,
@@ -70,6 +72,10 @@ function MediaLinksMenuInner({
    * which then offers neither next-episode entry. Omitted outside of the playlist.
    */
   afterEpisode?: number | null;
+  /** AniList's next episode is the one after `afterEpisode`: hides "Add next from AniList list". */
+  anilistNextFollows?: boolean;
+  /** Episode "Add next from AniList list" adds, when known from the list status. */
+  anilistNextEpisode?: number | null;
   onAddPath?: (path: string) => PathAdd;
   onAddMarker?: () => void;
   onEdit?: () => void;
@@ -261,7 +267,7 @@ function MediaLinksMenuInner({
             {nextBusy ? "Next episode…" : `Add episode ${afterEpisode + 1}`}
           </DropdownMenuItem>
         ) : null}
-        {showLookups && username && afterEpisode !== null && onAddPath ? (
+        {showLookups && username && afterEpisode !== null && !anilistNextFollows && onAddPath ? (
           <DropdownMenuItem
             disabled={nextBusy}
             onSelect={(e) => {
@@ -273,7 +279,11 @@ function MediaLinksMenuInner({
             className="gap-2"
           >
             <ListPlus className="size-3.5 shrink-0" />
-            {nextBusy ? "Next episode…" : "Add next from AniList list"}
+            {nextBusy
+              ? "Next episode…"
+              : anilistNextEpisode != null
+                ? `Add episode ${anilistNextEpisode} (AniList)`
+                : "Add next from AniList list"}
           </DropdownMenuItem>
         ) : null}
         {showResume ? (

@@ -30,6 +30,8 @@ const RowMenu = memo(function RowMenu({
   anilistMediaId,
   anilistUsername,
   afterEpisode,
+  anilistNextFollows,
+  anilistNextEpisode,
   onEdit,
   onFixMatch,
   markWatchedEpisode,
@@ -52,6 +54,8 @@ const RowMenu = memo(function RowMenu({
   anilistMediaId?: number | null;
   anilistUsername?: string;
   afterEpisode?: number | null;
+  anilistNextFollows: boolean;
+  anilistNextEpisode: number | null;
   onEdit: () => void;
   onFixMatch?: () => void;
   markWatchedEpisode?: number;
@@ -76,6 +80,8 @@ const RowMenu = memo(function RowMenu({
       anilistMediaId={anilistMediaId}
       anilistUsername={anilistUsername}
       afterEpisode={afterEpisode}
+      anilistNextFollows={anilistNextFollows}
+      anilistNextEpisode={anilistNextEpisode}
       onAddPath={onAddPath}
       onAddMarker={onAddMarker}
       onEdit={onEdit}
@@ -179,6 +185,8 @@ export const PlaylistRow = memo(function PlaylistRow({
   onSharedSwipeOffset,
   anilistUsername = "",
   anilistMediaId = null,
+  anilistNextFollows = false,
+  anilistNextEpisode = null,
   anilistCoverUrl = null,
   displayTitle = item.title,
   anilistTitleToneClass = null as AnilistListTone,
@@ -230,6 +238,10 @@ export const PlaylistRow = memo(function PlaylistRow({
   anilistUsername?: string;
   /** Matched AniList media id, so that the menu opens this season instead of a title search. */
   anilistMediaId?: number | null;
+  /** The episode after the AniList progress is the one after this row. */
+  anilistNextFollows?: boolean;
+  /** The episode after the AniList progress of this row's show, when known. */
+  anilistNextEpisode?: number | null;
   anilistCoverUrl?: string | null;
   /** Title shown for the row: the parsed title or the matched AniList name. */
   displayTitle?: string;
@@ -526,6 +538,8 @@ export const PlaylistRow = memo(function PlaylistRow({
               anilistQuery={seriesTitleForAnilist(item)}
               anilistMediaId={anilistMediaId}
               afterEpisode={episodeNumberFromLabel(item.episodeLabel)}
+              anilistNextFollows={anilistNextFollows}
+              anilistNextEpisode={anilistNextEpisode}
               onEdit={handleEdit}
               onFixMatch={marker ? undefined : handleFixMatch}
               markWatchedEpisode={markWatchedEpisode}

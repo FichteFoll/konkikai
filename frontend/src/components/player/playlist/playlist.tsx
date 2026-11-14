@@ -24,6 +24,8 @@ import {
 } from "@/components/player/playlist/use-playlist-selection";
 import {
   markWatchedErrorMessage,
+  anilistNextEpisode,
+  anilistNextFollowsRow,
   markWatchedTarget,
   type MarkWatchedChoice,
   type MarkWatchedTarget,
@@ -471,6 +473,8 @@ export const Playlist = memo(function Playlist({
               queueAction={isQueueAction([index], lines, currentIndex)}
               anilistUsername={anilistUsername}
               anilistMediaId={info?.mediaId ?? null}
+              anilistNextFollows={anilistLoggedIn && anilistNextFollowsRow(info, item.episodeLabel)}
+              anilistNextEpisode={anilistLoggedIn ? anilistNextEpisode(info) : null}
               anilistCoverUrl={info?.coverImage ?? null}
               displayTitle={displayTitle(item.title, info?.names, anilistTitleLanguage)}
               anilistTitleToneClass={anilistLoggedIn ? titleTone : null}
