@@ -880,23 +880,6 @@ export const playerctlApi = {
       error?: string;
     }>("/api/anilist/score", { mediaId, score }),
 
-  anilistToasts: () =>
-    getJson<{
-      ok?: boolean;
-      toasts: Array<{
-        id?: string;
-        kind?: string;
-        message?: string;
-        title?: string;
-        episode?: number;
-        coverImage?: string | null;
-        mediaId?: number;
-        status?: string;
-        completed?: boolean;
-        needsScore?: boolean;
-      }>;
-    }>("/api/anilist/toasts"),
-
   /** Series match, backend-parsed episode and progress target of playlist sources. */
   anilistMatchBatch: (sources: string[]) =>
     postJson<{

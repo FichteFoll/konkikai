@@ -1,8 +1,7 @@
-import { useEffect, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { toast } from "sonner";
 import { markWatchedErrorMessage } from "@/lib/player/anilist-mark";
 import { playerctlApi, type AnilistMarkWatchedResult } from "@/lib/player/api";
-import { showSystemNotification } from "@/lib/player/system-notifications";
 
 const ANILIST_LOGIN_KEY = "pctl-anilist-logged-in";
 const ANILIST_USER_KEY = "pctl-anilist-username";
@@ -24,7 +23,7 @@ export function seriesTitleForAnilist(item: {
   return t;
 }
 
-type AnilistToastPayload = {
+export type AnilistToastPayload = {
   kind?: string;
   message?: string;
   title?: string;
@@ -216,19 +215,13 @@ function pumpAnilistToasts() {
   }
 }
 
-function notifyAnilistUpdate(payload: AnilistToastPayload) {
-  const body = isRewatchPrompt(payload)
-    ? "Watching again? Set to rewatching"
-    : payload.episode
-      ? payload.completed
-        ? `Completed with episode ${payload.episode}`
-        : `Progress set to episode ${payload.episode}`
-      : payload.message || "Updated";
-  void showSystemNotification(payload.title || "AniList", {
-    body,
-    icon: payload.coverImage ?? undefined,
-    tag: payload.mediaId != null ? `anilist-${payload.mediaId}` : undefined,
-  }).catch((err) => console.debug("[anilist] system notification failed", err));
+/** The body of the system notification raised for an AniList update of this browser's account. */
+export function anilistNotificationBody(payload: AnilistToastPayload): string {
+  if (isRewatchPrompt(payload)) return "Watching again? Set to rewatching";
+  if (!payload.episode) return payload.message || "Updated";
+  return payload.completed
+    ? `Completed with episode ${payload.episode}`
+    : `Progress set to episode ${payload.episode}`;
 }
 
 function isRewatchPrompt(payload: AnilistToastPayload): boolean {
@@ -236,7 +229,6 @@ function isRewatchPrompt(payload: AnilistToastPayload): boolean {
 }
 
 export function showAnilistToast(payload: AnilistToastPayload) {
-  notifyAnilistUpdate(payload);
   // Drive playlist episode colors immediately; do not wait for the next match pass.
   // The rewatch prompt must not: it carries episode 1, which is not the list progress.
   if (typeof payload.mediaId === "number" && !isRewatchPrompt(payload)) {
@@ -252,41 +244,6 @@ export function showAnilistToast(payload: AnilistToastPayload) {
   }
   anilistToastQueue.push(payload);
   pumpAnilistToasts();
-}
-
-/**
- * Drains pending server-side AniList update toasts on load, on a timer and on
- * visibility / focus (mobile wake). Progress itself is reported by the server.
- */
-export function useAnilistSync(loggedIn: boolean) {
-  // Drain server-side toasts (e.g. updates while the tab was frozen)
-  useEffect(() => {
-    if (!loggedIn) return;
-
-    const pull = () => {
-      void playerctlApi.anilistToasts().then(
-        (res) => {
-          for (const t of res.toasts || []) {
-            showAnilistToast(t);
-          }
-        },
-        () => {},
-      );
-    };
-
-    pull();
-    const onVis = () => {
-      if (document.visibilityState === "visible") pull();
-    };
-    document.addEventListener("visibilitychange", onVis);
-    window.addEventListener("focus", pull);
-    const interval = window.setInterval(pull, 60_000);
-    return () => {
-      document.removeEventListener("visibilitychange", onVis);
-      window.removeEventListener("focus", pull);
-      window.clearInterval(interval);
-    };
-  }, [loggedIn]);
 }
 
 export function readAnilistLoggedIn(): boolean {
