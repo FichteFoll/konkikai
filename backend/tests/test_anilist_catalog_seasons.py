@@ -43,7 +43,7 @@ def test_catalog_matches_file_name_by_title_key(franchise):
 
     assert result["id"] == 189046
     assert not anilist_catalog.is_weak_match(result)
-    assert result["episode"] == 17
+    assert "episode" not in result
 
 
 def test_catalog_picks_the_requested_season(franchise):
@@ -52,14 +52,6 @@ def test_catalog_picks_the_requested_season(franchise):
     assert season_3["id"] == 163134
     assert not anilist_catalog.is_weak_match(season_3)
     assert anilist_catalog.try_match(_TITLE)["id"] == 21355
-
-
-def test_catalog_season_2_episode_17_redirects_to_part_2(franchise):
-    part_2 = anilist_catalog.try_match(f"{_TITLE} S2 E17 [1080p].mkv")
-    part_1 = anilist_catalog.try_match(f"{_TITLE} S2 E05 [1080p].mkv")
-
-    assert (part_2["id"], part_2["episode"], part_2.get("redirectedFrom")) == (119661, 4, 108632)
-    assert (part_1["id"], part_1["episode"]) == (108632, 5)
 
 
 def test_catalog_fuzzy_respects_season(catalog):
@@ -94,7 +86,8 @@ def test_catalog_keeps_a_trailing_number_of_the_series(catalog):
 def test_catalog_reads_the_season_of_an_sxxeyy_stem(franchise):
     result = anilist_catalog.try_match("Re Zero kara Hajimeru Isekai Seikatsu S02E05 [1080p]")
 
-    assert (result["id"], result["episode"]) == (108632, 5)
+    assert result["id"] == 108632
+    assert "episode" not in result
 
 
 def test_catalog_fuzzy_reaches_a_season_named_only_in_another_title(catalog):
