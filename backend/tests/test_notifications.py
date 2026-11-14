@@ -201,11 +201,37 @@ def test_expired_entries_are_dropped_on_load(clock, hub, monkeypatch):
     assert notifications.read("b1", 1, after=0)["entries"] == []
 
 
-def test_the_log_keeps_the_newest_entries(clock, hub, monkeypatch):
+@pytest.mark.parametrize("persist", [False, True])
+def test_the_log_keeps_the_newest_entries(clock, hub, monkeypatch, persist):
     monkeypatch.setattr(notifications, "MAX_ENTRIES", 3)
-    seqs = [notifications.publish("download_failed", FAILED, ttl_s=DOWNLOAD_TTL_S) for _ in range(5)]
+    seqs = [
+        notifications.publish("download_failed", FAILED, ttl_s=DOWNLOAD_TTL_S, persist=persist) for _ in range(5)
+    ]
 
     assert [e["seq"] for e in notifications.read(None, None, after=0)["entries"]] == seqs[-3:]
+
+
+def test_in_memory_entries_do_not_evict_persisted_ones(clock, hub):
+    persisted = notifications.publish("anilist_progress", PROGRESS, ttl_s=ANILIST_TTL_S, account=1, persist=True)
+    downloads = [
+        notifications.publish("download_failed", FAILED, ttl_s=DOWNLOAD_TTL_S)
+        for _ in range(notifications.MAX_ENTRIES + 100)
+    ]
+
+    seqs = [e["seq"] for e in notifications.read("b1", 1, after=0)["entries"]]
+
+    assert seqs == [persisted, *downloads[-notifications.MAX_ENTRIES:]]
+    stored = json.loads(_log_path().read_text(encoding="utf-8"))
+    assert [e["seq"] for e in stored["entries"]] == [persisted]
+
+
+def test_publish_keeps_the_payload_as_it_was_published(clock, hub):
+    payload = {"name": "a.mkv", "path": "/remote/a.mkv", "error": "curl failed"}
+    notifications.publish("download_failed", payload, ttl_s=DOWNLOAD_TTL_S)
+
+    payload["error"] = "changed"
+
+    assert notifications.read(None, None, after=0)["entries"][0]["payload"] == FAILED
 
 
 def test_route_reads_with_the_cursor_and_the_browser_binding(clock, hub):

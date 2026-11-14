@@ -22,8 +22,10 @@ Design notes:
 - ``read`` answers the newest ``seq`` issued, whether or not its entry is
   visible to the caller, and computes it with the entries under one lock
   acquisition, so a client storing it never skips an entry.
-- Each entry has its own TTL (``DOWNLOAD_TTL_S``, ``ANILIST_TTL_S``); at most
-  ``MAX_ENTRIES`` are kept, the oldest dropped first.
+- Each entry has its own TTL (``DOWNLOAD_TTL_S``, ``ANILIST_TTL_S``). At most
+  ``MAX_ENTRIES`` persisted and ``MAX_ENTRIES`` in-memory entries are kept,
+  the oldest of each dropped first, so a burst of download entries cannot
+  evict AniList entries before their TTL.
 - Entries published with ``persist`` (the AniList ones) are written to
   ``$XDG_CONFIG_HOME/playerctl-web/notifications.json`` after every change
   and loaded lazily on first use; download entries live in memory only.
@@ -80,7 +82,7 @@ def publish(
         _entries.append({
             "seq": seq,
             "kind": kind,
-            "payload": payload,
+            "payload": dict(payload),
             "created": now,
             "expires": now + ttl_s,
             "account": account,
@@ -148,10 +150,15 @@ def _audience(entry: dict[str, Any], browser_id: str | None, account_of_browser:
 
 
 def _prune_locked(now: float) -> bool:
-    """Drop expired entries and the oldest beyond ``MAX_ENTRIES``; whether a persisted one went."""
-    kept = [e for e in _entries if e["expires"] > now]
-    kept = kept[-MAX_ENTRIES:]
-    dropped_persisted = sum(e["persist"] for e in _entries) != sum(e["persist"] for e in kept)
+    """Drop expired entries and the oldest beyond ``MAX_ENTRIES`` per group; whether a persisted one went.
+
+    Persisted and in-memory entries are capped separately; ``_entries`` stays ordered by ``seq``.
+    """
+    alive = [e for e in _entries if e["expires"] > now]
+    persisted = [e for e in alive if e["persist"]][-MAX_ENTRIES:]
+    in_memory = [e for e in alive if not e["persist"]][-MAX_ENTRIES:]
+    kept = sorted(persisted + in_memory, key=lambda e: e["seq"])
+    dropped_persisted = sum(e["persist"] for e in _entries) != len(persisted)
     _entries[:] = kept
     return dropped_persisted
 
