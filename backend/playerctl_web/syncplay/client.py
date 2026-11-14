@@ -663,15 +663,18 @@ class SyncplayConnection:
                         self._rebind_playlist_index_locked()
                 if "playlistIndex" in set_data:
                     idx = set_data["playlistIndex"].get("index")
+                    user = set_data["playlistIndex"].get("user")
                     if isinstance(idx, int):
                         self.playlist_index = idx
                         self._last_local_playlist_index_change = time.monotonic()
                         self._eof_handled = False
-                        # Room-driven switch: follow room head, do not force 0
-                        self._start_at_zero = False
-                        self._set_current_from_playlist(idx)
+                        # The server echoes our own switch, possibly before the
+                        # loader ran: it must still open at 0:00 and announce doSeek.
+                        if user != self.name:
+                            self._start_at_zero = False
+                        self._set_current_from_playlist(idx, user)
                         if 0 <= idx < len(self.playlist):
-                            self._log_room_selection(self.playlist[idx], set_data["playlistIndex"].get("user"))
+                            self._log_room_selection(self.playlist[idx], user)
                 ready = set_data.get("ready")
                 if isinstance(ready, dict) and ready.get("username") in self.room_users:
                     # One user per message: {"username", "isReady", "manuallyInitiated"}
@@ -760,8 +763,11 @@ class SyncplayConnection:
             self._log_line(f"{who} changed the playlist selection to \"{base}\"")
         self._room_selection = base
 
-    def _set_current_from_playlist(self, idx: int) -> None:
-        """Update current_item from playlist index; reset file meta on change."""
+    def _set_current_from_playlist(self, idx: int, user: str | None = None) -> None:
+        """Update current_item from playlist index; reset file meta on change.
+
+        ``user`` is who selected the item, as named by the server.
+        """
         if not (0 <= idx < len(self.playlist)):
             return
         new_item = self.playlist[idx]
@@ -798,23 +804,22 @@ class SyncplayConnection:
                     name="syncplay-warmup",
                     daemon=True,
                 ).start()
-            # IMPORTANT (join / peer index change):
-            # Do NOT blindly wipe _room_pos here. A State message may already
-            # have set the room head for this session; clearing it caused load
-            # at 0:00 and doSeek 0 that yanked peers.
-            # - Local switch (start_at_zero): explicit 0
-            # - Network switch: await next State playhead before loadfile
+            # - Local switch (start_at_zero): open at 0:00, announce doSeek.
+            # - Peer switch away from our item: open at 0:00 as the peer does,
+            #   without doSeek. Until the peer's doSeek or report lands, the
+            #   server still reports the previous file's head; adopting it
+            #   opened the new file at the old position.
+            # - Join: await the next State playhead before loadfile; opening
+            #   at 0:00 would report 0:00 and yank the room back.
             with self._load_lock:
-                if getattr(self, "_start_at_zero", False):
+                if getattr(self, "_start_at_zero", False) or old_base:
                     self._room_pos = 0.0
                     self._room_pos_mono = time.monotonic()
                     self._hold_room_pos_at_zero = True
                     self._room_paused = True
-                    self._room_set_by = self.name
+                    self._room_set_by = self.name if self._start_at_zero else user
                     self._awaiting_room_head = False
                 else:
-                    # Drop only if it belonged to the previous basename; require
-                    # a fresh State for the new file before we trust a head.
                     self._room_pos = None
                     self._awaiting_room_head = True
                 self._room_state_seen = False
@@ -1523,32 +1528,34 @@ class SyncplayConnection:
             return pos
         return pos + max(0.0, time.monotonic() - self._room_pos_mono)
 
+    def _is_peer_seek(self, playstate: dict) -> bool:
+        set_by = playstate.get("setBy")
+        return (
+            playstate.get("doSeek") is True
+            and isinstance(set_by, str)
+            and set_by not in ("", self.name)
+        )
+
     def _ingest_room_playstate(self, playstate: dict) -> None:
         """Record the room head of a ping and request a load that waited for it."""
         srv_paused, aged = self._room_head(playstate)
-        # Local episode switch opened at 0:00; the server may still report the
-        # previous file's position until our doSeek lands. Adopting that value
-        # seeks the new file to the old head and blocks local seeks (alignment).
-        if (
-            getattr(self, "_hold_room_pos_at_zero", False)
-            and aged is not None
-            and float(aged) > 2.0
-        ):
-            logger.debug(
-                "hold room pos at 0 — ignoring stale server head %s after file reset",
-                fmt_duration(float(aged)),
-            )
-            if playstate.get("paused") is not None:
-                self._room_state_seen = True
-            with self._load_lock:
-                self._room_paused = bool(srv_paused)
-            return
-        if (
-            getattr(self, "_hold_room_pos_at_zero", False)
-            and aged is not None
-            and float(aged) <= 2.0
-        ):
-            self._hold_room_pos_at_zero = False
+        # An episode switch opened at 0:00; the server may still report the
+        # previous file's position until a doSeek or report lands. Adopting that
+        # value seeks the new file to the old head and blocks local seeks
+        # (alignment). A peer's seek is a real head for the new file.
+        if getattr(self, "_hold_room_pos_at_zero", False) and aged is not None:
+            if float(aged) <= 2.0 or self._is_peer_seek(playstate):
+                self._hold_room_pos_at_zero = False
+            else:
+                logger.debug(
+                    "hold room pos at 0 — ignoring stale server head %s after file reset",
+                    fmt_duration(float(aged)),
+                )
+                if playstate.get("paused") is not None:
+                    self._room_state_seen = True
+                with self._load_lock:
+                    self._room_paused = bool(srv_paused)
+                return
         if aged is not None:
             self._snap_global(aged, srv_paused)
         if aged is not None or playstate.get("paused") is not None:
@@ -2428,7 +2435,7 @@ class SyncplayConnection:
             if self._is_separator_line(item):
                 logger.debug("mpv load skipped — separator item")
                 return
-            # Join/network file change: do not loadfile at 0 before we know room head.
+            # Join: do not loadfile at 0 before we know room head.
             # The room head arriving requests the load again.
             if self._awaiting_room_head and not self._start_at_zero and self._room_pos is None:
                 logger.info(

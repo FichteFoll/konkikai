@@ -820,6 +820,39 @@ def test_a_room_head_arriving_before_the_loader_ran_loads_once(conn, loads):
     assert loads["loaded"] == [("/media/b.mkv", 50.0, True)]
 
 
+def test_a_peer_switch_opens_at_zero_despite_the_previous_files_head(conn, loads):
+    conn.playlist_index, conn.current_item = 0, "a.mkv"
+    conn._process_message({"Set": {"playlistIndex": {"user": "bob", "index": 1}}})
+    # Until bob's doSeek lands, the server reports the end of a.mkv.
+    conn._ingest_room_playstate({"position": 1419.0, "paused": True, "setBy": "bob", "doSeek": False})
+
+    conn._mpv_load_current()
+
+    assert loads["loaded"] == [("/media/b.mkv", 0.0, True)]
+    assert conn._room_pos == 0.0
+
+
+def test_a_peer_seek_after_a_switch_is_adopted(conn, loads):
+    conn.playlist_index, conn.current_item = 0, "a.mkv"
+    conn._process_message({"Set": {"playlistIndex": {"user": "bob", "index": 1}}})
+
+    conn._ingest_room_playstate({"position": 300.0, "paused": True, "setBy": "bob", "doSeek": True})
+
+    assert conn._room_pos == 300.0
+    assert not conn._hold_room_pos_at_zero
+
+
+def test_the_echo_of_an_own_switch_still_announces_the_start_at_zero(conn, loads):
+    conn.playlist_index, conn.current_item = 0, "a.mkv"
+    conn.set_playlist_index(1)
+    conn._process_message({"Set": {"playlistIndex": {"user": "me", "index": 1}}})
+
+    conn._mpv_load_current()
+
+    assert loads["loaded"] == [("/media/b.mkv", 0.0, True)]
+    assert conn._pending_state_change
+
+
 def test_a_late_join_reply_echoes_the_room_head_as_of_the_reply(conn, monkeypatch):
     monkeypatch.setattr(mpv_ipc, "get_playback_state", lambda: {"available": False})
     conn._join_synced = conn._mpv_aligned = False
