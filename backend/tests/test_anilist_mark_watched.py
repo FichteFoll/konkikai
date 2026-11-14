@@ -2,13 +2,19 @@
 
 from __future__ import annotations
 
+import time
 from datetime import date
 from types import SimpleNamespace
 
 import pytest
 
+import rezero_media
+from playerctl_web.anilist import catalog as anilist_catalog
+from playerctl_web.anilist import overrides as anilist_overrides
+from playerctl_web.anilist import relations as anime_relations
 from playerctl_web.anilist import resolve as anilist_resolve
 from playerctl_web.anilist import sync as anilist_sync
+from playerctl_web.anilist import targets
 from playerctl_web.web import server
 from playerctl_web.web.dual_server import ENV_KEY
 
@@ -16,6 +22,12 @@ REMOTE_ENV = {ENV_KEY: "lan"}
 USER_ID = 1
 MEDIA_ID = 42
 TODAY = date(2026, 11, 8)
+
+REZERO_S2_E14 = "ReZero kara Hajimeru Isekai Seikatsu S2 E14 [1080p].mkv"
+REZERO_S2_E17 = "ReZero kara Hajimeru Isekai Seikatsu S2 E17 [1080p].mkv"
+MUSHOKU_S2_E05 = "[Kumo] Mushoku Tensei S2 - 05 (1080p).mkv"
+OSHI_S2_E03 = "[Kumo] Oshi no Ko S2 - 03 (1080p).mkv"
+YOUTUBE_SRC = "https://www.youtube.com/watch?v=x"
 
 
 def _headers(browser: str) -> dict[str, str]:
@@ -37,19 +49,26 @@ def _entry(status: str, progress: int, episodes: int | None = 12, repeat: int = 
 
 @pytest.fixture
 def anilist(monkeypatch):
-    """Stub AniList: MediaList, Media and the progress mutation (recording its variables)."""
+    """Stub AniList: MediaList, Media and the progress mutation (recording its variables).
+
+    The list entry is ``state.entries[media id]``, else ``state.media_list``.
+    """
     state = SimpleNamespace(
         media_list={"MediaList": None},
+        entries={},
         media={"Media": {"id": MEDIA_ID, "episodes": 12, "title": {"userPreferred": "Show"}}},
         saves=[],
         failing_save=None,
     )
 
+    def media(media_id):
+        return {**state.media["Media"], "id": media_id}
+
     def graphql(query, variables=None, token=None):
         if query is anilist_sync.MEDIA_LIST_QUERY:
-            return state.media_list
+            return state.entries.get(variables["mediaId"], state.media_list)
         if query is anilist_sync.MEDIA_BY_ID:
-            return state.media
+            return {"Media": media(variables["id"])}
         if query is anilist_sync.SAVE_PROGRESS:
             state.saves.append(variables)
             if len(state.saves) == state.failing_save:
@@ -61,7 +80,7 @@ def anilist(monkeypatch):
                     "progress": variables["progress"],
                     "score": 0,
                     "repeat": variables.get("repeat", 0),
-                    "media": state.media["Media"],
+                    "media": media(variables["mediaId"]),
                 }
             }
         raise AssertionError(f"unexpected AniList query {query[:40]!r}")
@@ -132,6 +151,8 @@ def test_mark_watched_asks_before_resetting_to_episode_1(client, anilist):
     assert response.get_json() == {
         "ok": False,
         "error": "choice_required",
+        "mediaId": MEDIA_ID,
+        "episode": 1,
         "progress": 12,
         "status": "COMPLETED",
         "choices": ["keep_dates", "restart", "rewatch"],
@@ -284,3 +305,242 @@ def test_mark_watched_reports_a_failed_second_rewatch_write(client, anilist, mon
     assert len(anilist.saves) == 2
     cached = anilist_sync._list_cache[(USER_ID, MEDIA_ID)][1]
     assert (cached["status"], cached["progress"]) == ("REPEATING", 0)
+
+
+@pytest.fixture
+def rezero_relations(monkeypatch):
+    monkeypatch.setattr(
+        anime_relations, "_rules", anime_relations._parse_rules(rezero_media.RELATIONS)
+    )
+    monkeypatch.setattr(anime_relations, "_loaded_at", time.time())
+
+
+@pytest.fixture
+def resolved(monkeypatch):
+    """`_resolve` answers `state.result` for every title and records the titles."""
+    state = SimpleNamespace(result={"id": 108632, "mode": "exact", "title": "Re:Zero 2nd Season"}, titles=[])
+
+    def resolve(title):
+        state.titles.append(title)
+        return state.result
+
+    monkeypatch.setattr(anilist_resolve, "_resolve", resolve)
+    return state
+
+
+def test_mark_watched_by_source_updates_the_redirected_target(
+    client, anilist, rezero_relations, resolved
+):
+    response = _mark(client, {"source": REZERO_S2_E17})
+
+    assert response.status_code == 200
+    body = response.get_json()
+    assert (body["mediaId"], body["episode"]) == (119661, 4)
+    assert anilist.saves == [{"mediaId": 119661, "progress": 4, "status": "CURRENT"}]
+    assert resolved.titles == [targets.series_query(REZERO_S2_E17)]
+
+
+def test_mark_watched_by_source_needs_an_episode(client, anilist, resolved):
+    response = _mark(client, {"source": "[Kumo] Frieren (1080p).mkv"})
+
+    assert response.status_code == 400
+    assert response.get_json() == {"ok": False, "error": "no_episode"}
+    assert anilist.saves == []
+
+
+@pytest.mark.parametrize(
+    ("source", "asks_anilist"),
+    [("[Kumo] Unknown Show - 05 (1080p).mkv", True), (YOUTUBE_SRC, False)],
+)
+def test_mark_watched_by_source_without_a_match(client, anilist, resolved, source, asks_anilist):
+    resolved.result = {"id": None, "mode": "search", "title": None, "url": "https://anilist.co/search"}
+
+    response = _mark(client, {"source": source})
+
+    assert response.status_code == 404
+    assert response.get_json() == {"ok": False, "error": "no_anilist_match"}
+    assert bool(resolved.titles) is asks_anilist
+    assert anilist.saves == []
+
+
+def test_mark_watched_by_source_without_a_redirect_answers_no_match(
+    client, anilist, resolved, monkeypatch
+):
+    def broken(anilist_id, episode):
+        raise RuntimeError("broken rules")
+
+    monkeypatch.setattr(anime_relations, "redirect", broken)
+
+    response = _mark(client, {"source": REZERO_S2_E17})
+
+    assert response.status_code == 404
+    assert response.get_json() == {"ok": False, "error": "no_anilist_match"}
+    assert anilist.saves == []
+
+
+@pytest.mark.parametrize(("mode", "rate_limited"), [("rate_limited", True), ("unavailable", False)])
+def test_mark_watched_by_source_while_matching_is_unavailable(
+    client, anilist, resolved, mode, rate_limited
+):
+    resolved.result = {"id": None, "mode": mode, "title": None, "rateLimited": rate_limited}
+
+    response = _mark(client, {"source": REZERO_S2_E17})
+
+    assert response.status_code == 503
+    assert response.get_json() == {
+        "ok": False,
+        "error": "match_unavailable",
+        "rateLimited": rate_limited,
+    }
+    assert anilist.saves == []
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"source": REZERO_S2_E17, "mediaId": MEDIA_ID},
+        {"source": REZERO_S2_E17, "episode": 17},
+        {"source": 17},
+        {"source": ""},
+        {"source": "x" * (targets.MAX_SOURCE_LENGTH + 1) + " - 05.mkv"},
+    ],
+)
+def test_mark_watched_by_source_rejects_bad_input(client, anilist, resolved, body):
+    response = _mark(client, body)
+
+    assert response.status_code == 400
+    assert response.get_json() == {"ok": False, "error": "bad_request"}
+    assert resolved.titles == []
+
+
+def test_mark_watched_by_source_asks_with_the_target(client, anilist, rezero_relations, resolved):
+    anilist.entries[119661] = _entry("COMPLETED", 12)
+
+    response = _mark(client, {"source": REZERO_S2_E14})
+
+    assert response.status_code == 409
+    body = response.get_json()
+    assert (body["error"], body["mediaId"], body["episode"]) == ("choice_required", 119661, 1)
+    assert anilist.saves == []
+
+
+def _media(mid: int, romaji: str, english: str | None = None) -> dict:
+    return {
+        "id": mid,
+        "siteUrl": f"https://anilist.co/anime/{mid}",
+        "title": {"romaji": romaji, "english": english},
+        "synonyms": [],
+    }
+
+
+SEARCHABLE = [
+    *rezero_media.FRANCHISE,
+    _media(108465, "Mushoku Tensei: Isekai Ittara Honki Dasu", "Mushoku Tensei: Jobless Reincarnation"),
+    _media(
+        146065,
+        "Mushoku Tensei: Isekai Ittara Honki Dasu 2nd Season",
+        "Mushoku Tensei: Jobless Reincarnation Season 2",
+    ),
+    _media(150672, "Oshi no Ko", "[Oshi No Ko]"),
+]
+MAPPED_OSHI_ID = 99
+
+
+def _search(query: str) -> list[dict]:
+    """AniList's search as observed: every query word starts a word of one title."""
+    query_words = anilist_catalog._fold(query).split()
+
+    def has_every_word(name: str) -> bool:
+        words = anilist_catalog._fold(name).split()
+        return all(any(w.startswith(q) for w in words) for q in query_words)
+
+    return [
+        m
+        for m in SEARCHABLE
+        if any(has_every_word(n) for n in [*filter(None, m["title"].values()), *m["synonyms"]])
+    ]
+
+
+def _forget_resolutions(monkeypatch) -> None:
+    monkeypatch.setattr(anilist_resolve, "_cache", {})
+    monkeypatch.setattr(anilist_catalog, "_catalog", {})
+    monkeypatch.setattr(anilist_catalog, "_title_map", {})
+    monkeypatch.setattr(anilist_catalog, "_misses", {})
+
+
+@pytest.fixture
+def anilist_search(monkeypatch, rezero_relations):
+    """AniList stubbed at the GraphQL level, so both real resolvers run."""
+    monkeypatch.setattr(anilist_catalog, "_loaded", True)
+    _forget_resolutions(monkeypatch)
+    monkeypatch.setattr(anilist_resolve, "is_rate_limited", lambda: False)
+    monkeypatch.setattr(anilist_resolve, "next_turn_in", lambda: 0.0)
+    monkeypatch.setattr(anilist_resolve, "rate_limited_remaining", lambda: 0.0)
+    monkeypatch.setattr(anilist_resolve, "_graphql_search", _search)
+    monkeypatch.setattr(
+        anilist_resolve,
+        "_graphql_search_batch",
+        lambda searches, **_: {q: _search(q) for q in searches},
+    )
+
+    def graphql(query, variables):
+        raise AssertionError(f"unexpected AniList query {query[:40]!r}")
+
+    monkeypatch.setattr(anilist_resolve, "_graphql", graphql)
+    monkeypatch.setattr(anilist_sync, "_cover_for_media_id", lambda media_id, list_entry=None: None)
+    monkeypatch.setattr(anilist_overrides.events, "get_hub", lambda: SimpleNamespace(notify=lambda *t: None))
+    anilist_overrides.set_override("Oshi no Ko S2", {"id": MAPPED_OSHI_ID, "title": "Oshi no Ko 2nd Season"})
+
+
+def _list_entry(media_id: int, progress: int) -> dict:
+    return {
+        "MediaList": {
+            "id": 7,
+            "status": "CURRENT",
+            "progress": progress,
+            "score": 0,
+            "repeat": 0,
+            "media": {"id": media_id, "episodes": 25, "title": {"userPreferred": "Show"}},
+        }
+    }
+
+
+def test_row_mark_and_tracker_agree_on_the_target(client, anilist, anilist_search, monkeypatch):
+    sources = [REZERO_S2_E17, MUSHOKU_S2_E05, OSHI_S2_E03]
+    rows = client.post(
+        "/api/anilist/match_batch", json={"sources": sources}, environ_base=REMOTE_ENV
+    ).get_json()["results"]
+
+    agreed = {}
+    for source in sources:
+        target = rows[source]["target"]
+        anilist.entries[target["mediaId"]] = _list_entry(target["mediaId"], target["episode"] - 1)
+        _forget_resolutions(monkeypatch)
+        anilist.saves.clear()
+
+        assert _mark(client, {"source": source}).status_code == 200
+        marked = anilist.saves[-1]
+
+        monkeypatch.setattr(anilist_sync, "_list_cache", {})
+        monkeypatch.setattr(anilist_sync, "_reported", {})
+        _forget_resolutions(monkeypatch)
+        anilist.saves.clear()
+
+        result = anilist_sync.try_update_progress(
+            client_key="b1", source=source, episode=targets.episode_of(source)
+        )
+        assert result.get("updated") is True, result
+        tracked = anilist.saves[-1]
+
+        assert (
+            (target["mediaId"], target["episode"])
+            == (marked["mediaId"], marked["progress"])
+            == (tracked["mediaId"], tracked["progress"])
+        )
+        agreed[source] = (target["mediaId"], target["episode"])
+
+    assert agreed == {
+        REZERO_S2_E17: (119661, 4),
+        MUSHOKU_S2_E05: (146065, 5),
+        OSHI_S2_E03: (MAPPED_OSHI_ID, 3),
+    }

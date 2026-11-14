@@ -154,7 +154,10 @@ export function anilistTitleTone(
 
 export type EpisodePosition = { ep: number; index: number };
 
-/** Playlist positions of each AniList show's episodes, for order-aware gap detection. */
+/**
+ * Playlist positions of each AniList show's episodes, for order-aware gap detection.
+ * Only the backend's target episodes count, never a label's.
+ */
 export function episodePositionsByMedia(
   items: MediaItem[],
   infoBySource: Record<string, { mediaId?: number; effectiveEpisode?: number } | undefined>,
@@ -163,7 +166,7 @@ export function episodePositionsByMedia(
   items.forEach((it, index) => {
     const info = infoBySource[it.source];
     const mid = info?.mediaId;
-    const ep = info?.effectiveEpisode ?? episodeNumberFromLabel(it.episodeLabel);
+    const ep = info?.effectiveEpisode;
     if (mid == null || ep == null) return;
     let arr = positions.get(mid);
     if (!arr) {

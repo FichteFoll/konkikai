@@ -4,8 +4,11 @@ import time
 
 import pytest
 
+import rezero_media
 from playerctl_web.anilist import catalog as anilist_catalog
+from playerctl_web.anilist import relations as anime_relations
 from playerctl_web.anilist import resolve as anilist_resolve
+from playerctl_web.anilist import sync as anilist_sync
 
 
 def _restart():
@@ -152,37 +155,93 @@ def test_batch_defers_what_the_rate_limit_leaves_unasked(searches, monkeypatch):
     assert anilist_resolve._cache == {}
 
 
-def test_match_batch_answers_every_title_and_says_when_to_retry(monkeypatch):
-    from playerctl_web.web import server
+FRIEREN = "[Kumo] Frieren - 05 (1080p).mkv"
+REZERO_S2 = "[Kumo] Re Zero kara Hajimeru Isekai Seikatsu S2 - 17 (1080p).mkv"
+YOUTUBE = "https://www.youtube.com/watch?v=abc"
+TOO_LONG = "a" * 1001 + " - 01.mkv"
 
-    def resolve_many(titles):
-        return {
-            t: {"id": None, "mode": "unavailable", "rateLimited": False, "rateLimitedFor": 4.2}
-            if t == "Later"
-            else {"id": 1, "mode": "catalog_map", "title": t}
-            for t in titles
-        }
+
+@pytest.fixture
+def batch_matches(monkeypatch):
+    """`resolve_many` answers by query and logs it; Re:Zero relation rules are loaded."""
+    asked: list[str] = []
+
+    def resolve_many(queries):
+        asked.extend(queries)
+        out = {}
+        for q in queries:
+            if q == "Later":
+                out[q] = {"id": None, "mode": "unavailable", "rateLimited": False, "rateLimitedFor": 4.2}
+            elif q == "Re Zero kara Hajimeru Isekai Seikatsu S2":
+                out[q] = {"id": 108632, "mode": "exact", "title": q, "coverImage": "https://img/108632.jpg"}
+            else:
+                out[q] = {"id": 1, "mode": "catalog_map", "title": q, "coverImage": "https://img/1.jpg"}
+        return out
 
     monkeypatch.setattr(anilist_resolve, "resolve_many", resolve_many)
-    titles = [f"Show {i}" for i in range(60)] + ["Later"]
+    monkeypatch.setattr(anilist_sync, "_cover_for_media_id", lambda mid, entry=None: f"https://img/{mid}.jpg")
+    monkeypatch.setattr(
+        anime_relations, "_rules", anime_relations._parse_rules(rezero_media.RELATIONS)
+    )
+    monkeypatch.setattr(anime_relations, "_loaded_at", time.time())
+    return asked
 
-    body = server.app.test_client().post("/api/anilist/match_batch", json={"titles": titles}).get_json()
 
-    assert len(body["results"]) == 61
-    assert body["results"]["Later"]["rateLimited"] is True
-    assert body["retryAfter"] == 4.2
-
-
-def test_match_batch_without_deferred_titles_has_no_retry(monkeypatch):
+def _match_batch(body):
     from playerctl_web.web import server
 
-    monkeypatch.setattr(
-        anilist_resolve, "resolve_many", lambda titles: {t: {"id": 1, "mode": "exact"} for t in titles}
-    )
+    return server.app.test_client().post("/api/anilist/match_batch", json=body)
 
-    body = server.app.test_client().post("/api/anilist/match_batch", json={"titles": ["A"]}).get_json()
+
+def test_match_batch_answers_every_source_with_its_episode_and_target(batch_matches):
+    shows = [f"Show {i} - 01.mkv" for i in range(60)]
+    sources = shows + [FRIEREN, REZERO_S2, YOUTUBE, TOO_LONG, "Later - 01.mkv", "", 5]
+
+    body = _match_batch({"sources": sources}).get_json()
+
+    results = body["results"]
+    assert set(results) == set(shows) | {FRIEREN, REZERO_S2, YOUTUBE, TOO_LONG, "Later - 01.mkv"}
+    assert (results[FRIEREN]["id"], results[FRIEREN]["episode"]) == (1, 5)
+    assert results[FRIEREN]["target"] == {"mediaId": 1, "episode": 5, "coverImage": "https://img/1.jpg"}
+    assert (results[REZERO_S2]["id"], results[REZERO_S2]["episode"]) == (108632, 17)
+    assert results[REZERO_S2]["target"] == {
+        "mediaId": 119661,
+        "episode": 4,
+        "coverImage": "https://img/119661.jpg",
+    }
+    for unmatchable in (YOUTUBE, TOO_LONG):
+        assert results[unmatchable]["matched"] is False
+        assert results[unmatchable]["mode"] == "unmatched"
+        assert results[unmatchable]["target"] is None
+    assert results[YOUTUBE]["episode"] is None
+    assert results["Later - 01.mkv"]["rateLimited"] is True
+    assert results["Later - 01.mkv"]["target"] is None
+    assert body["retryAfter"] == 4.2
+    assert not any(q.startswith("a" * 10) or "youtube" in q for q in batch_matches)
+
+
+def test_match_batch_without_deferred_sources_has_no_retry(batch_matches):
+    body = _match_batch({"sources": ["A - 01.mkv"]}).get_json()
 
     assert body["retryAfter"] is None
+
+
+@pytest.mark.parametrize("body", [{}, {"sources": "A - 01.mkv"}, {"titles": ["A"]}])
+def test_match_batch_requires_a_list_of_sources(batch_matches, body):
+    response = _match_batch(body)
+
+    assert response.status_code == 400
+    assert response.get_json() == {"ok": False, "error": "sources must be a list"}
+
+
+def test_match_batch_refuses_too_many_sources(batch_matches, monkeypatch):
+    monkeypatch.setattr(anilist_sync, "MATCH_BATCH_MAX", 2)
+
+    assert _match_batch({"sources": ["A - 01.mkv", "A - 01.mkv", "B - 01.mkv"]}).status_code == 200
+    response = _match_batch({"sources": ["A - 01.mkv", "B - 01.mkv", "C - 01.mkv"]})
+
+    assert response.status_code == 400
+    assert response.get_json() == {"ok": False, "error": "at most 2 sources"}
 
 
 @pytest.fixture

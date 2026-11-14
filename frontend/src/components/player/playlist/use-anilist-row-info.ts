@@ -1,12 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { subscribeTopic } from "@/lib/player/event-stream";
 import { playerctlApi } from "@/lib/player/api";
-import { episodeNumberFromLabel } from "@/lib/player/anilist-tones";
 import type { AnilistTitleNames } from "@/lib/player/anilist-title-language";
 import type { MediaItem } from "@/lib/player/types";
-import { seriesTitleForAnilist } from "@/lib/player/use-anilist-sync";
 
-/** Upper bound of the doubling delay between lookups of deferred AniList titles. */
+/** Upper bound of the doubling delay between lookups of deferred AniList sources. */
 const ANILIST_RETRY_MAX_S = 120;
 
 /** Coalesces a burst of playlist changes into one lookup. */
@@ -16,14 +14,21 @@ const ANILIST_LOOKUP_DEBOUNCE_MS = 300;
 const LIST_STATUS_ERROR_RETRY_S = 5;
 
 /**
- * How often to re-read MediaList progress/status for titles already matched.
+ * How often to re-read MediaList progress/status for sources already matched.
  * Match results stay in the client map; only list fields are refreshed.
  * The backend answers from its shared collection and decides itself when to refetch it.
  */
 const LIST_STATUS_REFRESH_MS = 5 * 60 * 1000;
 
-/** AniList match (server-side, cached there) + list status (logged in only) of a row. */
+/**
+ * AniList match (server-side, cached there) + list status (logged in only) of a row.
+ * The backend resolves the row's source; `mediaId` and `effectiveEpisode` are its
+ * progress target, which list status, marking and episode colors refer to.
+ */
 export type AnilistRowInfo = {
+  /** The series match of the source. */
+  seriesId?: number;
+  /** The progress target: the series match after anime-relations. */
   mediaId?: number;
   coverImage?: string;
   /** Titles of the matched media by language. */
@@ -34,11 +39,16 @@ export type AnilistRowInfo = {
   status?: string | null;
   /** Total episodes on AniList, null when unknown. */
   episodes?: number | null;
-  /** The backend deferred the title lookup; it is retried. */
+  /** The backend deferred the lookup; it is retried. */
   deferred?: boolean;
-  /** Episode after anime-relations (continuous → cour-local). */
+  /** The backend's episode of the source, in the file's own numbering. */
+  episode?: number;
+  /** The backend's target episode: `episode` after anime-relations, on `mediaId`. */
   effectiveEpisode?: number;
 };
+
+/** The fields of a row that the list status pass sets. */
+type ListStatusFields = Pick<AnilistRowInfo, "inList" | "progress" | "status" | "episodes">;
 
 type ProgressDetail = {
   mediaId?: number;
@@ -101,10 +111,10 @@ export function useAnilistRowInfo(items: MediaItem[], anilistLoggedIn: boolean) 
   const anilistForceFreshRef = useRef(false);
   /** A manual mapping changed: rematch every row, keeping the shown info meanwhile. */
   const anilistRematchRef = useRef(false);
-  /** Bumped to look up titles the backend deferred (rate limit, AniList down). */
+  /** Bumped to look up sources the backend deferred (rate limit, AniList down). */
   const [anilistRetryTick, setAnilistRetryTick] = useState(0);
   const anilistRetryAttemptRef = useRef(0);
-  /** Titles the last lookup deferred; a retry run asks only for these. */
+  /** Sources the last lookup deferred; a retry run asks only for these. */
   const anilistDeferredRef = useRef<Set<string>>(new Set());
   /** Inputs of the last run that actually started, to tell retry-only runs apart. */
   const lastRetryTickRef = useRef(anilistRetryTick);
@@ -193,7 +203,7 @@ export function useAnilistRowInfo(items: MediaItem[], anilistLoggedIn: boolean) 
     });
   }, [items]);
 
-  // Match only unknown titles; when logged in, refresh list status as needed.
+  // Match only unknown sources; when logged in, refresh list status as needed.
   useEffect(() => {
     let cancelled = false;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -230,11 +240,9 @@ export function useAnilistRowInfo(items: MediaItem[], anilistLoggedIn: boolean) 
       const cached = infoRef.current;
 
       // --- Match pass: only sources we do not already know (unless retry/force) ---
-      const titleBySource = new Map<string, string>();
+      const toMatch = new Set<string>();
       for (const it of pending) {
-        const title = seriesTitleForAnilist(it);
-        if (!title || title.length < 2) continue;
-        if (retryOnly && !anilistDeferredRef.current.has(title)) continue;
+        if (retryOnly && !anilistDeferredRef.current.has(it.source)) continue;
         const prior = cached[it.source];
         if (
           !forceFresh &&
@@ -246,50 +254,52 @@ export function useAnilistRowInfo(items: MediaItem[], anilistLoggedIn: boolean) 
         ) {
           continue;
         }
-        titleBySource.set(it.source, title);
+        toMatch.add(it.source);
       }
 
       let retryAfter: number | null | undefined;
       const nextMatches: Record<string, AnilistRowInfo> = {};
 
-      if (titleBySource.size > 0) {
+      if (toMatch.size > 0) {
         try {
-          const batch = await playerctlApi.anilistMatchBatch([...new Set(titleBySource.values())]);
+          const batch = await playerctlApi.anilistMatchBatch([...toMatch]);
           if (cancelled) return;
           retryAfter = batch.retryAfter;
           const deferred = new Set<string>();
-          for (const [source, title] of titleBySource) {
-            const res = batch.results?.[title];
+          for (const source of toMatch) {
+            const res = batch.results?.[source];
             if (
               !res ||
               res.rateLimited ||
               res.mode === "rate_limited" ||
               res.mode === "unavailable"
             ) {
-              deferred.add(title);
+              deferred.add(source);
               continue;
             }
-            const mid = typeof res.id === "number" ? res.id : undefined;
+            const seriesId = typeof res.id === "number" ? res.id : undefined;
             nextMatches[source] = {
               matched: Boolean(res.matched),
-              mediaId: mid,
-              coverImage: res.coverImage || undefined,
+              seriesId,
+              mediaId: res.target?.mediaId ?? seriesId,
+              episode: res.episode ?? undefined,
+              effectiveEpisode: res.target?.episode,
+              coverImage: res.target?.coverImage || res.coverImage || undefined,
               names: res.names,
             };
           }
           anilistDeferredRef.current = deferred;
-          const deferredSources = [...titleBySource].filter(([, title]) => deferred.has(title));
-          if (Object.keys(nextMatches).length || deferredSources.length) {
+          if (Object.keys(nextMatches).length || deferred.size) {
             setAnilistInfo((prev) => {
               const next = { ...prev, ...nextMatches };
-              for (const [source] of deferredSources) {
+              for (const source of deferred) {
                 if (prev[source]?.mediaId !== undefined) continue;
                 next[source] = { matched: false, deferred: true };
               }
               return next;
             });
             for (const [source, info] of Object.entries(nextMatches)) {
-              cached[source] = { ...cached[source], ...info };
+              cached[source] = info;
             }
           }
         } catch {
@@ -308,8 +318,6 @@ export function useAnilistRowInfo(items: MediaItem[], anilistLoggedIn: boolean) 
       }
 
       const sourceByMedia = new Map<number, string[]>();
-      const episodes: Record<number, number> = {};
-      const reqItems: { mediaId: number; episode: number }[] = [];
       for (const it of pending) {
         const info = cached[it.source] || nextMatches[it.source];
         const mid = info?.mediaId;
@@ -317,11 +325,6 @@ export function useAnilistRowInfo(items: MediaItem[], anilistLoggedIn: boolean) 
         const arr = sourceByMedia.get(mid) || [];
         arr.push(it.source);
         sourceByMedia.set(mid, arr);
-        const ep = episodeNumberFromLabel(it.episodeLabel);
-        if (ep != null) {
-          episodes[mid] = ep;
-          reqItems.push({ mediaId: mid, episode: ep });
-        }
       }
       if (sourceByMedia.size === 0) {
         if (forceFresh) anilistForceFreshRef.current = false;
@@ -359,8 +362,6 @@ export function useAnilistRowInfo(items: MediaItem[], anilistLoggedIn: boolean) 
         // Only a cache flush bypasses the backend's shared list collection.
         const statusRes = await playerctlApi.anilistListStatus([...sourceByMedia.keys()], {
           bypassCache: forceFresh,
-          episodes,
-          items: reqItems,
         });
         if (cancelled) return;
         consumeStatusMarkers();
@@ -368,15 +369,11 @@ export function useAnilistRowInfo(items: MediaItem[], anilistLoggedIn: boolean) 
           statusRetryRef.current = true;
           statusRetryAfter = statusRes.retryAfter;
         }
-        const statusPatch: Record<string, AnilistRowInfo> = {};
+        const statusPatch: Record<string, ListStatusFields> = {};
         for (const [midStr, info] of Object.entries(statusRes.results || {})) {
           const mid = Number(midStr);
           for (const source of sourceByMedia.get(mid) || []) {
-            const prev = cached[source] || nextMatches[source] || { matched: true, mediaId: mid };
             statusPatch[source] = {
-              ...prev,
-              mediaId: mid,
-              matched: true,
               inList: info.inList,
               progress: info.progress,
               status: info.status,
@@ -384,29 +381,15 @@ export function useAnilistRowInfo(items: MediaItem[], anilistLoggedIn: boolean) 
             };
           }
         }
-        for (const it of pending) {
-          const mid = (statusPatch[it.source] || cached[it.source] || nextMatches[it.source])?.mediaId;
-          const ep = episodeNumberFromLabel(it.episodeLabel);
-          if (mid == null || ep == null) continue;
-          const r = statusRes.redirects?.[`${mid}:${ep}`];
-          if (!r) continue;
-          const prev = statusPatch[it.source] || cached[it.source] || nextMatches[it.source] || {
-            matched: true,
-            mediaId: mid,
-          };
-          statusPatch[it.source] = {
-            ...prev,
-            mediaId: r.mediaId ?? prev.mediaId,
-            effectiveEpisode: r.episode,
-            inList: r.inList ?? prev.inList,
-            progress: r.progress ?? prev.progress,
-            status: r.status ?? prev.status,
-            episodes: r.episodes ?? prev.episodes,
-            coverImage: r.coverImage || prev.coverImage,
-          };
-        }
         if (Object.keys(statusPatch).length) {
-          setAnilistInfo((prev) => ({ ...prev, ...statusPatch }));
+          // Applied to the current info, so every other field stays the latest match's.
+          setAnilistInfo((prev) => {
+            const next = { ...prev };
+            for (const [source, fields] of Object.entries(statusPatch)) {
+              if (prev[source]) next[source] = { ...prev[source], ...fields };
+            }
+            return next;
+          });
         }
       } catch {
         if (cancelled) return;

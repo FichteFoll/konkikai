@@ -36,7 +36,8 @@ playerctl_web/
   syncplay/          Syncplay protocol client, syncplay.ini read/write, file matching,
                      shared playlist markers, local-intent leases
   anilist/           AniList OAuth, sessions, title resolution and manual title mappings,
-                     watch-progress sync, shared user list collections
+                     the single path from a playlist source to its show and progress target
+                     (targets.py), watch-progress sync, shared user list collections
   media/             local media browser, SFTP/FTP search,
                      downloads with progress, pausing, a reorderable queue
                      and resumable partial files,

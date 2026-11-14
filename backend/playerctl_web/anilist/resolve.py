@@ -4,15 +4,20 @@ On-demand AniList title → URL resolve for PlayerCTL-Web.
     from anilist_resolve import register_anilist_resolve
     register_anilist_resolve(app)
 
-GET /api/anilist_resolve?title=<series title>
-  → {
-      "url": "https://anilist.co/anime/… | https://anilist.co/search/anime?search=…",
-      "mode": "single" | "exact" | "search",
+GET /api/anilist_resolve?source=<playlist source>
+  → the series match of `targets.match_source`: {
+      "url": "https://anilist.co/anime/… | https://anilist.co/search/anime?search=…" | null,
+      "mode": "single" | "exact" | "search" | "manual" | "unmatched"
+            | "catalog_key" | "catalog_map" | "catalog_fuzz"
+            | "rate_limited" | "unavailable",
       "id": <int|null>,
-      "title": <matched title|null>
+      "title": <matched title|null>,
+      "coverImage": <url|null>
     }
 
-Always returns a usable url. If GraphQL is down or ambiguous → search page.
+Returns a usable url except for unmatched sources
+(yt-dlp URLs and names without a series title).
+If GraphQL is down or ambiguous → search page.
 Public GraphQL only (no OAuth).
 
 Matching notes:
@@ -983,27 +988,17 @@ def _weak_catalog_match(title: str) -> dict[str, Any] | None:
     return local
 
 
-# Extensions the frontend's media links menu knows; a title ending in one is a
-# file basename it sends when aniparse was not confident about the series.
+# A title ending in one of these is a file name: `overrides.series_key` returns
+# a playlist source unchanged when aniparse finds no series title in it.
 _MEDIA_EXTENSIONS = ("mkv", "mp4", "avi", "webm", "mov", "m4v", "ts", "m2ts", "wmv", "flv")
 _MEDIA_EXTENSION_RE = re.compile(rf"\.(?:{'|'.join(_MEDIA_EXTENSIONS)})$", re.I)
 
 
-def _manual_result(title: str) -> dict[str, Any] | None:
-    """The user's manual mapping for a title, also when the title is a file name.
-
-    Arbitrary titles are not reduced to their series, which would cut
-    ``Steins;Gate 0`` down to ``Steins;Gate``.
-    """
-    manual = anilist_overrides.get_override(title)
-    if manual is None and _MEDIA_EXTENSION_RE.search(title.strip()):
-        manual = anilist_overrides.for_source(title)
-    return manual
-
-
 def _known_result(title: str, cache_key: str) -> dict[str, Any] | None:
     """Answer from a manual mapping, memory, the catalog, or a remembered miss, without AniList."""
-    manual = _manual_result(title)
+    # The title as given: reducing it to its series would cut `Steins;Gate 0`
+    # down to `Steins;Gate`. `targets` already keys playlist sources by series.
+    manual = anilist_overrides.get_override(title)
     if manual is not None:
         return manual
     cached = _cache_get(cache_key)
@@ -1291,73 +1286,15 @@ def _filename_matches_episode(name: str, ep: int) -> bool:
     return False
 
 
-def _series_query_from_filename(name: str) -> str:
-    """Series title for catalog/resolve — same idea as playlist aniparse path."""
-    base = Path(name.replace("\\", "/")).name
-    try:
-        from playerctl_web.media.parse import ANIPARSE_AVAILABLE, _parse_cached
-        if ANIPARSE_AVAILABLE:
-            parsed = _parse_cached(base)
-            if isinstance(parsed, dict):
-                for key in (
-                    "anime_title",
-                    "anime_title_romaji",
-                    "title",
-                    "series",
-                    "anime_series",
-                ):
-                    val = parsed.get(key)
-                    if isinstance(val, str) and val.strip():
-                        return val.strip()
-                nested = parsed.get("series")
-                if isinstance(nested, list) and nested and isinstance(nested[0], dict):
-                    val = nested[0].get("title")
-                    if isinstance(val, str) and val.strip():
-                        return val.strip()
-    except Exception:
-        pass
-    return Path(base).stem
+_UNACCEPTED_FILE_MODES = frozenset({"search", "rate_limited", "unavailable", "unmatched", None})
 
 
 def _file_resolves_to_media(name: str, media_id: int) -> bool:
     """True when this file's series maps to the given AniList media id."""
-    manual = anilist_overrides.for_source(name)
-    if manual is not None:
-        return manual["id"] == media_id
-    queries: list[str] = []
-    series = _series_query_from_filename(name)
-    if series:
-        queries.append(series)
-    # Full stem sometimes carries season better than aniparse alone
-    stem = Path(name.replace("\\", "/")).stem
-    if stem and stem not in queries:
-        queries.append(stem)
+    from playerctl_web.anilist import targets
 
-    for q in queries:
-        try:
-            from playerctl_web.anilist import catalog as anilist_catalog
-
-            hit = anilist_catalog.try_match(q)
-            # A weak hit is left to `_resolve`, which asks AniList first
-            if (
-                isinstance(hit, dict)
-                and hit.get("id") == media_id
-                and not anilist_catalog.is_weak_match(hit)
-            ):
-                return True
-        except Exception:
-            pass
-        try:
-            resolved = _resolve(q)
-            if (
-                isinstance(resolved, dict)
-                and resolved.get("id") == media_id
-                and resolved.get("mode") not in ("search", None)
-            ):
-                return True
-        except Exception:
-            pass
-    return False
+    resolved = targets.match_source(name)
+    return resolved.get("id") == media_id and resolved.get("mode") not in _UNACCEPTED_FILE_MODES
 
 
 def _find_episode_file(
@@ -1370,11 +1307,12 @@ def _find_episode_file(
     """Walk media roots for episode `episode` belonging to AniList media_id.
 
     Coarse title filter ranks candidates; acceptance requires the same media id
-    the rest of the app would assign (catalog try_match / resolve). Never return
+    the rest of the app would assign (`targets.match_source`). Never return
     a file for a different show just because the episode number matches.
     Without a media id, `series_title` restricts hits to files whose parsed
     series title equals it.
     """
+    from playerctl_web.anilist import targets
     from playerctl_web.media.browser import _is_video_filename, _load_roots
 
     roots = _load_roots()
@@ -1445,7 +1383,7 @@ def _find_episode_file(
             return hits[0]
         wanted = _fold(series_title)
         return next(
-            (h for h in hits if _fold(_series_query_from_filename(h["name"])) == wanted),
+            (h for h in hits if _fold(targets.series_query(h["name"])) == wanted),
             None,
         )
 
@@ -1462,9 +1400,8 @@ def _find_episode_file(
 
 
 
-def _media_for_next_episode(title: str) -> dict[str, Any] | None:
-    """AniList media details of `title` when it resolves to a single show."""
-    resolved = _resolve(title)
+def _media_for_next_episode(resolved: dict[str, Any]) -> dict[str, Any] | None:
+    """AniList media details of the series match `resolved` when it is a single show."""
     if not resolved.get("id") or resolved.get("mode") in ("search", "rate_limited", "unavailable"):
         return None
     payload = _graphql(MEDIA_EPISODES_QUERY, {"mediaId": int(resolved["id"])})
@@ -1474,18 +1411,20 @@ def _media_for_next_episode(title: str) -> dict[str, Any] | None:
     return media
 
 
-def _next_episode_after(title: str, episode: int) -> dict[str, Any]:
-    """Episode `episode + 1` of the show `title`, needing no AniList user.
+def _next_episode_after(source: str, episode: int) -> dict[str, Any]:
+    """Episode `episode + 1` of the show of the playlist source `source`, needing no AniList user.
 
     The show is identified through public AniList data; when that fails,
     files are matched on their parsed series title instead.
     """
-    title = " ".join((title or "").split())
+    from playerctl_web.anilist import targets
+
+    title = targets.series_query(source)
     if not title:
         return {"ok": False, "error": "no_title", "message": "No title to look up"}
     next_ep = episode + 1
 
-    media = _media_for_next_episode(title)
+    media = _media_for_next_episode(targets.match_source(source))
     if media is None:
         logger.debug("next episode: matching files by title for %r", title)
         media_id = None
@@ -1541,15 +1480,18 @@ def _next_episode_after(title: str, episode: int) -> dict[str, Any]:
     }
 
 
-def _next_episode_for_user(username: str, title: str) -> dict[str, Any]:
+def _next_episode_for_user(username: str, source: str) -> dict[str, Any]:
+    """The episode after `username`'s AniList progress in the show of the playlist source `source`."""
+    from playerctl_web.anilist import targets
+
     username = " ".join((username or "").split())
-    title = " ".join((title or "").split())
     if not username:
         return {"ok": False, "error": "no_username", "message": "AniList username not set"}
+    title = targets.series_query(source)
     if not title:
         return {"ok": False, "error": "no_title", "message": "No title to look up"}
 
-    resolved = _resolve(title)
+    resolved = targets.match_source(source)
     if resolved.get("mode") in ("rate_limited", "unavailable"):
         return {
             "ok": False,
@@ -1942,14 +1884,15 @@ def _watching_next_batch(
 def register_anilist_resolve(app: Flask) -> None:
     @app.get("/api/anilist_resolve")
     def anilist_resolve():
-        raw = (request.args.get("title") or "").strip()
-        if not raw:
-            return jsonify({"error": "title required", "url": _search_url(""), "mode": "search"}), 400
-        if len(raw) > 200:
-            return jsonify({"error": "title too long", "url": _search_url(raw[:200]), "mode": "search"}), 400
+        """The AniList series match of the playlist source in `?source=`."""
+        from playerctl_web.anilist import targets
 
-        search = " ".join(raw.split())
-        return jsonify(_resolve(search))
+        source = request.args.get("source") or ""
+        if not source.strip():
+            return jsonify({"error": "source required", "url": _search_url(""), "mode": "search"}), 400
+        if len(source) > targets.MAX_SOURCE_LENGTH:
+            return jsonify({"error": "source too long", "url": _search_url(""), "mode": "search"}), 400
+        return jsonify(targets.match_source(source))
 
     @app.post("/api/anilist/watching_next")
     def anilist_watching_next():
@@ -1981,31 +1924,31 @@ def register_anilist_resolve(app: Flask) -> None:
     @app.post("/api/anilist_next_episode")
     def anilist_next_episode():
         """
-        Find the local file of a show's next episode.
+        Find the local file of the next episode of a playlist source's show.
 
-        Body JSON: { "title": "...", "afterEpisode": N } looks up episode N + 1
-        without an AniList user, ignoring "username".
-        Body JSON: { "username": "...", "title": "..." } looks up the episode
+        Body JSON: { "source": "...", "afterRow": true } looks up the episode
+        after the source's own one without an AniList user, ignoring "username".
+        Body JSON: { "source": "...", "username": "..." } looks up the episode
         after the user's AniList progress.
         """
+        from playerctl_web.anilist import targets
+
         body = json_object()
+        source = body.get("source")
+        if not isinstance(source, str) or not source.strip():
+            return jsonify({"ok": False, "error": "bad_request", "message": "source required"}), 400
+        if len(source) > targets.MAX_SOURCE_LENGTH:
+            return jsonify({"ok": False, "error": "bad_request", "message": "source too long"}), 400
         username = body.get("username")
-        title = body.get("title")
-        after_raw = body.get("afterEpisode")
-        after_episode = None
-        if after_raw is not None:
-            try:
-                after_episode = int(after_raw)
-            except (TypeError, ValueError):
-                return jsonify({"ok": False, "error": "bad_request", "message": "afterEpisode must be an integer"}), 400
-        if not isinstance(title, str):
-            return jsonify({"ok": False, "error": "bad_request", "message": "title required"}), 400
-        if after_episode is not None and after_episode >= 0:
-            result = _next_episode_after(title, after_episode)
+        if body.get("afterRow") is True:
+            episode = targets.episode_of(source)
+            if episode is None:
+                return jsonify({"ok": False, "error": "no_episode", "message": "No episode number in the source"}), 400
+            result = _next_episode_after(source, episode)
         elif not isinstance(username, str):
-            return jsonify({"ok": False, "error": "bad_request", "message": "username and title required"}), 400
+            return jsonify({"ok": False, "error": "bad_request", "message": "username and source required"}), 400
         else:
-            result = _next_episode_for_user(username, title)
+            result = _next_episode_for_user(username, source)
         status = 200 if result.get("ok") else 404 if result.get("error") in ("no_file", "ambiguous", "completed") else 400
         if result.get("error") == "anilist_down":
             status = 503

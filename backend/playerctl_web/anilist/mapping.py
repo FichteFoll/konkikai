@@ -20,6 +20,7 @@ from playerctl_web.anilist import catalog as anilist_catalog
 from playerctl_web.anilist import overrides as anilist_overrides
 from playerctl_web.anilist import resolve as anilist_resolve
 from playerctl_web.anilist import sync as anilist_sync
+from playerctl_web.anilist import targets
 from playerctl_web.web.request_body import json_object
 
 logger = logging.getLogger(__name__)
@@ -27,7 +28,6 @@ logger = logging.getLogger(__name__)
 PER_PAGE = 24
 MAX_QUERY_LENGTH = 200
 MAX_PAGE = 50
-MAX_SOURCE_LENGTH = 1000
 # AniList ids are GraphQL `Int`s, which it rejects beyond 32 bits.
 MAX_MEDIA_ID = 2**31 - 1
 SYNOPSIS_LIMIT = 400
@@ -165,9 +165,9 @@ def _bad_request(message: str):
 
 def _source_key(source: Any) -> str | None:
     """Mapping key of a playlist entry's source, or None when there is none."""
-    if not isinstance(source, str) or not source or len(source) > MAX_SOURCE_LENGTH:
+    if not isinstance(source, str) or not source or len(source) > targets.MAX_SOURCE_LENGTH:
         return None
-    key = anilist_overrides.series_key(source)
+    key = targets.series_query(source)
     return key if anilist_catalog._fold(key) else None
 
 
@@ -177,7 +177,7 @@ def _save_failed(error: OSError):
 
 
 def _bad_source():
-    return _bad_request(f"source must have 1 to {MAX_SOURCE_LENGTH} characters and name a series")
+    return _bad_request(f"source must have 1 to {targets.MAX_SOURCE_LENGTH} characters and name a series")
 
 
 def _positive_int(raw: str, upper: int | None = None) -> int | None:
@@ -233,7 +233,8 @@ def register_anilist_mapping(app: Flask) -> None:
 
     @app.get("/api/anilist/mapping")
     def anilist_mapping():
-        key = _source_key(request.args.get("source"))
+        source = request.args.get("source")
+        key = _source_key(source)
         if key is None:
             return _bad_source()
         return jsonify(
@@ -241,7 +242,7 @@ def register_anilist_mapping(app: Flask) -> None:
                 "ok": True,
                 "key": key,
                 "mapping": anilist_overrides.get_override(key),
-                "current": anilist_sync.match_result(anilist_resolve._resolve(key)),
+                "current": anilist_sync.match_result(targets.match_source(source)),
             }
         )
 

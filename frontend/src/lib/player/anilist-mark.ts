@@ -2,8 +2,6 @@
  * Manually marking a playlist row's episode as watched on AniList.
  * Kept free of `@/` imports so that it runs under `node --experimental-strip-types`.
  */
-import { episodeNumberFromLabel } from "./anilist-tones.ts";
-
 /** How an update to episode 1 treats an entry that already has progress; the backend's names. */
 export type MarkWatchedChoice = "keep_dates" | "restart" | "rewatch";
 
@@ -21,34 +19,30 @@ export type MarkWatchedRowInfo = {
   progress?: number | null;
   /** Total episodes on AniList, null when unknown. */
   episodes?: number | null;
+  /** The backend's episode after anime-relations, on the show of `mediaId`. */
   effectiveEpisode?: number;
 };
 
-export type MarkWatchedTarget = { mediaId: number; episode: number };
-
-/** The AniList media and episode a row marks as watched, or null when there is nothing to mark. */
-export function markWatchedTarget(
-  info: MarkWatchedRowInfo | undefined,
-  episodeLabel: string | null | undefined,
-): MarkWatchedTarget | null {
+/**
+ * The episode a row marks as watched, or null when there is nothing to mark.
+ * Only the backend's target episode counts: the row's label may use another numbering.
+ */
+export function markWatchedTarget(info: MarkWatchedRowInfo | undefined): number | null {
   if (!info?.matched || typeof info.mediaId !== "number") return null;
-  const episode = info.effectiveEpisode ?? episodeNumberFromLabel(episodeLabel);
+  const episode = info.effectiveEpisode;
   if (episode == null) return null;
   if (info.inList && info.progress === episode) return null;
-  return { mediaId: info.mediaId, episode };
+  return episode;
 }
 
 /**
  * Whether the episode after the AniList progress is the one after this row,
  * which "Add episode N+1" already adds.
- * False when the row's show, episode or list status is unknown.
+ * False when the row's show, target episode or list status is unknown.
  */
-export function anilistNextFollowsRow(
-  info: MarkWatchedRowInfo | undefined,
-  episodeLabel: string | null | undefined,
-): boolean {
+export function anilistNextFollowsRow(info: MarkWatchedRowInfo | undefined): boolean {
   if (!info?.matched || info.inList == null) return false;
-  const episode = info.effectiveEpisode ?? episodeNumberFromLabel(episodeLabel);
+  const episode = info.effectiveEpisode;
   if (episode == null) return false;
   const progress = info.inList ? (info.progress ?? 0) : 0;
   return progress === episode;
@@ -72,10 +66,18 @@ export function markWatchedQuestion(progress: number): string {
 }
 
 export function markWatchedErrorMessage(
-  res: { error?: string; total?: number | null },
+  res: { error?: string; total?: number | null; rateLimited?: boolean },
   episode: number,
 ): string {
   switch (res.error) {
+    case "no_anilist_match":
+      return "No AniList match for this file";
+    case "no_episode":
+      return "No episode number in this file name";
+    case "match_unavailable":
+      return res.rateLimited
+        ? "AniList rate limit reached, try again later"
+        : "AniList is unavailable, try again later";
     case "list_unavailable":
       return "AniList is unavailable, try again later";
     case "episode_beyond_total":

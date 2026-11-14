@@ -17,6 +17,7 @@ from playerctl_web.anilist import overrides as anilist_overrides
 from playerctl_web.anilist import resolve as anilist_resolve
 from playerctl_web.anilist import sessions
 from playerctl_web.anilist import sync as anilist_sync
+from playerctl_web.anilist import targets
 from playerctl_web.anilist import user_lists
 from playerctl_web.anilist.sync import WatchSettings
 from playerctl_web.media.parse import ANIPARSE_AVAILABLE
@@ -116,7 +117,7 @@ def watch(monkeypatch):
 
     def snapshot():
         state.snapshots += 1
-        return "[Grp] Show - 03.mkv", True, 8.0, state.position
+        return "/media/[Grp] Show - 03.mkv", True, 8.0, state.position
 
     def record(**kwargs):
         state.calls.append(kwargs)
@@ -163,8 +164,7 @@ def test_watch_tick_updates_after_thresholds(watch):
 
     _tick(watch, 3.0, 4.0)
 
-    assert len(watch.calls) == 1
-    assert watch.calls[0]["episode"] == 3
+    assert watch.calls == [{"client_key": "k", "source": "/media/[Grp] Show - 03.mkv", "episode": 3}]
 
 
 def test_disabled_sync_never_updates(watch):
@@ -369,9 +369,7 @@ TODAY_FUZZY = {"year": 2026, "month": 11, "day": 8}
 
 
 def _update(episode: int) -> dict:
-    return anilist_sync.try_update_progress(
-        client_key="k", title="Show", episode=episode, source="show-ep.mkv"
-    )
+    return anilist_sync.try_update_progress(client_key="k", source="show-ep.mkv", episode=episode)
 
 
 def _list_entry(**fields) -> dict:
@@ -402,14 +400,31 @@ def test_progress_update_goes_to_the_manually_mapped_media(progress):
     progress.media_list = {"MediaList": {"progress": 2, "status": "CURRENT", "media": {}}}
 
     result = anilist_sync.try_update_progress(
-        client_key="k",
-        title="Oshi no Ko",
-        episode=3,
-        source="[Kumo] Oshi no Ko S2 - 03 (1080p).mkv",
+        client_key="k", source="[Kumo] Oshi no Ko S2 - 03 (1080p).mkv", episode=3
     )
 
     assert result.get("updated") is True
     assert progress.saves == [{"mediaId": 99, "progress": 3, "status": "CURRENT"}]
+
+
+@pytest.mark.skipif(not ANIPARSE_AVAILABLE, reason="aniparse not installed")
+def test_tracker_resolves_the_season_and_year_key(progress, monkeypatch):
+    asked: list[str] = []
+
+    def resolve(title):
+        asked.append(title)
+        return {"id": 42, "title": title}
+
+    monkeypatch.setattr(anilist_sync.anilist_resolve, "_resolve", resolve)
+    progress.media_list = {"MediaList": {"progress": 0, "status": "CURRENT", "media": {}}}
+
+    for source in (
+        "[Kumo] Mushoku Tensei S2 - 05 (1080p).mkv",
+        "[Kumo] Pocket Monsters (2023) - 45 (1080p).mkv",
+    ):
+        anilist_sync.try_update_progress(client_key="k", source=source, episode=5)
+
+    assert asked == ["Mushoku Tensei S2", "Pocket Monsters (2023)"]
 
 
 def test_mapping_change_during_a_tick_is_not_undone_by_it(progress, monkeypatch):
@@ -429,9 +444,7 @@ def test_episode_synced_to_the_wrong_media_syncs_again_after_mapping_it(progress
     progress.media_list = {"MediaList": {"progress": 2, "status": "CURRENT", "media": {}}}
 
     def update() -> dict:
-        return anilist_sync.try_update_progress(
-            client_key="k", title="Oshi no Ko", episode=3, source=source
-        )
+        return anilist_sync.try_update_progress(client_key="k", source=source, episode=3)
 
     assert update().get("updated") is True
     assert update().get("skipped") == "already_reported"
@@ -602,14 +615,10 @@ def test_list_status_batch_fetches_covers_outside_list_lock(monkeypatch):
         ({"id": None, "mode": "search"}, 404),
     ],
 )
-def test_next_episode_unresolved_title_status(monkeypatch, resolved, status):
+def test_next_episode_unresolved_source_status(monkeypatch, resolved, status):
     monkeypatch.setattr(anilist_resolve, "_resolve", lambda title: resolved)
 
-    response = server.app.test_client().post(
-        "/api/anilist_next_episode",
-        json={"username": "u", "title": "Show"},
-        environ_base={ENV_KEY: "local"},
-    )
+    response = _post_next_episode({"username": "u", "source": "Show - 03.mkv"})
 
     assert response.status_code == status
 
@@ -663,21 +672,25 @@ def _post_next_episode(body: dict):
 def test_next_episode_after_row_needs_no_username(monkeypatch, media_root):
     (media_root / "Another Show - 04.mkv").touch()
     (media_root / "Show - 04.mkv").touch()
-    monkeypatch.setattr(
-        anilist_resolve,
-        "_resolve",
-        lambda title: {"id": 7, "mode": "catalog_map", "title": "Show"},
-    )
+    asked: list[str] = []
+
+    def resolve(title):
+        asked.append(title)
+        return {"id": 7, "mode": "catalog_map", "title": "Show"}
+
+    monkeypatch.setattr(anilist_resolve, "_resolve", resolve)
     graphql_calls = _fake_graphql(monkeypatch, {"data": {"Media": SHOW_MEDIA}})
     resolves_calls = _fake_file_resolves_to_media(monkeypatch, "Show - 04.mkv")
 
-    response = _post_next_episode({"title": "Show", "afterEpisode": 3})
+    response = _post_next_episode({"source": "Show - 03.mkv", "afterRow": True, "username": "u"})
 
     assert response.status_code == 200
     body = response.get_json()
     assert body["name"] == "Show - 04.mkv"
     assert body["episode"] == 4
+    assert body["afterEpisode"] == 3
     assert body["match"] == "anilist"
+    assert asked == ["Show"]
     assert ("Another Show - 04.mkv", False) in resolves_calls
     assert not any("userName" in variables for variables in graphql_calls)
 
@@ -698,7 +711,7 @@ def test_next_episode_after_row_falls_back_to_title_match(monkeypatch, media_roo
     monkeypatch.setattr(anilist_resolve, "_resolve", lambda title: resolved)
     _fake_graphql(monkeypatch, None)
 
-    response = _post_next_episode({"title": "Show", "afterEpisode": 3})
+    response = _post_next_episode({"source": "Show - 03.mkv", "afterRow": True})
 
     assert response.status_code == 200
     body = response.get_json()
@@ -717,10 +730,40 @@ def test_next_episode_after_row_past_last_episode(monkeypatch, media_root):
     _fake_graphql(monkeypatch, {"data": {"Media": SHOW_MEDIA}})
     _fake_file_resolves_to_media(monkeypatch, "Show - 13.mkv")
 
-    response = _post_next_episode({"title": "Show", "afterEpisode": 12})
+    response = _post_next_episode({"source": "Show - 12.mkv", "afterRow": True})
 
     assert response.status_code == 404
     assert response.get_json()["error"] == "completed"
+
+
+def test_next_episode_after_row_needs_an_episode(monkeypatch, media_root):
+    def no_lookup(title):
+        raise AssertionError("a source without an episode reached the resolver")
+
+    monkeypatch.setattr(anilist_resolve, "_resolve", no_lookup)
+
+    response = _post_next_episode({"source": "Show.mkv", "afterRow": True})
+
+    assert response.status_code == 400
+    assert response.get_json()["error"] == "no_episode"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"afterRow": True},
+        {"source": "", "afterRow": True},
+        {"source": 3, "username": "u"},
+        {"source": "x" * (targets.MAX_SOURCE_LENGTH + 1), "afterRow": True},
+        {"title": "Show", "afterEpisode": 3},
+    ],
+    ids=["missing", "empty", "not_a_string", "too_long", "title"],
+)
+def test_next_episode_needs_a_source(media_root, body):
+    response = _post_next_episode(body)
+
+    assert response.status_code == 400
+    assert response.get_json()["error"] == "bad_request"
 
 
 def test_next_episode_by_progress_still_works(monkeypatch, media_root):
@@ -736,7 +779,7 @@ def test_next_episode_by_progress_still_works(monkeypatch, media_root):
     )
     _fake_file_resolves_to_media(monkeypatch, "Show - 04.mkv")
 
-    response = _post_next_episode({"username": "u", "title": "Show"})
+    response = _post_next_episode({"username": "u", "source": "Show - 01.mkv"})
 
     assert response.status_code == 200
     body = response.get_json()
@@ -746,9 +789,102 @@ def test_next_episode_by_progress_still_works(monkeypatch, media_root):
 
 
 def test_next_episode_by_progress_requires_username(media_root):
-    response = _post_next_episode({"title": "Show"})
+    response = _post_next_episode({"source": "Show - 03.mkv"})
 
     assert response.status_code == 400
+
+
+MUSHOKU_S1_ID = 108465
+MUSHOKU_S2_ID = 146065
+
+
+def _resolve_mushoku(title):
+    media_id = MUSHOKU_S2_ID if title == "Mushoku Tensei S2" else MUSHOKU_S1_ID
+    return {"id": media_id, "mode": "catalog_key", "title": title}
+
+
+@pytest.mark.skipif(not ANIPARSE_AVAILABLE, reason="aniparse not installed")
+def test_episode_file_is_accepted_by_its_season_key(monkeypatch):
+    monkeypatch.setattr(anilist_resolve, "_resolve", _resolve_mushoku)
+
+    assert anilist_resolve._file_resolves_to_media("Mushoku Tensei S2 - 06.mkv", MUSHOKU_S2_ID)
+    assert not anilist_resolve._file_resolves_to_media("Mushoku Tensei - 06.mkv", MUSHOKU_S2_ID)
+
+
+@pytest.mark.skipif(not ANIPARSE_AVAILABLE, reason="aniparse not installed")
+def test_watching_next_accepts_the_season_file_of_a_current_entry(monkeypatch, media_root):
+    (media_root / "Mushoku Tensei - 06.mkv").touch()
+    (media_root / "Mushoku Tensei S2 - 06.mkv").touch()
+    monkeypatch.setattr(anilist_resolve, "_resolve", _resolve_mushoku)
+    entry = {
+        "progress": 5,
+        "status": "CURRENT",
+        "media": {
+            "id": MUSHOKU_S2_ID,
+            "episodes": 12,
+            "synonyms": [],
+            "title": {"romaji": "Mushoku Tensei II"},
+        },
+    }
+    _fake_graphql(
+        monkeypatch, {"data": {"MediaListCollection": {"lists": [{"entries": [entry]}]}}}
+    )
+
+    response = server.app.test_client().post(
+        "/api/anilist/watching_next",
+        json={"username": "u"},
+        environ_base={ENV_KEY: "local"},
+    )
+
+    assert response.status_code == 200
+    added = response.get_json()["added"]
+    assert [(a["name"], a["mediaId"]) for a in added] == [
+        ("Mushoku Tensei S2 - 06.mkv", MUSHOKU_S2_ID)
+    ]
+
+
+def _get_anilist_resolve(source: str):
+    return server.app.test_client().get(
+        "/api/anilist_resolve",
+        query_string={"source": source},
+        environ_base={ENV_KEY: "local"},
+    )
+
+
+def test_anilist_resolve_answers_the_mapping_of_a_source(monkeypatch):
+    monkeypatch.setattr(
+        anilist_resolve,
+        "_resolve",
+        lambda title: {"id": 42, "mode": "catalog_key", "title": title},
+    )
+    anilist_overrides.set_override("Oshi no Ko S2", {"id": 99, "title": "Oshi no Ko 2nd Season"})
+
+    mapped = _get_anilist_resolve("[Kumo] Oshi no Ko S2 - 03 (1080p).mkv")
+    automatic = _get_anilist_resolve("[Kumo] Frieren - 05 (1080p).mkv")
+
+    assert mapped.status_code == 200
+    assert (mapped.get_json()["id"], mapped.get_json()["mode"]) == (99, "manual")
+    assert automatic.get_json()["id"] == 42
+
+
+def test_anilist_resolve_answers_a_url_source_unmatched(monkeypatch):
+    def no_lookup(title):
+        raise AssertionError("a URL source reached the resolver")
+
+    monkeypatch.setattr(anilist_resolve, "_resolve", no_lookup)
+
+    response = _get_anilist_resolve("https://www.youtube.com/watch?v=x")
+
+    assert response.status_code == 200
+    assert response.get_json() == targets.unmatched()
+
+
+@pytest.mark.parametrize("source", ["", "x" * (targets.MAX_SOURCE_LENGTH + 1)])
+def test_anilist_resolve_needs_a_source(source):
+    response = _get_anilist_resolve(source)
+
+    assert response.status_code == 400
+    assert response.get_json()["mode"] == "search"
 
 
 def test_resolve_many_prefers_catalog_match(monkeypatch):
@@ -765,14 +901,7 @@ def test_resolve_many_prefers_catalog_match(monkeypatch):
     assert anilist_resolve._resolve("Show") == local
 
 
-def test_episode_and_title_from_nested_aniparse_series():
-    name = "[Tsuki-Subs] Pocket Monsters (2023) 099 (1080p HEVC 10-bit) v2 [1A2B3C4D].mkv"
-
-    assert anilist_sync._parse_episode_from_name(name) == 99
-    assert anilist_sync._series_title_from_name(name) == "Pocket Monsters"
-
-
 @pytest.mark.skipif(not ANIPARSE_AVAILABLE, reason="aniparse not installed")
 @pytest.mark.parametrize("name", ["Show - 04.mkv", "Season 1/Show - 04.mkv", "Season 1\\Show - 04.mkv"])
 def test_series_query_reads_the_nested_aniparse_title(name):
-    assert anilist_resolve._series_query_from_filename(name) == "Show"
+    assert targets.series_query(name) == "Show"
