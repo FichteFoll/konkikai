@@ -56,6 +56,7 @@ from playerctl_web.anilist import sessions
 from playerctl_web.anilist import targets
 from playerctl_web.anilist import user_lists
 from playerctl_web.syncplay import ini as syncplay_ini
+from playerctl_web.web import notifications
 from playerctl_web.web.dual_server import is_local_request
 from playerctl_web.web.request_body import json_object
 
@@ -71,11 +72,6 @@ _list_cache: dict[tuple[int, int], tuple[float, dict[str, Any] | None]] = {}
 _empty_list_log_at: dict[tuple[int, int], float] = {}
 _LIST_TTL = 6 * 60 * 60
 _list_lock = threading.Lock()
-
-# client_id → list of pending toasts
-_pending_toasts: dict[str, list[dict[str, Any]]] = {}
-_toasts_lock = threading.Lock()
-_TOAST_MAX = 200
 
 # Every title of a playlist is answered; most come from the local caches.
 MATCH_BATCH_MAX = 1000
@@ -652,22 +648,6 @@ def get_user_media_list(
     return entry
 
 
-def _push_toast(client_key: str, payload: dict[str, Any]) -> None:
-    payload = {**payload, "ts": time.time(), "id": f"t-{int(time.time() * 1000)}"}
-    with _toasts_lock:
-        bucket = _pending_toasts.setdefault(client_key, [])
-        bucket.append(payload)
-        while len(bucket) > _TOAST_MAX:
-            bucket.pop(0)
-
-
-def drain_toasts(client_key: str) -> list[dict[str, Any]]:
-    with _toasts_lock:
-        out = list(_pending_toasts.get(client_key) or [])
-        _pending_toasts[client_key] = []
-        return out
-
-
 def _media_title(media: dict[str, Any] | None) -> str:
     if not media:
         return "Anime"
@@ -767,8 +747,13 @@ def _offer_rewatch(user_id: int, media_id: int, entry: dict[str, Any]) -> None:
         "mediaId": media_id,
         "status": "COMPLETED",
     }
-    for browser in sessions.browsers_of(user_id):
-        _push_toast(browser, toast)
+    notifications.publish(
+        "anilist_rewatch_prompt",
+        toast,
+        ttl_s=notifications.ANILIST_TTL_S,
+        account=user_id,
+        persist=True,
+    )
 
 
 def _has_score(entry: dict[str, Any] | None) -> bool:
@@ -1014,11 +999,17 @@ def try_update_progress(*, client_key: str, source: str, episode: int) -> dict[s
         saved if isinstance(saved, dict) else None
     )
     toast = _progress_toast(media_id, episode, status, media, already_scored=already_scored)
-    for browser in sessions.browsers_of(user_id):
-        _push_toast(browser, toast)
+    notifications.publish(
+        "anilist_progress",
+        {**toast, "username": auth.get("username")},
+        ttl_s=notifications.ANILIST_TTL_S,
+        account=user_id,
+        hint_unbound=True,
+        persist=True,
+    )
     if toast.get("needsScore"):
         logger.debug(
-            "AniList score toast queued media=%s ep=%s title=%r client=%s "
+            "AniList score toast published media=%s ep=%s title=%r client=%s "
             "(frontend duration 120s)",
             media_id,
             episode,
@@ -1762,10 +1753,6 @@ def register_anilist_sync(app: Flask) -> None:
             return _unknown_account()
         return jsonify({"ok": True})
 
-    @app.get("/api/anilist/toasts")
-    def anilist_toasts():
-        return jsonify({"ok": True, "toasts": drain_toasts(_client_key())})
-
     @app.post("/api/anilist/match_batch")
     def anilist_match_batch():
         """Series match, episode and progress target of many playlist sources."""
@@ -2082,9 +2069,15 @@ def register_anilist_sync(app: Flask) -> None:
         )
         # The acting browser shows the toast from this answer.
         browser = _client_key()
-        for other in sessions.browsers_of(user_id):
-            if other != browser:
-                _push_toast(other, toast)
+        notifications.publish(
+            "anilist_progress",
+            {**toast, "username": sess.get("username")},
+            ttl_s=notifications.ANILIST_TTL_S,
+            account=user_id,
+            hint_unbound=True,
+            exclude_browser=browser,
+            persist=True,
+        )
         logger.info(
             "AniList manual progress %r ep %s media=%s status=%s client=%s user=%s",
             toast["title"],

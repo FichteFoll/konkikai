@@ -21,7 +21,7 @@ from playerctl_web.anilist import targets
 from playerctl_web.anilist import user_lists
 from playerctl_web.anilist.sync import WatchSettings
 from playerctl_web.media.parse import ANIPARSE_AVAILABLE
-from playerctl_web.web import events, server
+from playerctl_web.web import events, notifications, server
 from playerctl_web.web.dual_server import ENV_KEY
 
 DEFAULTS = WatchSettings(enabled=True, position_percent=50.0, played_percent=25.0)
@@ -347,7 +347,9 @@ def progress(monkeypatch):
         }
 
     monkeypatch.setattr(
-        anilist_sync, "_get_session", lambda key=None: {"user_id": 1, "access_token": "t"}
+        anilist_sync,
+        "_get_session",
+        lambda key=None: {"user_id": 1, "access_token": "t", "username": "user"},
     )
     monkeypatch.setattr(
         anilist_sync.anilist_resolve, "_resolve", lambda title: {"id": 42, "title": title}
@@ -359,7 +361,6 @@ def progress(monkeypatch):
     monkeypatch.setattr(anilist_sync, "_graphql", graphql)
     monkeypatch.setattr(anilist_sync, "_list_cache", {})
     monkeypatch.setattr(anilist_sync, "_reported", {})
-    monkeypatch.setattr(anilist_sync, "_pending_toasts", {})
     monkeypatch.setattr(anilist_sync, "_today", lambda: TODAY)
     return state
 
@@ -463,13 +464,20 @@ def test_episode_synced_to_the_wrong_media_syncs_again_after_mapping_it(progress
     assert [save["mediaId"] for save in progress.saves] == [42, 99]
 
 
-def test_progress_toast_reaches_every_browser_of_the_account(progress, monkeypatch):
-    monkeypatch.setattr(anilist_sync.sessions, "browsers_of", lambda uid: ["k", "k2"])
+def test_progress_toast_reaches_every_browser_of_the_account(progress):
+    sessions.set_browser("k", _browser(1))
+    sessions.set_browser("k2", _browser(1))
     progress.media_list = {"MediaList": {"progress": 2, "status": "CURRENT", "media": {}}}
 
     assert _update(3).get("updated") is True
-    assert len(anilist_sync._pending_toasts["k"]) == 1
-    assert len(anilist_sync._pending_toasts["k2"]) == 1
+    for browser in ("k", "k2"):
+        [entry] = notifications.read(browser, 1, 0)["entries"]
+        assert (entry["kind"], entry["audience"]) == ("anilist_progress", "account")
+        assert entry["payload"]["username"] == "user"
+    [hint] = notifications.read("unbound", None, 0)["entries"]
+    assert (hint["kind"], hint["audience"]) == ("anilist_progress", "unbound")
+    stored = json.loads(notifications._log_path().read_text(encoding="utf-8"))
+    assert [e["kind"] for e in stored["entries"]] == ["anilist_progress"]
 
 
 def test_progress_update_is_added_to_the_room_log(progress, monkeypatch):
@@ -501,18 +509,22 @@ def test_final_episode_of_a_rewatch_counts_it(progress):
     assert progress.saves == [{"mediaId": 42, "progress": 12, "status": "COMPLETED", "repeat": 3}]
 
 
-def test_first_episode_of_a_completed_show_offers_rewatching(progress, monkeypatch):
-    monkeypatch.setattr(anilist_sync.sessions, "browsers_of", lambda uid: ["k"])
+def test_first_episode_of_a_completed_show_offers_rewatching(progress):
+    sessions.set_browser("k", _browser(1))
     progress.media_list = _list_entry(progress=12, status="COMPLETED")
 
     result = _update(1)
 
     assert result["skipped"] == "rewatch_prompt"
     assert progress.saves == []
-    [toast] = anilist_sync._pending_toasts["k"]
-    assert toast["kind"] == "anilist_rewatch_prompt"
+    [entry] = notifications.read("k", 1, 0)["entries"]
+    assert (entry["kind"], entry["audience"]) == ("anilist_rewatch_prompt", "account")
+    toast = entry["payload"]
     assert (toast["mediaId"], toast["episode"], toast["status"]) == (42, 1, "COMPLETED")
     assert anilist_sync._reported == {(1, "show-ep.mkv"): 1}
+    assert notifications.read("unbound", None, 0)["entries"] == []
+    stored = json.loads(notifications._log_path().read_text(encoding="utf-8"))
+    assert [e["kind"] for e in stored["entries"]] == ["anilist_rewatch_prompt"]
 
 
 def test_total_learned_from_the_saved_media_completes_the_show(progress):

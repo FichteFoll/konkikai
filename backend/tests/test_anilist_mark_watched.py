@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import time
 from datetime import date
 from types import SimpleNamespace
@@ -15,7 +16,7 @@ from playerctl_web.anilist import relations as anime_relations
 from playerctl_web.anilist import resolve as anilist_resolve
 from playerctl_web.anilist import sync as anilist_sync
 from playerctl_web.anilist import targets
-from playerctl_web.web import server
+from playerctl_web.web import notifications, server
 from playerctl_web.web.dual_server import ENV_KEY
 
 REMOTE_ENV = {ENV_KEY: "lan"}
@@ -97,7 +98,6 @@ def anilist(monkeypatch):
     )
     monkeypatch.setattr(anilist_sync, "_graphql", graphql)
     monkeypatch.setattr(anilist_sync, "_list_cache", {})
-    monkeypatch.setattr(anilist_sync, "_pending_toasts", {})
     monkeypatch.setattr(anilist_sync, "_reported", {})
     monkeypatch.setattr(anilist_sync, "_today", lambda: TODAY)
     monkeypatch.setattr(anilist_sync, "_room_log", lambda msg: None)
@@ -137,8 +137,14 @@ def test_mark_watched_adds_a_show_missing_from_the_list(client, anilist):
     assert body["updated"] is True
     assert body["toast"]["kind"] == "anilist_progress"
     assert anilist.saves == [{"mediaId": MEDIA_ID, "progress": 3, "status": "CURRENT"}]
-    assert not anilist_sync._pending_toasts.get("b1")
-    assert [t["kind"] for t in anilist_sync._pending_toasts["b2"]] == ["anilist_progress"]
+    assert notifications.read("b1", USER_ID, 0)["entries"] == []
+    [entry] = notifications.read("b2", USER_ID, 0)["entries"]
+    assert (entry["kind"], entry["audience"]) == ("anilist_progress", "account")
+    assert entry["payload"]["username"] == "fichte"
+    [hint] = notifications.read("unbound", None, 0)["entries"]
+    assert (hint["kind"], hint["audience"]) == ("anilist_progress", "unbound")
+    stored = json.loads(notifications._log_path().read_text(encoding="utf-8"))
+    assert [e["kind"] for e in stored["entries"]] == ["anilist_progress"]
     assert anilist_sync._reported == {}
 
 
