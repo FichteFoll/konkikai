@@ -10,6 +10,8 @@ from playerctl_web.syncplay.file_match import same_duration, same_filename, same
 from playerctl_web.syncplay.playlist_diff import diff_playlists
 from playerctl_web.syncplay.playlist_markers import close_sections, name_section_ends
 from playerctl_web.syncplay.local_leases import LocalChangeGate, POSITION, PAUSE, SPEED
+from playerctl_web.syncplay import trusted_domains
+from playerctl_web.syncplay.ini import read_trusted_domains
 from playerctl_web.mpv.client import MpvEvent
 import os
 import queue
@@ -126,6 +128,10 @@ class SyncplayConnection:
         self._mpv_aligned = False  # True after mpv matches room head
         self._eof_handled = False
         self._start_at_zero = False  # local file switch → open at 0 + doSeek
+        # The item a user of this client picked, which opens even on an untrusted
+        # domain, and the untrusted URL the room switched to that was not opened.
+        self._user_picked_item: str | None = None
+        self._untrusted_blocked: str | None = None
         # After a local episode switch we open at 0:00 and announce doSeek.
         # Until the server playstate drops near 0, ignore large room positions
         # left over from the previous file (especially alone-in-room).
@@ -257,7 +263,9 @@ class SyncplayConnection:
 
         Separators are a hard stop: do not select them and do not walk past them.
         Always open the new item at 0:00 (doSeek), never at the previous file's head.
+        Like the official client, it does not advance to a URL on an untrusted domain.
         """
+        trust = read_trusted_domains()
         with self.lock:
             files = list(self.playlist or [])
             idx = self.playlist_index
@@ -281,6 +289,10 @@ class SyncplayConnection:
                     next_idx,
                 )
                 self._log_line("End of section (separator)")
+                return
+            if self._is_untrusted_url(nxt, trust):
+                logger.info("eof: next item is on an untrusted domain at %s — stopping", next_idx)
+                self._log_line(f"Not advancing to {self._playlist_entry_label(nxt)}: untrusted domain")
                 return
             self.playlist_index = next_idx
             self.current_item = nxt
@@ -414,6 +426,8 @@ class SyncplayConnection:
             self._join_synced = False
             self._mpv_aligned = False
             self._start_at_zero = False
+            self._user_picked_item = None
+            self._untrusted_blocked = None
         if conn is not None:
             try:
                 conn.close()
@@ -672,6 +686,7 @@ class SyncplayConnection:
                         # loader ran: it must still open at 0:00 and announce doSeek.
                         if user != self.name:
                             self._start_at_zero = False
+                            self._user_picked_item = None
                         self._set_current_from_playlist(idx, user)
                         if 0 <= idx < len(self.playlist):
                             self._log_room_selection(self.playlist[idx], user)
@@ -1184,6 +1199,8 @@ class SyncplayConnection:
         # Never claim a file we cannot open locally (still "red" / not downloaded)
         if getattr(self, "_owns_player", False) and path_or_name:
             if self._is_separator_line(path_or_name):
+                return
+            if path_or_name == self._untrusted_blocked:
                 return
             if "://" not in path_or_name and not self._resolve_media_path(path_or_name):
                 base = self._basename(path_or_name)
@@ -2445,6 +2462,11 @@ class SyncplayConnection:
                 return
             # A local switch opens at 0:00 instead; no later room head may load it again.
             self._awaiting_room_head = False
+            picked = item == self._user_picked_item
+        if not picked and self._is_untrusted_url(item):
+            self._refuse_untrusted_url(item)
+            return
+        self._untrusted_blocked = None
         path = self._resolve_media_path(item)
         if not path:
             logger.warning("mpv load: could not resolve path for %r", item)
@@ -2539,6 +2561,35 @@ class SyncplayConnection:
         threading.Thread(
             target=_finish_meta, name="mpv-load-meta", daemon=True
         ).start()
+
+    @staticmethod
+    def _is_untrusted_url(item: str, trust: dict | None = None) -> bool:
+        """Whether `item` is a URL this client must not open unless a user picks it."""
+        if not trusted_domains.is_url(item):
+            return False
+        return not trusted_domains.is_trusted(item, **(trust or read_trusted_domains()))
+
+    def _refuse_untrusted_url(self, item: str) -> None:
+        if item == self._untrusted_blocked:
+            return
+        self._untrusted_blocked = item
+        domain = trusted_domains.domain_of(item) or item
+        logger.info("mpv load refused — untrusted domain %s for %r", domain, item)
+        self._log_line(
+            f"Not opening {self._playlist_entry_label(item)}: {domain} is not a trusted domain."
+            " Pick it in the playlist to open it anyway, or trust the domain in the settings."
+        )
+
+    def retry_untrusted_load(self) -> None:
+        """Open the URL refused for its domain if the trusted domains now cover it."""
+        with self.lock:
+            item = self._untrusted_blocked
+            if not item or item != self.current_item:
+                return
+        if self._is_untrusted_url(item):
+            return
+        self._untrusted_blocked = None
+        self._request_mpv_load()
 
     def _resolve_media_path(self, name_or_path: str) -> str | None:
         """Return a filesystem path or URL suitable for mpv loadfile.
@@ -2793,6 +2844,7 @@ class SyncplayConnection:
             self.playlist_index = index
             if item is not None:
                 self.current_item = item
+            self._user_picked_item = item
             self._start_at_zero = True
             self._hold_room_pos_at_zero = True
             self._room_pos = 0.0

@@ -25,6 +25,8 @@ import threading
 from pathlib import Path
 from typing import Any, Callable, TypeVar
 
+from playerctl_web.syncplay.trusted_domains import DEFAULT_TRUSTED_DOMAINS
+
 DEFAULT_SYNCPLAY_INI = Path("~/.config/syncplay.ini").expanduser()
 
 _SECTION_RE = re.compile(r"^\s*\[([^\]]+)\]\s*$")
@@ -404,6 +406,52 @@ def write_room_list(rooms: list[str], path: Path | None = None) -> None:
     cleaned = [str(r).strip() for r in rooms if str(r).strip()]
     value = repr(cleaned)  # Syncplay-style: ['a', 'b']
     _write_key_lines(path or config_path(), [(_ROOMS_RE, "roomlist", value)], section="client_settings")
+
+
+# --- trusted domains (onlySwitchToTrustedDomains, trustedDomains) ---
+
+_ONLY_TRUSTED_RE = re.compile(
+    r"^(\s*)onlySwitchToTrustedDomains(\s*)=(\s*)(.*)$", re.IGNORECASE
+)
+_TRUSTED_DOMAINS_RE = re.compile(
+    r"^(\s*)trustedDomains(\s*)=(\s*)(.*)$", re.IGNORECASE
+)
+
+
+def read_trusted_domains(path: Path | None = None) -> dict[str, Any]:
+    """`{only_trusted, domains}` with the official client's defaults for missing keys."""
+    text = read_ini_text(path)
+    only_trusted = True
+    domains = list(DEFAULT_TRUSTED_DOMAINS)
+    for line in text.splitlines():
+        m = _ONLY_TRUSTED_RE.match(line)
+        if m:
+            # The official client writes `str(bool)` and treats only "False" as off.
+            only_trusted = m.group(4).strip() != "False"
+    raw = _read_assignment_block(text, _TRUSTED_DOMAINS_RE)
+    if raw:
+        domains = _parse_list_value(raw)
+    return {"only_trusted": only_trusted, "domains": domains}
+
+
+@_serialized
+def write_trusted_domains(
+    only_trusted: bool, domains: list[str], path: Path | None = None
+) -> dict[str, Any]:
+    cleaned = [str(d).strip() for d in domains if str(d).strip()]
+    for domain in cleaned:
+        _require_single_line("trustedDomains", domain)
+    path = path or config_path()
+    _write_key_lines(
+        path,
+        [
+            (_ONLY_TRUSTED_RE, "onlySwitchToTrustedDomains", str(bool(only_trusted))),
+            # The official client reads this with `ast.literal_eval`.
+            (_TRUSTED_DOMAINS_RE, "trustedDomains", repr(cleaned)),
+        ],
+        section="client_settings",
+    )
+    return read_trusted_domains(path)
 
 
 # --- active server ([server_data] host and port) ---

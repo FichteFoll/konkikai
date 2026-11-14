@@ -951,3 +951,59 @@ def test_realign_seeks_to_a_room_head_at_zero(conn, stub, mpv_writes, monkeypatc
 
     assert ("seek_absolute", 0.0, {}) in mpv_writes
     assert conn._mpv_aligned
+
+
+@pytest.fixture
+def trusted_ini(tmp_path, monkeypatch):
+    ini = tmp_path / "syncplay.ini"
+    ini.write_text("[client_settings]\ntrustedDomains = ['good.com']\n", encoding="utf-8")
+    monkeypatch.setenv("SYNCPLAY_CONFIG_PATH", str(ini))
+    return ini
+
+
+def test_a_peer_switch_to_an_untrusted_url_is_not_opened(conn, loads, trusted_ini):
+    conn.playlist = ["a.mkv", "https://evil.com/b.mkv"]
+    conn.playlist_index, conn.current_item = 0, "a.mkv"
+    conn._process_message({"Set": {"playlistIndex": {"user": "bob", "index": 1}}})
+
+    conn._mpv_load_current()
+
+    assert loads["loaded"] == []
+    assert any("evil.com is not a trusted domain" in line for line in conn.get_log())
+
+
+def test_an_untrusted_url_picked_locally_is_opened(conn, loads, trusted_ini):
+    conn.playlist = ["a.mkv", "https://evil.com/b.mkv"]
+    conn.set_playlist_index(1)
+
+    conn._mpv_load_current()
+
+    assert loads["loaded"] == [("/media/https://evil.com/b.mkv", 0.0, True)]
+
+
+def test_a_refused_url_opens_once_its_domain_is_trusted(conn, loads, trusted_ini, monkeypatch):
+    conn.playlist = ["a.mkv", "https://evil.com/b.mkv"]
+    conn.playlist_index, conn.current_item = 0, "a.mkv"
+    conn._process_message({"Set": {"playlistIndex": {"user": "bob", "index": 1}}})
+    conn._mpv_load_current()
+    requests: list[int] = []
+    monkeypatch.setattr(conn, "_request_mpv_load", lambda: requests.append(1))
+
+    conn.retry_untrusted_load()
+    assert requests == []
+
+    trusted_ini.write_text("[client_settings]\ntrustedDomains = ['evil.com']\n", encoding="utf-8")
+    conn.retry_untrusted_load()
+    assert requests == [1]
+
+
+def test_eof_does_not_advance_to_an_untrusted_url(conn, monkeypatch, trusted_ini):
+    monkeypatch.setattr(conn, "_request_mpv_load", lambda: None)
+    monkeypatch.setattr(conn, "_notify_ui", lambda *topics: None)
+    conn.playlist = ["a.mkv", "https://evil.com/b.mkv"]
+    conn.playlist_index, conn.current_item = 0, "a.mkv"
+
+    conn._advance_after_eof()
+
+    assert conn.playlist_index == 0
+    assert conn.connection.sent == []

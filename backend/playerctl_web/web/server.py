@@ -1009,6 +1009,51 @@ def api_syncplay_rooms_set():
     return jsonify({"ok": True, "rooms": read_room_list()})
 
 
+@app.get("/api/trusted_domains")
+def api_trusted_domains():
+    from playerctl_web.syncplay.ini import read_trusted_domains
+    return jsonify({"ok": True, **read_trusted_domains()})
+
+
+@app.post("/api/trusted_domains")
+def api_trusted_domains_set():
+    """Body: `{"only_trusted": bool, "domains": [str]}`, as in Syncplay's settings."""
+    if not is_local_request():
+        return _host_only("trusted domains")
+    from playerctl_web.syncplay.ini import write_trusted_domains
+    body = json_object()
+    only_trusted = body.get("only_trusted")
+    domains = body.get("domains")
+    if not isinstance(only_trusted, bool) or not isinstance(domains, list):
+        return jsonify({"ok": False, "error": "only_trusted boolean and domains list required"}), 400
+    try:
+        result = write_trusted_domains(only_trusted, [str(d) for d in domains])
+    except ValueError as e:
+        return jsonify({"ok": False, "error": str(e)}), 400
+    except OSError as e:
+        return _save_failed(e)
+    if _sp():
+        _sp().retry_untrusted_load()
+    events.get_hub().notify("playlist")
+    return jsonify({"ok": True, **result})
+
+
+@app.post("/api/trusted_domains/check")
+def api_trusted_domains_check():
+    """Body: `{"urls": [str]}`; answers which of them are URLs on untrusted domains."""
+    from playerctl_web.syncplay import trusted_domains
+    from playerctl_web.syncplay.ini import read_trusted_domains
+    urls = json_object().get("urls")
+    if not isinstance(urls, list):
+        return jsonify({"ok": False, "error": "urls must be a list"}), 400
+    trust = read_trusted_domains()
+    untrusted = [
+        u for u in urls
+        if isinstance(u, str) and trusted_domains.is_url(u) and not trusted_domains.is_trusted(u, **trust)
+    ]
+    return jsonify({"ok": True, "untrusted": untrusted})
+
+
 @app.get("/api/simulplay_settings")
 def api_simulplay_settings_get():
     from playerctl_web.syncplay.ini import read_simulplay_settings
