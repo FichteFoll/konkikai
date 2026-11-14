@@ -27,6 +27,7 @@ import type { PlayerId } from "@/lib/player/types";
 import { useAnilistAccount } from "@/lib/player/use-anilist-account";
 import { useKeyboardShortcuts } from "@/lib/player/use-keyboard-shortcuts";
 import { useMediaSession } from "@/lib/player/use-media-session";
+import { useNotificationLog } from "@/lib/player/use-notification-log";
 import { readStoredTheme, useThemeEffect } from "@/lib/player/use-theme";
 import { useWakeLock } from "@/lib/player/use-wake-lock";
 
@@ -48,6 +49,7 @@ export function AppShell() {
   }, []);
   const openAnilistSettings = useCallback(() => openSettings("anilist"), [openSettings]);
   const anilist = useAnilistAccount({ isLocal, onLogInAgain: openAnilistSettings });
+  useNotificationLog({ onLogIn: openAnilistSettings });
 
   const selectedPlayer = usePlayerStore((s) => s.selectedPlayer);
   const availablePlayers = usePlayerStore((s) => s.availablePlayers);

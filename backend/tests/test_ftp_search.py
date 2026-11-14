@@ -14,7 +14,7 @@ import pytest
 
 from playerctl_web.media import ftp as ftp_search
 from playerctl_web.mpv.client import MpvEvent
-from playerctl_web.web import server
+from playerctl_web.web import notifications, server
 
 
 def test_netrc_quote_round_trips_whitespace_quotes_and_backslashes(tmp_path):
@@ -121,6 +121,10 @@ class _CurlFactory:
             return list(self.by_out.get(str(dest), []))
 
 
+def _published() -> list[tuple[str, dict]]:
+    return [(e["kind"], e["payload"]) for e in notifications.read(None, None, after=0)["entries"]]
+
+
 def _wait_for(condition, timeout: float = 5.0) -> None:
     deadline = time.monotonic() + timeout
     while not condition():
@@ -169,7 +173,6 @@ def downloads(tmp_path, monkeypatch):
     monkeypatch.setattr(ftp_search, "_procs", {}, raising=False)
     monkeypatch.setattr(ftp_search, "_shutting_down", False, raising=False)
     monkeypatch.setattr(ftp_search, "_last_mpv_path", None, raising=False)
-    monkeypatch.setattr(ftp_search, "_playback_resume", None, raising=False)
     monkeypatch.setattr(ftp_search, "_lookup_total_async", lambda *_a: None, raising=False)
     monkeypatch.setattr(ftp_search, "PROGRESS_INTERVAL_S", 0.01, raising=False)
     monkeypatch.setattr(ftp_search, "_notify_downloads", record_states, raising=False)
@@ -256,7 +259,6 @@ def test_download_snapshot_lists_entries_without_local_paths(downloads, monkeypa
             {"path": "/dir/Show - 02.mkv", "name": "Show - 02.mkv", "status": "done",
              "bytes": 8, "total": 8, "error": None, "retryable": False},
         ],
-        "playback_resume": None,
     }
     assert str(downloads.dir) not in json.dumps(snapshot)
     assert downloads.states[-1] == [
@@ -306,6 +308,9 @@ def test_local_failure_reports_its_reason_without_the_local_path(downloads, monk
     assert item["status"] == "error"
     assert item["error"] == "Permission denied"
     assert str(downloads.dir) not in item["error"]
+    assert _published() == [
+        ("download_failed", {"name": "Show - 01.mkv", "path": "/dir/Show - 01.mkv", "error": "Permission denied"}),
+    ]
 
 
 def test_retrying_a_failed_download_resumes_its_partial(downloads, monkeypatch):
@@ -631,6 +636,41 @@ def test_abort_wins_over_a_curl_failure_it_raced_with(downloads, monkeypatch):
     assert path not in ftp_search._order
     assert not dest.exists()
     assert not ftp_search._incomplete_marker(dest).exists()
+    assert _published() == []
+
+
+@pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")
+def test_a_failing_failure_announcement_does_not_stall_the_queue(downloads, monkeypatch):
+    monkeypatch.setattr(ftp_search, "_pump_download_queue", downloads.originals.pump_download_queue)
+    monkeypatch.setattr(ftp_search, "MAX_CONCURRENT_DOWNLOADS", 1)
+    a, b = "/dir/Show - 01.mkv", "/dir/Show - 02.mkv"
+    release_a = threading.Event()
+    started: list[str] = []
+
+    def fake_download(remote_path, _local_path, **_kwargs):
+        started.append(remote_path)
+        if remote_path == a:
+            assert release_a.wait(5.0)
+            raise RuntimeError("curl: (7) connection refused")
+
+    publish = notifications.publish
+
+    def failing_publish(kind, payload, **kwargs):
+        if kind == "download_failed":
+            raise RuntimeError("notification log unavailable")
+        return publish(kind, payload, **kwargs)
+
+    monkeypatch.setattr(ftp_search, "_ftp_download", fake_download)
+    monkeypatch.setattr(notifications, "publish", failing_publish)
+
+    ftp_search.start_download(a)
+    ftp_search.start_download(b)
+    assert _status(b) == "queued"
+    release_a.set()
+
+    _wait_for(lambda: _status(b) == "done")
+    assert started == [a, b]
+    assert _status(a) == "error"
 
 
 def test_queue_position_counts_only_waiting_downloads(downloads, scheduler, monkeypatch):
@@ -778,17 +818,17 @@ def test_playing_a_partial_announces_the_resume(downloads):
     paused = _partial(downloads, "Show - 02.mkv", "/dir/Show - 02.mkv")
     ftp_search.start_download("/dir/Show - 02.mkv")
     ftp_search.pause_download("/dir/Show - 02.mkv")
-    assert ftp_search.downloads_snapshot()["playback_resume"] is None
+    assert _published() == []
 
     ftp_search.resume_partial_for_playback(str(partial))
-    assert ftp_search.downloads_snapshot()["playback_resume"] == {
-        "path": "/dir/Show - 01.mkv", "name": "Show - 01.mkv", "seq": 1,
-    }
+    assert _published() == [
+        ("download_resumed", {"name": "Show - 01.mkv", "path": "/dir/Show - 01.mkv"}),
+    ]
 
     ftp_search.resume_partial_for_playback(str(paused))
-    assert ftp_search.downloads_snapshot()["playback_resume"] == {
-        "path": "/dir/Show - 02.mkv", "name": "Show - 02.mkv", "seq": 2,
-    }
+    assert _published()[1:] == [
+        ("download_resumed", {"name": "Show - 02.mkv", "path": "/dir/Show - 02.mkv"}),
+    ]
 
 
 def test_replaying_a_resumed_partial_does_not_announce_again(downloads):
@@ -798,7 +838,7 @@ def test_replaying_a_resumed_partial_does_not_announce_again(downloads):
     ftp_search.resume_partial_for_playback(str(partial))
     ftp_search.resume_partial_for_playback(str(partial))
 
-    assert ftp_search.downloads_snapshot()["playback_resume"]["seq"] == 1
+    assert [kind for kind, _payload in _published()] == ["download_resumed"]
 
 
 def test_playing_a_partial_without_remote_path_reports_a_failure(downloads):
@@ -813,6 +853,12 @@ def test_playing_a_partial_without_remote_path_reports_a_failure(downloads):
     assert str(downloads.dir) not in json.dumps(item)
     assert ftp_search._order == []
     assert downloads.states
+    expected = [("download_failed", {"name": "Show - 01.mkv", "path": "Show - 01.mkv", "error": item["error"]})]
+    assert _published() == expected
+
+    ftp_search.resume_partial_for_playback(str(partial))
+    assert _published() == expected
+    assert str(downloads.dir) not in json.dumps(notifications.read(None, None, after=0))
 
 
 def test_playing_a_complete_file_does_nothing(downloads):

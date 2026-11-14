@@ -25,14 +25,36 @@ function storeEnabled(value: boolean) {
   }
 }
 
-/** Ask for permission (needs a user gesture); returns whether notifications are now on. */
-export async function enableNotifications(): Promise<boolean> {
-  if (!notificationsSupported()) return false;
+export interface EnableNotificationsResult {
+  enabled: boolean;
+  serviceWorkerError?: string;
+}
+
+/**
+ * Ask for permission (needs a user gesture); reports whether notifications are now on
+ * and why the service worker could not be registered, if it could not.
+ */
+export async function enableNotifications(): Promise<EnableNotificationsResult> {
+  if (!notificationsSupported()) return { enabled: false };
   const permission = await Notification.requestPermission();
-  if (permission !== "granted") return false;
-  await navigator.serviceWorker?.register(SW_URL).catch(() => undefined);
+  if (permission !== "granted") return { enabled: false };
   storeEnabled(true);
-  return true;
+  try {
+    await navigator.serviceWorker?.register(SW_URL);
+  } catch (error) {
+    return {
+      enabled: true,
+      serviceWorkerError: error instanceof Error ? error.message : String(error),
+    };
+  }
+  return { enabled: true };
+}
+
+/** Whether the browser supports service workers but holds none for notifications. */
+export async function serviceWorkerMissing(): Promise<boolean> {
+  if (!navigator.serviceWorker) return false;
+  const registration = await navigator.serviceWorker.getRegistration(SW_URL).catch(() => undefined);
+  return !registration;
 }
 
 export function disableNotifications() {

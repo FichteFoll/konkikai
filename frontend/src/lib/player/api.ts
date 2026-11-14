@@ -2,6 +2,7 @@ import type { MarkWatchedChoice } from "@/lib/player/anilist-mark";
 import type { AnilistTitleNames } from "@/lib/player/anilist-title-language";
 import type { DownloadsPayload } from "@/lib/player/downloads";
 import type { EpisodeCandidatesPayload } from "@/lib/player/episode-candidates";
+import type { NotificationLogPage } from "@/lib/player/notification-log";
 
 /**
  * Backend base URL resolution.
@@ -547,6 +548,9 @@ export const playerctlApi = {
       age_s?: number;
     }>("/api/room/sync"),
 
+  /** Notification log entries after the cursor; without one, only the newest `seq`. */
+  notifications: (after?: number) => getJson<NotificationLogPage>("/api/notifications", { after }),
+
   players: () => getJson<string[]>("/api/players"),
 
   status: (player: string) => getJson<PlayerStatus>("/api/status", { player }),
@@ -875,23 +879,6 @@ export const playerctlApi = {
       status?: string | null;
       error?: string;
     }>("/api/anilist/score", { mediaId, score }),
-
-  anilistToasts: () =>
-    getJson<{
-      ok?: boolean;
-      toasts: Array<{
-        id?: string;
-        kind?: string;
-        message?: string;
-        title?: string;
-        episode?: number;
-        coverImage?: string | null;
-        mediaId?: number;
-        status?: string;
-        completed?: boolean;
-        needsScore?: boolean;
-      }>;
-    }>("/api/anilist/toasts"),
 
   /** Series match, backend-parsed episode and progress target of playlist sources. */
   anilistMatchBatch: (sources: string[]) =>

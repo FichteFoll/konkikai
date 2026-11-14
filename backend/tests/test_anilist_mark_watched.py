@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import time
 from datetime import date
 from types import SimpleNamespace
@@ -15,7 +16,7 @@ from playerctl_web.anilist import relations as anime_relations
 from playerctl_web.anilist import resolve as anilist_resolve
 from playerctl_web.anilist import sync as anilist_sync
 from playerctl_web.anilist import targets
-from playerctl_web.web import server
+from playerctl_web.web import notifications, server
 from playerctl_web.web.dual_server import ENV_KEY
 
 REMOTE_ENV = {ENV_KEY: "lan"}
@@ -97,7 +98,6 @@ def anilist(monkeypatch):
     )
     monkeypatch.setattr(anilist_sync, "_graphql", graphql)
     monkeypatch.setattr(anilist_sync, "_list_cache", {})
-    monkeypatch.setattr(anilist_sync, "_pending_toasts", {})
     monkeypatch.setattr(anilist_sync, "_reported", {})
     monkeypatch.setattr(anilist_sync, "_today", lambda: TODAY)
     monkeypatch.setattr(anilist_sync, "_room_log", lambda msg: None)
@@ -137,9 +137,51 @@ def test_mark_watched_adds_a_show_missing_from_the_list(client, anilist):
     assert body["updated"] is True
     assert body["toast"]["kind"] == "anilist_progress"
     assert anilist.saves == [{"mediaId": MEDIA_ID, "progress": 3, "status": "CURRENT"}]
-    assert not anilist_sync._pending_toasts.get("b1")
-    assert [t["kind"] for t in anilist_sync._pending_toasts["b2"]] == ["anilist_progress"]
+    assert notifications.read("b1", USER_ID, 0)["entries"] == []
+    [entry] = notifications.read("b2", USER_ID, 0)["entries"]
+    assert (entry["kind"], entry["audience"]) == ("anilist_progress", "account")
+    assert entry["payload"]["username"] == "fichte"
+    [hint] = notifications.read("unbound", None, 0)["entries"]
+    assert (hint["kind"], hint["audience"]) == ("anilist_progress", "unbound")
+    stored = json.loads(notifications._log_path().read_text(encoding="utf-8"))
+    assert [e["kind"] for e in stored["entries"]] == ["anilist_progress"]
     assert anilist_sync._reported == {}
+
+
+def test_mark_watched_without_a_client_id_hides_the_update_from_its_browser(anilist):
+    client = server.app.test_client()
+    anonymous = {"X-Tab-Id": "tab-anon", "X-Client-Device": "Pixel 8 - Chrome"}
+    login = client.post(
+        "/api/anilist/auth/login",
+        json={"accessToken": "secret-token"},
+        headers=anonymous,
+        environ_base=REMOTE_ENV,
+    )
+    assert login.status_code == 200
+
+    marked = client.post(
+        "/api/anilist/mark_watched",
+        json={"mediaId": MEDIA_ID, "episode": 3},
+        headers=anonymous,
+        environ_base=REMOTE_ENV,
+    )
+    assert marked.status_code == 200
+
+    page = client.get("/api/notifications?after=0", headers=anonymous, environ_base=REMOTE_ENV)
+    assert page.get_json()["entries"] == []
+
+
+def test_mark_watched_answers_the_update_although_announcing_it_fails(client, anilist, monkeypatch):
+    def fail(now):
+        raise RuntimeError("log broken")
+
+    monkeypatch.setattr(notifications, "_prune_locked", fail)
+
+    response = _mark(client, {"mediaId": MEDIA_ID, "episode": 3})
+
+    assert response.status_code == 200
+    assert response.get_json()["updated"] is True
+    assert anilist.saves == [{"mediaId": MEDIA_ID, "progress": 3, "status": "CURRENT"}]
 
 
 def test_mark_watched_asks_before_resetting_to_episode_1(client, anilist):

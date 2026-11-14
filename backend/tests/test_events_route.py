@@ -159,11 +159,14 @@ def test_syncplay_topics_match_their_routes(monkeypatch):
 
     server._register_event_topics()
 
-    assert list(registering.producers) == ["playlist", "anilist", "room", "sync", "downloads"]
+    assert list(registering.producers) == [
+        "playlist", "anilist", "room", "sync", "downloads", "notifications",
+    ]
     assert registering.options["room"] == {"local_only": True}
     assert registering.options["sync"] == {"local_only": True}
     assert registering.options["anilist"] == {}
     assert registering.options["downloads"] == {}
+    assert registering.options["notifications"] == {}
     assert registering.producers["anilist"]() == {
         "rev": anilist_sessions.revision(),
         "watchEnabled": anilist_sync.watch_enabled(),
@@ -263,7 +266,8 @@ def test_mpv_topics_match_their_routes(monkeypatch, state):
     server._register_event_topics()
 
     assert list(registering.producers) == [
-        "playlist", "anilist", "room", "sync", "downloads", "status", "tracks", "chapters",
+        "playlist", "anilist", "room", "sync", "downloads", "notifications",
+        "status", "tracks", "chapters",
     ]
     assert registering.options["status"] == {"dedupe": False}
     client = server.app.test_client()

@@ -21,7 +21,8 @@ that holds the remote path (empty for markers of older versions).
 Playing a partial file from the download directory resumes its download at the top of the queue,
 and ``POST /api/ftp/partial/resume`` resumes one by name.
 At startup, the partial files in the download directory are listed as paused downloads.
-The snapshot names the last download resumed by playback (``playback_resume``), so the UI can announce it.
+Download failures and playback resumes are announced through the notification log
+(``playerctl_web.web.notifications``).
 The download list is pushed to every tab as the ``downloads`` event topic
 and readable via ``GET /api/ftp/downloads``.
 
@@ -53,7 +54,7 @@ from typing import Any, Callable, TypeVar
 
 from flask import Flask, jsonify, request
 
-from playerctl_web.web import events
+from playerctl_web.web import events, notifications
 from playerctl_web.web.request_body import json_object
 
 logger = logging.getLogger(__name__)
@@ -108,9 +109,6 @@ _stops: dict[str, _StopRequest] = {}
 _procs: dict[str, subprocess.Popen] = {}
 # Set by `shutdown_downloads`; nothing starts once it is set.
 _shutting_down = False
-# The last download that playing its partial file resumed, for the UI to announce;
-# `seq` grows with each one, so a client tells a new resume from a re-sent snapshot.
-_playback_resume: dict[str, Any] | None = None
 # Last `path` mpv reported; mpv re-sends it after a reconnect, which must not count as a new selection.
 _last_mpv_path: str | None = None
 # Its own lock: `on_mpv_path` runs on the mpv dispatch thread,
@@ -121,6 +119,15 @@ _last_mpv_path_lock = threading.Lock()
 def _notify_downloads() -> None:
     """Mark the ``downloads`` topic dirty; never call it while holding `_downloads_lock`."""
     events.get_hub().notify("downloads")
+
+
+def _publish_failure(name: str, path: str, error: str) -> None:
+    """Announce a failed download; never call it while holding `_downloads_lock`."""
+    notifications.publish(
+        "download_failed",
+        {"name": name, "path": path, "error": error},
+        ttl_s=notifications.DOWNLOAD_TTL_S,
+    )
 
 
 def _ini() -> dict[str, str]:
@@ -1053,6 +1060,7 @@ def _run_download(
         _leave_order(path)
 
     shut_down = False
+    failure: str | None = None
     try:
         logger.info("SFTP download running (%d active, %d queued): %s", active, queued, label)
         _ftp_download(path, dest_path, on_progress=on_progress, stop=stop)
@@ -1089,8 +1097,9 @@ def _run_download(
             elif shut_down:
                 record_shutdown()
             else:
+                failure = _public_error(e)
                 entry["status"] = "error"
-                entry["error"] = _public_error(e)
+                entry["error"] = failure
                 _leave_order(path)
             _drop_stop(path, stop)
         if reason in ("abort", "shutdown"):
@@ -1104,6 +1113,8 @@ def _run_download(
         if not shut_down:
             _notify_downloads()
         _pump_download_queue()
+        if failure is not None:
+            _publish_failure(entry["name"], path, failure)
 
 
 def _new_entry(remote_path: str, name: str, dest: Path) -> dict[str, Any]:
@@ -1316,19 +1327,23 @@ def _record_unknown_remote(local_path: Path) -> None:
     """List a played partial without remote path as a failed download, keyed by its basename."""
     name = local_path.name
     size = _local_size(local_path)
+    error = "Cannot resume: the remote path of this partial file is unknown"
     with _downloads_lock:
         # Re-inserted, so it moves to the end of the list like a re-queued download.
-        _downloads.pop(name, None)
+        previous = _downloads.pop(name, None)
         _downloads[name] = {
             "status": "error",
             "name": name,
             "local_path": str(local_path),
             "bytes": size,
             "total": None,
-            "error": "Cannot resume: the remote path of this partial file is unknown",
+            "error": error,
             "remote_unknown": True,
         }
     _notify_downloads()
+    if previous is not None and previous.get("status") == "error":
+        return
+    _publish_failure(name, name, error)
 
 
 def discover_partials() -> int:
@@ -1376,12 +1391,12 @@ def discover_partials() -> int:
     return len(added)
 
 
-def _announce_playback_resume(remote_path: str) -> None:
-    global _playback_resume
-    with _downloads_lock:
-        seq = (_playback_resume or {}).get("seq", 0) + 1
-        _playback_resume = {"path": remote_path, "name": _basename(remote_path), "seq": seq}
-    _notify_downloads()
+def _announce_resume_by_playback(remote_path: str) -> None:
+    notifications.publish(
+        "download_resumed",
+        {"name": _basename(remote_path), "path": remote_path},
+        ttl_s=notifications.DOWNLOAD_TTL_S,
+    )
 
 
 def resume_partial_for_playback(path: str) -> None:
@@ -1399,7 +1414,7 @@ def resume_partial_for_playback(path: str) -> None:
             _record_unknown_remote(local_path)
         elif body.get("ok") and body["changed"]:
             logger.info("Resuming download of played partial file: %s", local_path.name)
-            _announce_playback_resume(body["path"])
+            _announce_resume_by_playback(body["path"])
     except Exception:
         logger.exception("Resuming the played partial file failed: %s", local_path)
 
@@ -1480,8 +1495,7 @@ def downloads_snapshot() -> dict[str, Any]:
             }
             for path, entry in pending + rest
         ]
-        playback_resume = dict(_playback_resume) if _playback_resume else None
-    return {"configured": bool(_ftp_host()), "items": items, "playback_resume": playback_resume}
+    return {"configured": bool(_ftp_host()), "items": items}
 
 
 def register_ftp_search(app: Flask) -> None:

@@ -16,7 +16,6 @@ import { isStreamOpen, subscribeOpen, subscribeTopic } from "@/lib/player/event-
 import {
   ANILIST_USER_KEY,
   readAnilistLoggedIn,
-  useAnilistSync,
   writeAnilistLoggedIn,
 } from "@/lib/player/use-anilist-sync";
 
@@ -65,8 +64,6 @@ export function useAnilistAccount({
   /** Concurrent refreshes may answer out of order; only the latest request applies. */
   const statusRequestRef = useRef(0);
   const shownNoticeRef = useRef<string | null>(null);
-
-  useAnilistSync(loggedIn);
 
   const rememberUsername = useCallback((name: string) => {
     setUsername(name);

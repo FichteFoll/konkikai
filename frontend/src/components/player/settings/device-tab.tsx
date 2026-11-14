@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import {
   SegmentedSetting,
@@ -12,6 +12,7 @@ import {
   enableNotifications,
   notificationsEnabled,
   notificationsSupported,
+  serviceWorkerMissing,
 } from "@/lib/player/system-notifications";
 import { SWIPE_ACTION_OPTIONS } from "@/lib/player/swipe-actions";
 import type { SkipSeconds, ThemePreference } from "@/lib/player/types";
@@ -132,30 +133,53 @@ function KeepScreenOnRow({
   );
 }
 
+function serviceWorkerHint(message: string | undefined): string {
+  const reason = message ? ` (${message})` : "";
+  return `System notifications may not appear: the service worker could not be registered${reason}. A certificate the browser does not trust prevents it.`;
+}
+
 function NotifyRow() {
   const [notify, setNotify] = useState(notificationsEnabled);
+  const [serviceWorkerFailure, setServiceWorkerFailure] = useState<{ message?: string } | null>(
+    null,
+  );
   const supported = notificationsSupported();
+
+  useEffect(() => {
+    if (!notify) return;
+    let cancelled = false;
+    void serviceWorkerMissing().then((missing) => {
+      if (!cancelled && missing) setServiceWorkerFailure((current) => current ?? {});
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [notify]);
 
   const toggle = (on: boolean) => {
     if (!on) {
       disableNotifications();
       setNotify(false);
+      setServiceWorkerFailure(null);
       return;
     }
-    void enableNotifications().then((ok) => {
-      setNotify(ok);
-      if (!ok) toast.error("Notifications are blocked for this site");
+    void enableNotifications().then(({ enabled, serviceWorkerError }) => {
+      setNotify(enabled);
+      setServiceWorkerFailure(serviceWorkerError ? { message: serviceWorkerError } : null);
+      if (!enabled) toast.error("Notifications are blocked for this site");
     });
   };
+
+  const hint = serviceWorkerFailure
+    ? serviceWorkerHint(serviceWorkerFailure.message)
+    : supported
+      ? "Shows a system notification when a show's progress is updated or a download fails."
+      : "Needs HTTPS or localhost and a browser with notifications.";
 
   return (
     <ToggleRow
       label="Notify on AniList updates and failed downloads"
-      hint={
-        supported
-          ? "Shows a system notification when a show's progress is updated or a download fails."
-          : "Needs HTTPS or localhost and a browser with notifications."
-      }
+      hint={hint}
       checked={notify}
       disabled={!supported}
       onChange={toggle}

@@ -9,9 +9,7 @@ import {
   downloadIndicator,
   downloadsLabel,
   groupDownloads,
-  newlyFailedDownloads,
   newlySettledDownloads,
-  newPlaybackResume,
   queueCountLabel,
   type DownloadIndicator,
   type DownloadItem,
@@ -24,7 +22,6 @@ import {
   subscribeTopic,
 } from "@/lib/player/event-stream";
 import { formatFileSize } from "@/lib/player/format";
-import { showSystemNotification } from "@/lib/player/system-notifications";
 
 const RING_RADIUS = 9;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
@@ -33,19 +30,7 @@ function announceTransitions(
   previousPayload: DownloadsPayload | null,
   nextPayload: DownloadsPayload,
 ) {
-  const previous = previousPayload?.items ?? null;
-  const next = nextPayload.items;
-  const resume = newPlaybackResume(previousPayload, nextPayload);
-  if (resume) toast(`Resuming download of ${resume.name}`);
-  for (const item of newlyFailedDownloads(previous, next)) {
-    const error = item.error ?? "Unknown error";
-    toast.error(`Download failed: ${item.name}`, { description: error });
-    void showSystemNotification("Download failed", {
-      body: `${item.name}: ${error}`,
-      tag: `download-${item.path}`,
-    }).catch((err) => console.debug("[downloads] system notification failed", err));
-  }
-  if (newlySettledDownloads(previous, next)) {
+  if (newlySettledDownloads(previousPayload?.items ?? null, nextPayload.items)) {
     window.dispatchEvent(new Event("simulplay-media-available"));
   }
 }
@@ -61,7 +46,7 @@ export function DownloadsButton() {
     let intervalId: number | undefined;
     let fetchesIssued = 0;
     // A fetch issued before the latest pushed payload may answer with an older list,
-    // which would report the same failure twice once the stream catches up.
+    // which would announce the same transition twice once the stream catches up.
     let lastStaleFetch = 0;
     const apply = (data: DownloadsPayload | undefined) => {
       if (cancelled || !data || !Array.isArray(data.items)) return;

@@ -5,8 +5,6 @@ import {
   downloadsLabel,
   dropIndex,
   groupDownloads,
-  newlyFailedDownloads,
-  newPlaybackResume,
   newlySettledDownloads,
   queueCountLabel,
   type DownloadItem,
@@ -129,30 +127,6 @@ describe("dropIndex", () => {
   });
 });
 
-describe("newlyFailedDownloads", () => {
-  it("reports nothing for the first payload", () => {
-    assert.deepEqual(newlyFailedDownloads(null, [item("a", "error")]), []);
-  });
-
-  it("reports downloading -> error", () => {
-    const next = [item("a", "error")];
-    assert.deepEqual(newlyFailedDownloads([item("a", "downloading")], next), next);
-  });
-
-  it("reports absent -> error", () => {
-    const next = [item("a", "error")];
-    assert.deepEqual(newlyFailedDownloads([], next), next);
-  });
-
-  it("does not report error -> error", () => {
-    assert.deepEqual(newlyFailedDownloads([item("a", "error")], [item("a", "error")]), []);
-  });
-
-  it("does not report downloading -> aborted", () => {
-    assert.deepEqual(newlyFailedDownloads([item("a", "downloading")], [item("a", "aborted")]), []);
-  });
-});
-
 describe("newlySettledDownloads", () => {
   it("is false for the first payload", () => {
     assert.equal(newlySettledDownloads(null, [item("a", "done")]), false);
@@ -168,35 +142,6 @@ describe("newlySettledDownloads", () => {
 
   it("is false for done -> done", () => {
     assert.equal(newlySettledDownloads([item("a", "done")], [item("a", "done")]), false);
-  });
-});
-
-describe("newPlaybackResume", () => {
-  const resume = (seq: number) => ({ path: "/dir/a.mkv", name: "a.mkv", seq });
-  const payload = (seq: number | null) => ({
-    configured: true,
-    items: [],
-    playback_resume: seq === null ? null : resume(seq),
-  });
-
-  it("reports nothing for the first payload", () => {
-    assert.equal(newPlaybackResume(null, payload(1)), null);
-  });
-
-  it("reports a resume that appears", () => {
-    assert.deepEqual(newPlaybackResume(payload(null), payload(1)), resume(1));
-  });
-
-  it("reports a resume with a new seq", () => {
-    assert.deepEqual(newPlaybackResume(payload(1), payload(2)), resume(2));
-  });
-
-  it("does not report a re-sent resume", () => {
-    assert.equal(newPlaybackResume(payload(1), payload(1)), null);
-  });
-
-  it("reports nothing without a resume", () => {
-    assert.equal(newPlaybackResume(payload(null), payload(null)), null);
   });
 });
 
