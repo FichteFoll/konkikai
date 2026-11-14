@@ -1112,9 +1112,9 @@ def _run_download(
             _downloads_cond.notify_all()
         if not shut_down:
             _notify_downloads()
+        _pump_download_queue()
         if failure is not None:
             _publish_failure(entry["name"], path, failure)
-        _pump_download_queue()
 
 
 def _new_entry(remote_path: str, name: str, dest: Path) -> dict[str, Any]:

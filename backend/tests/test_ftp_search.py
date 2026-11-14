@@ -639,6 +639,40 @@ def test_abort_wins_over_a_curl_failure_it_raced_with(downloads, monkeypatch):
     assert _published() == []
 
 
+@pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")
+def test_a_failing_failure_announcement_does_not_stall_the_queue(downloads, monkeypatch):
+    monkeypatch.setattr(ftp_search, "_pump_download_queue", downloads.originals.pump_download_queue)
+    monkeypatch.setattr(ftp_search, "MAX_CONCURRENT_DOWNLOADS", 1)
+    a, b = "/dir/Show - 01.mkv", "/dir/Show - 02.mkv"
+    release_a = threading.Event()
+    started: list[str] = []
+
+    def fake_download(remote_path, _local_path, **_kwargs):
+        started.append(remote_path)
+        if remote_path == a:
+            assert release_a.wait(5.0)
+            raise RuntimeError("curl: (7) connection refused")
+
+    publish = notifications.publish
+
+    def failing_publish(kind, payload, **kwargs):
+        if kind == "download_failed":
+            raise RuntimeError("notification log unavailable")
+        return publish(kind, payload, **kwargs)
+
+    monkeypatch.setattr(ftp_search, "_ftp_download", fake_download)
+    monkeypatch.setattr(notifications, "publish", failing_publish)
+
+    ftp_search.start_download(a)
+    ftp_search.start_download(b)
+    assert _status(b) == "queued"
+    release_a.set()
+
+    _wait_for(lambda: _status(b) == "done")
+    assert started == [a, b]
+    assert _status(a) == "error"
+
+
 def test_queue_position_counts_only_waiting_downloads(downloads, scheduler, monkeypatch):
     monkeypatch.setattr(ftp_search, "MAX_CONCURRENT_DOWNLOADS", 2)
     _start_running("/dir/Show - 01.mkv")
