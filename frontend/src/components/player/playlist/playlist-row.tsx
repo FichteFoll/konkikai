@@ -142,6 +142,9 @@ function SwipeReveal({
   );
 }
 
+const LOCAL_FILE_BADGE_CLASS =
+  "shrink-0 self-center rounded-full border px-1.5 text-[10px] font-semibold uppercase leading-4 tracking-wide";
+
 export const PlaylistRow = memo(function PlaylistRow({
   item,
   index,
@@ -413,24 +416,16 @@ export const PlaylistRow = memo(function PlaylistRow({
                 <span
                   className={cn(
                     "min-w-0 truncate text-sm font-medium",
-                    // Priority: missing local (red) > network purple > anilist > default
-                    missingLocal
-                      ? "text-red-500 dark:text-red-400"
-                      : isNetworkMediaPath(item.source) && !isResolvableVideoUrl(item.source)
-                        ? "text-purple-400"
-                        : anilistTitleToneClass
-                          ? ANILIST_TONE_CLASS[anilistTitleToneClass]
-                          : active
-                            ? "text-foreground"
-                            : "text-foreground/90",
+                    // Priority: network purple > anilist > default
+                    isNetworkMediaPath(item.source) && !isResolvableVideoUrl(item.source)
+                      ? "text-purple-400"
+                      : anilistTitleToneClass
+                        ? ANILIST_TONE_CLASS[anilistTitleToneClass]
+                        : active
+                          ? "text-foreground"
+                          : "text-foreground/90",
                   )}
-                  title={
-                    missingLocal
-                      ? `${item.title} — not found under media directories (⋯ → Download)`
-                      : showPartial
-                        ? `${item.title} - partially downloaded; playing it resumes the download (⋯ → Resume download)`
-                        : [item.title, anilistTitleTooltip].filter(Boolean).join("\n")
-                  }
+                  title={[item.title, anilistTitleTooltip].filter(Boolean).join("\n")}
                 >
                   {item.title}
                 </span>
@@ -452,9 +447,22 @@ export const PlaylistRow = memo(function PlaylistRow({
                     ) : null}
                   </span>
                 ) : null}
-                {showPartial ? (
+                {missingLocal ? (
                   <span
-                    className="shrink-0 self-center rounded-full border border-amber-500/60 bg-amber-500/10 px-1.5 text-[10px] font-semibold uppercase leading-4 tracking-wide text-amber-600 dark:text-amber-400"
+                    className={cn(
+                      LOCAL_FILE_BADGE_CLASS,
+                      "border-red-500/60 bg-red-500/10 text-red-600 dark:text-red-400",
+                    )}
+                    title="Not found under media directories; playing it opens the download picker"
+                  >
+                    missing
+                  </span>
+                ) : showPartial ? (
+                  <span
+                    className={cn(
+                      LOCAL_FILE_BADGE_CLASS,
+                      "border-amber-500/60 bg-amber-500/10 text-amber-600 dark:text-amber-400",
+                    )}
                     title="Partially downloaded; playing it resumes the download"
                   >
                     partial

@@ -48,16 +48,14 @@ export function episodeOrderWarningIds(items: MediaItem[]): Set<string> {
   return bad;
 }
 
-export type AnilistListTone = "red" | "yellow" | "green" | "blue" | "muted" | null;
+export type AnilistListTone = "red" | "orange" | "yellow" | "green" | "blue" | null;
 
 export const ANILIST_TONE_CLASS: Record<Exclude<AnilistListTone, null>, string> = {
-  // Episode-order / gap tones (titles use muted for not-on-list)
   red: "text-rose-400 dark:text-rose-300",
+  orange: "text-orange-500 dark:text-orange-400",
   yellow: "text-yellow-500 dark:text-yellow-300",
   green: "text-emerald-600 dark:text-emerald-400",
   blue: "text-blue-600 dark:text-blue-400",
-  // Matched on AniList but not on the user's list — greyed, still readable
-  muted: "text-muted-foreground/75 dark:text-muted-foreground/70",
 };
 
 export const ANILIST_EPISODE_TONE_MEANING: Record<"red" | "yellow" | "green" | "blue", string> = {
@@ -67,10 +65,10 @@ export const ANILIST_EPISODE_TONE_MEANING: Record<"red" | "yellow" | "green" | "
   blue: "Already watched, and queued after the current item",
 };
 
-export const ANILIST_TITLE_TONE_MEANING: Record<"muted" | "yellow" | "green" | "blue", string> = {
-  muted: "Not on your list",
-  yellow: "Dropped",
-  green: "Completed",
+export const ANILIST_TITLE_TONE_MEANING: Record<"red" | "orange" | "yellow" | "blue", string> = {
+  red: "Dropped",
+  orange: "Not on your list",
+  yellow: "Completed",
   blue: "Paused or planning",
 };
 
@@ -145,11 +143,10 @@ export function anilistTitleTone(
   if (!matched) return null;
   // Wait until list_status responds before painting "not on list"
   if (inList === undefined) return null;
-  // Matched on AniList but not on the user's list — muted, not red (red = missing file).
-  if (!inList) return "muted";
+  if (!inList) return "orange";
   const s = (status || "").toUpperCase();
-  if (s === "DROPPED") return "yellow";
-  if (s === "COMPLETED") return "green";
+  if (s === "DROPPED") return "red";
+  if (s === "COMPLETED") return "yellow";
   // Watching (CURRENT) / REPEATING = normal text — the common case
   if (s === "PAUSED" || s === "PLANNING") return "blue";
   return null;

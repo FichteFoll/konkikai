@@ -96,7 +96,7 @@ function MediaLinksMenuInner({
   const [imdbBusy, setImdbBusy] = useState(false);
   const [nextBusy, setNextBusy] = useState(false);
   const [downloadBusy, setDownloadBusy] = useState(false);
-  // Parent missingLocal is the same flag as underline-red (basename under media dirs).
+  // Parent missingLocal is the same flag as the row's "missing" badge (basename under media dirs).
   // Never gate on display title — that produced false "missing" for every white row.
   // A partial whose remote path is unknown falls back to the picker.
   const showDownload = showLookups && (missingLocal || partialLocal);

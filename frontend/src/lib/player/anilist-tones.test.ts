@@ -51,9 +51,9 @@ describe("anilistTitleTone", () => {
   });
 
   it("colors by list status", () => {
-    assert.equal(anilistTitleTone(false, null, true), "muted");
-    assert.equal(anilistTitleTone(true, "DROPPED", true), "yellow");
-    assert.equal(anilistTitleTone(true, "COMPLETED", true), "green");
+    assert.equal(anilistTitleTone(false, null, true), "orange");
+    assert.equal(anilistTitleTone(true, "DROPPED", true), "red");
+    assert.equal(anilistTitleTone(true, "COMPLETED", true), "yellow");
     assert.equal(anilistTitleTone(true, "PAUSED", true), "blue");
     assert.equal(anilistTitleTone(true, "CURRENT", true), null);
   });
@@ -207,7 +207,7 @@ describe("anilistEpisodeTooltip with a tone", () => {
 
   it("adds nothing without a tone or for a title-only tone", () => {
     assert.equal(anilistEpisodeTooltip(info, null), "AniList: 5/12 (CURRENT)");
-    assert.equal(anilistEpisodeTooltip(info, "muted"), "AniList: 5/12 (CURRENT)");
+    assert.equal(anilistEpisodeTooltip(info, "orange"), "AniList: 5/12 (CURRENT)");
     assert.equal(anilistEpisodeTooltip(info), "AniList: 5/12 (CURRENT)");
   });
 });
@@ -244,8 +244,8 @@ describe("title tone meanings", () => {
   it("covers every title tone", () => {
     assert.deepEqual(Object.keys(ANILIST_TITLE_TONE_MEANING).sort(), [
       "blue",
-      "green",
-      "muted",
+      "orange",
+      "red",
       "yellow",
     ]);
   });
