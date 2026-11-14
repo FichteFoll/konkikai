@@ -1,17 +1,12 @@
 import { toast } from "sonner";
 import { playerctlApi } from "@/lib/player/api";
+import { lookupQueryFromFilename } from "@/lib/player/lookup-query";
 import type { PathAdd } from "@/lib/player/playlist-edits";
 
-function lookupQuery(query: string): string | null {
-  const q = (query || "").trim();
-  if (!q || q === "…" || q === "?") return null;
-  return q;
-}
-
-/** Opens the matched AniList page, or resolves `query` first. */
+/** Opens the matched AniList page, or resolves the playlist `source` first. */
 export async function openAnilistPage(opts: {
   mediaId?: number | null;
-  query: string;
+  source: string;
 }): Promise<void> {
   // Prefer the matched (relations-redirected) id so multi-cour shows open
   // the right season, not a title search that lands on season 1.
@@ -20,31 +15,30 @@ export async function openAnilistPage(opts: {
     window.open(`https://anilist.co/anime/${opts.mediaId}/`, "_blank", "noopener,noreferrer");
     return;
   }
-  const q = lookupQuery(opts.query);
-  if (!q) return;
+  const source = opts.source.trim();
+  if (!source) return;
   try {
-    const res = await playerctlApi.anilistResolve(q);
+    const res = await playerctlApi.anilistResolve(source);
     if (res?.url) {
       window.open(res.url, "_blank", "noopener,noreferrer");
     } else {
       toast.error("Could not open AniList");
     }
   } catch {
-    const fallback = `https://anilist.co/search/anime?search=${encodeURIComponent(q)}`;
+    const fallback = `https://anilist.co/search/anime?search=${encodeURIComponent(lookupQueryFromFilename(source))}`;
     window.open(fallback, "_blank", "noopener,noreferrer");
   }
 }
 
-/** Adds the episode after `episode` of the show; true when one was added or moved. */
+/** Adds the episode after the one `source` has; true when one was added or moved. */
 export async function addEpisodeAfter(opts: {
-  query: string;
-  episode: number;
+  source: string;
   onAddPath: (path: string) => PathAdd;
 }): Promise<boolean> {
-  const q = lookupQuery(opts.query);
-  if (!q) return false;
+  const source = opts.source.trim();
+  if (!source) return false;
   return addNextEpisodeFile(
-    () => playerctlApi.anilistNextEpisode(q, { afterEpisode: opts.episode }),
+    () => playerctlApi.anilistNextEpisode(source, { afterRow: true }),
     opts.onAddPath,
   );
 }
@@ -52,14 +46,14 @@ export async function addEpisodeAfter(opts: {
 /** Adds the next episode after `username`'s AniList progress; true when one was added or moved. */
 export async function addNextFromAnilistList(opts: {
   username: string;
-  query: string;
+  source: string;
   onAddPath: (path: string) => PathAdd;
 }): Promise<boolean> {
-  const q = lookupQuery(opts.query);
+  const source = opts.source.trim();
   const user = (opts.username || "").trim();
-  if (!user || !q) return false;
+  if (!user || !source) return false;
   return addNextEpisodeFile(
-    () => playerctlApi.anilistNextEpisode(q, { username: user }),
+    () => playerctlApi.anilistNextEpisode(source, { username: user }),
     opts.onAddPath,
   );
 }

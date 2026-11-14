@@ -56,7 +56,7 @@ import { usePlayerStore } from "@/lib/player/store";
 import { trustDomain } from "@/lib/player/trusted-domains";
 import type { SwipeActionId } from "@/lib/player/swipe-actions";
 import type { MediaItem } from "@/lib/player/types";
-import { seriesTitleForAnilist, showAnilistToast } from "@/lib/player/use-anilist-sync";
+import { showAnilistToast } from "@/lib/player/use-anilist-sync";
 
 /**
  * The Syncplay playlist with sections, multi-select, configurable swipe actions,
@@ -366,7 +366,7 @@ export const Playlist = memo(function Playlist({
           runLookupOnce(`${action}:${id}`, () =>
             openAnilistPage({
               mediaId: anilistInfoRef.current[item.source]?.mediaId ?? null,
-              query: seriesTitleForAnilist(item),
+              source: item.source,
             }),
           );
           return;
@@ -376,8 +376,7 @@ export const Playlist = memo(function Playlist({
           if (episode == null) return;
           runLookupOnce(`${action}:${id}`, () =>
             addEpisodeAfter({
-              query: seriesTitleForAnilist(item),
-              episode,
+              source: item.source,
               onAddPath: (path) => onAddAfterRow(id, path),
             }),
           );

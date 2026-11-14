@@ -940,7 +940,7 @@ export const playerctlApi = {
         id?: number | null;
         title?: string | null;
         mode?: string;
-        url?: string;
+        url?: string | null;
         coverImage?: string | null;
         rateLimited?: boolean;
         rateLimitedFor?: number;
@@ -1078,8 +1078,8 @@ export const playerctlApi = {
     };
   },
 
-  /** `afterEpisode` adds the episode after it; otherwise `username` adds the one after their progress. */
-  anilistNextEpisode: async (title: string, opts: { username?: string; afterEpisode?: number }) => {
+  /** `afterRow` adds the episode after the one `source` has; otherwise `username` adds the one after their progress. */
+  anilistNextEpisode: async (source: string, opts: { username?: string; afterRow?: boolean }) => {
     const res = await fetch(url("/api/anilist_next_episode"), {
       method: "POST",
       headers: {
@@ -1088,9 +1088,9 @@ export const playerctlApi = {
         ...clientIdentityHeaders(),
       },
       body: JSON.stringify({
-        title,
+        source,
         username: opts.username,
-        afterEpisode: opts.afterEpisode,
+        afterRow: opts.afterRow,
       }),
     });
     const data = (await res.json()) as {
@@ -1107,14 +1107,15 @@ export const playerctlApi = {
     return data;
   },
 
-  anilistResolve: (title: string) =>
+  anilistResolve: (source: string) =>
     getJson<{
-      url: string;
-      mode: "single" | "exact" | "search";
+      url: string | null;
+      mode: string;
       id?: number | null;
       title?: string | null;
+      coverImage?: string | null;
       error?: string;
-    }>("/api/anilist_resolve", { title }),
+    }>("/api/anilist_resolve", { source }),
 
   /** On-demand IMDb link via suggestion API + same title-cleaning as AniList. */
   imdbResolve: (title: string) =>

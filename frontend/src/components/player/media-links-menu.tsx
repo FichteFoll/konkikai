@@ -36,10 +36,10 @@ function ImdbIcon({ className }: { className?: string }) {
  */
 function MediaLinksMenuInner({
   label,
-  anilistQuery,
+  anilistSource,
+  imdbQuery,
   anilistMediaId,
   anilistUsername,
-  /** When set (playlist row), add the episode after this number — not AniList progress. */
   afterEpisode,
   anilistNextFollows = false,
   anilistNextEpisode,
@@ -63,13 +63,18 @@ function MediaLinksMenuInner({
 }: {
   /** Accessible name for the trigger (usually the filename or title). */
   label: string;
-  anilistQuery: string;
+  /** Playlist source (file name, path or URL) all AniList lookups resolve. */
+  anilistSource?: string;
+  /** Title for the IMDb lookup. */
+  imdbQuery: string;
   /** Post-relations AniList media id when known. */
   anilistMediaId?: number | null;
   anilistUsername?: string;
   /**
    * Episode of the playlist row the menu belongs to; `null` for a row without one,
    * which then offers neither next-episode entry. Omitted outside of the playlist.
+   * Only gates "Add episode N+1" and supplies its number;
+   * the backend picks the episode from `anilistSource`.
    */
   afterEpisode?: number | null;
   /** AniList's next episode is the one after `afterEpisode`: hides "Add next from AniList list". */
@@ -141,8 +146,10 @@ function MediaLinksMenuInner({
     }
   };
 
+  const source = (anilistSource || "").trim();
+
   const lookupQuery = () => {
-    const q = (anilistQuery || "").trim();
+    const q = (imdbQuery || "").trim();
     if (!q || q === "…" || q === "?") return null;
     return q;
   };
@@ -150,13 +157,13 @@ function MediaLinksMenuInner({
   const openAniList = async () => {
     if (typeof anilistMediaId === "number" && anilistMediaId > 0) {
       // No await before window.open, so popup blockers allow it.
-      void openAnilistPage({ mediaId: anilistMediaId, query: anilistQuery });
+      void openAnilistPage({ mediaId: anilistMediaId, source });
       return;
     }
-    if (!lookupQuery() || anilistBusy) return;
+    if (!source || anilistBusy) return;
     setAnilistBusy(true);
     try {
-      await openAnilistPage({ query: anilistQuery });
+      await openAnilistPage({ source });
     } finally {
       setAnilistBusy(false);
     }
@@ -182,7 +189,7 @@ function MediaLinksMenuInner({
   };
 
   const runAddNext = async (add: () => Promise<boolean>) => {
-    if (!lookupQuery() || nextBusy) return;
+    if (!source || nextBusy) return;
     setNextBusy(true);
     try {
       if (await add()) setOpen(false);
@@ -257,9 +264,7 @@ function MediaLinksMenuInner({
             disabled={nextBusy}
             onSelect={(e) => {
               e.preventDefault();
-              void runAddNext(() =>
-                addEpisodeAfter({ query: anilistQuery, episode: afterEpisode, onAddPath }),
-              );
+              void runAddNext(() => addEpisodeAfter({ source, onAddPath }));
             }}
             className="gap-2"
           >
@@ -272,9 +277,7 @@ function MediaLinksMenuInner({
             disabled={nextBusy}
             onSelect={(e) => {
               e.preventDefault();
-              void runAddNext(() =>
-                addNextFromAnilistList({ username, query: anilistQuery, onAddPath }),
-              );
+              void runAddNext(() => addNextFromAnilistList({ username, source, onAddPath }));
             }}
             className="gap-2"
           >

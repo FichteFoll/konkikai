@@ -26,7 +26,8 @@ import { cn } from "@/lib/utils";
 
 const RowMenu = memo(function RowMenu({
   title,
-  anilistQuery,
+  anilistSource,
+  imdbQuery,
   anilistMediaId,
   anilistUsername,
   afterEpisode,
@@ -50,7 +51,8 @@ const RowMenu = memo(function RowMenu({
   onTrustDomain,
 }: {
   title: string;
-  anilistQuery: string;
+  anilistSource: string;
+  imdbQuery: string;
   anilistMediaId?: number | null;
   anilistUsername?: string;
   afterEpisode?: number | null;
@@ -76,7 +78,8 @@ const RowMenu = memo(function RowMenu({
   return (
     <MediaLinksMenu
       label={title}
-      anilistQuery={anilistQuery}
+      anilistSource={anilistSource}
+      imdbQuery={imdbQuery}
       anilistMediaId={anilistMediaId}
       anilistUsername={anilistUsername}
       afterEpisode={afterEpisode}
@@ -535,7 +538,8 @@ export const PlaylistRow = memo(function PlaylistRow({
             <RowMenu
               key={`rm-${item.id}-${missingLocal ? "miss" : partialLocal ? "partial" : "ok"}`}
               title={item.title}
-              anilistQuery={seriesTitleForAnilist(item)}
+              anilistSource={item.source}
+              imdbQuery={seriesTitleForAnilist(item)}
               anilistMediaId={anilistMediaId}
               afterEpisode={episodeNumberFromLabel(item.episodeLabel)}
               anilistNextFollows={anilistNextFollows}

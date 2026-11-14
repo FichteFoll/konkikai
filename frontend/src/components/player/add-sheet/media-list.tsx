@@ -172,7 +172,8 @@ export function MediaFileRow({
       >
         <MediaLinksMenu
           label={name}
-          anilistQuery={lookupQueryFromFilename(name)}
+          anilistSource={name}
+          imdbQuery={lookupQueryFromFilename(name)}
           anilistUsername={anilistUsername}
           onAddPath={onAddPath}
           triggerClassName="inline-flex size-10 items-center justify-center text-muted-foreground hover:bg-secondary hover:text-foreground"
