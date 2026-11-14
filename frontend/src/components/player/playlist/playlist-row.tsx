@@ -413,18 +413,16 @@ export const PlaylistRow = memo(function PlaylistRow({
                 <span
                   className={cn(
                     "min-w-0 truncate text-sm font-medium",
-                    // Priority: missing local (red) > partial (amber) > network purple > anilist > default
+                    // Priority: missing local (red) > network purple > anilist > default
                     missingLocal
                       ? "text-red-500 dark:text-red-400"
-                      : showPartial
-                        ? "text-amber-600 dark:text-amber-400"
-                        : isNetworkMediaPath(item.source) && !isResolvableVideoUrl(item.source)
-                          ? "text-purple-400"
-                          : anilistTitleToneClass
-                            ? ANILIST_TONE_CLASS[anilistTitleToneClass]
-                            : active
-                              ? "text-foreground"
-                              : "text-foreground/90",
+                      : isNetworkMediaPath(item.source) && !isResolvableVideoUrl(item.source)
+                        ? "text-purple-400"
+                        : anilistTitleToneClass
+                          ? ANILIST_TONE_CLASS[anilistTitleToneClass]
+                          : active
+                            ? "text-foreground"
+                            : "text-foreground/90",
                   )}
                   title={
                     missingLocal

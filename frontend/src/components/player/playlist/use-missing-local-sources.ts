@@ -27,7 +27,7 @@ export function useMissingLocalSources(items: MediaItem[], currentId: string | n
   const [missingLocalSources, setMissingLocalSources] = useState<Set<string>>(() => new Set());
   const [partialLocalSources, setPartialLocalSources] = useState<Set<string>>(() => new Set());
 
-  // Red text for local files not found under mediaSearchDirectories, amber for partial downloads
+  // Local files not found under mediaSearchDirectories, and partial downloads
   useEffect(() => {
     let cancelled = false;
     const paths = items
