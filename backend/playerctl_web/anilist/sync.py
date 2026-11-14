@@ -140,6 +140,19 @@ def match_result(resolved: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _target_result(
+    resolved: dict[str, Any], target: targets.ProgressTarget | None
+) -> dict[str, Any] | None:
+    """The `target` of a `/api/anilist/match_batch` result."""
+    if target is None:
+        return None
+    if target.media_id == target.series_id:
+        cover = resolved.get("coverImage")
+    else:
+        cover = _cover_for_media_id(target.media_id)
+    return {"mediaId": target.media_id, "episode": target.episode, "coverImage": cover}
+
+
 def _client_key() -> str:
     cid = (request.headers.get("X-Client-Id") or "").strip()
     if cid:
@@ -1699,67 +1712,45 @@ def register_anilist_sync(app: Flask) -> None:
     def anilist_toasts():
         return jsonify({"ok": True, "toasts": drain_toasts(_client_key())})
 
-    @app.get("/api/anilist/match")
-    def anilist_match():
-        title = (request.args.get("title") or "").strip()
-        if not title:
-            return jsonify({"ok": False, "matched": False}), 400
-        resolved = anilist_resolve._resolve(title)
-        mid = resolved.get("id")
-        rate_limited = bool(
-            resolved.get("rateLimited")
-            or resolved.get("mode") in ("rate_limited", "unavailable")
-        )
-        return jsonify(
-            {
-                "ok": True,
-                "matched": isinstance(mid, int),
-                "id": mid if isinstance(mid, int) else None,
-                "title": resolved.get("title"),
-                "mode": resolved.get("mode"),
-                "url": resolved.get("url"),
-                "coverImage": resolved.get("coverImage"),
-                "rateLimited": rate_limited,
-                "rateLimitedFor": resolved.get("rateLimitedFor")
-                or (
-                    round(anilist_resolve.rate_limited_remaining(), 1)
-                    if rate_limited
-                    else 0
-                ),
-            }
-        )
-
     @app.post("/api/anilist/match_batch")
     def anilist_match_batch():
-        """Resolve many titles in as few GraphQL calls as possible."""
+        """Series match, episode and progress target of many playlist sources."""
         body = json_object()
-        titles = body.get("titles") or []
-        if not isinstance(titles, list):
-            return jsonify({"ok": False, "error": "titles must be a list"}), 400
-        cleaned = [t.strip() for t in titles if isinstance(t, str) and t.strip()]
-        if len(cleaned) > MATCH_BATCH_MAX:
-            return jsonify({"ok": False, "error": f"at most {MATCH_BATCH_MAX} titles"}), 400
-        resolved_map = anilist_resolve.resolve_many(cleaned)
+        sources = body.get("sources")
+        if not isinstance(sources, list):
+            return jsonify({"ok": False, "error": "sources must be a list"}), 400
+        distinct = list(dict.fromkeys(s for s in sources if isinstance(s, str) and s))
+        if len(distinct) > MATCH_BATCH_MAX:
+            return jsonify({"ok": False, "error": f"at most {MATCH_BATCH_MAX} sources"}), 400
+        resolvable = [s for s in distinct if len(s) <= targets.MAX_SOURCE_LENGTH]
+        resolved_map = targets.match_sources(resolvable)
         out: dict[str, Any] = {}
         retry_after: float | None = None
-        for title, resolved in resolved_map.items():
-            out[title] = match_result(resolved)
-            if out[title]["rateLimited"]:
+        for source in distinct:
+            resolved = resolved_map.get(source)
+            if resolved is None:
+                # Over-long sources still get an answer: the client retries missing ones.
+                out[source] = {**match_result(targets.unmatched()), "episode": None, "target": None}
+                continue
+            episode = targets.episode_of(source)
+            out[source] = {
+                **match_result(resolved),
+                "episode": episode,
+                "target": _target_result(resolved, targets.progress_target(resolved, episode)),
+            }
+            if out[source]["rateLimited"]:
                 wait = max(1.0, float(resolved.get("rateLimitedFor") or 0))
                 retry_after = max(retry_after or 0.0, wait)
         return jsonify(
             {
                 "ok": True,
                 "results": out,
-                # Seconds after which deferred titles are worth asking for again
+                # Seconds after which deferred sources are worth asking for again
                 "retryAfter": retry_after,
                 "rateLimited": anilist_resolve.is_rate_limited(),
                 "rateLimitedFor": round(anilist_resolve.rate_limited_remaining(), 1),
             }
         )
-
-
-
 
     @app.post("/api/anilist/list_status")
     def anilist_list_status():
@@ -1768,110 +1759,22 @@ def register_anilist_sync(app: Flask) -> None:
         if not sess:
             return jsonify({"ok": False, "error": "not_logged_in"}), 401
         body = json_object()
-        raw_ids = body.get("mediaIds") or body.get("ids") or []
-        raw_items = body.get("items") or []
-        # Optional episodes keyed by mediaId (string) for relation redirects
-        ep_map_in = body.get("episodes") or {}
-        if not isinstance(ep_map_in, dict):
-            ep_map_in = {}
+        raw_ids = body.get("mediaIds")
         if not isinstance(raw_ids, list):
             raw_ids = []
         ids: list[int] = []
-        seen: set[int] = set()
-        ep_by_mid: dict[int, int] = {}
         for x in raw_ids:
             try:
                 mid = int(x)
             except (TypeError, ValueError):
                 continue
-            if mid < 1 or mid in seen:
+            if mid < 1 or mid in ids:
                 continue
-            seen.add(mid)
             ids.append(mid)
             if len(ids) >= LIST_STATUS_MAX_IDS:
                 break
-        if isinstance(raw_items, list):
-            for it in raw_items:
-                if not isinstance(it, dict):
-                    continue
-                try:
-                    mid = int(it.get("mediaId"))
-                except (TypeError, ValueError):
-                    continue
-                if mid < 1:
-                    continue
-                if mid not in seen:
-                    if len(ids) >= LIST_STATUS_MAX_IDS:
-                        continue
-                    seen.add(mid)
-                    ids.append(mid)
-                try:
-                    ep = int(it.get("episode"))
-                    if ep >= 1:
-                        ep_by_mid[mid] = ep
-                except (TypeError, ValueError):
-                    pass
-        for k, v in ep_map_in.items():
-            try:
-                mid = int(k)
-                ep = int(v)
-            except (TypeError, ValueError):
-                continue
-            if mid >= 1 and ep >= 1:
-                ep_by_mid[mid] = ep
         if not ids:
             return jsonify({"ok": False, "error": "mediaIds must be a list"}), 400
-        # Apply anime-relations redirects before list lookup.
-        # Track per (mediaId, episode) so continuous numbering (Teekyuu 79 → S7 E7)
-        # does not collapse when several eps share the same matched id.
-        redirect_map: dict[int, int] = {}  # original mid → dest mid (last wins)
-        pair_redirects: dict[str, dict[str, int]] = {}  # "mid:ep" → {mediaId, episode}
-        resolved_ids: list[int] = []
-        seen_r: set[int] = set()
-        for mid in ids:
-            ep = ep_by_mid.get(mid)
-            if ep:
-                try:
-                    new_id, new_ep = anime_relations.redirect(mid, ep)
-                except Exception:
-                    new_id, new_ep = mid, ep
-                pair_redirects["%s:%s" % (mid, ep)] = {
-                    "mediaId": int(new_id),
-                    "episode": int(new_ep),
-                }
-            else:
-                new_id = mid
-            redirect_map[mid] = new_id
-            if new_id not in seen_r:
-                seen_r.add(new_id)
-                resolved_ids.append(new_id)
-        # Also resolve pairs from raw items that share a mid with different eps
-        if isinstance(raw_items, list):
-            for it in raw_items:
-                if not isinstance(it, dict):
-                    continue
-                try:
-                    mid = int(it.get("mediaId"))
-                    ep = int(it.get("episode"))
-                except (TypeError, ValueError):
-                    continue
-                if mid < 1 or ep < 1:
-                    continue
-                key = "%s:%s" % (mid, ep)
-                if key in pair_redirects:
-                    continue
-                try:
-                    new_id, new_ep = anime_relations.redirect(mid, ep)
-                except Exception:
-                    new_id, new_ep = mid, ep
-                pair_redirects[key] = {
-                    "mediaId": int(new_id),
-                    "episode": int(new_ep),
-                }
-                if new_id not in seen_r:
-                    seen_r.add(new_id)
-                    resolved_ids.append(new_id)
-        ids = resolved_ids
         try:
             user_id = int(sess["user_id"])
         except (KeyError, TypeError, ValueError):
@@ -1888,39 +1791,10 @@ def register_anilist_sync(app: Flask) -> None:
                 max(5.0, anilist_resolve.rate_limited_remaining(), anilist_resolve.next_turn_in()),
                 1,
             )
-        # Key results by the caller's original mediaId (pre-relation)
-        results: dict[str, Any] = {}
-        for orig, dest in redirect_map.items():
-            row = status_map.get(dest)
-            if row is None:
-                continue
-            out_row = dict(row)
-            if dest != orig:
-                out_row["redirectedTo"] = dest
-                out_row["redirectedFrom"] = orig
-            results[str(orig)] = out_row
-        for k, v in status_map.items():
-            results.setdefault(str(k), v)
-        # Per-episode relation map for continuous numbering (Teekyuu 79 → E7)
-        redirects_out: dict[str, Any] = {}
-        for key, pr in pair_redirects.items():
-            dest = int(pr["mediaId"])
-            row = status_map.get(dest) or {}
-            cover = row.get("coverImage") or _cover_for_media_id(dest, None)
-            redirects_out[key] = {
-                "mediaId": dest,
-                "episode": int(pr["episode"]),
-                "inList": row.get("inList"),
-                "progress": row.get("progress"),
-                "status": row.get("status"),
-                "episodes": row.get("episodes"),
-                "coverImage": cover,
-            }
         return jsonify(
             {
                 "ok": True,
-                "results": results,
-                "redirects": redirects_out,
+                "results": {str(mid): row for mid, row in status_map.items()},
                 "rateLimited": anilist_resolve.is_rate_limited(),
                 "rateLimitedFor": round(anilist_resolve.rate_limited_remaining(), 1),
                 "retryAfter": retry_after,

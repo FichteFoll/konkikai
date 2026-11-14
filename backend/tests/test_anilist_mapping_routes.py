@@ -93,12 +93,13 @@ def client():
     return server.app.test_client()
 
 
-def _match(client, title: str) -> dict:
-    return client.get("/api/anilist/match", query_string={"title": title}, environ_base=LAN).json
+def _match(client, source: str) -> dict:
+    response = client.post("/api/anilist/match_batch", json={"sources": [source]}, environ_base=LAN)
+    return response.json["results"][source]
 
 
 def test_mapping_overrides_the_automatic_match_until_cleared(anilist, client):
-    assert _match(client, "Oshi no Ko S2")["id"] == 1
+    assert _match(client, SRC)["id"] == 1
 
     before = client.get("/api/anilist/mapping", query_string={"source": SRC}, environ_base=LAN)
     assert before.status_code == 200
@@ -125,16 +126,10 @@ def test_mapping_overrides_the_automatic_match_until_cleared(anilist, client):
     }
     assert anilist_sync._reported == {}
 
-    match = _match(client, "Oshi no Ko S2")
+    match = _match(client, SRC)
     assert (match["id"], match["mode"]) == (166531, "manual")
-    batch = client.post(
-        "/api/anilist/match_batch", json={"titles": ["Oshi no Ko S2"]}, environ_base=LAN
-    ).json["results"]["Oshi no Ko S2"]
-    assert (batch["id"], batch["mode"]) == (166531, "manual")
-    resolved = client.get(
-        "/api/anilist_resolve", query_string={"title": "Oshi no Ko S2"}, environ_base=LAN
-    ).json
-    assert (resolved["id"], resolved["mode"]) == (166531, "manual")
+    other_episode = _match(client, SRC.replace(" - 03 ", " - 04 "))
+    assert (other_episode["id"], other_episode["mode"]) == (166531, "manual")
     after = client.get("/api/anilist/mapping", query_string={"source": SRC}, environ_base=LAN).json
     assert after["mapping"]["id"] == 166531
     assert (after["current"]["id"], after["current"]["mode"]) == (166531, "manual")
@@ -146,7 +141,7 @@ def test_mapping_overrides_the_automatic_match_until_cleared(anilist, client):
     cleared = client.post("/api/anilist/mapping/clear", json={"source": SRC}, environ_base=LAN)
     assert cleared.status_code == 200
     assert cleared.json == {"ok": True, "key": "Oshi no Ko S2", "cleared": True}
-    assert _match(client, "Oshi no Ko S2")["id"] == 1
+    assert _match(client, SRC)["id"] == 1
     again = client.post("/api/anilist/mapping/clear", json={"source": SRC}, environ_base=LAN)
     assert again.json == {"ok": True, "key": "Oshi no Ko S2", "cleared": False}
 
@@ -159,7 +154,7 @@ def test_mapping_of_a_low_confidence_file_name_covers_the_whole_show(anilist, cl
     assert response.status_code == 200
     assert response.json["key"] == "Frieren"
     batch = client.post(
-        "/api/anilist/match_batch", json={"titles": ["Frieren - 06.mkv"]}, environ_base=LAN
+        "/api/anilist/match_batch", json={"sources": ["Frieren - 06.mkv"]}, environ_base=LAN
     ).json["results"]["Frieren - 06.mkv"]
     assert (batch["id"], batch["mode"]) == (154587, "manual")
 
@@ -228,6 +223,7 @@ def test_failed_save_of_a_clear_is_a_json_error(anilist, client, monkeypatch):
         {"source": "", "mediaId": 166531},
         {"source": "a" * 1001, "mediaId": 166531},
         {"source": "!!", "mediaId": 166531},
+        {"source": "https://www.youtube.com/watch?v=dQw4w9WgXcQ", "mediaId": 166531},
         {"source": SRC, "mediaId": "5"},
         {"source": SRC, "mediaId": 0},
         {"source": SRC, "mediaId": True},
@@ -243,7 +239,9 @@ def test_set_mapping_rejects_bad_requests(anilist, client, body):
     assert anilist_overrides.revision() == 0
 
 
-@pytest.mark.parametrize("query", [{}, {"source": ""}, {"source": "a" * 1001}])
+@pytest.mark.parametrize(
+    "query", [{}, {"source": ""}, {"source": "a" * 1001}, {"source": "https://youtu.be/dQw4w9WgXcQ"}]
+)
 def test_get_mapping_rejects_bad_sources(anilist, client, query):
     response = client.get("/api/anilist/mapping", query_string=query, environ_base=LAN)
 

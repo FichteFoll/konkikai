@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import time
 from types import SimpleNamespace
 
 import pytest
 
+import rezero_media
+from playerctl_web.anilist import relations as anime_relations
 from playerctl_web.anilist import sync as anilist_sync
 from playerctl_web.anilist import user_lists
 from playerctl_web.web import server
@@ -109,6 +112,21 @@ def test_list_status_answers_every_id_from_one_collection_fetch(client, anilist)
 
     assert set(body["results"]) == {"13", "14"}
     assert anilist.collection_calls == 1
+
+
+def test_list_status_answers_the_ids_as_given(client, anilist, monkeypatch):
+    monkeypatch.setattr(
+        anime_relations, "_rules", anime_relations._parse_rules(rezero_media.RELATIONS)
+    )
+    monkeypatch.setattr(anime_relations, "_loaded_at", time.time())
+    anilist.collection = _collection(_entry(108632, 13, "COMPLETED", 13), _entry(119661, 2, "CURRENT", 12))
+
+    body = _list_status(client, [108632], items=[{"mediaId": 108632, "episode": 17}])
+
+    assert body["results"] == {
+        "108632": {"inList": True, "progress": 13, "status": "COMPLETED", "episodes": 13, "coverImage": None},
+    }
+    assert "redirects" not in body
 
 
 def test_list_status_answers_large_playlists(client, anilist):
