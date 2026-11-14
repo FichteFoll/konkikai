@@ -116,7 +116,7 @@ def watch(monkeypatch):
 
     def snapshot():
         state.snapshots += 1
-        return "[Grp] Show - 03.mkv", True, 8.0, state.position
+        return "/media/[Grp] Show - 03.mkv", True, 8.0, state.position
 
     def record(**kwargs):
         state.calls.append(kwargs)
@@ -163,8 +163,7 @@ def test_watch_tick_updates_after_thresholds(watch):
 
     _tick(watch, 3.0, 4.0)
 
-    assert len(watch.calls) == 1
-    assert watch.calls[0]["episode"] == 3
+    assert watch.calls == [{"client_key": "k", "source": "/media/[Grp] Show - 03.mkv", "episode": 3}]
 
 
 def test_disabled_sync_never_updates(watch):
@@ -369,9 +368,7 @@ TODAY_FUZZY = {"year": 2026, "month": 11, "day": 8}
 
 
 def _update(episode: int) -> dict:
-    return anilist_sync.try_update_progress(
-        client_key="k", title="Show", episode=episode, source="show-ep.mkv"
-    )
+    return anilist_sync.try_update_progress(client_key="k", source="show-ep.mkv", episode=episode)
 
 
 def _list_entry(**fields) -> dict:
@@ -402,14 +399,31 @@ def test_progress_update_goes_to_the_manually_mapped_media(progress):
     progress.media_list = {"MediaList": {"progress": 2, "status": "CURRENT", "media": {}}}
 
     result = anilist_sync.try_update_progress(
-        client_key="k",
-        title="Oshi no Ko",
-        episode=3,
-        source="[Kumo] Oshi no Ko S2 - 03 (1080p).mkv",
+        client_key="k", source="[Kumo] Oshi no Ko S2 - 03 (1080p).mkv", episode=3
     )
 
     assert result.get("updated") is True
     assert progress.saves == [{"mediaId": 99, "progress": 3, "status": "CURRENT"}]
+
+
+@pytest.mark.skipif(not ANIPARSE_AVAILABLE, reason="aniparse not installed")
+def test_tracker_resolves_the_season_and_year_key(progress, monkeypatch):
+    asked: list[str] = []
+
+    def resolve(title):
+        asked.append(title)
+        return {"id": 42, "title": title}
+
+    monkeypatch.setattr(anilist_sync.anilist_resolve, "_resolve", resolve)
+    progress.media_list = {"MediaList": {"progress": 0, "status": "CURRENT", "media": {}}}
+
+    for source in (
+        "[Kumo] Mushoku Tensei S2 - 05 (1080p).mkv",
+        "[Kumo] Pocket Monsters (2023) - 45 (1080p).mkv",
+    ):
+        anilist_sync.try_update_progress(client_key="k", source=source, episode=5)
+
+    assert asked == ["Mushoku Tensei S2", "Pocket Monsters (2023)"]
 
 
 def test_mapping_change_during_a_tick_is_not_undone_by_it(progress, monkeypatch):
@@ -429,9 +443,7 @@ def test_episode_synced_to_the_wrong_media_syncs_again_after_mapping_it(progress
     progress.media_list = {"MediaList": {"progress": 2, "status": "CURRENT", "media": {}}}
 
     def update() -> dict:
-        return anilist_sync.try_update_progress(
-            client_key="k", title="Oshi no Ko", episode=3, source=source
-        )
+        return anilist_sync.try_update_progress(client_key="k", source=source, episode=3)
 
     assert update().get("updated") is True
     assert update().get("skipped") == "already_reported"
@@ -763,13 +775,6 @@ def test_resolve_many_prefers_catalog_match(monkeypatch):
 
     assert anilist_resolve.resolve_many(["Show"]) == {"Show": local}
     assert anilist_resolve._resolve("Show") == local
-
-
-def test_episode_and_title_from_nested_aniparse_series():
-    name = "[Tsuki-Subs] Pocket Monsters (2023) 099 (1080p HEVC 10-bit) v2 [1A2B3C4D].mkv"
-
-    assert anilist_sync._parse_episode_from_name(name) == 99
-    assert anilist_sync._series_title_from_name(name) == "Pocket Monsters"
 
 
 @pytest.mark.skipif(not ANIPARSE_AVAILABLE, reason="aniparse not installed")

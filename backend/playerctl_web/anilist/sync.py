@@ -49,11 +49,10 @@ from playerctl_web import logutil
 from playerctl_web.anilist import resolve as anilist_resolve
 from playerctl_web.anilist import catalog as anilist_catalog
 from playerctl_web.anilist import list_update
-from playerctl_web.anilist import overrides as anilist_overrides
 from playerctl_web.anilist import relations as anime_relations
 from playerctl_web.anilist import sessions
+from playerctl_web.anilist import targets
 from playerctl_web.anilist import user_lists
-from playerctl_web.media import parse as _parse_media
 from playerctl_web.syncplay import ini as syncplay_ini
 from playerctl_web.web.dual_server import is_local_request
 from playerctl_web.web.request_body import json_object
@@ -770,13 +769,7 @@ def _list_unavailable_skip(media_id: int, episode: int) -> dict[str, Any]:
     }
 
 
-def try_update_progress(
-    *,
-    client_key: str,
-    title: str,
-    episode: int,
-    source: str,
-) -> dict[str, Any]:
+def try_update_progress(*, client_key: str, source: str, episode: int) -> dict[str, Any]:
     auth = _get_session(client_key)
     if not auth:
         return {"ok": False, "error": "not_logged_in"}
@@ -789,22 +782,24 @@ def try_update_progress(
     except (KeyError, TypeError, ValueError):
         return {"ok": False, "error": "bad_session"}
 
+    reported_as = _basename(source) or source
     with _reported_lock:
         generation = _reported_generation
-        prev = _reported.get((user_id, source))
+        prev = _reported.get((user_id, reported_as))
         if prev is not None and prev >= episode:
             return {"ok": True, "skipped": "already_reported", "episode": episode}
 
-    resolved = anilist_overrides.for_source(source) or anilist_resolve._resolve(title)
-    media_id = resolved.get("id")
-    if not isinstance(media_id, int):
+    resolved = targets.match_source(source)
+    title = resolved.get("title") or targets.series_query(source)
+    target = targets.progress_target(resolved, episode)
+    if target is None:
         rate_limited = bool(
             resolved.get("rateLimited")
             or resolved.get("mode") in ("rate_limited", "unavailable")
         )
         if not rate_limited:
             # Permanent: unmatched title for this file
-            _mark_reported(user_id, source, episode, generation)
+            _mark_reported(user_id, reported_as, episode, generation)
         return {
             "ok": True,
             "skipped": "no_anilist_match",
@@ -813,12 +808,7 @@ def try_update_progress(
             "rateLimited": rate_limited,
         }
 
-    # Multi-cour continuous numbering → destination AniList id/episode
-    try:
-        media_id, episode = anime_relations.redirect(int(media_id), int(episode))
-    except Exception:
-        pass
-
+    media_id, episode = target.media_id, target.episode
     token = str(auth["access_token"])
 
     # Prefer cache — only force-refresh when we are about to mutate
@@ -831,7 +821,7 @@ def try_update_progress(
         return _list_unavailable_skip(media_id, episode)
 
     if episode == 1 and entry and entry.get("status") == "COMPLETED":
-        _mark_reported(user_id, source, episode, generation)
+        _mark_reported(user_id, reported_as, episode, generation)
         _offer_rewatch(user_id, media_id, entry)
         return {"ok": True, "skipped": "rewatch_prompt", "episode": 1, "mediaId": media_id}
 
@@ -840,7 +830,7 @@ def try_update_progress(
         current_progress = int(entry["progress"])
 
     if current_progress >= episode:
-        _mark_reported(user_id, source, episode, generation)
+        _mark_reported(user_id, reported_as, episode, generation)
         return {
             "ok": True,
             "skipped": "already_at_or_past",
@@ -852,14 +842,14 @@ def try_update_progress(
     if current_progress != episode - 1:
         # Permanent for this file: do not re-query AniList every 2s.
         # (Cour/part mismatches need relations — out of scope for now.)
-        _mark_reported(user_id, source, episode, generation)
+        _mark_reported(user_id, reported_as, episode, generation)
         return {
             "ok": True,
             "skipped": "not_next_episode",
             "progress": current_progress,
             "episode": episode,
             "mediaId": media_id,
-            "title": resolved.get("title") or title,
+            "title": title,
         }
 
     def _episodes_total(ent: dict[str, Any] | None, media: dict[str, Any] | None = None) -> int | None:
@@ -873,13 +863,13 @@ def try_update_progress(
         return None
 
     def _beyond_total(total: int) -> dict[str, Any]:
-        _mark_reported(user_id, source, episode, generation)
+        _mark_reported(user_id, reported_as, episode, generation)
         logger.info(
             "AniList progress skip episode_beyond_total media=%s ep=%s total=%s title=%r",
             media_id,
             episode,
             total,
-            resolved.get("title") or title,
+            title,
         )
         return {
             "ok": True,
@@ -887,7 +877,7 @@ def try_update_progress(
             "episode": episode,
             "total": total,
             "mediaId": media_id,
-            "title": resolved.get("title") or title,
+            "title": title,
         }
 
     total_eps = _episodes_total(entry if isinstance(entry, dict) else None)
@@ -904,7 +894,7 @@ def try_update_progress(
     if entry2 and isinstance(entry2.get("progress"), int):
         current_progress = int(entry2["progress"])
         if current_progress >= episode:
-            _mark_reported(user_id, source, episode, generation)
+            _mark_reported(user_id, reported_as, episode, generation)
             return {
                 "ok": True,
                 "skipped": "already_at_or_past",
@@ -913,14 +903,14 @@ def try_update_progress(
                 "mediaId": media_id,
             }
         if current_progress != episode - 1:
-            _mark_reported(user_id, source, episode, generation)
+            _mark_reported(user_id, reported_as, episode, generation)
             return {
                 "ok": True,
                 "skipped": "not_next_episode",
                 "progress": current_progress,
                 "episode": episode,
                 "mediaId": media_id,
-                "title": resolved.get("title") or title,
+                "title": title,
             }
 
     before = entry2 or (entry if isinstance(entry, dict) else None)
@@ -950,7 +940,7 @@ def try_update_progress(
                 plan = plan2
     _store_saved_entry(user_id, media_id, saved)
 
-    _mark_reported(user_id, source, episode, generation)
+    _mark_reported(user_id, reported_as, episode, generation)
     status = plan["status"]
 
     already_scored = _has_score(entry2 if isinstance(entry2, dict) else None) or _has_score(
@@ -1073,104 +1063,6 @@ def progress_threshold_met(
 def _basename(path: str) -> str:
     path = (path or "").replace("\\", "/").rstrip("/")
     return path.split("/")[-1] if path else ""
-
-
-
-def _aniparse_dict(name: str) -> dict[str, Any] | None:
-    """Use server aniparse (same as /api/parse_media) when available."""
-    try:
-        base = _basename(name)
-        if not base:
-            return None
-        if not getattr(_parse_media, "ANIPARSE_AVAILABLE", False):
-            return None
-        return _parse_media._parse_cached(base)
-    except Exception:
-        return None
-
-
-def _aniparse_first_series(parsed: dict[str, Any]) -> dict[str, Any] | None:
-    """Return the first entry of the nested ``series`` list of newer aniparse output."""
-    series = parsed.get("series")
-    if isinstance(series, list) and series and isinstance(series[0], dict):
-        return series[0]
-    return None
-
-
-def _aniparse_series_episode(parsed: dict[str, Any]) -> int | None:
-    s0 = _aniparse_first_series(parsed)
-    episodes = s0.get("episode") if s0 else None
-    if not isinstance(episodes, list) or not episodes or not isinstance(episodes[0], dict):
-        return None
-    n = episodes[0].get("number")
-    if isinstance(n, int) and n >= 1:
-        return n
-    return None
-
-
-def _parse_episode_from_name(name: str) -> int | None:
-    parsed = _aniparse_dict(name)
-    if parsed:
-        episode = _aniparse_series_episode(parsed)
-        if episode is not None:
-            return episode
-        for key in ("episode_number", "episode", "episodes"):
-            val = parsed.get(key)
-            if isinstance(val, (int, float)) and int(val) >= 1:
-                return int(val)
-            if isinstance(val, str) and val.strip().isdigit():
-                n = int(val.strip())
-                if n >= 1:
-                    return n
-            if isinstance(val, list) and val:
-                try:
-                    n = int(val[0])
-                    if n >= 1:
-                        return n
-                except (TypeError, ValueError):
-                    pass
-    # Minimal fallback when aniparse is unavailable
-    stem = re.sub(r"\.[^.]+$", "", _basename(name))
-    m = re.search(r"(?:^|[\s._-])(\d{1,4})v\d+\b", stem, re.I)
-    if not m:
-        m = re.search(r"[Ss]\d{1,2}[EeXx](\d{1,4})", stem)
-    if not m:
-        m = re.search(
-            r"(?:^|[^a-zA-Z0-9])(?:E|EP|Episode[\s._-]*)(\d{1,4})(?:[^a-zA-Z0-9]|$)",
-            stem,
-            re.I,
-        )
-    if not m:
-        m = re.search(r"(?:^|[\s._-])(\d{2,3})$", stem)
-    if m:
-        n = int(m.group(1))
-        if n not in (480, 720, 1080, 2160) and 1 <= n <= 9999:
-            return n
-    return None
-
-
-def _series_title_from_name(name: str) -> str:
-    parsed = _aniparse_dict(name)
-    if parsed:
-        for key in ("anime_title", "title", "series", "anime"):
-            val = parsed.get(key)
-            if isinstance(val, str) and val.strip():
-                return val.strip()
-        s0 = _aniparse_first_series(parsed)
-        val = s0.get("title") if s0 else None
-        if isinstance(val, str) and val.strip():
-            return val.strip()
-    t = _basename(name)
-    t = re.sub(r"\.[^.]+$", "", t)
-    t = re.sub(r"[\s._-]*\[[^\]]*\]", "", t)
-    t = re.sub(r"[\s._-]*\([^\)]*\)", "", t)
-    t = re.sub(r"[\s._-]*[Ss]\d{1,2}[Ee]\d{1,4}.*$", "", t)
-    t = re.sub(r"[\s._-]*[Ee](?:P(?:isode)?)?[\s._-]*\d{1,4}.*$", "", t, flags=re.I)
-    t = re.sub(r"[\s._-]*[Ss]\d{1,2}.*$", "", t)
-    t = re.sub(r"[\s._-]+\d{1,4}v\d+\s*$", "", t, flags=re.I)
-    t = re.sub(r"[\s._-]+\d{1,4}\s*$", "", t)
-    t = re.sub(r"[._]+", " ", t)
-    return " ".join(t.split()).strip()
 
 
 def _playback_snapshot() -> tuple[str | None, bool, float, float | None]:
@@ -1361,16 +1253,13 @@ def _watch_tick() -> None:
     if not progress_threshold_met(position, accum, duration, settings):
         return
 
-    base = _basename(source)
-    episode = _parse_episode_from_name(base)
+    episode = targets.episode_of(source_raw)
     if episode is None:
-        if base not in _watch_logged_no_ep:
-            _watch_logged_no_ep.add(base)
-            logger.info("AniList watch: no episode in %r", base[:120])
+        if source not in _watch_logged_no_ep:
+            _watch_logged_no_ep.add(source)
+            logger.info("AniList watch: no episode in %r", source[:120])
         return
-    title = _series_title_from_name(source)
-    if not title:
-        return
+    query = targets.series_query(source_raw)
 
     keys = _sync_session_keys()
     th_key = f"{source}::{episode}"
@@ -1381,13 +1270,13 @@ def _watch_tick() -> None:
             logger.info(
                 "AniList watch: threshold met ep=%s title=%r but no enabled sessions",
                 episode,
-                title,
+                query,
             )
         else:
             logger.info(
                 "AniList watch: threshold met ep=%s title=%r sessions=%s",
                 episode,
-                title,
+                query,
                 len(keys),
             )
 
@@ -1409,12 +1298,7 @@ def _watch_tick() -> None:
             seen_users.add(uid)
         user = sess.get("username") or uid
         try:
-            result = try_update_progress(
-                client_key=key,
-                title=title,
-                episode=episode,
-                source=source,
-            )
+            result = try_update_progress(client_key=key, source=source_raw, episode=episode)
             # One line per account for the meaningful outcome, once per threshold.
             # try_update_progress logs successful updates itself.
             if result.get("updated"):
@@ -1437,7 +1321,7 @@ def _watch_tick() -> None:
                         "AniList watch: user=%s deferred (rate limited) ep=%s title=%r",
                         user,
                         episode,
-                        title,
+                        query,
                     )
             elif result.get("skipped") and first_threshold:
                 logger.info(
@@ -1446,7 +1330,7 @@ def _watch_tick() -> None:
                     result.get("skipped"),
                     episode,
                     result.get("progress"),
-                    result.get("title") or title,
+                    result.get("title") or query,
                 )
         except TokenRejected as e:
             logger.info("AniList watch: dropped the rejected token of user %s", user)

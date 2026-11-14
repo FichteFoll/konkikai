@@ -5,12 +5,14 @@ from __future__ import annotations
 import json
 import socket
 import threading
+import time
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from playerctl_web.anilist import overrides as anilist_overrides
+from playerctl_web.anilist import relations as anime_relations
 from playerctl_web.anilist import sessions as anilist_sessions
 from playerctl_web.anilist import sync as anilist_sync
 from playerctl_web.anilist import user_lists as anilist_user_lists
@@ -47,6 +49,16 @@ def _isolated_anilist_overrides(monkeypatch):
     monkeypatch.setattr(anilist_overrides, "_loaded", False)
     monkeypatch.setattr(anilist_overrides, "_mappings", {})
     monkeypatch.setattr(anilist_overrides, "_rev", 0)
+
+
+@pytest.fixture(autouse=True)
+def _offline_anime_relations(monkeypatch):
+    """Keep relation rules off the network: without loaded rules, redirects are the identity.
+
+    Tests that need rules set ``_rules`` and ``_loaded_at`` themselves.
+    """
+    monkeypatch.setattr(anime_relations, "_download", lambda: None)
+    monkeypatch.setattr(anime_relations, "_retry_at", time.time() + 10**9)
 
 
 class _FakeConnection:
