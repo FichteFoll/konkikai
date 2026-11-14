@@ -17,7 +17,7 @@ function formatDrift(seconds: number) {
   return `${seconds >= 0 ? "+" : "-"}${Math.abs(seconds).toFixed(2)}s`;
 }
 
-/** The latest Syncplay ping exchange in one muted line: room playhead, our reply, drift. */
+/** The latest Syncplay ping exchange in one muted line: room playhead and its source, our reply, drift. */
 export function RoomSyncStatus() {
   const [sync, setSync] = useState<SyncPayload | null>(null);
   /** `performance.now()` at which `sync` arrived, to age it without the backend. */
@@ -70,11 +70,13 @@ export function RoomSyncStatus() {
     );
   }
   const age = (sync.age_s ?? 0) + Math.max(0, now - receivedAt) / 1000;
-  const roomState = sync.room_paused ? "paused" : formatTime(sync.room_position);
+  const roomState = `${formatTime(sync.room_position)}${sync.room_paused ? " paused" : ""}`;
   const ourState = sync.paused ? "paused" : formatTime(sync.position);
   const stale = age >= STALE_PING_S;
   const parts = [
-    `room ${roomState}${sync.set_by ? ` by ${sync.set_by}` : ""}`,
+    // The server hands `setBy` to whichever user it took the room playhead from
+    // (the one furthest behind), so it does not tell who paused or seeked.
+    `room ${roomState}${sync.set_by ? ` from ${sync.set_by}` : ""}`,
     `we ${ourState}`,
     `Δ ${formatDrift(sync.position - sync.room_position)}`,
     sync.rtt != null ? `rtt ${Math.round(sync.rtt * 1000)}ms` : null,
@@ -88,7 +90,7 @@ export function RoomSyncStatus() {
           ? "mt-2 shrink-0 truncate font-mono text-[10px] text-amber-600/80 dark:text-amber-400/80"
           : "mt-2 shrink-0 truncate font-mono text-[10px] text-muted-foreground/60"
       }
-      title={`${line}\n\nLatest Syncplay ping: room playhead and who set it, our reply, their difference and the round trip`}
+      title={`${line}\n\nLatest Syncplay ping: room playhead and the user the server took it from, our reply, their difference and the round trip`}
     >
       {line}
     </p>
