@@ -127,16 +127,13 @@ describe("anilistEpisodeTone", () => {
 });
 
 describe("episodePositionsByMedia", () => {
-  it("groups matched episodes by show and prefers the effective episode", () => {
+  it("groups target episodes by show and never pairs a label episode with a show", () => {
     const items = [item("a", "A", "EP79"), item("b", "B", "EP1"), item("c", "A", "EP80")];
     const positions = episodePositionsByMedia(items, {
       "a.mkv": { mediaId: 1, effectiveEpisode: 7 },
       "c.mkv": { mediaId: 1 },
     });
-    assert.deepEqual(positions.get(1), [
-      { ep: 7, index: 0 },
-      { ep: 80, index: 2 },
-    ]);
+    assert.deepEqual(positions.get(1), [{ ep: 7, index: 0 }]);
     assert.equal(positions.size, 1);
   });
 });

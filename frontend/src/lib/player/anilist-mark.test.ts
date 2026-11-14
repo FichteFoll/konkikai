@@ -10,42 +10,40 @@ import {
 } from "./anilist-mark.ts";
 
 describe("markWatchedTarget", () => {
-  it("targets a matched show that is not on the list", () => {
-    assert.deepEqual(markWatchedTarget({ matched: true, mediaId: 42, inList: false }, "EP03"), {
-      mediaId: 42,
-      episode: 3,
-    });
+  it("offers nothing for an unmatched row", () => {
+    assert.equal(markWatchedTarget(undefined), null);
+    assert.equal(markWatchedTarget({ matched: false, mediaId: 42, effectiveEpisode: 3 }), null);
+    assert.equal(markWatchedTarget({ matched: true, effectiveEpisode: 3 }), null);
   });
 
   it("offers nothing when the list progress is already at the episode", () => {
     assert.equal(
-      markWatchedTarget({ matched: true, mediaId: 42, inList: true, progress: 3 }, "EP03"),
+      markWatchedTarget({
+        matched: true,
+        mediaId: 42,
+        inList: true,
+        progress: 3,
+        effectiveEpisode: 3,
+      }),
       null,
     );
   });
 
-  it("targets an episode below the list progress", () => {
-    assert.deepEqual(
-      markWatchedTarget({ matched: true, mediaId: 42, inList: true, progress: 7 }, "EP03"),
-      { mediaId: 42, episode: 3 },
+  it("offers the target episode below the list progress", () => {
+    assert.equal(
+      markWatchedTarget({
+        matched: true,
+        mediaId: 42,
+        inList: true,
+        progress: 7,
+        effectiveEpisode: 3,
+      }),
+      3,
     );
   });
 
-  it("uses the episode and media after an anime-relations redirect", () => {
-    assert.deepEqual(
-      markWatchedTarget(
-        { matched: true, mediaId: 99, inList: true, progress: 1, effectiveEpisode: 2 },
-        "EP14",
-      ),
-      { mediaId: 99, episode: 2 },
-    );
-  });
-
-  it("offers nothing for an unmatched row or one without a known episode", () => {
-    assert.equal(markWatchedTarget(undefined, "EP03"), null);
-    assert.equal(markWatchedTarget({ matched: false, mediaId: 42 }, "EP03"), null);
-    assert.equal(markWatchedTarget({ matched: true }, "EP03"), null);
-    assert.equal(markWatchedTarget({ matched: true, mediaId: 42 }, undefined), null);
+  it("offers nothing without a target episode", () => {
+    assert.equal(markWatchedTarget({ matched: true, mediaId: 42, inList: false }), null);
   });
 });
 
@@ -74,6 +72,28 @@ describe("markWatchedErrorMessage", () => {
     );
   });
 
+  it("explains a source without an AniList match or episode", () => {
+    assert.equal(
+      markWatchedErrorMessage({ error: "no_anilist_match" }, 3),
+      "No AniList match for this file",
+    );
+    assert.equal(
+      markWatchedErrorMessage({ error: "no_episode" }, 3),
+      "No episode number in this file name",
+    );
+  });
+
+  it("tells a rate limit apart from an otherwise unavailable match", () => {
+    assert.equal(
+      markWatchedErrorMessage({ error: "match_unavailable", rateLimited: true }, 3),
+      "AniList rate limit reached, try again later",
+    );
+    assert.equal(
+      markWatchedErrorMessage({ error: "match_unavailable", rateLimited: false }, 3),
+      "AniList is unavailable, try again later",
+    );
+  });
+
   it("falls back to a generic message", () => {
     assert.equal(
       markWatchedErrorMessage({ error: "bad_episode" }, 3),
@@ -93,53 +113,52 @@ describe("MARK_WATCHED_CHOICE_LABEL", () => {
 });
 
 describe("anilistNextFollowsRow", () => {
-  it("holds when the list progress is at the row's episode", () => {
+  it("holds when the list progress is at the row's target episode", () => {
     assert.equal(
-      anilistNextFollowsRow({ matched: true, mediaId: 42, inList: true, progress: 3 }, "EP03"),
+      anilistNextFollowsRow({
+        matched: true,
+        mediaId: 99,
+        inList: true,
+        progress: 2,
+        effectiveEpisode: 2,
+      }),
       true,
     );
   });
 
   it("does not hold when the list progress is elsewhere", () => {
     assert.equal(
-      anilistNextFollowsRow({ matched: true, mediaId: 42, inList: true, progress: 1 }, "EP03"),
+      anilistNextFollowsRow({
+        matched: true,
+        mediaId: 42,
+        inList: true,
+        progress: 1,
+        effectiveEpisode: 3,
+      }),
       false,
     );
   });
 
   it("treats a show off the list as progress 0", () => {
     assert.equal(
-      anilistNextFollowsRow(
-        { matched: true, mediaId: 42, inList: false, effectiveEpisode: 0 },
-        null,
-      ),
+      anilistNextFollowsRow({ matched: true, mediaId: 42, inList: false, effectiveEpisode: 0 }),
       true,
     );
     assert.equal(
-      anilistNextFollowsRow({ matched: true, mediaId: 42, inList: false }, "EP01"),
+      anilistNextFollowsRow({ matched: true, mediaId: 42, inList: false, effectiveEpisode: 1 }),
       false,
     );
   });
 
-  it("uses the episode after an anime-relations redirect", () => {
+  it("does not hold for an unmatched row, an unknown list status or no target episode", () => {
+    assert.equal(anilistNextFollowsRow(undefined), false);
+    assert.equal(anilistNextFollowsRow({ matched: true, mediaId: 42, effectiveEpisode: 0 }), false);
     assert.equal(
-      anilistNextFollowsRow(
-        { matched: true, mediaId: 99, inList: true, progress: 2, effectiveEpisode: 2 },
-        "EP14",
-      ),
-      true,
-    );
-  });
-
-  it("does not hold for an unmatched row, an unknown list status or no episode", () => {
-    assert.equal(anilistNextFollowsRow(undefined, "EP03"), false);
-    assert.equal(anilistNextFollowsRow({ matched: true, mediaId: 42 }, "EP00"), false);
-    assert.equal(
-      anilistNextFollowsRow({ matched: false, inList: true, progress: 3 }, "EP03"),
+      anilistNextFollowsRow({ matched: false, inList: true, progress: 3, effectiveEpisode: 3 }),
       false,
     );
     assert.equal(
-      anilistNextFollowsRow({ matched: true, mediaId: 42, inList: true, progress: 3 }, null),
+      anilistNextFollowsRow({ matched: true, mediaId: 42, inList: true, progress: 3 }),
       false,
     );
   });

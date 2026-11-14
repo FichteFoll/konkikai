@@ -349,6 +349,8 @@ export type AnilistMarkWatchedResult =
   | {
       ok: false;
       error: "choice_required";
+      mediaId: number;
+      episode: number;
       progress: number;
       status: string | null;
       /** Empty when the choice sent no longer applies. */
@@ -356,6 +358,11 @@ export type AnilistMarkWatchedResult =
     }
   | { ok: false; error: "episode_beyond_total"; total: number }
   | { ok: false; error: "list_unavailable"; rateLimited: boolean }
+  /** `rateLimited` is false when AniList is unavailable for another reason. */
+  | { ok: false; error: "match_unavailable"; rateLimited: boolean }
+  | { ok: false; error: "no_anilist_match" | "no_episode" }
+  /** A source together with `mediaId`/`episode`, or an empty or over-long source. */
+  | { ok: false; error: "bad_request" }
   | {
       ok: false;
       error: "not_logged_in" | "bad_mediaId" | "bad_episode" | "bad_choice" | "update_failed";
@@ -886,19 +893,8 @@ export const playerctlApi = {
       }>;
     }>("/api/anilist/toasts"),
 
-  anilistMatch: (title: string) =>
-    getJson<{
-      ok?: boolean;
-      matched: boolean;
-      id?: number | null;
-      title?: string | null;
-      mode?: string;
-      url?: string;
-      coverImage?: string | null;
-      rateLimited?: boolean;
-      rateLimitedFor?: number;
-    }>("/api/anilist/match", { title }),
-  anilistMatchBatch: (titles: string[]) =>
+  /** Series match, backend-parsed episode and progress target of playlist sources. */
+  anilistMatchBatch: (sources: string[]) =>
     postJson<{
       ok?: boolean;
       results: Record<
@@ -909,17 +905,20 @@ export const playerctlApi = {
           title?: string | null;
           names?: AnilistTitleNames;
           mode?: string;
-          url?: string;
+          url?: string | null;
           coverImage?: string | null;
           rateLimited?: boolean;
           rateLimitedFor?: number;
+          episode: number | null;
+          /** The series match and episode after anime-relations; null without both. */
+          target: { mediaId: number; episode: number; coverImage?: string | null } | null;
         }
       >;
       rateLimited?: boolean;
       rateLimitedFor?: number;
-      /** Seconds after which deferred titles are worth requesting again. */
+      /** Seconds after which deferred sources are worth requesting again. */
       retryAfter?: number | null;
-    }>("/api/anilist/match_batch", { titles }),
+    }>("/api/anilist/match_batch", { sources }),
 
   anilistSearch: (params: { q: string; page?: number } | { id: number }) =>
     getJson<{
@@ -957,17 +956,12 @@ export const playerctlApi = {
       episode,
       choice,
     }),
+  /** Marks a playlist row's episode watched; the backend resolves its show and episode. */
+  anilistMarkSourceWatched: (source: string, choice?: MarkWatchedChoice) =>
+    postJsonResult<AnilistMarkWatchedResult>("/api/anilist/mark_watched", { source, choice }),
 
   /** MediaList progress/status for many media ids (requires login). */
-  anilistListStatus: (
-    mediaIds: number[],
-    opts?: {
-      bypassCache?: boolean;
-      /** mediaId → episode for anime-relations redirects */
-      episodes?: Record<number, number>;
-      items?: { mediaId: number; episode: number }[];
-    },
-  ) =>
+  anilistListStatus: (mediaIds: number[], opts?: { bypassCache?: boolean }) =>
     postJson<{
       ok?: boolean;
       results: Record<
@@ -977,20 +971,6 @@ export const playerctlApi = {
           progress: number | null;
           status: string | null;
           episodes?: number | null;
-          redirectedTo?: number;
-          redirectedFrom?: number;
-        }
-      >;
-      redirects?: Record<
-        string,
-        {
-          mediaId: number;
-          episode: number;
-          inList?: boolean;
-          progress?: number | null;
-          status?: string | null;
-          episodes?: number | null;
-          coverImage?: string | null;
         }
       >;
       rateLimited?: boolean;
@@ -1001,8 +981,6 @@ export const playerctlApi = {
     }>("/api/anilist/list_status", {
       mediaIds,
       bypassCache: opts?.bypassCache ?? false,
-      episodes: opts?.episodes ?? undefined,
-      items: opts?.items ?? undefined,
     }),
 
   /** Clear this user's MediaList + reported-episode caches on the server. */
