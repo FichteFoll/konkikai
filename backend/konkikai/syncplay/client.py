@@ -39,7 +39,7 @@ _CLIENT_FEATURES = {
     "managedRooms": False,
     "persistentRooms": False,
     "setOthersReadiness": False,
-    "uiMode": "PlayerCTL-Web",
+    "uiMode": "konkikai",
 }
 
 
@@ -111,7 +111,7 @@ class SyncplayConnection:
         self.original_name = name
         # Standalone (own mpv): real client name. Legacy attach: suffix to avoid collision.
         self._owns_player = mpv_ipc.owns_mpv()
-        self.name = name if self._owns_player else (name + "_pCTLweb")
+        self.name = name if self._owns_player else (name + "_konkikai")
         self._pending_mpv_load = False
         self._owned_nudge_dir = 0  # -1 speedup, +1 slowdown, 0 none
         self._owned_nudge_hits = 0
@@ -201,11 +201,11 @@ class SyncplayConnection:
         self._load_thread = None
         # Syncplay autoplay: claim current file loaded + ready so the room can
         # start with a single real viewer. Runtime toggle: /api/syncplay_autoplay
-        # (UI "Autoplay"); env PLAYERCTL_SYNCPLAY_PRETEND_PLAYING sets process default.
+        # (UI "Autoplay"); env KONKIKAI_PRETEND_PLAYING sets process default.
         #
         # Politeness contract:
         #   Syncplay autoplay needs ≥2 ready clients. Never cause "Slowing down due
-        #   to time difference with …_pCTLweb". Report at/above room global, silent
+        #   to time difference with …_konkikai". Report at/above room global, silent
         #   adjustment jumps, no doSeek, never lead the room.
         # Autoplay (virtual ready client) is on by default; set either env var to
         # 0/false/off to disable at startup.
@@ -215,7 +215,7 @@ class SyncplayConnection:
             self.pretend_playing = False
         else:
             self.pretend_playing = _env_flag_default_on(
-                "PLAYERCTL_SYNCPLAY_PRETEND_PLAYING"
+                "KONKIKAI_PRETEND_PLAYING"
             ) and _env_flag_default_on("SYNCPLAY_PRETEND_PLAYING")
         self._advertised_file: str | None = None
         # Missing file last reported at info level; repeats go to debug.

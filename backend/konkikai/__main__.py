@@ -1,4 +1,4 @@
-"""Start the PlayerCTL-Web Flask backend (dual listeners).
+"""Start the konkikai Flask backend (dual listeners).
 
 Installed as the `konkikai` command; also runs as `python -m konkikai`.
 """
@@ -11,7 +11,7 @@ import sys
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="PlayerCTL-Web backend")
+    parser = argparse.ArgumentParser(description="konkikai backend")
     parser.add_argument(
         "-v",
         "--verbose",
@@ -29,7 +29,7 @@ def main() -> int:
         "--lan",
         action="store_true",
         default=None,
-        help="Start LAN HTTPS listener on :8080 immediately (default: PLAYERCTL_WEB_LAN)",
+        help="Start LAN HTTPS listener on :8080 immediately (default: KONKIKAI_LAN)",
     )
     args, _unknown = parser.parse_known_args()
 

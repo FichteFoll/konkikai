@@ -99,7 +99,7 @@ def osd(monkeypatch) -> list[str]:
 
 @pytest.fixture
 def conn(monkeypatch, stub, mpv_writes, osd) -> SyncplayConnection:
-    monkeypatch.setenv("SIMULPLAY_OWN_MPV", "1")
+    monkeypatch.setenv("KONKIKAI_OWN_MPV", "1")
     c = SyncplayConnection("127.0.0.1:1", "room", "me")
     c.connection = RecordingConnection()
     c._connected = True
@@ -597,7 +597,7 @@ class IdleThread:
 
 
 def test_switch_room_restarts_threads_and_subscribes(monkeypatch, stub):
-    monkeypatch.setenv("SIMULPLAY_OWN_MPV", "1")
+    monkeypatch.setenv("KONKIKAI_OWN_MPV", "1")
     monkeypatch.setattr(syncplay_client.threading, "Thread", IdleThread)
     monkeypatch.setattr(IdleThread, "started", [])
     subscriptions: list[object] = []

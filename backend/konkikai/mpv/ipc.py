@@ -76,8 +76,8 @@ def _sockets_from_proc() -> list[str]:
 
 
 def owns_mpv() -> bool:
-    """True unless ``SIMULPLAY_OWN_MPV`` is off, which attaches to an external mpv instead."""
-    return (os.environ.get("SIMULPLAY_OWN_MPV") or "").strip().lower() not in (
+    """True unless ``KONKIKAI_OWN_MPV`` is off, which attaches to an external mpv instead."""
+    return (os.environ.get("KONKIKAI_OWN_MPV") or "").strip().lower() not in (
         "0", "false", "no", "off",
     )
 
@@ -85,7 +85,7 @@ def owns_mpv() -> bool:
 def discover_mpv_socket(*, force: bool = False) -> str | None:
     """Return a live mpv IPC socket path, or None.
 
-    When Simulplay owns mpv, ONLY the MpvManager socket is used — never
+    When konkikai owns mpv, ONLY the MpvManager socket is used — never
     /proc discovery (that can hit official Syncplay's mpv on the same machine).
     """
     global _socket_cache
@@ -117,8 +117,8 @@ def discover_mpv_socket(*, force: bool = False) -> str | None:
     legacy_attach = not owns_mpv()
     env = (os.environ.get("MPV_IPC_SOCKET") or "").strip()
     if env and _is_socket(env):
-        # In own-mpv mode only trust env if it is our simulplay socket name
-        if legacy_attach or "simulplay-mpv" in env or "playerctl-web-mpv" in env:
+        # In own-mpv mode only trust env if it is our konkikai socket name
+        if legacy_attach or "konkikai-mpv" in env:
             _socket_cache = (env, now + _SOCKET_CACHE_TTL)
             return env
 

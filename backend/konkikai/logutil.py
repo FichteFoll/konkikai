@@ -353,7 +353,7 @@ def configure_logging(level: int = logging.INFO) -> None:
     """Console logging without Werkzeug request spam.
 
     More-verbose levels win if configure_logging is called more than once
-    (e.g. playerctl-web --verbose then server import).
+    (e.g. konkikai --verbose then server import).
     """
     global _configured_level
     if _configured_level is not None:

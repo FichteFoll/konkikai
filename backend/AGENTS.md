@@ -18,7 +18,7 @@ toggled from the UI.
 ```
 konkikai/
   __main__.py        CLI entry point (`konkikai`)
-  backend.py         process lifecycle shared with the Simulplay launcher
+  backend.py         process lifecycle shared with the launcher
   logutil.py         logging helpers
   web/               Flask app and routes (server.py), dual listeners, SSE hub,
                      notification log
@@ -36,5 +36,4 @@ konkikai/
 tests/               pytest suite (`mise run test`)
 ```
 
-Some routes still fall back to `playerctl` (MPRIS) when mpv is not owned;
-this is where the project name comes from.
+Some routes still fall back to `playerctl` (MPRIS) when mpv is not owned.

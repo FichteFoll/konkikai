@@ -22,7 +22,7 @@ RELATIONS_URL = (
     "https://raw.githubusercontent.com/erengy/anime-relations/master/anime-relations.txt"
 )
 CACHE_TTL = 7 * 24 * 3600  # 1 week
-_USER_AGENT = "PlayerCTL-Web/1.0 (anime-relations)"
+_USER_AGENT = "konkikai/1.0 (anime-relations)"
 
 _lock = threading.RLock()
 # List of (src_al, src_lo, src_hi, dst_al, dst_lo, dst_hi)
@@ -53,7 +53,7 @@ def _config_dir() -> Path:
     import os
 
     base = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
-    d = base / "playerctl-web"
+    d = base / "konkikai"
     d.mkdir(parents=True, exist_ok=True)
     return d
 

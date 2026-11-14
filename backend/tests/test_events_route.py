@@ -148,7 +148,7 @@ def test_syncplay_topics_match_their_routes(monkeypatch):
     import konkikai as app_module
     from konkikai.syncplay.client import SyncplayConnection
 
-    monkeypatch.setenv("SIMULPLAY_OWN_MPV", "0")
+    monkeypatch.setenv("KONKIKAI_OWN_MPV", "0")
     registering = _RegisteringHub()
     monkeypatch.setattr(events, "get_hub", lambda: registering)
     sp = SyncplayConnection("127.0.0.1:1", "room", "me")
@@ -192,7 +192,7 @@ def test_setting_the_room_before_syncplay_is_initialized_notifies(monkeypatch, t
     ini = tmp_path / "syncplay.ini"
     ini.write_text("[server_data]\nhost = 127.0.0.1\nport = 1\n", encoding="utf-8")
     monkeypatch.setenv("SYNCPLAY_CONFIG_PATH", str(ini))
-    monkeypatch.setenv("SIMULPLAY_OWN_MPV", "0")
+    monkeypatch.setenv("KONKIKAI_OWN_MPV", "0")
     registering = _RegisteringHub()
     monkeypatch.setattr(events, "get_hub", lambda: registering)
     monkeypatch.setattr(app_module, "syncplay_connection", None)
@@ -248,7 +248,7 @@ def _patch_mpv_failing(monkeypatch) -> None:
 
 @pytest.mark.parametrize("state", ["available", "unavailable", "failing"])
 def test_mpv_topics_match_their_routes(monkeypatch, state):
-    monkeypatch.setenv("SIMULPLAY_OWN_MPV", "1")
+    monkeypatch.setenv("KONKIKAI_OWN_MPV", "1")
     registering = _RegisteringHub()
     monkeypatch.setattr(events, "get_hub", lambda: registering)
     fake_client = _FakeMpvClient()

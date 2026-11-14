@@ -25,7 +25,7 @@ from werkzeug.serving import BaseWSGIServer, make_server
 logger = logging.getLogger(__name__)
 
 LAN_PORT = 8080
-ENV_KEY = "playerctl.listener"  # "local" | "lan" injected into WSGI environ
+ENV_KEY = "konkikai.listener"  # "local" | "lan" injected into WSGI environ
 
 
 def xdg_data_home() -> Path:
@@ -36,7 +36,7 @@ def xdg_data_home() -> Path:
 
 
 def cert_dir() -> Path:
-    d = xdg_data_home() / "playerctl-web" / "certs"
+    d = xdg_data_home() / "konkikai" / "certs"
     d.mkdir(parents=True, exist_ok=True)
     return d
 
@@ -111,8 +111,8 @@ def ensure_self_signed_cert(
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     subject = issuer = x509.Name(
         [
-            x509.NameAttribute(NameOID.COMMON_NAME, "PlayerCTL-Web LAN"),
-            x509.NameAttribute(NameOID.ORGANIZATION_NAME, "PlayerCTL-Web"),
+            x509.NameAttribute(NameOID.COMMON_NAME, "konkikai LAN"),
+            x509.NameAttribute(NameOID.ORGANIZATION_NAME, "konkikai"),
         ]
     )
 
@@ -243,7 +243,7 @@ class DualServer:
             self._loop_port = port
             t = threading.Thread(
                 target=server.serve_forever,
-                name="playerctl-loopback",
+                name="konkikai-loopback",
                 daemon=True,
             )
             self._loop_thread = t
@@ -305,7 +305,7 @@ class DualServer:
             self._lan_server = server
             t = threading.Thread(
                 target=server.serve_forever,
-                name="playerctl-lan",
+                name="konkikai-lan",
                 daemon=True,
             )
             self._lan_thread = t

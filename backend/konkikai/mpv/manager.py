@@ -1,5 +1,5 @@
 """
-Own and manage a single mpv process for PlayerCTL-Web.
+Own and manage a single mpv process for konkikai.
 
 Spawns mpv with --input-ipc-server on an XDG runtime socket, reuses the
 existing JSON IPC client in mpv_ipc, and defines lifecycle:
@@ -34,7 +34,7 @@ def xdg_runtime_dir() -> Path:
         if p.is_dir():
             return p
     # Fallback (should be rare on modern Arch)
-    fallback = Path(f"/tmp/playerctl-web-{os.getuid()}")
+    fallback = Path(f"/tmp/konkikai-{os.getuid()}")
     fallback.mkdir(parents=True, exist_ok=True)
     try:
         fallback.chmod(0o700)
@@ -45,7 +45,7 @@ def xdg_runtime_dir() -> Path:
 
 def default_ipc_socket_path() -> Path:
     # Per-process path so official Syncplay's mpv (or a second instance) cannot collide.
-    return xdg_runtime_dir() / f"simulplay-mpv-{os.getpid()}.sock"
+    return xdg_runtime_dir() / f"konkikai-mpv-{os.getpid()}.sock"
 
 
 class MpvManager:

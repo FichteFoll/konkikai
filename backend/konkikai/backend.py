@@ -1,5 +1,5 @@
 """
-Lifecycle of the backend process, shared by `konkikai.__main__` and the Simulplay launcher.
+Lifecycle of the backend process, shared by `konkikai.__main__` and the launcher.
 
 The managed mpv and the HTTP listeners share one lifetime:
 SIGINT, SIGTERM and the exit of mpv all end the backend.
@@ -29,15 +29,15 @@ class BackendStartError(RuntimeError):
 
 
 def lan_enabled_by_env() -> bool:
-    """True when ``PLAYERCTL_WEB_LAN`` asks for the LAN listener at startup."""
-    return (os.environ.get("PLAYERCTL_WEB_LAN") or "").strip().lower() in ("1", "true", "yes", "on")
+    """True when ``KONKIKAI_LAN`` asks for the LAN listener at startup."""
+    return (os.environ.get("KONKIKAI_LAN") or "").strip().lower() in ("1", "true", "yes", "on")
 
 
 class Backend:
     """Run with ``start()``, then ``wait()``, and always finish with ``stop()``."""
 
     def __init__(self, *, port: int = 0, lan: bool | None = None) -> None:
-        """``lan=None`` starts the LAN listener as ``PLAYERCTL_WEB_LAN`` says."""
+        """``lan=None`` starts the LAN listener as ``KONKIKAI_LAN`` says."""
         self._port = port
         self._lan = lan_enabled_by_env() if lan is None else lan
         self._shutdown_requested = threading.Event()
@@ -58,7 +58,7 @@ class Backend:
         cfg = Path(
             __import__("os").environ.get("XDG_CONFIG_HOME")
             or (Path.home() / ".config")
-        ) / "playerctl-web" / "loopback_port"
+        ) / "konkikai" / "loopback_port"
         preferred = self._port
         if preferred <= 0:
             try:
@@ -102,7 +102,7 @@ class Backend:
         # A thread, since the download directory may be on an rclone mount whose stat can block.
         threading.Thread(target=ftp.discover_partials, name="ftp-discover", daemon=True).start()
 
-        # Syncplay after mpv + SIMULPLAY_OWN_MPV so we are a real client (no suffix).
+        # Syncplay after mpv + KONKIKAI_OWN_MPV so we are a real client (no suffix).
         self._syncplay = init_syncplay()
 
         server_mod.dual_server = self._dual

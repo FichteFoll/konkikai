@@ -86,9 +86,8 @@ cache = Cache(app, config={'CACHE_TYPE': 'SimpleCache'})
 def _www_root() -> Path | None:
     """Resolve static frontend dir at request time (env may be set after import)."""
     candidates = [
-        Path(os.environ["PLAYERCTL_WEB_WWW"]) if os.environ.get("PLAYERCTL_WEB_WWW") else None,
-        Path("/usr/share/simulplay/www"),
-        Path("/usr/share/playerctl-web/www"),
+        Path(os.environ["KONKIKAI_WWW"]) if os.environ.get("KONKIKAI_WWW") else None,
+        Path("/usr/share/konkikai/www"),
         Path(__file__).resolve().parents[2] / "www",
     ]
     for p in candidates:
@@ -383,7 +382,7 @@ def index():
     return jsonify(
         {
             "ok": True,
-            "service": "playerctl-web",
+            "service": "konkikai",
             "message": "API only; open the frontend (not this port in a browser).",
             "local": is_local_request(),
         }
@@ -625,7 +624,7 @@ def set_syncplay_room():
         from konkikai import init_syncplay
         # Only init if non-empty room
         if room:
-            os.environ.setdefault("SIMULPLAY_OWN_MPV", "1")
+            os.environ.setdefault("KONKIKAI_OWN_MPV", "1")
             sp = init_syncplay()
             if sp:
                 sp.room = room

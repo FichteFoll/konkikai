@@ -1,5 +1,5 @@
 """
-On-demand AniList title → URL resolve for PlayerCTL-Web.
+On-demand AniList title → URL resolve for konkikai.
 
     from anilist_resolve import register_anilist_resolve
     register_anilist_resolve(app)
@@ -501,7 +501,7 @@ def _graphql_search(search: str) -> list[dict[str, Any]] | None:
         headers={
             "Content-Type": "application/json",
             "Accept": "application/json",
-            "User-Agent": "PlayerCTL-Web/1.0 (anilist_resolve)",
+            "User-Agent": "konkikai/1.0 (anilist_resolve)",
         },
         method="POST",
     )
@@ -632,7 +632,7 @@ def _graphql_search_batch(
             headers={
                 "Content-Type": "application/json",
                 "Accept": "application/json",
-                "User-Agent": "PlayerCTL-Web/1.0 (anilist_resolve)",
+                "User-Agent": "konkikai/1.0 (anilist_resolve)",
             },
             method="POST",
         )
@@ -1201,7 +1201,7 @@ def _graphql(query: str, variables: dict[str, Any]) -> dict[str, Any] | None:
         headers={
             "Content-Type": "application/json",
             "Accept": "application/json",
-            "User-Agent": "PlayerCTL-Web/1.0 (anilist_resolve)",
+            "User-Agent": "konkikai/1.0 (anilist_resolve)",
         },
         method="POST",
     )

@@ -367,7 +367,7 @@ def _graphql(
     headers = {
         "Content-Type": "application/json",
         "Accept": "application/json",
-        "User-Agent": "PlayerCTL-Web/1.0 (anilist_sync)",
+        "User-Agent": "konkikai/1.0 (anilist_sync)",
     }
     if token:
         headers["Authorization"] = f"Bearer {token}"
@@ -1599,7 +1599,7 @@ def register_anilist_sync(app: Flask) -> None:
             headers={
                 "Content-Type": "application/x-www-form-urlencoded",
                 "Accept": "application/json",
-                "User-Agent": "PlayerCTL-Web/1.0",
+                "User-Agent": "konkikai/1.0",
             },
             method="POST",
         )

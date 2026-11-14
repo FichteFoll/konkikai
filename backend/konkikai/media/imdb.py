@@ -1,5 +1,5 @@
 """
-On-demand IMDb title → URL resolve for PlayerCTL-Web.
+On-demand IMDb title → URL resolve for konkikai.
 
 GET /api/imdb_resolve?title=<series or movie title>
   → {
@@ -150,7 +150,7 @@ def _suggest(query: str) -> list[dict[str, Any]] | None:
     req = urllib.request.Request(
         url,
         headers={
-            "User-Agent": "PlayerCTL-Web/1.0 (imdb_resolve)",
+            "User-Agent": "konkikai/1.0 (imdb_resolve)",
             "Accept": "application/json",
         },
         method="GET",

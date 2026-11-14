@@ -1,5 +1,5 @@
 """
-Catalog search + SFTP browse/download for PlayerCTL-Web.
+Catalog search + SFTP browse/download for konkikai.
 
 Search never walks the remote tree: it runs the configured ``searchScript``.
 
@@ -29,11 +29,11 @@ and readable via ``GET /api/ftp/downloads``.
 Env:
   FTP_PORT / SFTP_PORT SFTP port (default 22)
   FTP_TIMEOUT          socket timeout seconds (default 90)
-  FTP_DOWNLOAD_DIR     local download root (default ~/PlayerCTL Downloads)
+  FTP_DOWNLOAD_DIR     local download root (default ~/Downloads/konkikai)
   RCLONE_RC_ADDR       rclone rc address (default 127.0.0.1:5572); empty disables
   RCLONE_MOUNT_ROOT    local mount root used to map FTP_DOWNLOAD_DIR → vfs dir
-                       (default /data → /data/PlayerCTL Downloads becomes
-                       PlayerCTL Downloads)
+                       (default /data → /data/Downloads/konkikai becomes
+                       Downloads/konkikai)
 
 Credentials from ~/.netrc. Machine may be the bare host, host:port, or
 sftp://host:port (as used by lftp).
@@ -154,7 +154,7 @@ def _download_dir() -> Path:
     raw = (
         os.environ.get("FTP_DOWNLOAD_DIR")
         or ini.get("ftpDownloadDir")
-        or "~/PlayerCTL Downloads"
+        or "~/Downloads/konkikai"
     ).strip()
     return Path(raw).expanduser().resolve()
 
@@ -169,7 +169,7 @@ def _rclone_rc() -> str:
 
 def _search_script() -> str:
     ini = _ini()
-    return (os.environ.get("SIMULPLAY_SEARCH_SCRIPT") or ini.get("searchScript") or "").strip()
+    return (os.environ.get("KONKIKAI_SEARCH_SCRIPT") or ini.get("searchScript") or "").strip()
 
 
 def _basename(path: str) -> str:
@@ -342,7 +342,7 @@ def _sftp_connect():
     if sftp is None:
         transport.close()
         raise RuntimeError("SFTP negotiation failed")
-    sftp._playerctl_transport = transport  # type: ignore[attr-defined]
+    sftp._konkikai_transport = transport  # type: ignore[attr-defined]
     return sftp
 
 
@@ -351,7 +351,7 @@ def _sftp_close(sftp) -> None:
         sftp.close()
     except Exception:
         pass
-    transport = getattr(sftp, "_playerctl_transport", None)
+    transport = getattr(sftp, "_konkikai_transport", None)
     if transport is not None:
         try:
             transport.close()
@@ -379,7 +379,7 @@ _session_timer: threading.Timer | None = None
 def _session_usable(endpoint: tuple[str, int]) -> bool:
     if _session is None or _session_endpoint != endpoint:
         return False
-    transport = getattr(_session, "_playerctl_transport", None)
+    transport = getattr(_session, "_konkikai_transport", None)
     if transport is None or not transport.is_active():
         return False
     # A server may close the SFTP channel while keeping the transport.
@@ -620,7 +620,7 @@ def _list_sftp_dir(target: str) -> dict[str, Any]:
 def _rclone_vfs_dir_for_download() -> str | None:
     """Map FTP_DOWNLOAD_DIR to the rclone VFS path (same folder, mount-relative).
 
-    /data/PlayerCTL Downloads with mount root /data → PlayerCTL Downloads
+    /data/Downloads/konkikai with mount root /data → Downloads/konkikai
     """
     try:
         download = _download_dir().resolve()
@@ -788,7 +788,7 @@ def _ftp_download(
     proc = None
     try:
         # curl --netrc-file avoids putting the password on the process argv
-        fd, netrc_path = tempfile.mkstemp(prefix="playerctl_sftp_", text=True)
+        fd, netrc_path = tempfile.mkstemp(prefix="konkikai_sftp_", text=True)
         with os.fdopen(fd, "w") as fh:
             fh.write(
                 f"machine {host} login {_netrc_quote(login)} "

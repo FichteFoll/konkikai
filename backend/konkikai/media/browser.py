@@ -1,5 +1,5 @@
 """
-Drop into PlayerCTL-Web and register routes on the Flask app.
+Drop into konkikai and register routes on the Flask app.
 
 Media roots are read from Syncplay's config (mediaSearchDirectories),
 default path: ~/.config/syncplay.ini (override with SYNCPLAY_CONFIG_PATH).

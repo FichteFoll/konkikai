@@ -63,7 +63,7 @@ def _saved_list_lines(path: Path) -> list[str]:
 
 
 def test_switch_room_changes_server(monkeypatch):
-    monkeypatch.setenv("SIMULPLAY_OWN_MPV", "1")
+    monkeypatch.setenv("KONKIKAI_OWN_MPV", "1")
     connection = SyncplayConnection("127.0.0.1:1", "a", "me")
     monkeypatch.setattr(connection, "_teardown_connection", lambda: None)
     monkeypatch.setattr(connection, "start", lambda: None)

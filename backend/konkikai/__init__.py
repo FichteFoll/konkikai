@@ -5,7 +5,7 @@ syncplay_connection = None
 
 
 def init_syncplay(*, force: bool = False):
-    """Start Syncplay connection. Safe to call after SIMULPLAY_OWN_MPV / mpv are set."""
+    """Start Syncplay connection. Safe to call after KONKIKAI_OWN_MPV / mpv are set."""
     global syncplay_connection
     if syncplay_connection is not None and not force:
         return syncplay_connection
@@ -24,4 +24,4 @@ def init_syncplay(*, force: bool = False):
     return syncplay_connection
 
 
-# Do NOT auto-start at import — konkikai.__main__ / simulplay set env and mpv first, then call init_syncplay().
+# Do NOT auto-start at import — konkikai.__main__ / the launcher set env and mpv first, then call init_syncplay().

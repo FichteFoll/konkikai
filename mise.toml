@@ -58,7 +58,7 @@ dir = "backend"
 # LAN clients get the SPA as built at startup, since Vite only listens on loopback.
 depends = ["install:backend", "build"]
 # mise pipes task output to prefix it, so colored logs must be forced.
-env = { PLAYERCTL_WEB_WWW = "{{config_root}}/frontend/dist-spa", FORCE_COLOR = "1" }
+env = { KONKIKAI_WWW = "{{config_root}}/frontend/dist-spa", FORCE_COLOR = "1" }
 # mise stops the sibling tasks only when one fails,
 # so a clean exit (mpv closed) is turned into a failure to also stop Vite.
 run = "konkikai -v --port 5000 && exit 1"
@@ -78,5 +78,5 @@ description = "Build the frontend and serve the host UI from Flask on http://127
 dir = "backend"
 depends = ["install:backend", "build"]
 # mise pipes task output to prefix it, so colored logs must be forced.
-env = { PLAYERCTL_WEB_WWW = "{{config_root}}/frontend/dist-spa", FORCE_COLOR = "1" }
+env = { KONKIKAI_WWW = "{{config_root}}/frontend/dist-spa", FORCE_COLOR = "1" }
 run = "konkikai"

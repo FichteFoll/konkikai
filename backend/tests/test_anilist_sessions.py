@@ -203,7 +203,7 @@ def test_remove_account_leaves_notices(notified):
 
 
 def test_migrates_version_1_file(notified, tmp_path):
-    path = tmp_path / "playerctl-web" / "anilist_sessions.json"
+    path = tmp_path / "konkikai" / "anilist_sessions.json"
     path.parent.mkdir(parents=True)
     host = _entry(1, device=None, local=True, last_seen=5.0)
     remote = _entry(2, device=None, last_seen=6.0)
@@ -228,7 +228,7 @@ def test_migrates_version_1_file(notified, tmp_path):
 
 
 def test_migrates_legacy_single_token_file(notified, tmp_path):
-    path = tmp_path / "playerctl-web" / "anilist_sessions.json"
+    path = tmp_path / "konkikai" / "anilist_sessions.json"
     path.parent.mkdir(parents=True)
     path.write_text(json.dumps(_entry(1, device=None)))
 

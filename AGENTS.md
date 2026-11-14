@@ -18,7 +18,7 @@ The web UI is a React single-page app served by the backend.
 `mise run dev` starts Flask on `127.0.0.1:5000`
 and Vite on `127.0.0.1:5173`,
 which proxies `/api` and `/thumb` to Flask.
-In production, Flask serves the built SPA from `PLAYERCTL_WEB_WWW`.
+In production, Flask serves the built SPA from `KONKIKAI_WWW`.
 `mise run test` runs both test suites,
 `mise run lint` the frontend checks.
 

@@ -1,5 +1,5 @@
 """
-Optional aniparse integration for PlayerCTL-Web.
+Optional aniparse integration for konkikai.
 
     from konkikai.media.parse import register_parse_media
     register_parse_media(app)

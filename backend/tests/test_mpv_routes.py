@@ -31,7 +31,7 @@ def test_failing_mpv_command_answers_503(monkeypatch, route, error, body):
     def failing_command(command, **kwargs):
         raise error
 
-    monkeypatch.setenv("SIMULPLAY_OWN_MPV", "1")
+    monkeypatch.setenv("KONKIKAI_OWN_MPV", "1")
     monkeypatch.setattr(mpv_ipc, "_command", failing_command)
     monkeypatch.setattr(mpv_ipc, "get_playback_state", lambda: {"available": True, "paused": True})
 

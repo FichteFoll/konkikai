@@ -80,7 +80,7 @@ def _config_dir() -> Path:
     import os
 
     base = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
-    d = base / "playerctl-web"
+    d = base / "konkikai"
     d.mkdir(parents=True, exist_ok=True)
     return d
 

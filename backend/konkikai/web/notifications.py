@@ -27,7 +27,7 @@ Design notes:
   the oldest of each dropped first, so a burst of download entries cannot
   evict AniList entries before their TTL.
 - Entries published with ``persist`` (the AniList ones) are written to
-  ``$XDG_CONFIG_HOME/playerctl-web/notifications.json`` after every change
+  ``$XDG_CONFIG_HOME/konkikai/notifications.json`` after every change
   and loaded lazily on first use; download entries live in memory only.
 """
 
@@ -189,7 +189,7 @@ def _prune_locked(now: float) -> bool:
 
 def _log_path() -> Path:
     base = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
-    return base / "playerctl-web" / "notifications.json"
+    return base / "konkikai" / "notifications.json"
 
 
 def _ensure_loaded_locked() -> None:

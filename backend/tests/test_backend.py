@@ -14,9 +14,9 @@ from konkikai.media import ftp
 )
 def test_lan_enabled_by_env(monkeypatch, value, expected):
     if value is None:
-        monkeypatch.delenv("PLAYERCTL_WEB_LAN", raising=False)
+        monkeypatch.delenv("KONKIKAI_LAN", raising=False)
     else:
-        monkeypatch.setenv("PLAYERCTL_WEB_LAN", value)
+        monkeypatch.setenv("KONKIKAI_LAN", value)
 
     assert lan_enabled_by_env() is expected
 
