@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { subscribeTopic } from "@/lib/player/event-stream";
 import { playerctlApi } from "@/lib/player/api";
 import { episodeNumberFromLabel } from "@/lib/player/anilist-tones";
+import type { AnilistTitleNames } from "@/lib/player/anilist-title-language";
 import type { MediaItem } from "@/lib/player/types";
 import { seriesTitleForAnilist } from "@/lib/player/use-anilist-sync";
 
@@ -25,6 +26,8 @@ const LIST_STATUS_REFRESH_MS = 5 * 60 * 1000;
 export type AnilistRowInfo = {
   mediaId?: number;
   coverImage?: string;
+  /** Titles of the matched media by language. */
+  names?: AnilistTitleNames;
   matched: boolean;
   inList?: boolean;
   progress?: number | null;
@@ -271,6 +274,7 @@ export function useAnilistRowInfo(items: MediaItem[], anilistLoggedIn: boolean) 
               matched: Boolean(res.matched),
               mediaId: mid,
               coverImage: res.coverImage || undefined,
+              names: res.names,
             };
           }
           anilistDeferredRef.current = deferred;

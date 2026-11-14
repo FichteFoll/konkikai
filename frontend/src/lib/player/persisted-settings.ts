@@ -1,4 +1,5 @@
 import type { AddSheetTabId } from "./add-sheet-tabs";
+import type { AnilistTitleLanguage } from "./anilist-title-language";
 import type { SwipeActionId } from "./swipe-actions";
 import type { SkipSeconds, ThemePreference } from "./types";
 
@@ -14,6 +15,7 @@ export type PersistedSettings = {
   swipeRight?: SwipeActionId;
   selectedPlayer?: string;
   addSheetTab?: AddSheetTabId;
+  anilistTitleLanguage?: AnilistTitleLanguage;
 };
 
 let settingsCache: PersistedSettings | null = null;

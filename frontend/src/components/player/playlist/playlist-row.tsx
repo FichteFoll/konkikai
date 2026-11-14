@@ -180,6 +180,7 @@ export const PlaylistRow = memo(function PlaylistRow({
   anilistUsername = "",
   anilistMediaId = null,
   anilistCoverUrl = null,
+  displayTitle = item.title,
   anilistTitleToneClass = null as AnilistListTone,
   anilistEpisodeToneClass = null as AnilistListTone,
   anilistEpisodeTooltip,
@@ -230,6 +231,8 @@ export const PlaylistRow = memo(function PlaylistRow({
   /** Matched AniList media id, so that the menu opens this season instead of a title search. */
   anilistMediaId?: number | null;
   anilistCoverUrl?: string | null;
+  /** Title shown for the row: the parsed title or the matched AniList name. */
+  displayTitle?: string;
   anilistTitleToneClass?: AnilistListTone;
   anilistEpisodeToneClass?: AnilistListTone;
   anilistEpisodeTooltip?: string;
@@ -264,7 +267,7 @@ export const PlaylistRow = memo(function PlaylistRow({
     ]
       .filter(Boolean)
       .join("\n") || undefined;
-  const copyLabel = [item.title, item.episodeLabel].filter(Boolean).join(" · ");
+  const copyLabel = [displayTitle, item.episodeLabel].filter(Boolean).join(" · ");
   const showPartial = partialLocal && !missingLocal;
 
   const handleEdit = useCallback(() => onEdit(item), [onEdit, item]);
@@ -442,9 +445,15 @@ export const PlaylistRow = memo(function PlaylistRow({
                           ? "text-foreground"
                           : "text-foreground/90",
                   )}
-                  title={[item.title, anilistTitleTooltip].filter(Boolean).join("\n")}
+                  title={[
+                    displayTitle,
+                    displayTitle === item.title ? "" : item.title,
+                    anilistTitleTooltip,
+                  ]
+                    .filter(Boolean)
+                    .join("\n")}
                 >
-                  {item.title}
+                  {displayTitle}
                 </span>
                 {item.episodeLabel ? (
                   <span

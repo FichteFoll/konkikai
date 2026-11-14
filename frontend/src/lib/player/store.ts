@@ -27,6 +27,7 @@ import {
   pickSelectedPlayer,
 } from "./player-discovery";
 import { loadPersistedSettings, persistSettings } from "./persisted-settings";
+import { parseAnilistTitleLanguage, type AnilistTitleLanguage } from "./anilist-title-language";
 import { chapterIndexAt, type Chapter } from "./chapters";
 import {
   emptyRuntime,
@@ -74,6 +75,8 @@ export interface PlayerStoreState {
   /** Action of a left / right swipe on a playlist row; per browser. */
   swipeLeft: SwipeActionId;
   swipeRight: SwipeActionId;
+  /** Name shown for playlist rows matched on AniList; per browser. */
+  anilistTitleLanguage: AnilistTitleLanguage;
   /** Backend reachable; false after consecutive poll failures. */
   backendOnline: boolean;
   /**
@@ -175,6 +178,7 @@ export interface PlayerStoreState {
   setKeepAwake: (value: boolean) => void;
   toggleRemaining: () => void;
   setSwipeAction: (direction: SwipeDirection, action: SwipeActionId) => void;
+  setAnilistTitleLanguage: (language: AnilistTitleLanguage) => void;
   tick: () => void;
   setMediaSessionReady: (value: boolean) => void;
   setMediaSessionEnabled: (value: boolean) => void;
@@ -352,6 +356,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
   showRemaining: persisted.showRemaining ?? false,
   swipeLeft: parseSwipeAction(persisted.swipeLeft, "left"),
   swipeRight: parseSwipeAction(persisted.swipeRight, "right"),
+  anilistTitleLanguage: parseAnilistTitleLanguage(persisted.anilistTitleLanguage),
   backendOnline: true,
   isLocal: false,
   autoplay: false,
@@ -605,6 +610,10 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
       persistSettings({ showRemaining });
       return { showRemaining };
     }),
+  setAnilistTitleLanguage: (language) => {
+    set({ anilistTitleLanguage: language });
+    persistSettings({ anilistTitleLanguage: language });
+  },
   setSwipeAction: (direction, action) => {
     if (direction === "left") {
       set({ swipeLeft: action });

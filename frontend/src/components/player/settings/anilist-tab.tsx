@@ -4,11 +4,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
   CommitInput,
+  SelectSetting,
   SettingRow,
   ToggleRow,
   type FieldSaveResult,
 } from "@/components/player/settings/setting-controls";
 import { describeNoticeReason } from "@/lib/player/anilist-hold";
+import { ANILIST_TITLE_LANGUAGE_OPTIONS } from "@/lib/player/anilist-title-language";
 import { playerctlApi, type AnilistNotice, type SimulplaySettings } from "@/lib/player/api";
 import { parsePercentField } from "@/lib/player/percent-field";
 import { usePlayerStore } from "@/lib/player/store";
@@ -255,6 +257,8 @@ export function AnilistTab({
         </div>
       </SettingRow>
 
+      <TitleLanguageSetting />
+
       <ProgressSettings />
 
       {loggedIn ? (
@@ -279,6 +283,21 @@ export function AnilistTab({
         </div>
       ) : null}
     </>
+  );
+}
+
+/** Which name playlist rows of matched shows display; per browser. */
+function TitleLanguageSetting() {
+  const language = usePlayerStore((s) => s.anilistTitleLanguage);
+  const setLanguage = usePlayerStore((s) => s.setAnilistTitleLanguage);
+  return (
+    <SelectSetting
+      label="Show titles"
+      hint="Name of matched shows in the playlist. Parsed keeps the title read from the file name."
+      value={language}
+      options={ANILIST_TITLE_LANGUAGE_OPTIONS}
+      onChange={setLanguage}
+    />
   );
 }
 

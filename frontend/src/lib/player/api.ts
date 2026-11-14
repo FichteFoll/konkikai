@@ -1,4 +1,5 @@
 import type { MarkWatchedChoice } from "@/lib/player/anilist-mark";
+import type { AnilistTitleNames } from "@/lib/player/anilist-title-language";
 import type { DownloadsPayload } from "@/lib/player/downloads";
 import type { EpisodeCandidatesPayload } from "@/lib/player/episode-candidates";
 
@@ -906,6 +907,7 @@ export const playerctlApi = {
           matched: boolean;
           id?: number | null;
           title?: string | null;
+          names?: AnilistTitleNames;
           mode?: string;
           url?: string;
           coverImage?: string | null;

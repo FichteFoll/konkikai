@@ -38,6 +38,7 @@ import {
   episodePositionsByMedia,
   type EpisodePosition,
 } from "@/lib/player/anilist-tones";
+import { displayTitle } from "@/lib/player/anilist-title-language";
 import { playerctlApi, type AnilistMarkWatchedResult } from "@/lib/player/api";
 import { playlistView } from "@/lib/player/playlist-filter";
 import {
@@ -100,6 +101,7 @@ export const Playlist = memo(function Playlist({
   const playlistFilter = usePlayerStore((s) => s.playlistFilter);
   const swipeLeft = usePlayerStore((s) => s.swipeLeft);
   const swipeRight = usePlayerStore((s) => s.swipeRight);
+  const anilistTitleLanguage = usePlayerStore((s) => s.anilistTitleLanguage);
   const view = useMemo(
     () => playlistView(items, { query: playlistFilter, collapsed: collapsedSections, currentId }),
     [items, playlistFilter, collapsedSections, currentId],
@@ -470,6 +472,7 @@ export const Playlist = memo(function Playlist({
               anilistUsername={anilistUsername}
               anilistMediaId={info?.mediaId ?? null}
               anilistCoverUrl={info?.coverImage ?? null}
+              displayTitle={displayTitle(item.title, info?.names, anilistTitleLanguage)}
               anilistTitleToneClass={anilistLoggedIn ? titleTone : null}
               anilistEpisodeToneClass={anilistLoggedIn ? epTone : null}
               anilistEpisodeTooltip={
