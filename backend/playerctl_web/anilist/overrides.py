@@ -117,10 +117,6 @@ def get_override(query: str) -> dict[str, Any] | None:
         return _as_result(entry) if entry is not None else None
 
 
-def for_source(name: str) -> dict[str, Any] | None:
-    return get_override(series_key(name))
-
-
 def set_override(query: str, result: dict[str, Any]) -> dict[str, Any]:
     key = anilist_catalog._fold(query)
     if not key:

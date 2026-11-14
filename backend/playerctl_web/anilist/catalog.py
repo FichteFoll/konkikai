@@ -72,7 +72,7 @@ _COLON_MAP = str.maketrans(
 _NON_ALNUM = re.compile(r"[^\w\s]", re.UNICODE)
 _KEY_SEASON_RE = re.compile(r"\b(?:(\d{1,2})(?:st|nd|rd|th) season|season (\d{1,2})|s(\d{1,2}))\b")
 _KEY_PART_RE = re.compile(r"\b(?:part|cour) (\d+)\b")
-# Release file names the frontend sends when aniparse was not confident.
+# Release file names that `overrides.series_key` keeps when aniparse finds no title in them.
 _MEDIA_EXTENSION_RE = re.compile(r"\.(?:mkv|mp4|avi|webm|mov|m4v|ts|m2ts|wmv|flv)$", re.I)
 
 

@@ -166,7 +166,7 @@ def test_unknown_media_id_is_rejected_and_stores_nothing(anilist, client):
 
     assert response.status_code == 404
     assert response.json == {"ok": False, "error": "unknown_media"}
-    assert anilist_overrides.for_source(SRC) is None
+    assert anilist_overrides.get_override(anilist_overrides.series_key(SRC)) is None
     assert anilist_overrides.revision() == 0
 
 
@@ -181,7 +181,7 @@ def test_unreachable_anilist_is_a_503(anilist, client):
     assert response.json["ok"] is False
     assert response.json["error"] == "unavailable"
     assert response.json["rateLimitedFor"] == 0.0
-    assert anilist_overrides.for_source(SRC) is None
+    assert anilist_overrides.get_override(anilist_overrides.series_key(SRC)) is None
 
 
 
@@ -202,7 +202,7 @@ def test_failed_save_of_a_mapping_is_a_json_error(anilist, client, monkeypatch):
 
     assert response.status_code == 500
     assert response.json == {"ok": False, "error": "save_failed"}
-    assert anilist_overrides.for_source(SRC) is None
+    assert anilist_overrides.get_override(anilist_overrides.series_key(SRC)) is None
     assert anilist_sync._reported == {(1, SRC): 3}
 
 
@@ -214,7 +214,7 @@ def test_failed_save_of_a_clear_is_a_json_error(anilist, client, monkeypatch):
 
     assert response.status_code == 500
     assert response.json == {"ok": False, "error": "save_failed"}
-    assert anilist_overrides.for_source(SRC)["id"] == 166531
+    assert anilist_overrides.get_override(anilist_overrides.series_key(SRC))["id"] == 166531
 
 @pytest.mark.parametrize(
     "body",

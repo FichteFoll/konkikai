@@ -9,6 +9,7 @@ import pytest
 from playerctl_web.anilist import catalog as anilist_catalog
 from playerctl_web.anilist import overrides
 from playerctl_web.anilist import resolve as anilist_resolve
+from playerctl_web.anilist import targets
 
 OSHI_SRC = "[Kumo] Oshi no Ko S2 - 03 (1080p) [ABCD1234].mkv"
 OSHI_S2 = {
@@ -171,14 +172,14 @@ def test_store_entries_without_an_int_id_are_skipped():
     assert overrides.get_override("other") is None
 
 
-def test_for_source_uses_the_season_of_the_file():
+def test_mapping_of_a_file_uses_its_season():
     overrides.set_override("Oshi no Ko", {**OSHI_S2, "id": 150672})
-    assert overrides.for_source(OSHI_SRC) is None
+    assert overrides.get_override(overrides.series_key(OSHI_SRC)) is None
 
     overrides.set_override("Oshi no Ko S2", OSHI_S2)
 
-    assert overrides.for_source(OSHI_SRC)["id"] == 166531
-    assert overrides.for_source("") is None
+    assert overrides.get_override(overrides.series_key(OSHI_SRC))["id"] == 166531
+    assert overrides.get_override(overrides.series_key("")) is None
 
 
 @pytest.fixture
@@ -227,11 +228,11 @@ def test_manual_mapping_beats_cached_and_catalog_matches(searches):
     assert len(log) == asked
 
 
-def test_low_confidence_file_title_finds_the_mapping_of_its_series(searches):
+def test_file_source_finds_the_mapping_of_its_series(searches):
     overrides.set_override(overrides.series_key("Frieren - 05.mkv"), {**OSHI_S2, "id": 154587})
     overrides.set_override("Steins;Gate", {**OSHI_S2, "id": 9253})
 
-    assert anilist_resolve._resolve("Frieren - 06.mkv")["id"] == 154587
+    assert targets.match_source("Frieren - 06.mkv")["id"] == 154587
     assert anilist_resolve._resolve("Steins;Gate 0")["id"] != 9253
 
 

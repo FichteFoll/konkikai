@@ -7,12 +7,16 @@ On-demand AniList title → URL resolve for PlayerCTL-Web.
 GET /api/anilist_resolve?source=<playlist source>
   → the series match of `targets.match_source`: {
       "url": "https://anilist.co/anime/… | https://anilist.co/search/anime?search=…" | null,
-      "mode": "single" | "exact" | "search",
+      "mode": "single" | "exact" | "search" | "manual" | "unmatched"
+            | "catalog_key" | "catalog_map" | "catalog_fuzz"
+            | "rate_limited" | "unavailable",
       "id": <int|null>,
-      "title": <matched title|null>
+      "title": <matched title|null>,
+      "coverImage": <url|null>
     }
 
-Returns a usable url except for unmatchable sources (yt-dlp URLs).
+Returns a usable url except for unmatched sources
+(yt-dlp URLs and names without a series title).
 If GraphQL is down or ambiguous → search page.
 Public GraphQL only (no OAuth).
 
@@ -984,27 +988,17 @@ def _weak_catalog_match(title: str) -> dict[str, Any] | None:
     return local
 
 
-# Extensions the frontend's media links menu knows; a title ending in one is a
-# file basename it sends when aniparse was not confident about the series.
+# A title ending in one of these is a file name: `overrides.series_key` returns
+# a playlist source unchanged when aniparse finds no series title in it.
 _MEDIA_EXTENSIONS = ("mkv", "mp4", "avi", "webm", "mov", "m4v", "ts", "m2ts", "wmv", "flv")
 _MEDIA_EXTENSION_RE = re.compile(rf"\.(?:{'|'.join(_MEDIA_EXTENSIONS)})$", re.I)
 
 
-def _manual_result(title: str) -> dict[str, Any] | None:
-    """The user's manual mapping for a title, also when the title is a file name.
-
-    Arbitrary titles are not reduced to their series, which would cut
-    ``Steins;Gate 0`` down to ``Steins;Gate``.
-    """
-    manual = anilist_overrides.get_override(title)
-    if manual is None and _MEDIA_EXTENSION_RE.search(title.strip()):
-        manual = anilist_overrides.for_source(title)
-    return manual
-
-
 def _known_result(title: str, cache_key: str) -> dict[str, Any] | None:
     """Answer from a manual mapping, memory, the catalog, or a remembered miss, without AniList."""
-    manual = _manual_result(title)
+    # The title as given: reducing it to its series would cut `Steins;Gate 0`
+    # down to `Steins;Gate`. `targets` already keys playlist sources by series.
+    manual = anilist_overrides.get_override(title)
     if manual is not None:
         return manual
     cached = _cache_get(cache_key)
