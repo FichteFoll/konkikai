@@ -1,12 +1,14 @@
 import { useEffect, useState } from "react";
+import { toast } from "sonner";
 import {
   CommitTextarea,
   SettingRow,
   ToggleRow,
 } from "@/components/player/settings/setting-controls";
 import { RoomJoinControl } from "@/components/player/room-join-control";
-import { playerctlApi } from "@/lib/player/api";
+import { playerctlApi, type TrustedDomains as TrustSettings } from "@/lib/player/api";
 import { usePlayerStore } from "@/lib/player/store";
+import { saveTrustedDomains, TRUSTED_DOMAINS_CHANGED } from "@/lib/player/trusted-domains";
 
 export type RoomTabProps = {
   /** Shared server setting: Syncplay room autoplay. */
@@ -42,6 +44,7 @@ export function RoomTab({ autoplay, onAutoplay }: RoomTabProps) {
       {autoplayRow}
       <ActiveServer />
       <SavedLists />
+      <TrustedDomains />
     </>
   );
 }
@@ -106,6 +109,70 @@ function SavedLists() {
           save={async (values) => {
             const r = await playerctlApi.setSyncplayServers(values);
             return r.ok ? { ok: true, value: r.servers } : r;
+          }}
+        />
+      </SettingRow>
+    </>
+  );
+}
+
+/** Syncplay's trusted domains: URLs this client opens when the room switches to them. */
+function TrustedDomains() {
+  const [settings, setSettings] = useState<TrustSettings>();
+
+  useEffect(() => {
+    const load = () =>
+      void playerctlApi.trustedDomains().then(
+        (r) => setSettings({ only_trusted: r.only_trusted, domains: r.domains }),
+        () => {},
+      );
+    load();
+    // The playlist menu can trust a domain while the settings are open.
+    window.addEventListener(TRUSTED_DOMAINS_CHANGED, load);
+    return () => window.removeEventListener(TRUSTED_DOMAINS_CHANGED, load);
+  }, []);
+
+  const toggle = (only_trusted: boolean) => {
+    if (!settings) return;
+    const previous = settings;
+    setSettings({ ...settings, only_trusted });
+    void saveTrustedDomains({ ...settings, only_trusted }).then(
+      (r) => {
+        if (r.ok) return;
+        setSettings(previous);
+        toast.error(r.error);
+      },
+      () => setSettings(previous),
+    );
+  };
+
+  return (
+    <>
+      <ToggleRow
+        label="Only switch to trusted domains"
+        hint="When the room switches to a URL elsewhere, it is not opened. Picking it in the playlist still opens it."
+        checked={settings?.only_trusted ?? true}
+        disabled={!settings}
+        onChange={toggle}
+      />
+      <SettingRow
+        label="Trusted domains"
+        hint={
+          <>
+            One per line, as in Syncplay. A <code>www.</code> prefix is implied, <code>*</code>{" "}
+            stands for one subdomain level, and <code>domain/path</code> limits it to that path.
+          </>
+        }
+      >
+        <CommitTextarea
+          value={settings?.domains}
+          placeholder="youtube.com"
+          save={async (domains) => {
+            const r = await saveTrustedDomains({
+              only_trusted: settings?.only_trusted ?? true,
+              domains,
+            });
+            return r.ok ? { ok: true, value: r.domains } : r;
           }}
         />
       </SettingRow>

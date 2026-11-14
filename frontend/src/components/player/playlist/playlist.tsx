@@ -15,6 +15,7 @@ import { useAnilistRowInfo } from "@/components/player/playlist/use-anilist-row-
 import { useCollapsedSections } from "@/components/player/playlist/use-collapsed-sections";
 import { useDownloadPrompt } from "@/components/player/playlist/use-download-prompt";
 import { useMissingLocalSources } from "@/components/player/playlist/use-missing-local-sources";
+import { useUntrustedSources } from "@/components/player/playlist/use-untrusted-sources";
 import { usePlaylistDrag } from "@/components/player/playlist/use-playlist-drag";
 import { usePlaylistFileDrop } from "@/components/player/playlist/use-playlist-file-drop";
 import {
@@ -50,6 +51,7 @@ import {
 import { addEpisodeAfter, openAnilistPage } from "@/lib/player/row-lookups";
 import type { PathAdd } from "@/lib/player/playlist-edits";
 import { usePlayerStore } from "@/lib/player/store";
+import { trustDomain } from "@/lib/player/trusted-domains";
 import type { SwipeActionId } from "@/lib/player/swipe-actions";
 import type { MediaItem } from "@/lib/player/types";
 import { seriesTitleForAnilist, showAnilistToast } from "@/lib/player/use-anilist-sync";
@@ -195,6 +197,14 @@ export const Playlist = memo(function Playlist({
     items,
     currentId,
   );
+  const isUntrusted = useUntrustedSources(items);
+  const isLocal = usePlayerStore((s) => s.isLocal);
+  const trustRowDomain = useCallback((domain: string) => {
+    void trustDomain(domain).then(
+      (r) => (r.ok ? toast(`Trusted ${domain}`) : toast.error(r.error)),
+      () => toast.error("Could not reach the backend"),
+    );
+  }, []);
   const downloadPrompt = useDownloadPrompt(items, currentId, isMissingLocal);
   const { openForFocus: openDownloadForFocus } = downloadPrompt;
   /** Playing an entry missing locally offers its download, also when it is focused already. */
@@ -469,6 +479,8 @@ export const Playlist = memo(function Playlist({
               episodeOrderWarning={orderWarningIds.has(item.id)}
               missingLocal={isMissingLocal(item.source)}
               partialLocal={isPartialLocal(item.source)}
+              untrusted={isUntrusted(item.source)}
+              onTrustDomain={isLocal ? trustRowDomain : undefined}
               onAddAfterRow={onAddAfterRow}
               onAddMarker={setMarkerAfter}
               inSection={sections[index] != null}

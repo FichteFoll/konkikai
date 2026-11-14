@@ -374,6 +374,9 @@ async function postJsonResult<T>(path: string, body: unknown): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+/** Syncplay's `onlySwitchToTrustedDomains` and `trustedDomains`. */
+export type TrustedDomains = { only_trusted: boolean; domains: string[] };
+
 export type SaveResult<T> = ({ ok: true } & T) | { ok: false; error: string };
 
 /** Like `postJson`, but every failure is returned as `{ ok: false, error }`, never thrown. */
@@ -481,6 +484,12 @@ export const playerctlApi = {
     postSave<SimulplaySettings>("/api/simulplay_settings", body),
   setSyncplayServers: (servers: string[]) =>
     postSave<{ servers: string[] }>("/api/syncplay_servers", { servers }),
+  trustedDomains: () => getJson<{ ok?: boolean } & TrustedDomains>("/api/trusted_domains"),
+  setTrustedDomains: (body: TrustedDomains) =>
+    postSave<TrustedDomains>("/api/trusted_domains", body),
+  /** The URLs among `urls` that the backend only opens when picked here. */
+  untrustedUrls: (urls: string[]) =>
+    postJson<{ ok?: boolean; untrusted?: string[] }>("/api/trusted_domains/check", { urls }),
   setSyncplayRoom: (room: string, server?: string) =>
     postSave<{ room: string; connected: boolean; server?: string }>(
       "/api/syncplay_room",

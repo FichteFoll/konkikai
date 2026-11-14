@@ -7,6 +7,7 @@ import {
   MoreVertical,
   Pencil,
   SeparatorHorizontal,
+  ShieldPlus,
   Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -55,6 +56,8 @@ function MediaLinksMenuInner({
   partialLocal = false,
   sourceName = "",
   onDownload,
+  untrustedDomain,
+  onTrustDomain,
 }: {
   /** Accessible name for the trigger (usually the filename or title). */
   label: string;
@@ -90,6 +93,9 @@ function MediaLinksMenuInner({
   sourceName?: string;
   /** Open the picker for this entry's file. */
   onDownload?: () => void;
+  /** Untrusted domain of this entry's URL, offered to be trusted with `onTrustDomain`. */
+  untrustedDomain?: string | null;
+  onTrustDomain?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [anilistBusy, setAnilistBusy] = useState(false);
@@ -286,6 +292,12 @@ function MediaLinksMenuInner({
           <DropdownMenuItem onSelect={onDownload} className="gap-2">
             <Download className="size-3.5 shrink-0" />
             Download
+          </DropdownMenuItem>
+        ) : null}
+        {untrustedDomain && onTrustDomain ? (
+          <DropdownMenuItem onSelect={onTrustDomain} className="gap-2">
+            <ShieldPlus className="size-3.5 shrink-0" />
+            <span className="truncate">Trust {untrustedDomain}</span>
           </DropdownMenuItem>
         ) : null}
         {onAddMarker ? (

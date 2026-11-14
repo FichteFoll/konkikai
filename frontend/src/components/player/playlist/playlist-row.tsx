@@ -18,6 +18,7 @@ import {
 } from "@/lib/player/anilist-tones";
 import { formatTime, isNetworkMediaPath, isResolvableVideoUrl } from "@/lib/player/format";
 import { parsePlaylistMarker } from "@/lib/player/playlist-markers";
+import { domainOf } from "@/lib/player/trusted-domains";
 import { swipeActionFor, swipeRevealLabel, type SwipeActionId } from "@/lib/player/swipe-actions";
 import type { MediaItem } from "@/lib/player/types";
 import { seriesTitleForAnilist } from "@/lib/player/use-anilist-sync";
@@ -43,6 +44,8 @@ const RowMenu = memo(function RowMenu({
   partialLocal,
   sourceName,
   onDownload,
+  untrustedDomain,
+  onTrustDomain,
 }: {
   title: string;
   anilistQuery: string;
@@ -63,6 +66,8 @@ const RowMenu = memo(function RowMenu({
   partialLocal: boolean;
   sourceName: string;
   onDownload?: () => void;
+  untrustedDomain?: string | null;
+  onTrustDomain?: () => void;
 }) {
   return (
     <MediaLinksMenu
@@ -90,6 +95,8 @@ const RowMenu = memo(function RowMenu({
       partialLocal={partialLocal}
       sourceName={sourceName}
       onDownload={onDownload}
+      untrustedDomain={untrustedDomain}
+      onTrustDomain={onTrustDomain}
     />
   );
 });
@@ -180,6 +187,8 @@ export const PlaylistRow = memo(function PlaylistRow({
   episodeOrderWarning = false,
   missingLocal = false,
   partialLocal = false,
+  untrusted = false,
+  onTrustDomain,
   onAddAfterRow,
   onAddMarker,
   inSection = false,
@@ -231,6 +240,10 @@ export const PlaylistRow = memo(function PlaylistRow({
   missingLocal?: boolean;
   /** True when the local file is an unfinished download that can be resumed. */
   partialLocal?: boolean;
+  /** URL on a domain that is not trusted: opens only when picked in this client. */
+  untrusted?: boolean;
+  /** Add the domain of this row's URL to the trusted domains; unset for LAN clients. */
+  onTrustDomain?: (domain: string) => void;
   onAddAfterRow?: (id: string, path: string) => PathAdd;
   /** Open the add-marker dialog for the slot below `index`. */
   onAddMarker: (index: number) => void;
@@ -266,6 +279,10 @@ export const PlaylistRow = memo(function PlaylistRow({
   const handleAddMarker = useCallback(() => onAddMarker(index), [onAddMarker, index]);
   const marker = parsePlaylistMarker(item.source);
   const handleToggleSection = useCallback(() => onToggleSection?.(index), [onToggleSection, index]);
+  const untrustedDomain = untrusted ? domainOf(item.source) : null;
+  const handleTrustDomain = useCallback(() => {
+    if (untrustedDomain) onTrustDomain?.(untrustedDomain);
+  }, [onTrustDomain, untrustedDomain]);
 
   const swipeRow = {
     isMarker: marker != null,
@@ -468,6 +485,17 @@ export const PlaylistRow = memo(function PlaylistRow({
                     partial
                   </span>
                 ) : null}
+                {untrusted ? (
+                  <span
+                    className={cn(
+                      LOCAL_FILE_BADGE_CLASS,
+                      "border-purple-500/60 bg-purple-500/10 text-purple-600 dark:text-purple-400",
+                    )}
+                    title="Not on a trusted domain: opens only when picked here, not when the room switches to it"
+                  >
+                    untrusted
+                  </span>
+                ) : null}
                 {playing && active ? (
                   <span className="shrink-0 text-[10px] font-medium tracking-widest text-playing uppercase">
                     Now
@@ -504,6 +532,8 @@ export const PlaylistRow = memo(function PlaylistRow({
               partialLocal={showPartial}
               sourceName={item.source}
               onDownload={marker ? undefined : handleDownload}
+              untrustedDomain={untrustedDomain}
+              onTrustDomain={onTrustDomain ? handleTrustDomain : undefined}
             />
           ) : null}
         </div>
