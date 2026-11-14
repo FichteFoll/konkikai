@@ -19,6 +19,7 @@ import {
 import { playerctlApi } from "@/lib/player/api";
 import { AnilistIcon } from "@/components/player/anilist-icon";
 import { addEpisodeAfter, addNextFromAnilistList, openAnilistPage } from "@/lib/player/row-lookups";
+import type { PathAdd } from "@/lib/player/playlist-edits";
 
 function ImdbIcon({ className }: { className?: string }) {
   return (
@@ -66,7 +67,7 @@ function MediaLinksMenuInner({
    * which then offers neither next-episode entry. Omitted outside of the playlist.
    */
   afterEpisode?: number | null;
-  onAddPath?: (path: string) => boolean;
+  onAddPath?: (path: string) => PathAdd;
   onAddMarker?: () => void;
   onEdit?: () => void;
   /** Open the dialog that corrects the AniList match of this entry's show. */

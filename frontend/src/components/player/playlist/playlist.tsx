@@ -48,6 +48,7 @@ import {
   sectionEnds as findSectionEnds,
 } from "@/lib/player/playlist-markers";
 import { addEpisodeAfter, openAnilistPage } from "@/lib/player/row-lookups";
+import type { PathAdd } from "@/lib/player/playlist-edits";
 import { usePlayerStore } from "@/lib/player/store";
 import type { SwipeActionId } from "@/lib/player/swipe-actions";
 import type { MediaItem } from "@/lib/player/types";
@@ -87,7 +88,7 @@ export const Playlist = memo(function Playlist({
   selectionClearEpoch?: number;
   anilistUsername?: string;
   anilistLoggedIn?: boolean;
-  onAddAfterRow?: (id: string, path: string) => boolean;
+  onAddAfterRow?: (id: string, path: string) => PathAdd;
 }) {
   const [editing, setEditing] = useState<MediaItem | null>(null);
   const [mappingItem, setMappingItem] = useState<MediaItem | null>(null);

@@ -1,5 +1,6 @@
 import { toast } from "sonner";
 import { playerctlApi } from "@/lib/player/api";
+import type { PathAdd } from "@/lib/player/playlist-edits";
 
 function lookupQuery(query: string): string | null {
   const q = (query || "").trim();
@@ -34,11 +35,11 @@ export async function openAnilistPage(opts: {
   }
 }
 
-/** Adds the episode after `episode` of the show; true when one was added. */
+/** Adds the episode after `episode` of the show; true when one was added or moved. */
 export async function addEpisodeAfter(opts: {
   query: string;
   episode: number;
-  onAddPath: (path: string) => boolean;
+  onAddPath: (path: string) => PathAdd;
 }): Promise<boolean> {
   const q = lookupQuery(opts.query);
   if (!q) return false;
@@ -48,11 +49,11 @@ export async function addEpisodeAfter(opts: {
   );
 }
 
-/** Adds the next episode after `username`'s AniList progress; true when one was added. */
+/** Adds the next episode after `username`'s AniList progress; true when one was added or moved. */
 export async function addNextFromAnilistList(opts: {
   username: string;
   query: string;
-  onAddPath: (path: string) => boolean;
+  onAddPath: (path: string) => PathAdd;
 }): Promise<boolean> {
   const q = lookupQuery(opts.query);
   const user = (opts.username || "").trim();
@@ -65,13 +66,15 @@ export async function addNextFromAnilistList(opts: {
 
 async function addNextEpisodeFile(
   lookup: () => ReturnType<typeof playerctlApi.anilistNextEpisode>,
-  onAddPath: (path: string) => boolean,
+  onAddPath: (path: string) => PathAdd,
 ): Promise<boolean> {
   try {
     const res = await lookup();
     if (res?.ok && res.name) {
-      if (onAddPath(res.name)) {
-        toast(res.episode != null ? `Added episode ${res.episode}` : "Added next episode");
+      const added = onAddPath(res.name);
+      if (added) {
+        const verb = added === "moved" ? "Moved" : "Added";
+        toast(res.episode != null ? `${verb} episode ${res.episode}` : `${verb} next episode`);
         return true;
       }
       toast.error(

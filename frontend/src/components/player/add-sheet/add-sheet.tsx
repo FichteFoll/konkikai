@@ -22,6 +22,7 @@ import { isQueueActionForAppended } from "@/lib/player/playlist-markers";
 import { usePlayerStore } from "@/lib/player/store";
 import type { MediaItem } from "@/lib/player/types";
 import type { AnilistAccountStatus } from "@/lib/player/use-anilist-account";
+import type { PathAdd } from "@/lib/player/playlist-edits";
 import { cn } from "@/lib/utils";
 
 type AddSheetProps = {
@@ -113,7 +114,7 @@ function AddSheetBody({
   const { searching } = search;
 
   const close = () => onOpenChange(false);
-  const addPath = (path: string) => Boolean(onAdd(path));
+  const addPath = (path: string): PathAdd => (onAdd(path) ? "added" : null);
 
   const selectTab = (id: AddSheetTabId) => {
     if (id === tab) return;

@@ -3,6 +3,7 @@ import { Check, Film, Folder, FolderOpen, Loader2 } from "lucide-react";
 import { MediaLinksMenu } from "@/components/player/media-links-menu";
 import { copyToClipboard } from "@/lib/player/feedback";
 import { lookupQueryFromFilename } from "@/lib/player/lookup-query";
+import type { PathAdd } from "@/lib/player/playlist-edits";
 import { cn } from "@/lib/utils";
 
 const COPY_HOLD_MS = 480;
@@ -81,7 +82,7 @@ export function MediaFileRow({
   selected: boolean;
   onToggle: () => void;
   anilistUsername: string;
-  onAddPath: (path: string) => boolean;
+  onAddPath: (path: string) => PathAdd;
 }) {
   const copyTimerRef = useRef<number | null>(null);
   const copyStartRef = useRef<{ x: number; y: number } | null>(null);

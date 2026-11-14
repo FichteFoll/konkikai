@@ -8,6 +8,7 @@ import {
 import { Check, GripVertical, ListPlus, Play, Plus, Trash2 } from "lucide-react";
 import { AnilistIcon } from "@/components/player/anilist-icon";
 import { MediaLinksMenu } from "@/components/player/media-links-menu";
+import type { PathAdd } from "@/lib/player/playlist-edits";
 import { MarkerLine } from "@/components/player/playlist/marker-rows";
 import { SWIPE_THRESHOLD, useRowGestures } from "@/components/player/playlist/use-row-gestures";
 import {
@@ -54,7 +55,7 @@ const RowMenu = memo(function RowMenu({
   onMarkWatched?: () => void;
   onRemove: () => void;
   onResetSwipe: () => void;
-  onAddPath?: (path: string) => boolean;
+  onAddPath?: (path: string) => PathAdd;
   onAddMarker: () => void;
   isMarker: boolean;
   isSection: boolean;
@@ -227,7 +228,7 @@ export const PlaylistRow = memo(function PlaylistRow({
   missingLocal?: boolean;
   /** True when the local file is an unfinished download that can be resumed. */
   partialLocal?: boolean;
-  onAddAfterRow?: (id: string, path: string) => boolean;
+  onAddAfterRow?: (id: string, path: string) => PathAdd;
   /** Open the add-marker dialog for the slot below `index`. */
   onAddMarker: (index: number) => void;
   /** Row sits inside a named playlist section. */
@@ -256,7 +257,7 @@ export const PlaylistRow = memo(function PlaylistRow({
   const handleDownload = useCallback(() => onDownload(item), [onDownload, item]);
   const handleRemove = useCallback(() => onRemove(item.id), [onRemove, item.id]);
   const handleAddPath = useCallback(
-    (path: string) => onAddAfterRow?.(item.id, path) ?? false,
+    (path: string) => onAddAfterRow?.(item.id, path) ?? null,
     [onAddAfterRow, item.id],
   );
   const handleAddMarker = useCallback(() => onAddMarker(index), [onAddMarker, index]);

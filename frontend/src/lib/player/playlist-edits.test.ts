@@ -5,6 +5,7 @@ import {
   moveRow,
   moveRowsTo,
   moveRowsToEnd,
+  listedPathIndex,
   nextEpisodeInsertIndex,
   playRowsNext,
   removeRows,
@@ -195,6 +196,16 @@ describe("nextEpisodeInsertIndex", () => {
 
   it("inserts below the row when there is no current item", () => {
     assert.equal(nextEpisodeInsertIndex(1, -1, 6), 2);
+  });
+});
+
+describe("listedPathIndex", () => {
+  it("finds a local file by its basename", () => {
+    assert.equal(listedPathIndex(["a.mkv", "/media/b.mkv"], "b.mkv"), 1);
+  });
+
+  it("returns -1 for a path that is not listed", () => {
+    assert.equal(listedPathIndex(["a.mkv"], "b.mkv"), -1);
   });
 });
 

@@ -27,6 +27,9 @@ type Row = { path: string; item: MediaItem };
 /** Rows moved by `moveRows`, and where they went in the remaining rows. */
 export type RowsMove = { next: PlaylistState; paths: string[]; to: number };
 
+/** Outcome of adding a path: inserted, an existing row moved there instead, or nothing changed. */
+export type PathAdd = "added" | "moved" | null;
+
 /** A removed path and its index in the playlist it was removed from. */
 export type RemovedRow = { index: number; path: string };
 
@@ -209,19 +212,23 @@ export function restoreRows(
 }
 
 /**
- * True when `input` is already in the playlist. URLs only match exactly,
+ * Index of the row that already holds `input`, or -1. URLs only match exactly,
  * since e.g. all YouTube URLs share the basename "watch"; local files also
  * match by basename.
  */
-function isDuplicatePath(paths: string[], input: string): boolean {
+export function listedPathIndex(paths: string[], input: string): number {
   const incomingIsUrl = isResolvableVideoUrl(input) || isNetworkMediaPath(input);
   const base = mediaBasename(input) || input;
-  return paths.some((p) => {
+  return paths.findIndex((p) => {
     if (p === input) return true;
     if (incomingIsUrl) return false;
     if (isResolvableVideoUrl(p) || isNetworkMediaPath(p)) return false;
     return (mediaBasename(p) || p) === base;
   });
+}
+
+function isDuplicatePath(paths: string[], input: string): boolean {
+  return listedPathIndex(paths, input) >= 0;
 }
 
 /** Insert `input` at `index` (clamped), unless it is blank or already listed. */

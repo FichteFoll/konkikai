@@ -301,7 +301,7 @@ export function AppShell() {
             }}
             anilistUsername={anilist.username}
             anilistLoggedIn={anilist.loggedIn}
-            onAddAfterRow={(id, path) => Boolean(addAfterRow(id, path))}
+            onAddAfterRow={addAfterRow}
           />
         </section>
 

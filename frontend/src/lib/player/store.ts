@@ -5,6 +5,7 @@ import { clamp } from "./format";
 import { isPlaylistSeparator, moveWithSections, wrapInSection } from "./playlist-markers";
 import {
   insertPath,
+  listedPathIndex,
   moveRow,
   moveRowsTo,
   moveRowsToEnd,
@@ -16,6 +17,7 @@ import {
   replacePath,
   restoreRows,
   rowIndices,
+  type PathAdd,
   type RemovedRow,
   type RowsMove,
 } from "./playlist-edits";
@@ -155,8 +157,11 @@ export interface PlayerStoreState {
   addToPlaylist: (input: string) => MediaItem | null;
   /** Insert path at index (clamped). Basename-only for local files is caller's job. */
   insertIntoPlaylist: (index: number, input: string) => MediaItem | null;
-  /** Add the next episode of row `id` below it, or at the end when that row was already played. */
-  addAfterRow: (id: string, input: string) => MediaItem | null;
+  /**
+   * Add the next episode of row `id` below it, or at the end when that row was already played.
+   * Below the row, an episode already in the playlist is moved there instead.
+   */
+  addAfterRow: (id: string, input: string) => PathAdd;
   removeFromPlaylist: (id: string) => void;
   /** Replace original playlist line (id) with a new raw string. */
   updatePlaylistItem: (id: string, nextRaw: string) => void;
@@ -543,8 +548,15 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     const rowIndex = state.playlist.findIndex((item) => item.id === id);
     const length = state.playlistPaths.length;
     const index = nextEpisodeInsertIndex(rowIndex, state.currentIndex, length);
-    if (rowIndex < 0 || index === length) return get().addToPlaylist(input);
-    return get().insertIntoPlaylist(index, input);
+    if (rowIndex < 0 || index === length) return get().addToPlaylist(input) ? "added" : null;
+    const existing = listedPathIndex(state.playlistPaths, input.trim());
+    if (existing < 0) return get().insertIntoPlaylist(index, input) ? "added" : null;
+    // `moveRowsTo` counts the target among the rows without the moved one.
+    const to = existing < index ? index - 1 : index;
+    const move = moveRowsTo(state, [state.playlist[existing]!.id], to);
+    if (!move) return null;
+    applyRowsMove(move);
+    return "moved";
   },
 
   updatePlaylistItem: (id, nextRaw) => {
