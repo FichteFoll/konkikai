@@ -2,6 +2,7 @@ import type { MarkWatchedChoice } from "@/lib/player/anilist-mark";
 import type { AnilistTitleNames } from "@/lib/player/anilist-title-language";
 import type { DownloadsPayload } from "@/lib/player/downloads";
 import type { EpisodeCandidatesPayload } from "@/lib/player/episode-candidates";
+import type { NotificationLogPage } from "@/lib/player/notification-log";
 
 /**
  * Backend base URL resolution.
@@ -546,6 +547,9 @@ export const playerctlApi = {
       /** Seconds since the ping, when the backend answered. */
       age_s?: number;
     }>("/api/room/sync"),
+
+  /** Notification log entries after the cursor; without one, only the newest `seq`. */
+  notifications: (after?: number) => getJson<NotificationLogPage>("/api/notifications", { after }),
 
   players: () => getJson<string[]>("/api/players"),
 
