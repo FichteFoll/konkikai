@@ -1,13 +1,14 @@
-"""Syncplay's trusted domains: URL matching, syncplay.ini keys and routes."""
+"""Syncplay's trusted domains: URL matching, config.toml keys and routes."""
 
 from __future__ import annotations
 
-import ast
+import tomllib
 from pathlib import Path
 
 import pytest
 
-from konkikai.syncplay.ini import read_trusted_domains, write_trusted_domains
+from konkikai import config
+from konkikai.config import read_trusted_domains, write_trusted_domains
 from konkikai.syncplay.trusted_domains import domain_of, is_trusted
 from konkikai.web import server
 from konkikai.web.dual_server import ENV_KEY
@@ -44,35 +45,35 @@ def test_domain_of_drops_www():
 
 
 def test_missing_keys_read_as_syncplay_defaults(tmp_path: Path):
-    ini = tmp_path / "syncplay.ini"
-    ini.write_text("[client_settings]\nroom = lobby\n", encoding="utf-8")
-    assert read_trusted_domains(ini) == {"only_trusted": True, "domains": ["youtube.com", "youtu.be"]}
+    path = tmp_path / "config.toml"
+    path.write_text('[syncplay]\nroom = "lobby"\n', encoding="utf-8")
+    assert read_trusted_domains(path) == {"only_trusted": True, "domains": ["youtube.com", "youtu.be"]}
 
 
-def test_write_keeps_the_official_clients_format(tmp_path: Path):
-    ini = tmp_path / "syncplay.ini"
-    ini.write_text("[client_settings]\nroom = lobby\n# keep me\n", encoding="utf-8")
+def test_write_keeps_comments(tmp_path: Path):
+    path = tmp_path / "config.toml"
+    path.write_text('[syncplay]\nroom = "lobby"\n# keep me\n', encoding="utf-8")
 
-    result = write_trusted_domains(False, ["example.com", " ", "*.cdn.net/v"], ini)
+    result = write_trusted_domains(False, ["example.com", " ", "*.cdn.net/v"], path)
 
     assert result == {"only_trusted": False, "domains": ["example.com", "*.cdn.net/v"]}
-    text = ini.read_text(encoding="utf-8")
+    text = path.read_text(encoding="utf-8")
     assert "# keep me" in text
-    assert "onlySwitchToTrustedDomains = False" in text
-    raw = text.split("trustedDomains = ", 1)[1].splitlines()[0]
-    assert ast.literal_eval(raw) == ["example.com", "*.cdn.net/v"]
+    assert tomllib.loads(text)["syncplay"] == {
+        "room": "lobby",
+        "only_switch_to_trusted_domains": False,
+        "trusted_domains": ["example.com", "*.cdn.net/v"],
+    }
 
 
 def test_write_rejects_line_breaks(tmp_path: Path):
     with pytest.raises(ValueError):
-        write_trusted_domains(True, ["a.com\n[server_data]"], tmp_path / "syncplay.ini")
+        write_trusted_domains(True, ["a.com\n[server_data]"], tmp_path / "config.toml")
 
 
 @pytest.fixture
-def client(tmp_path: Path, monkeypatch):
-    ini = tmp_path / "syncplay.ini"
-    ini.write_text("[client_settings]\ntrustedDomains = ['example.com']\n", encoding="utf-8")
-    monkeypatch.setenv("SYNCPLAY_CONFIG_PATH", str(ini))
+def client():
+    config.write_trusted_domains(True, ["example.com"])
     return server.app.test_client()
 
 

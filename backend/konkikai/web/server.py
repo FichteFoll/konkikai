@@ -30,7 +30,7 @@ def _sp():
     """Live SyncplayConnection (init_syncplay may run after this module loads)."""
     return _app.syncplay_connection
 from flask_caching import Cache
-from konkikai import logutil
+from konkikai import config, logutil
 from konkikai.web.client_identity import client_key
 from konkikai.web.dual_server import DualServer, is_local_request
 from konkikai.web.request_body import json_object
@@ -511,11 +511,16 @@ def mpv_status():
 
 
 
+@app.errorhandler(config.ConfigError)
+def config_error(e: config.ConfigError):
+    logger.warning("%s", e)
+    return jsonify({"ok": False, "error": str(e)}), 500
+
+
 @app.route("/api/media_directories", methods=["GET"])
 def get_media_directories():
-    from konkikai.syncplay import ini as syncplay_ini
-    dirs = syncplay_ini.read_media_directories()
-    return jsonify({"ok": True, "directories": dirs, "path": str(syncplay_ini.config_path())})
+    dirs = config.read_media_directories()
+    return jsonify({"ok": True, "directories": dirs, "path": str(config.config_path())})
 
 
 LIBRARY_KEYS = ("ftpHost", "ftpDownloadDir", "rcloneRcAddr", "searchScript")
@@ -525,23 +530,29 @@ def _host_only(what: str):
     return jsonify({"ok": False, "error": f"only the host can change {what}"}), 403
 
 
+def _invalid_value(e: ValueError):
+    """400 for a rejected value; a broken config file is left to `config_error`."""
+    if isinstance(e, config.ConfigError):
+        raise e
+    return jsonify({"ok": False, "error": str(e)}), 400
+
+
 def _save_failed(e: OSError):
     # The settings sheet shows `error` under the field,
     # so a failed write must not end as Flask's HTML 500.
-    logger.warning("could not write syncplay.ini: %s", e)
-    return jsonify({"ok": False, "error": f"could not save syncplay.ini: {e}"}), 500
+    logger.warning("could not write config.toml: %s", e)
+    return jsonify({"ok": False, "error": f"could not save config.toml: {e}"}), 500
 
 
 @app.route("/api/media_directories", methods=["POST"])
 def set_media_directories():
     """
-    Replace mediaSearchDirectories in syncplay.ini (surgical write).
+    Replace `media.directories` in config.toml.
 
     Body: { "directories": ["/path/a", "/path/b"] }
     """
     if not is_local_request():
         return _host_only("media folders")
-    from konkikai.syncplay import ini as syncplay_ini
     data = request.json if request.is_json else None
     if not isinstance(data, dict) or "directories" not in data:
         return jsonify({"ok": False, "error": "directories array required"}), 400
@@ -550,7 +561,9 @@ def set_media_directories():
         return jsonify({"ok": False, "error": "directories must be a list of strings"}), 400
     paths = [str(x).strip() for x in raw if str(x).strip()]
     try:
-        result = syncplay_ini.write_media_directories(paths)
+        result = config.write_media_directories(paths)
+    except ValueError as e:
+        return _invalid_value(e)
     except OSError as e:
         return _save_failed(e)
     return jsonify(result)
@@ -559,18 +572,15 @@ def set_media_directories():
 
 def _configured_server() -> str:
     """The `host:port` that `init_syncplay()` would connect to."""
-    from konkikai.syncplay.config import get_syncplay_config
-    cfg = get_syncplay_config()
-    return f"{cfg['host']}:{cfg['port']}"
+    return config.read_syncplay().server
 
 
 @app.route("/api/syncplay_room", methods=["GET"])
 def get_syncplay_room():
     """Current room, server + connection (empty room means not connected)."""
-    from konkikai.syncplay import ini as syncplay_ini
     sp = _sp()
-    settings = syncplay_ini.read_client_settings()
-    room = (getattr(sp, "room", None) if sp else None) or settings.get("room") or ""
+    settings = config.read_syncplay()
+    room = (getattr(sp, "room", None) if sp else None) or settings.room
     connected = False
     if sp:
         try:
@@ -580,7 +590,7 @@ def get_syncplay_room():
     return jsonify({
         "ok": True,
         "room": room,
-        "name": (getattr(sp, "name", None) if sp else None) or settings.get("name") or "",
+        "name": (getattr(sp, "name", None) if sp else None) or settings.name,
         "server": sp.server if sp else _configured_server(),
         "connected": connected and bool(room),
     })
@@ -592,10 +602,9 @@ def set_syncplay_room():
     Switch Syncplay room, and optionally the server.
     Body: { "room": "name", "server"?: "host:port" }.
     Empty room disconnects and stays offline.
-    Persists both to syncplay.ini when possible,
-    without adding them to the saved lists (roomList, publicServers).
+    Persists both to config.toml when possible,
+    without adding them to the saved lists (`saved_rooms`, `saved_servers`).
     """
-    from konkikai.syncplay import ini as syncplay_ini
     data = request.json if request.is_json else None
     if not isinstance(data, dict) or "room" not in data:
         return jsonify({"ok": False, "error": "room string required"}), 400
@@ -603,22 +612,22 @@ def set_syncplay_room():
     raw_server = str(data.get("server") or "").strip()
     # Validate everything first, so that a bad room never leaves a changed server behind.
     try:
-        syncplay_ini._require_single_line("room", room)
-        address = syncplay_ini.parse_server_address(raw_server) if raw_server else None
+        config.require_single_line("room", room)
+        address = config.parse_server_address(raw_server) if raw_server else None
     except ValueError as e:
         return jsonify({"ok": False, "error": str(e)}), 400
     try:
-        syncplay_ini.write_client_setting("room", room)
+        config.write_room(room)
     except OSError as e:
-        logger.warning("could not persist room to ini: %s", e)
+        logger.warning("could not persist room to config.toml: %s", e)
     new_server = None
     if address:
         host, port = address
         new_server = f"{host}:{port}"
         try:
-            syncplay_ini.write_server_address(host, port)
+            config.write_server(host, port)
         except OSError as e:
-            logger.warning("could not persist server to ini: %s", e)
+            logger.warning("could not persist server to config.toml: %s", e)
     sp = _sp()
     if sp is None:
         from konkikai import init_syncplay
@@ -985,9 +994,8 @@ def set_syncplay_autoplay():
 @app.get("/api/syncplay_servers")
 def api_syncplay_servers():
     """Saved servers with the active one merged in (`servers`) and as stored (`saved`)."""
-    from konkikai.syncplay.ini import read_public_servers
     sp = _sp()
-    saved = read_public_servers()
+    saved = config.read_saved_servers()
     current = sp.server if sp else _configured_server()
     servers = saved if current in saved else [current, *saved]
     return jsonify({"ok": True, "servers": servers, "current": current, "saved": saved})
@@ -997,26 +1005,26 @@ def api_syncplay_servers():
 def api_syncplay_servers_set():
     if not is_local_request():
         return _host_only("saved servers")
-    from konkikai.syncplay.ini import write_public_servers, read_public_servers
     body = json_object()
     servers = body.get("servers")
     if not isinstance(servers, list):
         return jsonify({"ok": False, "error": "servers must be a list"}), 400
     try:
-        write_public_servers([str(s).strip() for s in servers if str(s).strip()])
+        config.write_saved_servers([str(s) for s in servers])
+    except ValueError as e:
+        return _invalid_value(e)
     except OSError as e:
         return _save_failed(e)
-    return jsonify({"ok": True, "servers": read_public_servers()})
+    return jsonify({"ok": True, "servers": config.read_saved_servers()})
 
 
 @app.get("/api/syncplay_rooms")
 def api_syncplay_rooms():
     """Saved rooms with the active one merged in (`rooms`) and as stored (`saved`)."""
-    from konkikai.syncplay.ini import read_room_list
     return jsonify({
         "ok": True,
-        "rooms": read_room_list(),
-        "saved": read_room_list(include_current=False),
+        "rooms": config.read_saved_rooms(),
+        "saved": config.read_saved_rooms(include_current=False),
     })
 
 
@@ -1024,22 +1032,22 @@ def api_syncplay_rooms():
 def api_syncplay_rooms_set():
     if not is_local_request():
         return _host_only("saved rooms")
-    from konkikai.syncplay.ini import write_room_list, read_room_list
     body = json_object()
     rooms = body.get("rooms")
     if not isinstance(rooms, list):
         return jsonify({"ok": False, "error": "rooms must be a list"}), 400
     try:
-        write_room_list([str(r).strip() for r in rooms if str(r).strip()])
+        config.write_saved_rooms([str(r) for r in rooms])
+    except ValueError as e:
+        return _invalid_value(e)
     except OSError as e:
         return _save_failed(e)
-    return jsonify({"ok": True, "rooms": read_room_list()})
+    return jsonify({"ok": True, "rooms": config.read_saved_rooms()})
 
 
 @app.get("/api/trusted_domains")
 def api_trusted_domains():
-    from konkikai.syncplay.ini import read_trusted_domains
-    return jsonify({"ok": True, **read_trusted_domains()})
+    return jsonify({"ok": True, **config.read_trusted_domains()})
 
 
 @app.post("/api/trusted_domains")
@@ -1047,16 +1055,15 @@ def api_trusted_domains_set():
     """Body: `{"only_trusted": bool, "domains": [str]}`, as in Syncplay's settings."""
     if not is_local_request():
         return _host_only("trusted domains")
-    from konkikai.syncplay.ini import write_trusted_domains
     body = json_object()
     only_trusted = body.get("only_trusted")
     domains = body.get("domains")
     if not isinstance(only_trusted, bool) or not isinstance(domains, list):
         return jsonify({"ok": False, "error": "only_trusted boolean and domains list required"}), 400
     try:
-        result = write_trusted_domains(only_trusted, [str(d) for d in domains])
+        result = config.write_trusted_domains(only_trusted, [str(d) for d in domains])
     except ValueError as e:
-        return jsonify({"ok": False, "error": str(e)}), 400
+        return _invalid_value(e)
     except OSError as e:
         return _save_failed(e)
     if _sp():
@@ -1069,11 +1076,10 @@ def api_trusted_domains_set():
 def api_trusted_domains_check():
     """Body: `{"urls": [str]}`; answers which of them are URLs on untrusted domains."""
     from konkikai.syncplay import trusted_domains
-    from konkikai.syncplay.ini import read_trusted_domains
     urls = json_object().get("urls")
     if not isinstance(urls, list):
         return jsonify({"ok": False, "error": "urls must be a list"}), 400
-    trust = read_trusted_domains()
+    trust = config.read_trusted_domains()
     untrusted = [
         u for u in urls
         if isinstance(u, str) and trusted_domains.is_url(u) and not trusted_domains.is_trusted(u, **trust)
@@ -1081,36 +1087,33 @@ def api_trusted_domains_check():
     return jsonify({"ok": True, "untrusted": untrusted})
 
 
+def _setting_text(value) -> str:
+    """The string form the store validates; only `null` and `""` remove a key."""
+    if value is None:
+        return ""
+    if isinstance(value, bool):
+        return "1" if value else "0"
+    return str(value)
+
+
 @app.get("/api/settings")
 def api_settings_get():
-    from konkikai.syncplay.ini import read_simulplay_settings
-    return jsonify({"ok": True, **read_simulplay_settings()})
+    return jsonify({"ok": True, **config.read_app_settings()})
 
 
 @app.post("/api/settings")
 def api_settings_set():
-    from konkikai.syncplay.ini import (
-        SIMULPLAY_KEYS,
-        read_simulplay_settings,
-        write_simulplay_settings,
-    )
     body = json_object()
     # Switches progress updates for every account; remote clients use the per-account switch.
     if "anilistSync" in body and not is_local_request():
         return jsonify({"ok": False, "error": "only the host can switch AniList progress updates"}), 403
     if not is_local_request() and any(k in body for k in LIBRARY_KEYS):
         return _host_only("library settings")
-    # The ini stores strings and `false` would be written as empty,
-    # which reads back as the default (enabled).
-    updates = {
-        k: ("1" if body[k] else "0") if isinstance(body[k], bool) else body[k]
-        for k in SIMULPLAY_KEYS
-        if k in body
-    }
+    updates = {k: _setting_text(body[k]) for k in config.APP_SETTINGS_KEYS if k in body}
     try:
-        write_simulplay_settings(updates)
+        settings = config.write_app_settings(updates)
     except ValueError as e:
-        return jsonify({"ok": False, "error": str(e)}), 400
+        return _invalid_value(e)
     except OSError as e:
         return _save_failed(e)
-    return jsonify({"ok": True, **read_simulplay_settings()})
+    return jsonify({"ok": True, **settings})

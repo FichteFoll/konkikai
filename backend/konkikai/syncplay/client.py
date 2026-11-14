@@ -11,7 +11,7 @@ from konkikai.syncplay.playlist_diff import diff_playlists
 from konkikai.syncplay.playlist_markers import close_sections, name_section_ends
 from konkikai.syncplay.local_leases import LocalChangeGate, POSITION, PAUSE, SPEED
 from konkikai.syncplay import trusted_domains
-from konkikai.syncplay.ini import read_trusted_domains
+from konkikai.config import read_trusted_domains
 from konkikai.mpv.client import MpvEvent
 import os
 import queue
@@ -2595,7 +2595,7 @@ class SyncplayConnection:
     def _resolve_media_path(self, name_or_path: str) -> str | None:
         """Return a filesystem path or URL suitable for mpv loadfile.
 
-        Uses the same mediaSearchDirectories walk as availability checks.
+        Uses the same media-directory walk as availability checks.
         """
         s = (name_or_path or "").strip()
         if not s:

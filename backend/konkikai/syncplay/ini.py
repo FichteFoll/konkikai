@@ -1,29 +1,19 @@
 """
-Read/write ~/.config/syncplay.ini with maximal preservation of comments,
-ordering, and unknown keys.
+Read Syncplay's `syncplay.ini` for `konkikai import-syncplay`.
 
-configparser drops comments and reorders sections — we only rewrite the
-assignment lines we own (or insert them) and leave everything else
-byte-identical where possible.
-
-Every read goes through `read_ini_text` and every write through
-`_replace_ini`, which renames a complete temporary file over the ini,
-so readers never see a partially written file and need no lock.
+konkikai keeps its own settings in `config.toml` (`konkikai.config`)
+and never writes the ini.
+The readers parse it line by line like the official client writes it,
+including the `[simulplay]` section that older versions of konkikai wrote.
 """
 
 from __future__ import annotations
 
 import ast
-import contextlib
-import functools
 import json
-import os
 import re
-import stat
-import tempfile
-import threading
 from pathlib import Path
-from typing import Any, Callable, TypeVar
+from typing import Any
 
 from konkikai.syncplay.trusted_domains import DEFAULT_TRUSTED_DOMAINS
 
@@ -35,131 +25,17 @@ _MEDIA_KEY_RE = re.compile(
     re.IGNORECASE,
 )
 
-# Serializes this process's read-modify-write cycles of the ini file,
-# so that concurrent saves from the UI do not drop each other's change.
-_INI_LOCK = threading.RLock()
-
-_F = TypeVar("_F", bound=Callable[..., Any])
-
-
-def _serialized(func: _F) -> _F:
-    """Hold `_INI_LOCK` for the whole call of a writer."""
-
-    @functools.wraps(func)
-    def wrapper(*args: Any, **kwargs: Any) -> Any:
-        with _INI_LOCK:
-            return func(*args, **kwargs)
-
-    return wrapper  # type: ignore[return-value]
-
-
-def config_path() -> Path:
-    env = (os.environ.get("SYNCPLAY_CONFIG_PATH") or "").strip()
-    if env:
-        return Path(env).expanduser()
-    return DEFAULT_SYNCPLAY_INI
-
 
 def read_ini_text(path: Path | None = None) -> str:
     """The ini's text, or "" when there is no file.
 
     `utf-8-sig` drops a BOM, which would otherwise hide the first section header.
-    `surrogateescape` lets undecodable bytes survive a rewrite unchanged.
+    `surrogateescape` keeps undecodable bytes from failing the read.
     """
-    path = path or config_path()
+    path = path or DEFAULT_SYNCPLAY_INI
     if not path.is_file():
         return ""
     return path.read_text(encoding="utf-8-sig", errors="surrogateescape")
-
-
-def _replace_ini(path: Path, text: str) -> None:
-    """Write `text` to a temporary file next to the ini and rename it over the ini.
-
-    The rename is atomic, so a reader sees either the old or the new file.
-    A symlinked ini (e.g. kept in a dotfiles repository) is written through
-    rather than replaced by a regular file, and the file keeps its mode.
-    """
-    target = path.resolve()
-    target.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8", errors="surrogateescape") as f:
-            if target.exists():
-                os.fchmod(f.fileno(), stat.S_IMODE(target.stat().st_mode))
-            f.write(text)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp, target)
-    except BaseException:
-        with contextlib.suppress(OSError):
-            os.unlink(tmp)
-        raise
-
-
-def _set_key_line(
-    lines: list[str],
-    cre: re.Pattern,
-    key: str,
-    value: str,
-    section: str,
-) -> list[str]:
-    """Return `lines` with `key = value` set in `[section]`.
-
-    Replaces the existing assignment there, keeping its spacing,
-    or appends one at the end of the section, adding the section when missing.
-    In a file without any section header, the key matches anywhere.
-    """
-    has_sections = any(_SECTION_RE.match(x.rstrip("\r\n")) for x in lines)
-    found = False
-    out: list[str] = []
-    in_section = False
-    for line in lines:
-        bare = line.rstrip("\r\n")
-        ending = line[len(bare):]
-        sm = _SECTION_RE.match(bare)
-        if sm:
-            in_section = sm.group(1).strip().lower() == section.lower()
-        m = cre.match(bare)
-        if m and (in_section or not has_sections):
-            out.append(f"{m.group(1)}{key}{m.group(2)}={m.group(3)}{value}{ending}")
-            found = True
-        else:
-            out.append(line)
-    if found:
-        return out
-
-    result: list[str] = []
-    inserted = False
-    in_section = False
-    for line in out:
-        sm = _SECTION_RE.match(line.rstrip("\r\n"))
-        if sm:
-            if in_section and not inserted:
-                result.append(f"{key} = {value}\n")
-                inserted = True
-            in_section = sm.group(1).strip().lower() == section.lower()
-        result.append(line)
-    if not inserted:
-        if result and not result[-1].endswith("\n"):
-            result.append("\n")
-        # The section may be the last one in the file; only add a header if it is missing.
-        if not in_section:
-            result.append(f"[{section}]\n")
-        result.append(f"{key} = {value}\n")
-    return result
-
-
-def _write_key_lines(
-    path: Path,
-    assignments: list[tuple[re.Pattern, str, str]],
-    *,
-    section: str,
-) -> None:
-    """Set several `(pattern, key, value)` assignments in `[section]` with one replace."""
-    lines = read_ini_text(path).splitlines(keepends=True)
-    for cre, key, value in assignments:
-        lines = _set_key_line(lines, cre, key, value, section)
-    _replace_ini(path, "".join(lines))
 
 
 def parse_media_search_directories(raw: str) -> list[str]:
@@ -195,40 +71,12 @@ def parse_media_search_directories(raw: str) -> list[str]:
     return parts
 
 
-def format_media_search_directories(paths: list[str]) -> str:
-    """Official Syncplay style: Python list literal of absolute-ish strings."""
-    cleaned = [str(p).strip() for p in paths if str(p).strip()]
-    return "[" + ", ".join(repr(p) for p in cleaned) + "]"
-
-
 def read_media_directories(path: Path | None = None) -> list[str]:
     for line in read_ini_text(path).splitlines():
         m = _MEDIA_KEY_RE.match(line)
         if m:
             return parse_media_search_directories(m.group(4))
     return []
-
-
-@_serialized
-def write_media_directories(paths: list[str], path: Path | None = None) -> dict[str, Any]:
-    """
-    Surgical write of mediaSearchDirectories only.
-
-    Preserves all other lines (comments, ordering, unknown keys).
-    Returns {ok, path, directories}.
-    """
-    path = path or config_path()
-    value = format_media_search_directories(paths)
-    _write_key_lines(
-        path,
-        [(_MEDIA_KEY_RE, "mediaSearchDirectories", value)],
-        section="client_settings",
-    )
-    return {
-        "ok": True,
-        "path": str(path),
-        "directories": read_media_directories(path),
-    }
 
 
 _CLIENT_KEY_RE = {
@@ -248,39 +96,14 @@ def _client_settings_from(text: str) -> dict[str, str]:
 
 
 def read_client_settings(path: Path | None = None) -> dict[str, str]:
-    """Read name/room (and leave host to config.get_syncplay_config)."""
+    """Read name and room of `[client_settings]`."""
     return _client_settings_from(read_ini_text(path))
-
-
-def _require_single_line(key: str, value: str) -> None:
-    """Reject values that would add lines or sections to the ini.
-
-    Checks every boundary `str.splitlines` knows, not only CR and LF,
-    because the readers here split the file with it.
-    """
-    if len(value.splitlines()) > 1:
-        raise ValueError(f"{key} must not contain line breaks")
-
-
-@_serialized
-def write_client_setting(key: str, value: str, path: Path | None = None) -> dict:
-    """Surgical write of client_settings name or room."""
-    if key not in ("room", "name"):
-        raise ValueError("only room/name supported")
-    value = (value or "").strip()
-    _require_single_line(key, value)
-    path = path or config_path()
-    _write_key_lines(path, [(_CLIENT_KEY_RE[key], key, value)], section="client_settings")
-    return {"ok": True, "path": str(path), key: value}
 
 
 # --- server list (publicServers) and room list (roomList) ---
 
 _PUBLIC_SERVERS_RE = re.compile(
     r"^(\s*)publicServers(\s*)=(\s*)(.*)$", re.IGNORECASE
-)
-_ROOMS_RE = re.compile(
-    r"^(\s*)roomList(\s*)=(\s*)(.*)$", re.IGNORECASE
 )
 
 
@@ -311,22 +134,9 @@ def _parse_list_value(raw: str) -> list[str]:
     return out
 
 
-def _format_list_value(items: list[str]) -> str:
-    return json.dumps(list(items), ensure_ascii=False)
-
-
 def read_public_servers(path: Path | None = None) -> list[str]:
     raw = _read_assignment_block(read_ini_text(path), _PUBLIC_SERVERS_RE)
     return _parse_list_value(raw) if raw else []
-
-
-@_serialized
-def write_public_servers(servers: list[str], path: Path | None = None) -> None:
-    _write_key_lines(
-        path or config_path(),
-        [(_PUBLIC_SERVERS_RE, "publicServers", _format_list_value(servers))],
-        section="client_settings",
-    )
 
 
 def _read_assignment_block(text: str, key_re: re.Pattern) -> str:
@@ -401,13 +211,6 @@ def read_room_list(path: Path | None = None, *, include_current: bool = True) ->
     return out_rooms
 
 
-@_serialized
-def write_room_list(rooms: list[str], path: Path | None = None) -> None:
-    cleaned = [str(r).strip() for r in rooms if str(r).strip()]
-    value = repr(cleaned)  # Syncplay-style: ['a', 'b']
-    _write_key_lines(path or config_path(), [(_ROOMS_RE, "roomlist", value)], section="client_settings")
-
-
 # --- trusted domains (onlySwitchToTrustedDomains, trustedDomains) ---
 
 _ONLY_TRUSTED_RE = re.compile(
@@ -434,57 +237,7 @@ def read_trusted_domains(path: Path | None = None) -> dict[str, Any]:
     return {"only_trusted": only_trusted, "domains": domains}
 
 
-@_serialized
-def write_trusted_domains(
-    only_trusted: bool, domains: list[str], path: Path | None = None
-) -> dict[str, Any]:
-    cleaned = [str(d).strip() for d in domains if str(d).strip()]
-    for domain in cleaned:
-        _require_single_line("trustedDomains", domain)
-    path = path or config_path()
-    _write_key_lines(
-        path,
-        [
-            (_ONLY_TRUSTED_RE, "onlySwitchToTrustedDomains", str(bool(only_trusted))),
-            # The official client reads this with `ast.literal_eval`.
-            (_TRUSTED_DOMAINS_RE, "trustedDomains", repr(cleaned)),
-        ],
-        section="client_settings",
-    )
-    return read_trusted_domains(path)
-
-
-# --- active server ([server_data] host and port) ---
-
-_SERVER_HOST_RE = re.compile(r"^(\s*)host(\s*)=(\s*)(.*)$", re.IGNORECASE)
-_SERVER_PORT_RE = re.compile(r"^(\s*)port(\s*)=(\s*)(.*)$", re.IGNORECASE)
-
-
-def parse_server_address(raw: str) -> tuple[str, int]:
-    """Split `host:port`; IPv4 or names only, as the Syncplay client connects with `AF_INET`."""
-    raw = (raw or "").strip()
-    _require_single_line("server", raw)
-    host, sep, port_text = raw.rpartition(":")
-    host = host.strip()
-    try:
-        port = int(port_text)
-    except ValueError:
-        port = 0
-    if not sep or not host or not 1 <= port <= 65535:
-        raise ValueError("server must be host:port")
-    return host, port
-
-
-@_serialized
-def write_server_address(host: str, port: int, path: Path | None = None) -> None:
-    _write_key_lines(
-        path or config_path(),
-        [(_SERVER_HOST_RE, "host", host), (_SERVER_PORT_RE, "port", str(port))],
-        section="server_data",
-    )
-
-
-# --- Simulplay extras (search / download) stored in [simulplay] ---
+# --- settings that older versions of konkikai kept in [simulplay] ---
 
 SIMULPLAY_KEYS = (
     "ftpHost",
@@ -514,40 +267,8 @@ def _simulplay_settings_from(text: str) -> dict[str, str]:
         for want in SIMULPLAY_KEYS:
             if key.lower() == want.lower():
                 out[want] = val
-    # env overrides still win when set (applied by callers)
     return out
 
 
 def read_simulplay_settings(path: Path | None = None) -> dict[str, str]:
     return _simulplay_settings_from(read_ini_text(path))
-
-
-@_serialized
-def write_simulplay_settings(updates: dict[str, str], path: Path | None = None) -> dict[str, str]:
-    path = path or config_path()
-    text = read_ini_text(path)
-    current = _simulplay_settings_from(text)
-    for k, v in updates.items():
-        if k in SIMULPLAY_KEYS:
-            current[k] = str(v or "").strip()
-            _require_single_line(k, current[k])
-    # Drop existing [simulplay] section
-    out_lines: list[str] = []
-    in_sec = False
-    for line in text.splitlines(keepends=True):
-        sm = _SECTION_RE.match(line.rstrip("\r\n"))
-        if sm:
-            if sm.group(1).strip().lower() == "simulplay":
-                in_sec = True
-                continue
-            in_sec = False
-        if in_sec:
-            continue
-        out_lines.append(line)
-    if out_lines and not out_lines[-1].endswith("\n"):
-        out_lines.append("\n")
-    out_lines.append("[simulplay]\n")
-    for k in SIMULPLAY_KEYS:
-        out_lines.append(f"{k} = {current.get(k) or ''}\n")
-    _replace_ini(path, "".join(out_lines))
-    return current

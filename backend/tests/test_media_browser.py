@@ -5,17 +5,16 @@ from __future__ import annotations
 import pytest
 from flask import Flask
 
+from konkikai import config
 from konkikai.media import browser as media_browser
 
 
 @pytest.fixture
-def client(tmp_path, monkeypatch):
+def client(tmp_path):
     media = tmp_path / "media"
     (media / "sub").mkdir(parents=True)
     (media / "sub" / "[Grp] Show - 01.mkv").touch()
-    ini = tmp_path / "syncplay.ini"
-    ini.write_text(f"[client_settings]\nmediaSearchDirectories = ['{media}']\n")
-    monkeypatch.setenv("SYNCPLAY_CONFIG_PATH", str(ini))
+    config.write_media_directories([str(media)])
     media_browser.invalidate_basename_index()
     app = Flask(__name__)
     media_browser.register_media_browser(app)

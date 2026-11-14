@@ -254,7 +254,7 @@ export const PlaylistRow = memo(function PlaylistRow({
   anilistTitleTooltip?: string;
   /** Same-show episode appears out of order relative to others in the playlist. */
   episodeOrderWarning?: boolean;
-  /** True when basename is not under mediaSearchDirectories (local only). */
+  /** True when basename is not under the media directories (local only). */
   missingLocal?: boolean;
   /** True when the local file is an unfinished download that can be resumed. */
   partialLocal?: boolean;

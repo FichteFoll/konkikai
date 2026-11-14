@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from konkikai import logutil
+from konkikai import config, logutil
 from konkikai.anilist import overrides as anilist_overrides
 from konkikai.anilist import sessions as anilist_sessions
 from konkikai.anilist import sync as anilist_sync
@@ -185,13 +185,11 @@ def test_syncplay_topics_match_their_routes(monkeypatch):
     assert registering.producers["downloads"]() == client.get("/api/ftp/downloads").get_json()
 
 
-def test_setting_the_room_before_syncplay_is_initialized_notifies(monkeypatch, tmp_path):
+def test_setting_the_room_before_syncplay_is_initialized_notifies(monkeypatch):
     import konkikai as app_module
     from konkikai.syncplay.client import SyncplayConnection
 
-    ini = tmp_path / "syncplay.ini"
-    ini.write_text("[server_data]\nhost = 127.0.0.1\nport = 1\n", encoding="utf-8")
-    monkeypatch.setenv("SYNCPLAY_CONFIG_PATH", str(ini))
+    config.write_server("127.0.0.1", 1)
     monkeypatch.setenv("KONKIKAI_OWN_MPV", "0")
     registering = _RegisteringHub()
     monkeypatch.setattr(events, "get_hub", lambda: registering)

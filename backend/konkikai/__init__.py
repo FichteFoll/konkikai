@@ -1,5 +1,5 @@
 from .syncplay.client import SyncplayConnection
-from .syncplay.config import get_syncplay_config
+from . import config
 
 syncplay_connection = None
 
@@ -15,11 +15,8 @@ def init_syncplay(*, force: bool = False):
         except Exception:
             pass
         syncplay_connection = None
-    config = get_syncplay_config()
-    server = f"{config['host']}:{config['port']}"
-    room = config['room']
-    name = config['name']
-    syncplay_connection = SyncplayConnection(server, room, name)
+    settings = config.read_syncplay()
+    syncplay_connection = SyncplayConnection(settings.server, settings.room, settings.name)
     syncplay_connection.start()
     return syncplay_connection
 

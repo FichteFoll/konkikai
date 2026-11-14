@@ -27,8 +27,7 @@ def test_json_object(kwargs, expected):
 
 
 @pytest.fixture
-def client(tmp_path, monkeypatch):
-    monkeypatch.setenv("SYNCPLAY_CONFIG_PATH", str(tmp_path / "syncplay.ini"))
+def client():
     return server.app.test_client()
 
 

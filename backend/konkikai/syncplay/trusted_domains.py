@@ -3,8 +3,9 @@ Syncplay's trusted domains: which URLs the client may open on its own
 when the room switches to them.
 
 Mirrors `SyncplayClient._isURITrustableAndTrusted` of the official client,
-so that `onlySwitchToTrustedDomains` and `trustedDomains` in syncplay.ini
-mean the same in both clients.
+so that `syncplay.only_switch_to_trusted_domains` and `syncplay.trusted_domains`
+in `config.toml` mean what `onlySwitchToTrustedDomains` and `trustedDomains`
+mean in the official client.
 """
 
 from __future__ import annotations

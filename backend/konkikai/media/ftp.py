@@ -54,6 +54,7 @@ from typing import Any, Callable, TypeVar
 
 from flask import Flask, jsonify, request
 
+from konkikai import config
 from konkikai.web import events, notifications
 from konkikai.web.request_body import json_object
 
@@ -130,33 +131,30 @@ def _publish_failure(name: str, path: str, error: str) -> None:
     )
 
 
-def _ini() -> dict[str, str]:
+def _settings() -> dict[str, str]:
     try:
-        from konkikai.syncplay.ini import read_simulplay_settings
-        return read_simulplay_settings()
+        return config.read_app_settings()
     except Exception:
         return {}
 
 
 def _ftp_host() -> str:
     """SFTP host for downloads only — no built-in default (must configure)."""
-    ini = _ini()
     return (
         os.environ.get("SFTP_HOST")
         or os.environ.get("FTP_HOST")
-        or ini.get("ftpHost")
+        or _settings().get("ftpHost")
         or ""
     ).strip()
 
 
 def _download_dir() -> Path:
-    ini = _ini()
-    raw = (
-        os.environ.get("FTP_DOWNLOAD_DIR")
-        or ini.get("ftpDownloadDir")
-        or "~/Downloads/konkikai"
-    ).strip()
-    return Path(raw).expanduser().resolve()
+    """Never raises: the download queue calls it while holding `_downloads_lock`."""
+    try:
+        return config.download_dir()
+    except (OSError, config.ConfigError) as e:
+        logger.warning("cannot read the download directory, using the default: %s", e)
+        return Path(config.DEFAULT_DOWNLOAD_DIR).expanduser().resolve()
 
 
 def _rclone_rc() -> str:
@@ -164,12 +162,11 @@ def _rclone_rc() -> str:
     env = os.environ.get("RCLONE_RC_ADDR")
     if env is not None:
         return env.strip()
-    return (_ini().get("rcloneRcAddr") or "127.0.0.1:5572").strip()
+    return (_settings().get("rcloneRcAddr") or "127.0.0.1:5572").strip()
 
 
 def _search_script() -> str:
-    ini = _ini()
-    return (os.environ.get("KONKIKAI_SEARCH_SCRIPT") or ini.get("searchScript") or "").strip()
+    return (os.environ.get("KONKIKAI_SEARCH_SCRIPT") or _settings().get("searchScript") or "").strip()
 
 
 def _basename(path: str) -> str:
@@ -189,7 +186,7 @@ def unified_search(q: str) -> dict[str, Any]:
         return {
             "ok": False,
             "error": "not_configured",
-            "message": "Set searchScript in [simulplay] of syncplay.ini",
+            "message": "Set downloads.search_script in config.toml",
             "results": [],
         }
 

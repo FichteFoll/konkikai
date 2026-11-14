@@ -16,9 +16,9 @@ notice. Broad ``except Exception`` handlers on the way must re-raise it.
 A background watch tracker is the automatic reporter of watching progress: it follows
 host playerctl/mpv playback, independent of any connected client, and reports an
 episode once the playback position and the accumulated playing time both reach
-their configured shares of the video length (``anilistPositionPercent``/
-``anilistPlayedPercent`` in the ``[simulplay]`` section of syncplay.ini, default
-50/25); ``anilistSync`` there switches it off. ``/api/anilist/mark_watched`` is the
+their configured shares of the video length (``anilist.position_percent``/
+``anilist.played_percent`` in ``config.toml``, default 50/25);
+``anilist.sync`` there switches it off. ``/api/anilist/mark_watched`` is the
 manual reporter: a browser marks the episode of a playlist source as watched,
 regardless of the sync switch. Both resolve a source to its show and episode through
 :mod:`konkikai.anilist.targets`, so a row and the tracker always update the same
@@ -47,7 +47,7 @@ from typing import Any
 
 from flask import Flask, jsonify, request
 
-from konkikai import logutil
+from konkikai import config, logutil
 from konkikai.anilist import resolve as anilist_resolve
 from konkikai.anilist import catalog as anilist_catalog
 from konkikai.anilist import list_update
@@ -55,7 +55,6 @@ from konkikai.anilist import relations as anime_relations
 from konkikai.anilist import sessions
 from konkikai.anilist import targets
 from konkikai.anilist import user_lists
-from konkikai.syncplay import ini as syncplay_ini
 from konkikai.web import client_identity, notifications
 from konkikai.web.dual_server import is_local_request
 from konkikai.web.request_body import json_object
@@ -1056,29 +1055,27 @@ class WatchSettings:
     played_percent: float
 
 
-def _percent(raw: str, default: float) -> float:
-    try:
-        value = float(raw)
-    except ValueError:
+def _percent(value: float | None, default: float) -> float:
+    if value is None:
         return default
     return value if 0 < value <= 100 else default
 
 
 def read_watch_settings() -> WatchSettings:
-    """Watch sync settings from ``[simulplay]`` in ``syncplay.ini``, with defaults."""
-    raw = syncplay_ini.read_simulplay_settings()
+    """Watch sync settings from ``[anilist]`` in ``config.toml``, with defaults."""
+    stored = config.read_watch_settings()
     return WatchSettings(
-        enabled=raw["anilistSync"].strip().lower() not in ("0", "false", "no", "off"),
-        position_percent=_percent(raw["anilistPositionPercent"], DEFAULT_POSITION_PERCENT),
-        played_percent=_percent(raw["anilistPlayedPercent"], DEFAULT_PLAYED_PERCENT),
+        enabled=stored.sync,
+        position_percent=_percent(stored.position_percent, DEFAULT_POSITION_PERCENT),
+        played_percent=_percent(stored.played_percent, DEFAULT_PLAYED_PERCENT),
     )
 
 
 def watch_enabled() -> bool:
-    """Whether the watch tracker reports progress; an unreadable ``syncplay.ini`` pauses it."""
+    """Whether the watch tracker reports progress; an unreadable ``config.toml`` pauses it."""
     try:
         return read_watch_settings().enabled
-    except OSError:
+    except (OSError, config.ConfigError):
         return False
 
 
@@ -1087,7 +1084,7 @@ def _note_watch_enabled(enabled: bool, settings_read: bool) -> None:
     if enabled == _watch_enabled:
         return
     if not enabled and settings_read:
-        logger.info("AniList watch: off (anilistSync in syncplay.ini)")
+        logger.info("AniList watch: off (anilist.sync in config.toml)")
     elif enabled and _watch_enabled is False:
         logger.info("AniList watch: on")
     _watch_enabled = enabled
@@ -1250,7 +1247,7 @@ def _watch_tick() -> None:
     global _watch_source, _watch_accum, _watch_last_tick, _watch_settings_error
     try:
         settings = read_watch_settings()
-    except OSError as e:
+    except (OSError, config.ConfigError) as e:
         # Ticks run every 2 s; warn once per distinct error instead of every tick.
         if str(e) != _watch_settings_error:
             logger.warning("AniList watch: cannot read settings, sync paused: %s", e)

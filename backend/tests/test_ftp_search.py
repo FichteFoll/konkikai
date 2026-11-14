@@ -982,3 +982,26 @@ def test_requesting_a_queued_download_keeps_it(downloads):
 
     assert (response["status"], response["message"]) == ("queued", "Download already in progress")
     assert len(downloads.states) == notified
+
+
+def _broken_config(tmp_path, monkeypatch):
+    path = tmp_path / "config.toml"
+    path.write_text("[downloads\n", encoding="utf-8")
+    monkeypatch.setenv("KONKIKAI_CONFIG", str(path))
+
+
+def test_broken_config_yields_the_default_download_dir(tmp_path, monkeypatch, caplog):
+    _broken_config(tmp_path, monkeypatch)
+    monkeypatch.delenv("FTP_DOWNLOAD_DIR", raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+
+    with caplog.at_level("WARNING", logger="konkikai.media.ftp"):
+        assert ftp_search._download_dir() == (tmp_path / "home" / "Downloads" / "konkikai").resolve()
+    assert "using the default" in caplog.text
+
+
+def test_download_dir_env_wins_over_a_broken_config(tmp_path, monkeypatch):
+    _broken_config(tmp_path, monkeypatch)
+    monkeypatch.setenv("FTP_DOWNLOAD_DIR", str(tmp_path / "dl"))
+
+    assert ftp_search._download_dir() == (tmp_path / "dl").resolve()

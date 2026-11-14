@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -9,15 +10,12 @@ import pytest
 from konkikai.syncplay.client import SyncplayConnection
 from konkikai.web import server
 
-INI = """\
-[server_data]
-host = syncplay.pl
-port = 8999
-
-[client_settings]
-room = lobby
-roomList = ['a']
-publicServers = ["syncplay.pl:8999"]
+CONFIG = """\
+[syncplay]
+server = "syncplay.pl:8999"
+room = "lobby"
+saved_rooms = ["a"]
+saved_servers = ["syncplay.pl:8999"]
 """
 
 
@@ -40,10 +38,10 @@ class _FakeConnection:
 
 
 @pytest.fixture
-def ini(tmp_path: Path, monkeypatch) -> Path:
-    path = tmp_path / "syncplay.ini"
-    path.write_text(INI, encoding="utf-8")
-    monkeypatch.setenv("SYNCPLAY_CONFIG_PATH", str(path))
+def config_file(tmp_path: Path, monkeypatch) -> Path:
+    path = tmp_path / "config.toml"
+    path.write_text(CONFIG, encoding="utf-8")
+    monkeypatch.setenv("KONKIKAI_CONFIG", str(path))
     return path
 
 
@@ -54,12 +52,8 @@ def fake(monkeypatch) -> _FakeConnection:
     return connection
 
 
-def _saved_list_lines(path: Path) -> list[str]:
-    return [
-        line
-        for line in path.read_text(encoding="utf-8").splitlines()
-        if line.startswith(("roomList", "publicServers"))
-    ]
+def _syncplay_table(path: Path) -> dict:
+    return tomllib.loads(path.read_text(encoding="utf-8"))["syncplay"]
 
 
 def test_switch_room_changes_server(monkeypatch):
@@ -75,9 +69,8 @@ def test_switch_room_changes_server(monkeypatch):
     assert result["server"] == "example.org:8999"
 
 
-def test_room_route_switches_server(ini: Path, fake: _FakeConnection):
+def test_room_route_switches_server(config_file: Path, fake: _FakeConnection):
     client = server.app.test_client()
-    saved_before = _saved_list_lines(ini)
 
     response = client.post(
         "/api/syncplay_room", json={"room": "r2", "server": "example.org:8999"}
@@ -86,9 +79,12 @@ def test_room_route_switches_server(ini: Path, fake: _FakeConnection):
     assert response.status_code == 200
     assert response.get_json()["server"] == "example.org:8999"
     assert fake.calls == [("r2", "example.org:8999")]
-    text = ini.read_text(encoding="utf-8")
-    assert "[server_data]\nhost = example.org\nport = 8999\n" in text
-    assert _saved_list_lines(ini) == saved_before
+    assert _syncplay_table(config_file) == {
+        "server": "example.org:8999",
+        "room": "r2",
+        "saved_rooms": ["a"],
+        "saved_servers": ["syncplay.pl:8999"],
+    }
     assert client.get("/api/syncplay_room").get_json()["server"] == "example.org:8999"
 
 
@@ -100,8 +96,8 @@ def test_room_route_switches_server(ini: Path, fake: _FakeConnection):
     ],
     ids=["bad-server", "bad-room"],
 )
-def test_room_route_rejects_bad_server(ini: Path, fake: _FakeConnection, body: dict):
-    before = ini.read_bytes()
+def test_room_route_rejects_bad_server(config_file: Path, fake: _FakeConnection, body: dict):
+    before = config_file.read_bytes()
 
     response = server.app.test_client().post("/api/syncplay_room", json=body)
 
@@ -109,11 +105,11 @@ def test_room_route_rejects_bad_server(ini: Path, fake: _FakeConnection, body: d
     payload = response.get_json()
     assert payload["ok"] is False
     assert payload["error"]
-    assert ini.read_bytes() == before
+    assert config_file.read_bytes() == before
     assert fake.calls == []
 
 
-def test_saved_lists_exclude_active_values(ini: Path, fake: _FakeConnection):
+def test_saved_lists_exclude_active_values(config_file: Path, fake: _FakeConnection):
     fake.server = "other.example:9000"
     client = server.app.test_client()
 

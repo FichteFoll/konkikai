@@ -1,8 +1,8 @@
 """
 Drop into konkikai and register routes on the Flask app.
 
-Media roots are read from Syncplay's config (mediaSearchDirectories),
-default path: ~/.config/syncplay.ini (override with SYNCPLAY_CONFIG_PATH).
+Media roots are `media.directories` of `config.toml`
+(by default the download directory); roots that do not exist are skipped.
 
 Security:
   - Listing is confined to those roots only.
@@ -17,15 +17,13 @@ Usage in server.py:
 
 from __future__ import annotations
 
-import configparser
 import os
-import re
 import threading
 from pathlib import Path
 
 from flask import Flask, jsonify, request
 
-from konkikai.syncplay import ini as syncplay_ini
+from konkikai import config
 from konkikai.web.request_body import json_object
 
 MAX_ENTRIES = 500
@@ -59,44 +57,11 @@ def _is_video_filename(name: str) -> bool:
     base = lower.split("?", 1)[0]
     return any(base.endswith(ext) for ext in _VIDEO_EXT)
 
-def _read_syncplay_media_dirs() -> list[Path]:
-    text = syncplay_ini.read_ini_text()
-    if not text:
-        return []
 
-    # configparser (case-insensitive keys); Syncplay uses no strict sections sometimes.
-    # No interpolation: values such as passwords may contain a literal `%`.
-    parser = configparser.ConfigParser(interpolation=None)
-    try:
-        # Allow keys outside sections by injecting a dummy section if needed
-        if not re.search(r"^\s*\[.+\]", text, re.M):
-            text = "[syncplay]\n" + text
-        parser.read_string(text)
-    except configparser.Error:
-        parser = None
-
-    candidates: list[str] = []
-
-    if parser:
-        for section in parser.sections():
-            for key, value in parser.items(section):
-                if key.lower().replace("_", "") in (
-                    "mediasearchdirectories",
-                    "mediasearchdirectory",
-                ):
-                    candidates.extend(syncplay_ini.parse_media_search_directories(value))
-
-    # Fallback: line-oriented scan (handles odd formatting)
-    if not candidates:
-        for line in text.splitlines():
-            if re.match(r"^\s*mediaSearchDirectories\s*=", line, re.I):
-                _, _, rest = line.partition("=")
-                candidates.extend(syncplay_ini.parse_media_search_directories(rest))
-                break
-
+def _load_roots() -> list[Path]:
     roots: list[Path] = []
     seen: set[str] = set()
-    for item in candidates:
+    for item in config.read_media_directories():
         try:
             resolved = Path(item).expanduser().resolve()
         except OSError:
@@ -108,10 +73,6 @@ def _read_syncplay_media_dirs() -> list[Path]:
             seen.add(key)
             roots.append(resolved)
     return roots
-
-
-def _load_roots() -> list[Path]:
-    return _read_syncplay_media_dirs()
 
 
 def _safe_join(root: Path, relative: str) -> Path | None:
@@ -147,7 +108,7 @@ _LAST_MISSING_BASES: frozenset[str] = frozenset()
 
 
 def find_basename_paths(bases: set[str]) -> dict[str, str]:
-    """Live search under mediaSearchDirectories (same rules as mpv resolve).
+    """Live search under the media directories (same rules as mpv resolve).
 
     Walks the roots once for all names, since a walk of a large or
     rclone-mounted library is expensive. Returns {lowercased basename: path}.
@@ -294,7 +255,7 @@ def register_media_browser(app: Flask) -> None:
         return jsonify(
             {
                 "roots": [str(r) for r in roots],
-                "config": str(syncplay_ini.config_path()),
+                "config": str(config.config_path()),
             }
         )
 
@@ -305,8 +266,8 @@ def register_media_browser(app: Flask) -> None:
             return (
                 jsonify(
                     {
-                        "error": "No mediaSearchDirectories in Syncplay config",
-                        "config": str(syncplay_ini.config_path()),
+                        "error": "No media directories in config.toml",
+                        "config": str(config.config_path()),
                     }
                 ),
                 404,
@@ -377,8 +338,8 @@ def register_media_browser(app: Flask) -> None:
             return (
                 jsonify(
                     {
-                        "error": "No mediaSearchDirectories in Syncplay config",
-                        "config": str(syncplay_ini.config_path()),
+                        "error": "No media directories in config.toml",
+                        "config": str(config.config_path()),
                         "results": [],
                     }
                 ),
