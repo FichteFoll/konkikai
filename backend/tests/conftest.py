@@ -27,8 +27,9 @@ anilist_sync._watch_thread_started = True
 
 @pytest.fixture(autouse=True)
 def _isolated_anilist_store(monkeypatch, tmp_path):
-    """Keep every test away from the user's real AniList session file."""
+    """Keep every test away from the user's real AniList session and config files."""
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    monkeypatch.delenv("KONKIKAI_CONFIG", raising=False)
     monkeypatch.setattr(anilist_sessions, "_holds", {})
 
 

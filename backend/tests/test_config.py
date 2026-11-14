@@ -1,0 +1,523 @@
+"""konkikai's own settings in config.toml, read and written with tomlkit."""
+
+from __future__ import annotations
+
+import os
+import stat
+import threading
+from pathlib import Path
+
+import pytest
+import tomlkit
+
+from konkikai import config
+from konkikai.config import (
+    APP_SETTINGS_KEYS,
+    ConfigError,
+    SyncplaySettings,
+    config_path,
+    download_dir,
+    parse_server_address,
+    read_app_settings,
+    read_media_directories,
+    read_saved_rooms,
+    read_saved_servers,
+    read_syncplay,
+    read_trusted_domains,
+    read_watch_settings,
+    write_app_settings,
+    write_document,
+    write_media_directories,
+    write_room,
+    write_saved_rooms,
+    write_saved_servers,
+    write_server,
+    write_trusted_domains,
+)
+from konkikai.syncplay.trusted_domains import DEFAULT_TRUSTED_DOMAINS
+
+
+COMMENTED_TOML = """\
+# konkikai settings, edited by hand.
+
+[syncplay]
+# The room to join on start.
+room = "lobby"   # keep this comment
+name = "Me"
+
+[custom]
+# not ours, must survive
+answer = 42
+
+[downloads]
+unknown_key = "kept"
+ftp_host = "ftp.example"
+"""
+
+
+@pytest.fixture
+def toml(tmp_path: Path) -> Path:
+    return tmp_path / "config.toml"
+
+
+@pytest.fixture(autouse=True)
+def _no_download_dir_env(monkeypatch):
+    monkeypatch.delenv("FTP_DOWNLOAD_DIR", raising=False)
+
+
+# --- path and defaults ---
+
+
+def test_config_path_honors_konkikai_config(monkeypatch, tmp_path: Path):
+    monkeypatch.setenv("KONKIKAI_CONFIG", str(tmp_path / "elsewhere.toml"))
+    assert config_path() == tmp_path / "elsewhere.toml"
+
+
+def test_config_path_honors_xdg_config_home(monkeypatch, tmp_path: Path):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
+    assert config_path() == tmp_path / "xdg" / "konkikai" / "config.toml"
+
+
+def test_config_path_defaults_to_dot_config(monkeypatch, tmp_path: Path):
+    monkeypatch.delenv("XDG_CONFIG_HOME")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    assert config_path() == tmp_path / ".config" / "konkikai" / "config.toml"
+
+
+def test_functions_default_to_config_path(monkeypatch, toml: Path):
+    monkeypatch.setenv("KONKIKAI_CONFIG", str(toml))
+    write_room("from-env")
+    assert 'room = "from-env"' in toml.read_text(encoding="utf-8")
+    assert read_syncplay().room == "from-env"
+
+
+def test_defaults_for_a_missing_file(monkeypatch, toml: Path, tmp_path: Path):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    assert read_syncplay(toml) == SyncplaySettings("syncplay.pl:8999", "Anonymous", "default")
+    assert read_saved_servers(toml) == []
+    assert read_saved_rooms(toml) == []
+    assert read_trusted_domains(toml) == {"only_trusted": True, "domains": DEFAULT_TRUSTED_DOMAINS}
+    assert read_app_settings(toml) == dict.fromkeys(APP_SETTINGS_KEYS, "")
+    watch = read_watch_settings(toml)
+    assert (watch.sync, watch.position_percent, watch.played_percent) == (True, None, None)
+    assert not toml.exists()
+
+
+def test_defaults_for_missing_tables(monkeypatch, toml: Path, tmp_path: Path):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    toml.write_text("[custom]\nanswer = 42\n", encoding="utf-8")
+    assert read_syncplay(toml) == SyncplaySettings("syncplay.pl:8999", "Anonymous", "default")
+    assert read_trusted_domains(toml)["only_trusted"] is True
+    assert read_app_settings(toml) == dict.fromkeys(APP_SETTINGS_KEYS, "")
+
+
+def test_app_settings_keys_order():
+    assert APP_SETTINGS_KEYS == (
+        "ftpHost",
+        "ftpDownloadDir",
+        "rcloneRcAddr",
+        "searchScript",
+        "anilistSync",
+        "anilistPositionPercent",
+        "anilistPlayedPercent",
+    )
+
+
+# --- format preservation ---
+
+
+def test_write_keeps_comments_unknown_tables_and_keys(toml: Path):
+    toml.write_text(COMMENTED_TOML, encoding="utf-8")
+
+    write_room("anime", toml)
+
+    assert toml.read_text(encoding="utf-8") == COMMENTED_TOML.replace('"lobby"', '"anime"')
+
+
+def test_write_inserts_missing_key_and_table(toml: Path):
+    toml.write_text(COMMENTED_TOML, encoding="utf-8")
+
+    write_server("example.org", 9000, toml)
+    write_app_settings({"anilistSync": "0"}, toml)
+
+    assert toml.read_text(encoding="utf-8") == COMMENTED_TOML.replace(
+        'name = "Me"\n', 'name = "Me"\nserver = "example.org:9000"\n'
+    ) + "\n[anilist]\nsync = false\n"
+    assert read_syncplay(toml).server == "example.org:9000"
+
+
+@pytest.mark.parametrize(
+    "before",
+    ["[custom]\nanswer = 42", "[custom]\nanswer = 42\n", "[custom]\nanswer = 42\n\n", "# only a comment"],
+)
+def test_appended_table_follows_one_blank_line(toml: Path, before: str):
+    toml.write_text(before, encoding="utf-8")
+
+    write_room("lobby", toml)
+
+    assert toml.read_text(encoding="utf-8") == before.rstrip("\n") + '\n\n[syncplay]\nroom = "lobby"\n'
+
+
+def test_write_creates_file_and_parent(tmp_path: Path):
+    toml = tmp_path / "new" / "dir" / "config.toml"
+    write_room("lobby", toml)
+    assert toml.read_text(encoding="utf-8") == '[syncplay]\nroom = "lobby"\n'
+
+
+def test_write_document(toml: Path):
+    doc = tomlkit.document()
+    doc.add(tomlkit.comment("seeded"))
+    doc.add("syncplay", tomlkit.table())
+    doc["syncplay"]["room"] = "seeded"
+
+    write_document(doc, toml)
+
+    assert toml.read_text(encoding="utf-8").startswith("# seeded\n")
+    assert read_syncplay(toml).room == "seeded"
+
+
+# --- syncplay table ---
+
+
+def test_saved_servers_round_trip(toml: Path):
+    write_saved_servers([" a.example:8999 ", "", "b.example:1"], toml)
+    assert read_saved_servers(toml) == ["a.example:8999", "b.example:1"]
+
+
+def test_saved_rooms_prepend_the_current_room(toml: Path):
+    write_saved_rooms(["b", "a", "b", " "], toml)
+    write_room("current", toml)
+
+    assert read_saved_rooms(toml) == ["current", "b", "a"]
+    assert read_saved_rooms(toml, include_current=False) == ["b", "a"]
+
+
+def test_saved_rooms_do_not_repeat_a_saved_current_room(toml: Path):
+    write_saved_rooms(["a", "current"], toml)
+    write_room("current", toml)
+    assert read_saved_rooms(toml) == ["a", "current"]
+
+
+def test_saved_rooms_without_a_room_set(toml: Path):
+    write_saved_rooms(["a"], toml)
+    assert read_saved_rooms(toml) == ["a"]
+    assert read_syncplay(toml).room == "default"
+
+
+def test_empty_room_removes_the_key(toml: Path):
+    write_room("lobby", toml)
+    write_room("  ", toml)
+    assert read_syncplay(toml).room == "default"
+    assert "room" not in toml.read_text(encoding="utf-8")
+
+
+LINE_BREAKS = ["a\nb", 'a\r\n[syncplay]', "a\rb", "a b"]
+
+
+@pytest.mark.parametrize("value", LINE_BREAKS)
+def test_room_rejects_line_breaks(toml: Path, value: str):
+    write_room("lobby", toml)
+    before = toml.read_text(encoding="utf-8")
+    with pytest.raises(ValueError):
+        write_room(value, toml)
+    assert toml.read_text(encoding="utf-8") == before
+
+
+def test_trusted_domains_defaults_and_round_trip(toml: Path):
+    assert read_trusted_domains(toml) == {"only_trusted": True, "domains": ["youtube.com", "youtu.be"]}
+
+    result = write_trusted_domains(False, [" example.com ", "", "*.example.org/videos"], toml)
+
+    assert result == {"only_trusted": False, "domains": ["example.com", "*.example.org/videos"]}
+    assert read_trusted_domains(toml) == result
+    text = toml.read_text(encoding="utf-8")
+    assert "only_switch_to_trusted_domains = false" in text
+    assert 'trusted_domains = ["example.com", "*.example.org/videos"]' in text
+
+
+def test_trusted_domains_default_list_is_not_shared(toml: Path):
+    read_trusted_domains(toml)["domains"].append("evil.example")
+    assert read_trusted_domains(toml)["domains"] == DEFAULT_TRUSTED_DOMAINS == ["youtube.com", "youtu.be"]
+
+
+def test_parse_server_address_accepts_host_and_port():
+    assert parse_server_address(" h:8999 ") == ("h", 8999)
+
+
+@pytest.mark.parametrize("raw", ["h", ":1", "h:0", "h:70000", "h:x", "h:1\nx"])
+def test_parse_server_address_rejects(raw: str):
+    with pytest.raises(ValueError):
+        parse_server_address(raw)
+
+
+# --- download and media directories ---
+
+
+def test_download_dir_from_env(monkeypatch, toml: Path, tmp_path: Path):
+    toml.write_text('[downloads]\ndownload_dir = "/from/config"\n', encoding="utf-8")
+    monkeypatch.setenv("FTP_DOWNLOAD_DIR", str(tmp_path / "env"))
+    assert download_dir(toml) == (tmp_path / "env").resolve()
+
+
+def test_download_dir_from_config(monkeypatch, toml: Path, tmp_path: Path):
+    monkeypatch.setenv("FTP_DOWNLOAD_DIR", "")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    toml.write_text('[downloads]\ndownload_dir = "~/Anime"\n', encoding="utf-8")
+    assert download_dir(toml) == (tmp_path / "Anime").resolve()
+
+
+def test_download_dir_default(monkeypatch, toml: Path, tmp_path: Path):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    assert download_dir(toml) == (tmp_path / "Downloads" / "konkikai").resolve()
+
+
+def test_media_directories_default_to_the_download_dir(monkeypatch, toml: Path, tmp_path: Path):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    assert read_media_directories(toml) == [str((tmp_path / "Downloads" / "konkikai").resolve())]
+
+
+def test_media_directories_follow_the_configured_download_dir(toml: Path, tmp_path: Path):
+    write_app_settings({"ftpDownloadDir": str(tmp_path / "dl")}, toml)
+    assert read_media_directories(toml) == [str((tmp_path / "dl").resolve())]
+
+
+def test_media_directories_explicit_list(toml: Path):
+    result = write_media_directories([" /a ", "", "/b"], toml)
+    assert result == {"ok": True, "path": str(toml), "directories": ["/a", "/b"]}
+    assert read_media_directories(toml) == ["/a", "/b"]
+
+
+def test_media_directories_explicit_empty_list(toml: Path):
+    write_media_directories([], toml)
+    assert "directories = []" in toml.read_text(encoding="utf-8")
+    assert read_media_directories(toml) == []
+
+
+# --- app settings ---
+
+
+@pytest.mark.parametrize(
+    ("raw", "stored"),
+    [("1", True), ("0", False), ("TRUE", True), ("false", False), ("On", True),
+     ("off", False), ("yes", True), ("NO", False)],
+)
+def test_anilist_sync_spellings(toml: Path, raw: str, stored: bool):
+    result = write_app_settings({"anilistSync": raw}, toml)
+    assert result["anilistSync"] == ("1" if stored else "0")
+    assert tomlkit.parse(toml.read_text(encoding="utf-8"))["anilist"]["sync"] is stored
+    assert read_watch_settings(toml).sync is stored
+
+
+def test_app_settings_mapping(toml: Path):
+    result = write_app_settings(
+        {
+            "ftpHost": " ftp.example ",
+            "ftpDownloadDir": "/dl",
+            "rcloneRcAddr": "127.0.0.1:5572",
+            "searchScript": "/bin/search",
+            "anilistSync": "1",
+            "anilistPositionPercent": "80",
+            "anilistPlayedPercent": "33.5",
+            "unknownKey": "ignored",
+        },
+        toml,
+    )
+
+    assert result == {
+        "ftpHost": "ftp.example",
+        "ftpDownloadDir": "/dl",
+        "rcloneRcAddr": "127.0.0.1:5572",
+        "searchScript": "/bin/search",
+        "anilistSync": "1",
+        "anilistPositionPercent": "80",
+        "anilistPlayedPercent": "33.5",
+    }
+    assert tomlkit.parse(toml.read_text(encoding="utf-8")).unwrap() == {
+        "downloads": {
+            "ftp_host": "ftp.example",
+            "download_dir": "/dl",
+            "rclone_rc_addr": "127.0.0.1:5572",
+            "search_script": "/bin/search",
+        },
+        "anilist": {"sync": True, "position_percent": 80.0, "played_percent": 33.5},
+    }
+    watch = read_watch_settings(toml)
+    assert (watch.sync, watch.position_percent, watch.played_percent) == (True, 80.0, 33.5)
+
+
+def test_empty_app_setting_removes_the_key(toml: Path):
+    toml.write_text(COMMENTED_TOML + "\n[anilist]\nplayed_percent = 40\n", encoding="utf-8")
+
+    result = write_app_settings({"ftpHost": "", "anilistPlayedPercent": " "}, toml)
+
+    assert result["ftpHost"] == result["anilistPlayedPercent"] == ""
+    assert toml.read_text(encoding="utf-8") == (
+        COMMENTED_TOML.replace('ftp_host = "ftp.example"\n', "") + "\n[anilist]\n"
+    )
+
+
+def test_removing_absent_keys_creates_no_file(toml: Path):
+    result = write_app_settings(dict.fromkeys(APP_SETTINGS_KEYS, ""), toml)
+    write_room("", toml)
+
+    assert result == dict.fromkeys(APP_SETTINGS_KEYS, "")
+    assert not toml.exists()
+
+
+def test_removing_absent_keys_leaves_the_file_unchanged(toml: Path):
+    toml.write_text(COMMENTED_TOML, encoding="utf-8")
+
+    write_app_settings(dict.fromkeys(APP_SETTINGS_KEYS, "") | {"ftpHost": "ftp.example"}, toml)
+
+    assert toml.read_text(encoding="utf-8") == COMMENTED_TOML
+
+
+@pytest.mark.parametrize(
+    "updates",
+    [
+        {"anilistPositionPercent": "0"},
+        {"anilistPositionPercent": "100.5"},
+        {"anilistPlayedPercent": "-1"},
+        {"anilistPlayedPercent": "abc"},
+        {"anilistPlayedPercent": "nan"},
+        {"anilistSync": "maybe"},
+        {"ftpHost": "ok", "anilistSync": "2"},
+    ],
+)
+def test_invalid_app_settings_raise_and_leave_the_file(toml: Path, updates):
+    write_app_settings({"anilistPositionPercent": "50"}, toml)
+    before = toml.read_text(encoding="utf-8")
+    with pytest.raises(ValueError):
+        write_app_settings(updates, toml)
+    assert toml.read_text(encoding="utf-8") == before
+
+
+@pytest.mark.parametrize("value", LINE_BREAKS)
+def test_app_settings_reject_line_breaks(toml: Path, value: str):
+    write_app_settings({"searchScript": "/bin/search"}, toml)
+    before = toml.read_text(encoding="utf-8")
+    with pytest.raises(ValueError):
+        write_app_settings({"searchScript": value}, toml)
+    assert toml.read_text(encoding="utf-8") == before
+
+
+def test_integer_percent_reads_as_a_number(toml: Path):
+    toml.write_text("[anilist]\nposition_percent = 80\nplayed_percent = 12.5\n", encoding="utf-8")
+    assert read_app_settings(toml)["anilistPositionPercent"] == "80"
+    assert read_app_settings(toml)["anilistPlayedPercent"] == "12.5"
+    watch = read_watch_settings(toml)
+    assert watch.position_percent == 80.0
+    assert isinstance(watch.position_percent, float)
+
+
+def test_boolean_percent_is_rejected(toml: Path):
+    toml.write_text("[anilist]\nposition_percent = true\n", encoding="utf-8")
+    with pytest.raises(ConfigError, match="anilist.position_percent"):
+        read_watch_settings(toml)
+    with pytest.raises(ConfigError, match="anilist.position_percent"):
+        read_app_settings(toml)
+
+
+@pytest.mark.parametrize(
+    ("text", "key", "read"),
+    [
+        ('[anilist]\nsync = "yes"\n', "anilist.sync", read_watch_settings),
+        ("[syncplay]\nroom = 1\n", "syncplay.room", read_syncplay),
+        ('[syncplay]\nsaved_rooms = ["a", 1]\n', "syncplay.saved_rooms", read_saved_rooms),
+        ('[syncplay]\nsaved_servers = "a:1"\n', "syncplay.saved_servers", read_saved_servers),
+        ('[media]\ndirectories = "/a"\n', "media.directories", read_media_directories),
+        ("syncplay = 1\n", "syncplay", read_syncplay),
+    ],
+)
+def test_wrong_types_raise_config_error(toml: Path, text: str, key: str, read):
+    toml.write_text(text, encoding="utf-8")
+    with pytest.raises(ConfigError, match=key) as excinfo:
+        read(toml)
+    assert str(toml) in str(excinfo.value)
+
+
+def test_invalid_toml_raises_and_is_not_overwritten(toml: Path):
+    broken = '[syncplay\nroom = "x"\n'
+    toml.write_text(broken, encoding="utf-8")
+
+    with pytest.raises(ConfigError, match=str(toml)):
+        read_syncplay(toml)
+    with pytest.raises(ConfigError):
+        write_room("lobby", toml)
+
+    assert toml.read_text(encoding="utf-8") == broken
+
+
+# --- concurrency and file handling ---
+
+
+WRITERS = pytest.mark.parametrize(
+    "write, expected",
+    [
+        (lambda path: write_media_directories(["/m"], path), "/m"),
+        (lambda path: write_room("lock-room", path), "lock-room"),
+        (lambda path: write_server("lock.example", 8999, path), "lock.example"),
+        (lambda path: write_saved_servers(["s.example:8999"], path), "s.example:8999"),
+        (lambda path: write_saved_rooms(["lock-room"], path), "lock-room"),
+        (lambda path: write_trusted_domains(True, ["lock.example"], path), "lock.example"),
+        (lambda path: write_app_settings({"ftpHost": "lock-host"}, path), "lock-host"),
+    ],
+    ids=["media", "room", "server", "servers", "rooms", "trusted", "app"],
+)
+
+
+@WRITERS
+def test_writer_waits_for_the_lock(toml: Path, write, expected):
+    done = threading.Event()
+
+    def run():
+        write(toml)
+        done.set()
+
+    worker = threading.Thread(target=run)
+    config._LOCK.acquire()
+    try:
+        worker.start()
+        assert not done.wait(0.2), "writer finished without waiting for the lock"
+    finally:
+        config._LOCK.release()
+    assert done.wait(2)
+    worker.join()
+    assert expected in toml.read_text(encoding="utf-8")
+
+
+@WRITERS
+def test_reader_sees_the_old_file_until_the_write_is_complete(
+    toml: Path, monkeypatch, write, expected
+):
+    toml.write_text(COMMENTED_TOML, encoding="utf-8")
+    seen_while_writing: list[str] = []
+    real_replace = os.replace
+
+    def replace(src, dst):
+        seen_while_writing.append(toml.read_text(encoding="utf-8"))
+        real_replace(src, dst)
+
+    monkeypatch.setattr(config.os, "replace", replace)
+
+    write(toml)
+
+    assert seen_while_writing, "the writer did not replace the file"
+    assert seen_while_writing[0] == COMMENTED_TOML
+    assert expected in toml.read_text(encoding="utf-8")
+
+
+@WRITERS
+def test_writer_keeps_a_symlinked_file_and_its_mode(tmp_path: Path, write, expected):
+    target = tmp_path / "dotfiles" / "config.toml"
+    target.parent.mkdir()
+    target.write_text(COMMENTED_TOML, encoding="utf-8")
+    target.chmod(0o600)
+    link = tmp_path / "config.toml"
+    link.symlink_to(target)
+
+    write(link)
+
+    assert link.is_symlink()
+    assert expected in target.read_text(encoding="utf-8")
+    assert stat.S_IMODE(target.stat().st_mode) == 0o600
