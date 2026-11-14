@@ -290,6 +290,39 @@ wheels = [
 ]
 
 [[package]]
+name = "konkikai"
+version = "0.1.0"
+source = { editable = "." }
+dependencies = [
+    { name = "aniparse" },
+    { name = "cryptography" },
+    { name = "flask" },
+    { name = "flask-caching" },
+    { name = "paramiko" },
+    { name = "rapidfuzz" },
+    { name = "werkzeug" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "pytest" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "aniparse", specifier = ">=2.0" },
+    { name = "cryptography", specifier = ">=50.0" },
+    { name = "flask", specifier = ">=3.1" },
+    { name = "flask-caching", specifier = ">=2.5" },
+    { name = "paramiko", specifier = ">=5.1" },
+    { name = "rapidfuzz", specifier = ">=3.14" },
+    { name = "werkzeug", specifier = ">=3.1" },
+]
+
+[package.metadata.requires-dev]
+dev = [{ name = "pytest", specifier = ">=9.2" }]
+
+[[package]]
 name = "markupsafe"
 version = "3.0.4"
 source = { registry = "https://pypi.org/simple" }
@@ -390,39 +423,6 @@ sdist = { url = "https://files.pythonhosted.org/packages/76/cb/b1fde76618d84b1ac
 wheels = [
     { url = "https://files.pythonhosted.org/packages/13/45/fa0e8d70cb25d2dae06bc238e580a84834f6ca53a4e2408cccc19a78db7b/paramiko-5.1.0-py3-none-any.whl", hash = "sha256:d9fe6d67a9d0bbf3eb85b051d26ab850b678c02d060f32915b944e5ca6d0d9e1", size = 211623, upload-time = "2026-10-18T02:38:49.903Z" },
 ]
-
-[[package]]
-name = "playerctl-web"
-version = "0.1.0"
-source = { editable = "." }
-dependencies = [
-    { name = "aniparse" },
-    { name = "cryptography" },
-    { name = "flask" },
-    { name = "flask-caching" },
-    { name = "paramiko" },
-    { name = "rapidfuzz" },
-    { name = "werkzeug" },
-]
-
-[package.dev-dependencies]
-dev = [
-    { name = "pytest" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "aniparse", specifier = ">=2.0" },
-    { name = "cryptography", specifier = ">=50.0" },
-    { name = "flask", specifier = ">=3.1" },
-    { name = "flask-caching", specifier = ">=2.5" },
-    { name = "paramiko", specifier = ">=5.1" },
-    { name = "rapidfuzz", specifier = ">=3.14" },
-    { name = "werkzeug", specifier = ">=3.1" },
-]
-
-[package.metadata.requires-dev]
-dev = [{ name = "pytest", specifier = ">=9.2" }]
 
 [[package]]
 name = "pluggy"

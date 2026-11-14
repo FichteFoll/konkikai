@@ -12,17 +12,17 @@ from types import SimpleNamespace
 
 import pytest
 
-import playerctl_web
-from playerctl_web.anilist import overrides as anilist_overrides
-from playerctl_web.anilist import resolve as anilist_resolve
-from playerctl_web.anilist import sessions
-from playerctl_web.anilist import sync as anilist_sync
-from playerctl_web.anilist import targets
-from playerctl_web.anilist import user_lists
-from playerctl_web.anilist.sync import WatchSettings
-from playerctl_web.media.parse import ANIPARSE_AVAILABLE
-from playerctl_web.web import events, notifications, server
-from playerctl_web.web.dual_server import ENV_KEY
+import konkikai
+from konkikai.anilist import overrides as anilist_overrides
+from konkikai.anilist import resolve as anilist_resolve
+from konkikai.anilist import sessions
+from konkikai.anilist import sync as anilist_sync
+from konkikai.anilist import targets
+from konkikai.anilist import user_lists
+from konkikai.anilist.sync import WatchSettings
+from konkikai.media.parse import ANIPARSE_AVAILABLE
+from konkikai.web import events, notifications, server
+from konkikai.web.dual_server import ENV_KEY
 
 DEFAULTS = WatchSettings(enabled=True, position_percent=50.0, played_percent=25.0)
 
@@ -180,7 +180,7 @@ def test_disabled_sync_never_updates(watch):
 def test_switching_sync_logs_and_notifies_once_per_change(watch, caplog):
     off = WatchSettings(enabled=False, position_percent=50.0, played_percent=25.0)
 
-    with caplog.at_level("INFO", logger="playerctl_web.anilist.sync"):
+    with caplog.at_level("INFO", logger="konkikai.anilist.sync"):
         for settings in [off, off, DEFAULTS, DEFAULTS, off]:
             watch.settings = settings
             _tick(watch, 0.0, 0.0)
@@ -200,7 +200,7 @@ def test_unreadable_settings_warn_once_and_pause(watch, monkeypatch, caplog):
 
     monkeypatch.setattr(anilist_sync, "read_watch_settings", unreadable)
 
-    with caplog.at_level("WARNING", logger="playerctl_web.anilist.sync"):
+    with caplog.at_level("WARNING", logger="konkikai.anilist.sync"):
         for now, position in [(0.0, 0.0), (1.0, 4.0), (2.0, 3.9), (3.0, 4.0)]:
             _tick(watch, now, position)
 
@@ -483,7 +483,7 @@ def test_progress_toast_reaches_every_browser_of_the_account(progress):
 def test_progress_update_is_added_to_the_room_log(progress, monkeypatch):
     lines: list[str] = []
     monkeypatch.setattr(
-        playerctl_web, "syncplay_connection", SimpleNamespace(add_log_line=lines.append)
+        konkikai, "syncplay_connection", SimpleNamespace(add_log_line=lines.append)
     )
     progress.media_list = {"MediaList": {"progress": 2, "status": "CURRENT", "media": {}}}
 
@@ -645,7 +645,7 @@ SHOW_MEDIA = {
 
 @pytest.fixture
 def media_root(monkeypatch, tmp_path):
-    from playerctl_web.media import browser
+    from konkikai.media import browser
 
     monkeypatch.setattr(browser, "_load_roots", lambda: [tmp_path])
     return tmp_path

@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from playerctl_web.mpv import ipc as mpv_ipc
-from playerctl_web.web import server
+from konkikai.mpv import ipc as mpv_ipc
+from konkikai.web import server
 
 CONTROL_ROUTES = [
     "/api/play",

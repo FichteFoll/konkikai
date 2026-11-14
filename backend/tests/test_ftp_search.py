@@ -12,9 +12,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from playerctl_web.media import ftp as ftp_search
-from playerctl_web.mpv.client import MpvEvent
-from playerctl_web.web import notifications, server
+from konkikai.media import ftp as ftp_search
+from konkikai.mpv.client import MpvEvent
+from konkikai.web import notifications, server
 
 
 def test_netrc_quote_round_trips_whitespace_quotes_and_backslashes(tmp_path):

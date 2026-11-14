@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from playerctl_web.media import browser as media_browser
-from playerctl_web.media import warmup as media_warmup
+from konkikai.media import browser as media_browser
+from konkikai.media import warmup as media_warmup
 
 
 def test_missing_item_is_queued_before_the_forced_rescan_starts(monkeypatch):
@@ -24,8 +24,8 @@ def test_missing_item_is_queued_before_the_forced_rescan_starts(monkeypatch):
 
 
 def test_prepare_refreshes_reuse_a_recent_collection(monkeypatch):
-    from playerctl_web.anilist import sessions
-    from playerctl_web.anilist import sync as anilist_sync
+    from konkikai.anilist import sessions
+    from konkikai.anilist import sync as anilist_sync
 
     calls = []
 

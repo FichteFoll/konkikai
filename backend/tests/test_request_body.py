@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import pytest
 
-from playerctl_web.web import server
-from playerctl_web.web.dual_server import ENV_KEY
-from playerctl_web.web.request_body import json_object
+from konkikai.web import server
+from konkikai.web.dual_server import ENV_KEY
+from konkikai.web.request_body import json_object
 
 
 @pytest.mark.parametrize(

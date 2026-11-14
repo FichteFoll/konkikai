@@ -9,12 +9,12 @@ from typing import Any
 
 import pytest
 
-from playerctl_web.media import warmup as media_warmup
-from playerctl_web.mpv import client as mpv_client
-from playerctl_web.mpv import ipc as mpv_ipc
-from playerctl_web.syncplay import client as syncplay_client
-from playerctl_web.mpv.client import MpvEvent
-from playerctl_web.syncplay.client import SyncplayConnection
+from konkikai.media import warmup as media_warmup
+from konkikai.mpv import client as mpv_client
+from konkikai.mpv import ipc as mpv_ipc
+from konkikai.syncplay import client as syncplay_client
+from konkikai.mpv.client import MpvEvent
+from konkikai.syncplay.client import SyncplayConnection
 
 
 class StubMpvClient:

@@ -16,8 +16,8 @@ toggled from the UI.
 ## File layout
 
 ```
-playerctl_web/
-  __main__.py        CLI entry point (`playerctl-web`)
+konkikai/
+  __main__.py        CLI entry point (`konkikai`)
   backend.py         process lifecycle shared with the Simulplay launcher
   logutil.py         logging helpers
   web/               Flask app and routes (server.py), dual listeners, SSE hub,

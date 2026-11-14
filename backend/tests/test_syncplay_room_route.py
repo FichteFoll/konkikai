@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from playerctl_web.syncplay.client import SyncplayConnection
-from playerctl_web.web import server
+from konkikai.syncplay.client import SyncplayConnection
+from konkikai.web import server
 
 INI = """\
 [server_data]

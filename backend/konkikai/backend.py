@@ -1,0 +1,152 @@
+"""
+Lifecycle of the backend process, shared by `konkikai.__main__` and the Simulplay launcher.
+
+The managed mpv and the HTTP listeners share one lifetime:
+SIGINT, SIGTERM and the exit of mpv all end the backend.
+Stopping ends running downloads and keeps their partial files for a resume.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import signal
+import threading
+
+from konkikai import init_syncplay
+from konkikai.media import ftp
+from konkikai.web import server as server_mod
+from konkikai.web.dual_server import DualServer
+from konkikai.mpv.client import get_mpv_client
+from konkikai.mpv.ipc import owns_mpv
+from konkikai.mpv.manager import MpvStartError, get_mpv_manager
+
+logger = logging.getLogger(__name__)
+
+
+class BackendStartError(RuntimeError):
+    pass
+
+
+def lan_enabled_by_env() -> bool:
+    """True when ``PLAYERCTL_WEB_LAN`` asks for the LAN listener at startup."""
+    return (os.environ.get("PLAYERCTL_WEB_LAN") or "").strip().lower() in ("1", "true", "yes", "on")
+
+
+class Backend:
+    """Run with ``start()``, then ``wait()``, and always finish with ``stop()``."""
+
+    def __init__(self, *, port: int = 0, lan: bool | None = None) -> None:
+        """``lan=None`` starts the LAN listener as ``PLAYERCTL_WEB_LAN`` says."""
+        self._port = port
+        self._lan = lan_enabled_by_env() if lan is None else lan
+        self._shutdown_requested = threading.Event()
+        self._mpv = get_mpv_manager()
+        self._dual = DualServer(app=server_mod.app)
+        self._syncplay = None
+
+
+    def _start_loopback_sticky(self) -> int:
+        """Prefer the last successful loopback port so Chromium keeps its origin.
+
+        Random ports each launch wipe origin-scoped localStorage (client id,
+        theme, AniList UI prefs). Fall back to an ephemeral port if the sticky
+        one is taken.
+        """
+        from pathlib import Path
+
+        cfg = Path(
+            __import__("os").environ.get("XDG_CONFIG_HOME")
+            or (Path.home() / ".config")
+        ) / "playerctl-web" / "loopback_port"
+        preferred = self._port
+        if preferred <= 0:
+            try:
+                n = int(cfg.read_text(encoding="utf-8").strip())
+                if 1024 <= n <= 65535:
+                    preferred = n
+            except (OSError, ValueError):
+                preferred = 0
+        try:
+            port = self._dual.start_loopback(preferred if preferred > 0 else 0)
+        except OSError:
+            if preferred > 0:
+                logger.warning(
+                    "sticky loopback port %s busy — picking a free port", preferred
+                )
+                port = self._dual.start_loopback(0)
+            else:
+                raise
+        try:
+            cfg.parent.mkdir(parents=True, exist_ok=True)
+            cfg.write_text(str(port) + chr(10), encoding="utf-8")
+        except OSError:
+            pass
+        return port
+
+    def start(self) -> str:
+        """Start mpv, Syncplay and the listeners; return the loopback URL.
+
+        Must run on the main thread, which installs the signal handlers.
+        """
+        signal.signal(signal.SIGINT, self._on_signal)
+        signal.signal(signal.SIGTERM, self._on_signal)
+
+        if owns_mpv():
+            self._mpv.on_exit = self._on_mpv_exit
+            try:
+                self._mpv.start()
+            except MpvStartError as e:
+                raise BackendStartError(f"mpv did not start: {e}") from e
+
+        # A thread, since the download directory may be on an rclone mount whose stat can block.
+        threading.Thread(target=ftp.discover_partials, name="ftp-discover", daemon=True).start()
+
+        # Syncplay after mpv + SIMULPLAY_OWN_MPV so we are a real client (no suffix).
+        self._syncplay = init_syncplay()
+
+        server_mod.dual_server = self._dual
+        port = self._start_loopback_sticky()
+        logger.info(
+            "Loopback ready at http://127.0.0.1:%s  (capabilities: /api/capabilities)",
+            port,
+        )
+        if self._lan:
+            result = self._dual.start_lan()
+            if not result.get("ok"):
+                raise BackendStartError(f"LAN listener did not start: {result.get('error')}")
+        return f"http://127.0.0.1:{port}"
+
+    def request_shutdown(self, reason: str) -> None:
+        if self._shutdown_requested.is_set():
+            return
+        logger.info("%s - shutting down", reason)
+        self._shutdown_requested.set()
+
+    def wait(self) -> None:
+        self._shutdown_requested.wait()
+
+    def stop(self) -> None:
+        try:
+            ftp.shutdown_downloads()
+        except Exception:
+            logger.exception("Stopping the downloads failed")
+        try:
+            ftp.close_sftp_session()
+        except Exception:
+            logger.exception("Closing the SFTP session failed")
+        # Leave the room first, so that mpv shutting down is not reported to it.
+        if self._syncplay is not None:
+            self._syncplay.stop()
+        self._dual.shutdown()
+        # The client would otherwise reconnect to mpv while it shuts down.
+        get_mpv_client().stop()
+        self._mpv.stop()
+
+    def _on_signal(self, signum, _frame) -> None:
+        self.request_shutdown(f"Signal {signum}")
+
+    def _on_mpv_exit(self, code: int | None) -> None:
+        # Runs on the mpv watch thread, also when stop() ends mpv.
+        get_mpv_client().stop()
+        self.request_shutdown(f"mpv exited (code={code})")

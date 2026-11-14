@@ -1,8 +1,8 @@
 import pytest
 
 import rezero_media
-from playerctl_web.anilist import catalog as anilist_catalog
-from playerctl_web.anilist import resolve as anilist_resolve
+from konkikai.anilist import catalog as anilist_catalog
+from konkikai.anilist import resolve as anilist_resolve
 
 REZERO = "ReZero kara Hajimeru Isekai Seikatsu"
 

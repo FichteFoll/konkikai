@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from playerctl_web.anilist import catalog as anilist_catalog
+from konkikai.anilist import catalog as anilist_catalog
 
 
 def _media(mid: int, romaji: str, english: str | None, synonyms: list[str]) -> dict[str, Any]:

@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from playerctl_web.anilist import catalog as anilist_catalog
-from playerctl_web.anilist import sync as anilist_sync
+from konkikai.anilist import catalog as anilist_catalog
+from konkikai.anilist import sync as anilist_sync
 
 _MEDIA = {
     "id": 21355,

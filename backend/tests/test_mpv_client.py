@@ -9,7 +9,7 @@ import time
 
 import pytest
 
-from playerctl_web.mpv.client import OBSERVED_PROPERTIES, MpvClient, MpvEvent
+from konkikai.mpv.client import OBSERVED_PROPERTIES, MpvClient, MpvEvent
 
 
 def _wait_until(predicate, timeout: float = 2.0) -> bool:
@@ -124,7 +124,7 @@ def test_failed_connect_holds_off_all_callers(tmp_path, caplog):
         dead.bind(str(path))
         client = MpvClient(lambda: str(path))
 
-        with caplog.at_level(logging.DEBUG, logger="playerctl_web.mpv.client"):
+        with caplog.at_level(logging.DEBUG, logger="konkikai.mpv.client"):
             first = client.ensure_connected(0.2)
             second = client.ensure_connected(0.2)
     finally:
@@ -148,7 +148,7 @@ def test_connection_reset_is_a_normal_close(caplog):
     client = MpvClient(lambda: None)
     stub = ResettingSocket()
 
-    with caplog.at_level(logging.DEBUG, logger="playerctl_web.mpv.client"):
+    with caplog.at_level(logging.DEBUG, logger="konkikai.mpv.client"):
         client._read_until_closed(stub)
 
     assert not any("read failed" in r.getMessage() for r in caplog.records)

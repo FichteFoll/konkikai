@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from playerctl_web.anilist import catalog as anilist_catalog
-from playerctl_web.anilist import relations as anime_relations
-from playerctl_web.anilist import sessions
+from konkikai.anilist import catalog as anilist_catalog
+from konkikai.anilist import relations as anime_relations
+from konkikai.anilist import sessions
 
 NOT_UTF8 = b"\xff\xfe{"
 

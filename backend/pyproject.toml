@@ -1,5 +1,5 @@
 [project]
-name = "playerctl-web"
+name = "konkikai"
 version = "0.1.0"
 description = "Web interface for mpv and Syncplay"
 readme = "README.md"
@@ -20,7 +20,7 @@ dev = [
 ]
 
 [project.scripts]
-playerctl-web = "playerctl_web.__main__:main"
+konkikai = "konkikai.__main__:main"
 
 [build-system]
 requires = ["hatchling"]

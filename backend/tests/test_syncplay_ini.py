@@ -9,10 +9,10 @@ from pathlib import Path
 
 import pytest
 
-from playerctl_web.web import server
-from playerctl_web.web.dual_server import ENV_KEY
-from playerctl_web.syncplay import ini as ini_module
-from playerctl_web.syncplay.ini import (
+from konkikai.web import server
+from konkikai.web.dual_server import ENV_KEY
+from konkikai.syncplay import ini as ini_module
+from konkikai.syncplay.ini import (
     format_media_search_directories,
     parse_media_search_directories,
     parse_server_address,

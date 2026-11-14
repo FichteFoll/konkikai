@@ -7,10 +7,10 @@ import time
 
 import pytest
 
-import playerctl_web
-from playerctl_web.anilist import sync as anilist_sync
-from playerctl_web.mpv import client as mpv_client
-from playerctl_web.mpv import ipc as mpv_ipc
+import konkikai
+from konkikai.anilist import sync as anilist_sync
+from konkikai.mpv import client as mpv_client
+from konkikai.mpv import ipc as mpv_ipc
 
 TRACKS = [
     {"id": 1, "type": "audio", "lang": "jpn", "title": "Stereo", "selected": True},
@@ -172,7 +172,7 @@ def test_playback_state_without_socket(monkeypatch):
 
 
 def test_idle_mpv_is_reported_stopped(fake):
-    from playerctl_web.web import server
+    from konkikai.web import server
 
     assert server._mpv_snapshot()["result"] == "Playing"
 
@@ -184,7 +184,7 @@ def test_idle_mpv_is_reported_stopped(fake):
 
 
 def test_anilist_snapshot_reads_the_client_cache(fake, monkeypatch):
-    monkeypatch.setattr(playerctl_web, "syncplay_connection", None)
+    monkeypatch.setattr(konkikai, "syncplay_connection", None)
     monkeypatch.setattr(shutil, "which", lambda *a, **k: None)
 
     commands_before = len(fake.commands)
@@ -203,7 +203,7 @@ def test_mute_uses_mpv_mute_and_keeps_volume(fake):
 def test_socket_lookup_before_mpv_start_does_not_hide_it(tmp_path, monkeypatch):
     import socket
 
-    from playerctl_web.mpv import manager as mpv_manager
+    from konkikai.mpv import manager as mpv_manager
 
     monkeypatch.setenv("SIMULPLAY_OWN_MPV", "1")
     monkeypatch.setattr(mpv_ipc, "_socket_cache", (None, 0.0))
@@ -218,8 +218,8 @@ def test_socket_lookup_before_mpv_start_does_not_hide_it(tmp_path, monkeypatch):
 
 
 def test_snapshot_links_the_thumbnail_of_the_playing_file(fake, monkeypatch):
-    from playerctl_web.web import server
-    from playerctl_web.mpv import thumbnail
+    from konkikai.web import server
+    from konkikai.mpv import thumbnail
 
     monkeypatch.setenv("SIMULPLAY_OWN_MPV", "1")
     monkeypatch.setattr(thumbnail, "generate", lambda url: b"webp:" + url.encode())

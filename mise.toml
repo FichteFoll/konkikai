@@ -61,7 +61,7 @@ depends = ["install:backend", "build"]
 env = { PLAYERCTL_WEB_WWW = "{{config_root}}/frontend/dist-spa", FORCE_COLOR = "1" }
 # mise stops the sibling tasks only when one fails,
 # so a clean exit (mpv closed) is turned into a failure to also stop Vite.
-run = "playerctl-web -v --port 5000 && exit 1"
+run = "konkikai -v --port 5000 && exit 1"
 
 [tasks."dev:frontend"]
 description = "Start the Vite dev server on 127.0.0.1:5173 (proxies /api and /thumb to Flask on :5000)"
@@ -79,4 +79,4 @@ dir = "backend"
 depends = ["install:backend", "build"]
 # mise pipes task output to prefix it, so colored logs must be forced.
 env = { PLAYERCTL_WEB_WWW = "{{config_root}}/frontend/dist-spa", FORCE_COLOR = "1" }
-run = "playerctl-web"
+run = "konkikai"

@@ -9,8 +9,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from playerctl_web.media import ftp as ftp_search
-from playerctl_web.web import server
+from konkikai.media import ftp as ftp_search
+from konkikai.web import server
 
 
 class _FakeTransport:

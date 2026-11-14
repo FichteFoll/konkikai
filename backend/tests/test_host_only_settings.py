@@ -6,9 +6,9 @@ from pathlib import Path
 
 import pytest
 
-from playerctl_web.syncplay.ini import read_simulplay_settings
-from playerctl_web.web import server
-from playerctl_web.web.dual_server import ENV_KEY
+from konkikai.syncplay.ini import read_simulplay_settings
+from konkikai.web import server
+from konkikai.web.dual_server import ENV_KEY
 
 LAN = {ENV_KEY: "lan"}
 LOCAL = {ENV_KEY: "local"}

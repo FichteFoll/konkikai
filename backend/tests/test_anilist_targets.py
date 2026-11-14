@@ -8,12 +8,12 @@ from types import SimpleNamespace
 import pytest
 
 import rezero_media
-from playerctl_web.anilist import overrides as anilist_overrides
-from playerctl_web.anilist import relations as anime_relations
-from playerctl_web.anilist import resolve as anilist_resolve
-from playerctl_web.anilist import targets
-from playerctl_web.anilist.targets import ProgressTarget
-from playerctl_web.media.parse import ANIPARSE_AVAILABLE
+from konkikai.anilist import overrides as anilist_overrides
+from konkikai.anilist import relations as anime_relations
+from konkikai.anilist import resolve as anilist_resolve
+from konkikai.anilist import targets
+from konkikai.anilist.targets import ProgressTarget
+from konkikai.media.parse import ANIPARSE_AVAILABLE
 
 POCKET_MONSTERS = "[Tsuki-Subs] Pocket Monsters (2023) 099 (1080p HEVC 10-bit) v2 [1A2B3C4D].mkv"
 OSHI_SRC = "[Kumo] Oshi no Ko S2 - 03 (1080p).mkv"

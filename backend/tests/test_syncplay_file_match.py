@@ -2,7 +2,7 @@
 
 import hashlib
 
-from playerctl_web.syncplay.file_match import HIDDEN_FILENAME, same_duration, same_filename, same_filesize
+from konkikai.syncplay.file_match import HIDDEN_FILENAME, same_duration, same_filename, same_filesize
 
 
 def _hash(value: str) -> str:

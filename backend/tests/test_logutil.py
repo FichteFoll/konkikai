@@ -3,7 +3,7 @@ import logging
 
 import pytest
 
-from playerctl_web.logutil import ColorFormatter, fmt_duration, stream_supports_color
+from konkikai.logutil import ColorFormatter, fmt_duration, stream_supports_color
 
 
 @pytest.mark.parametrize(
@@ -22,7 +22,7 @@ def test_fmt_duration(seconds: float, expected: str) -> None:
 
 
 def _record(level: int, msg: str = "hello") -> logging.LogRecord:
-    return logging.LogRecord("playerctl_web.x", level, __file__, 1, msg, None, None)
+    return logging.LogRecord("konkikai.x", level, __file__, 1, msg, None, None)
 
 
 def test_color_formatter_colors_whole_line_by_level() -> None:

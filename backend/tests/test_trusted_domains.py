@@ -7,10 +7,10 @@ from pathlib import Path
 
 import pytest
 
-from playerctl_web.syncplay.ini import read_trusted_domains, write_trusted_domains
-from playerctl_web.syncplay.trusted_domains import domain_of, is_trusted
-from playerctl_web.web import server
-from playerctl_web.web.dual_server import ENV_KEY
+from konkikai.syncplay.ini import read_trusted_domains, write_trusted_domains
+from konkikai.syncplay.trusted_domains import domain_of, is_trusted
+from konkikai.web import server
+from konkikai.web.dual_server import ENV_KEY
 
 
 @pytest.mark.parametrize(

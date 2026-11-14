@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from playerctl_web.anilist import sessions
+from konkikai.anilist import sessions
 
 
 @pytest.fixture

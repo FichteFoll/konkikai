@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from playerctl_web.mpv.manager import MpvManager, MpvStartError
+from konkikai.mpv.manager import MpvManager, MpvStartError
 
 
 def test_start_without_mpv_binary_raises(tmp_path, monkeypatch):
