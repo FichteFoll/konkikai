@@ -19,8 +19,10 @@ episode once the playback position and the accumulated playing time both reach
 their configured shares of the video length (``anilistPositionPercent``/
 ``anilistPlayedPercent`` in the ``[simulplay]`` section of syncplay.ini, default
 50/25); ``anilistSync`` there switches it off. ``/api/anilist/mark_watched`` is the
-manual reporter: a browser sets the progress of a list entry to a chosen episode,
-regardless of the sync switch. Both share the update rules: progress writes take
+manual reporter: a browser marks the episode of a playlist source as watched,
+regardless of the sync switch. Both resolve a source to its show and episode through
+:mod:`playerctl_web.anilist.targets`, so a row and the tracker always update the same
+list entry. Both share the update rules: progress writes take
 their status, start and end dates and rewatch count from
 :mod:`playerctl_web.anilist.list_update`.
 
@@ -120,13 +122,17 @@ def _mark_reported(user_id: int, source: str, episode: int, generation: int) -> 
             _reported[(user_id, source)] = episode
 
 
+def _match_unavailable(resolved: dict[str, Any]) -> bool:
+    """True when AniList could not be asked for a `_resolve`-shaped match (yet)."""
+    return bool(
+        resolved.get("rateLimited") or resolved.get("mode") in ("rate_limited", "unavailable")
+    )
+
+
 def match_result(resolved: dict[str, Any]) -> dict[str, Any]:
     """One `/api/anilist/match_batch` result for a `_resolve`-shaped dict."""
     mid = resolved.get("id")
-    rate_limited = bool(
-        resolved.get("rateLimited")
-        or resolved.get("mode") in ("rate_limited", "unavailable")
-    )
+    rate_limited = _match_unavailable(resolved)
     return {
         "matched": isinstance(mid, int),
         "id": mid if isinstance(mid, int) else None,
@@ -151,6 +157,57 @@ def _target_result(
     else:
         cover = _cover_for_media_id(target.media_id)
     return {"mediaId": target.media_id, "episode": target.episode, "coverImage": cover}
+
+
+class _MarkRefused(Exception):
+    """A `/api/anilist/mark_watched` body that names no episode to mark."""
+
+    def __init__(self, status: int, error: str, **extra: Any) -> None:
+        super().__init__(error)
+        self.status = status
+        self.answer = {"ok": False, "error": error, **extra}
+
+
+def _mark_request(body: dict[str, Any]) -> tuple[int, int]:
+    """The media id and episode a `/api/anilist/mark_watched` body marks.
+
+    A playlist source resolves like the watch tracker's playback source;
+    ``{mediaId, episode}`` names an already resolved target, as the rewatch prompt does.
+    Raises `_MarkRefused` otherwise.
+    """
+    if "source" not in body:
+        media_id = _positive_int(body.get("mediaId"))
+        if media_id is None:
+            raise _MarkRefused(400, "bad_mediaId")
+        episode = _positive_int(body.get("episode"))
+        if episode is None:
+            raise _MarkRefused(400, "bad_episode")
+        return media_id, episode
+
+    source = body["source"]
+    if (
+        "mediaId" in body
+        or "episode" in body
+        or not isinstance(source, str)
+        or not source
+        or len(source) > targets.MAX_SOURCE_LENGTH
+    ):
+        raise _MarkRefused(400, "bad_request")
+    if targets.is_unmatchable(source):
+        raise _MarkRefused(404, "no_anilist_match")
+    episode = targets.episode_of(source)
+    if episode is None:
+        raise _MarkRefused(400, "no_episode")
+    resolved = targets.match_source(source)
+    if _match_unavailable(resolved):
+        raise _MarkRefused(
+            503, "match_unavailable", rateLimited=bool(resolved.get("rateLimited"))
+        )
+    # Also None when the redirect failed: the series itself may be the wrong show.
+    target = targets.progress_target(resolved, episode)
+    if target is None:
+        raise _MarkRefused(404, "no_anilist_match")
+    return target.media_id, target.episode
 
 
 def _client_key() -> str:
@@ -806,10 +863,7 @@ def try_update_progress(*, client_key: str, source: str, episode: int) -> dict[s
     title = resolved.get("title") or targets.series_query(source)
     target = targets.progress_target(resolved, episode)
     if target is None:
-        rate_limited = bool(
-            resolved.get("rateLimited")
-            or resolved.get("mode") in ("rate_limited", "unavailable")
-        )
+        rate_limited = _match_unavailable(resolved)
         if not rate_limited:
             # Permanent: unmatched title for this file
             _mark_reported(user_id, reported_as, episode, generation)
@@ -1951,6 +2005,11 @@ def register_anilist_sync(app: Flask) -> None:
     def anilist_mark_watched():
         """Set a list entry's progress to an episode, adding the show when missing.
 
+        The body is ``{source, choice?}`` for a playlist row: its show and episode
+        resolve through `targets` exactly like the watch tracker's, and the answers
+        name the media id and episode actually marked. ``{mediaId, episode, choice?}``
+        marks an already resolved target, as the rewatch prompt does.
+
         Unlike the watch tracker, this ignores the sync switch and `anilistSync`:
         it is an explicit action of a browser logged in on its own.
         """
@@ -1958,15 +2017,13 @@ def register_anilist_sync(app: Flask) -> None:
         if not sess:
             return jsonify({"ok": False, "error": "not_logged_in"}), 401
         body = json_object()
-        media_id = _positive_int(body.get("mediaId"))
-        if media_id is None:
-            return jsonify({"ok": False, "error": "bad_mediaId"}), 400
-        episode = _positive_int(body.get("episode"))
-        if episode is None:
-            return jsonify({"ok": False, "error": "bad_episode"}), 400
         choice = body.get("choice")
         if choice is not None and choice not in list_update.CHOICES:
             return jsonify({"ok": False, "error": "bad_choice"}), 400
+        try:
+            media_id, episode = _mark_request(body)
+        except _MarkRefused as refused:
+            return jsonify(refused.answer), refused.status
 
         user_id = int(sess["user_id"])
         token = str(sess["access_token"])
@@ -1989,6 +2046,8 @@ def register_anilist_sync(app: Flask) -> None:
                 {
                     "ok": False,
                     "error": "choice_required",
+                    "mediaId": media_id,
+                    "episode": episode,
                     "progress": progress if isinstance(progress, int) else 0,
                     "status": (entry or {}).get("status"),
                     "choices": list_update.choices_for(entry) if asks else [],
