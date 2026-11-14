@@ -1,12 +1,12 @@
-# PlayerCTL — first-time setup
+# PlayerCTL - first-time setup
 
 Control mpv / Syncplay from a phone or laptop browser.
-This repo is the **web UI**;
-the backend is PlayerCTL-Web.
+This directory is the **web UI**;
+the backend lives in `../backend`.
 
 ```
-Host browser   ── HTTP 127.0.0.1 ──►  Flask (PlayerCTL-Web)  ──►  mpv / Syncplay
-Phone / laptop ── HTTPS :8080 ──────►  (LAN listener, started from the host UI)
+Host browser   -- HTTP 127.0.0.1 -->  Flask (backend)  -->  mpv / Syncplay
+Phone / laptop -- HTTPS :8080 ----->  (LAN listener, started from the host UI)
 ```
 
 The host UI is only reachable on loopback.
@@ -18,15 +18,14 @@ and it serves the client UI only.
 ## 1. This frontend
 
 ```bash
-git clone <this-repo>
-cd <this-repo>
+cd frontend
 npm install
 ```
 
-With [mise](https://mise.jdx.dev/), `mise install` provides Node,
-and `mise tasks` lists `install`, `dev` and `build`.
-Cloned next to **PlayerCTL-Web**,
-`mise run dev` in the backend repo starts Flask and this dev server together.
+With [mise](https://mise.jdx.dev/), `mise install` in the repository root provides Node,
+and `mise tasks` lists the tasks of both parts,
+for example `install:frontend`, `test:frontend`, `lint` and `build`.
+`mise run dev` in the repository root starts Flask and this dev server together.
 
 ### Environment
 
@@ -38,7 +37,7 @@ and Flask serves the built SPA itself.
 
 ## 2. Development
 
-`mise run dev` in the backend repo starts:
+`mise run dev` in the repository root starts:
 
 - Flask on `http://127.0.0.1:5000`
 - Vite with live reload on `http://127.0.0.1:5173` (`npm run dev`)
@@ -56,7 +55,7 @@ The LAN listener serves the last static build (`mise run build`) without live re
 
 `npm run build` (or `mise run build`) writes a client-only SPA to `dist-spa/`.
 PlayerCTL-Web serves it when `PLAYERCTL_WEB_WWW` points there;
-`mise run serve` in the backend repo does both
+`mise run serve` in the repository root does both
 and opens the host UI on `http://127.0.0.1:5000`.
 
 ---

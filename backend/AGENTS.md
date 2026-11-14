@@ -1,22 +1,11 @@
-# PlayerCTL-Web
+# Backend
 
 Flask backend of a standalone Syncplay client.
 It spawns and owns an mpv process,
 joins a Syncplay room as a regular client that reports mpv's real state,
 and exposes an HTTP API plus Server-Sent Events to the web UI.
 
-## Related repositories
-
-| Repository | Role |
-|------------|------|
-| **PlayerCTL-Web** (this one) | Backend: Syncplay protocol, mpv ownership, HTTP listeners, AniList, media browsing |
-| [PlayerCTL-Web-Front](../PlayerCTL-Web-Front) | React SPA, talks to this backend via `/api` and `/thumb` |
-| [Simulplay](../Simulplay) | Desktop launcher (Chromium app mode), Arch `PKGBUILD`, `.desktop` entry |
-
-The frontend is expected as a sibling checkout (`FRONTEND_DIR` in `mise.toml`).
-`mise run dev` starts Flask on `127.0.0.1:5000` and the frontend's Vite dev server,
-which proxies `/api` and `/thumb` here.
-In production, Flask serves the built SPA from `PLAYERCTL_WEB_WWW`.
+See the repository root `AGENTS.md` for the overall picture.
 
 One process, two listeners sharing the same state:
 loopback HTTP for the host UI (requests tagged local),

@@ -1,6 +1,6 @@
 """
 Section markers of the shared playlist, as parsed by the frontend
-(``src/lib/player/playlist-markers.ts`` of PlayerCTL-Web-Front).
+(``frontend/src/lib/player/playlist-markers.ts``).
 
 A section starts with ``-----[name]-----`` and ends with ``-----[/name]-----``
 or implicitly at the next marker of any kind; a plain separator is a line

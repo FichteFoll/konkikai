@@ -1,0 +1,82 @@
+[tools]
+python = "3.14"
+uv = "latest"
+node = "26"
+
+[env]
+_.python.venv = { path = "backend/.venv", create = true }
+
+[tasks."install:backend"]
+description = "Sync Python dependencies from pyproject.toml into .venv"
+dir = "backend"
+run = "uv sync"
+
+[tasks."install:frontend"]
+description = "Install npm dependencies"
+dir = "frontend"
+run = "npm ci"
+sources = ["package.json", "package-lock.json"]
+outputs = ["node_modules/.package-lock.json"]
+
+[tasks.install]
+description = "Install backend and frontend dependencies"
+depends = ["install:backend", "install:frontend"]
+
+[tasks."test:backend"]
+description = "Run backend unit tests"
+dir = "backend"
+depends = ["install:backend"]
+run = "pytest"
+
+[tasks."test:frontend"]
+description = "Run frontend unit tests"
+dir = "frontend"
+depends = ["install:frontend"]
+run = "npm test"
+
+[tasks.test]
+description = "Run backend and frontend unit tests"
+depends = ["test:backend", "test:frontend"]
+
+[tasks.lint]
+description = "Lint and type-check the frontend"
+dir = "frontend"
+depends = ["install:frontend"]
+run = "npm run lint && npm run typecheck"
+
+[tasks.build]
+description = "Build the static SPA into frontend/dist-spa/ for Flask to serve"
+dir = "frontend"
+depends = ["install:frontend"]
+run = "npm run build"
+sources = ["src/**/*", "public/**/*", "index.html", "vite.config.ts", "package-lock.json"]
+outputs = ["dist-spa/index.html"]
+
+[tasks."dev:backend"]
+description = "Start Flask on 127.0.0.1:5000 (the loopback port expected by the Vite proxy)"
+dir = "backend"
+# LAN clients get the SPA as built at startup, since Vite only listens on loopback.
+depends = ["install:backend", "build"]
+# mise pipes task output to prefix it, so colored logs must be forced.
+env = { PLAYERCTL_WEB_WWW = "{{config_root}}/frontend/dist-spa", FORCE_COLOR = "1" }
+# mise stops the sibling tasks only when one fails,
+# so a clean exit (mpv closed) is turned into a failure to also stop Vite.
+run = "playerctl-web -v --port 5000 && exit 1"
+
+[tasks."dev:frontend"]
+description = "Start the Vite dev server on 127.0.0.1:5173 (proxies /api and /thumb to Flask on :5000)"
+dir = "frontend"
+depends = ["build"]
+run = "npm run dev"
+
+[tasks.dev]
+description = "Start backend and Vite dev server with live reload (host UI on http://127.0.0.1:5173)"
+depends = ["dev:backend", "dev:frontend"]
+
+[tasks.serve]
+description = "Build the frontend and serve the host UI from Flask on http://127.0.0.1:5000"
+dir = "backend"
+depends = ["install:backend", "build"]
+# mise pipes task output to prefix it, so colored logs must be forced.
+env = { PLAYERCTL_WEB_WWW = "{{config_root}}/frontend/dist-spa", FORCE_COLOR = "1" }
+run = "playerctl-web"

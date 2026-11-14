@@ -1,21 +1,15 @@
-# PlayerCTL-Web-Front
+# Frontend
 
 React web UI of a standalone Syncplay client.
 It controls the mpv instance and Syncplay room managed by the backend:
 now playing, transport, shared playlist, room users and log, settings and AniList.
 
-## Related repositories
-
-| Repository | Role |
-|------------|------|
-| [PlayerCTL-Web](../PlayerCTL-Web) | Flask backend: Syncplay protocol, mpv ownership, HTTP listeners, AniList, media browsing |
-| **PlayerCTL-Web-Front** (this one) | React SPA served by the backend |
-| [Simulplay](../Simulplay) | Desktop launcher (Chromium app mode), Arch `PKGBUILD`, `.desktop` entry |
+See the repository root `AGENTS.md` for the overall picture.
 
 All data comes from the backend via `/api` and `/thumb`,
 with live updates over Server-Sent Events (`/api/events`).
 In development, Vite on `127.0.0.1:5173` proxies those paths to Flask on `:5000`,
-usually started together through `mise run dev` in the backend repository.
+usually started together through `mise run dev` in the repository root.
 `npm run build` writes a static SPA to `dist-spa/`,
 which the backend serves itself.
 
