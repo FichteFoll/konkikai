@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <defs>
+    <path id="q" d="M50 5 A45 45 0 0 1 95 50 L77 50 A27 27 0 0 0 50 23 Z"/>
+    <mask id="gaps">
+      <rect width="100" height="100" fill="#fff"/>
+      <path d="M50 0 V100 M0 50 H100" stroke="#000" stroke-width="4"/>
+    </mask>
+  </defs>
+  <!-- cours clockwise from 12 o'clock: winter (Jan), spring (Apr), summer (Jul), fall (Oct) -->
+  <g mask="url(#gaps)">
+    <use href="#q" fill="#6f9bd8" opacity="0.35" transform="rotate(0 50 50)"/>
+    <use href="#q" fill="#ee8fb4" opacity="0.35" transform="rotate(90 50 50)"/>
+    <use href="#q" fill="#6cbf5a" transform="translate(50 50) scale(1.07) rotate(180) translate(-50 -50)"/>
+    <use href="#q" fill="#e8742c" opacity="0.35" transform="rotate(270 50 50)"/>
+  </g>
+  <circle cx="50" cy="50" r="21" fill="#2a2433"/>
+  <path d="M44 39.5 V60.5 L62 50 Z" fill="#fbf3e4" stroke="#fbf3e4" stroke-width="2" stroke-linejoin="round"/>
+</svg>
