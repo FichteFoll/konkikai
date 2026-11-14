@@ -24,7 +24,7 @@ from playerctl_web.media import resolve_title
 from playerctl_web.mpv import audio_devices
 from playerctl_web.mpv import client as mpv_client
 from playerctl_web.mpv import ipc as mpv_ipc
-from playerctl_web.web import events
+from playerctl_web.web import events, notifications
 
 def _sp():
     """Live SyncplayConnection (init_syncplay may run after this module loads)."""
@@ -188,6 +188,7 @@ def _register_event_topics() -> None:
     hub.register("room", lambda: _room_payload(80), local_only=True)
     hub.register("sync", _sync_payload, local_only=True)
     hub.register("downloads", ftp_search.downloads_snapshot)
+    hub.register("notifications", lambda: {"seq": notifications.latest_seq()})
     if not mpv_ipc.owns_mpv():
         return
     hub.register("status", _status_event, dedupe=False)
@@ -406,6 +407,34 @@ def static_frontend(asset: str):
     if index_html.is_file():
         return send_from_directory(root, "index.html")
     abort(404)
+
+
+@app.route("/api/notifications")
+def notifications_page():
+    """Notification log entries after the cursor ``after`` visible to this browser.
+
+    Without a valid ``after`` no entries are returned, only the newest ``seq``,
+    which a browser without a stored cursor takes as its starting point.
+    """
+    browser_id = (request.headers.get("X-Client-Id") or "").strip() or None
+    page = notifications.read(browser_id, _browser_account(browser_id), _cursor_arg("after"))
+    return jsonify({"ok": True, **page})
+
+
+def _browser_account(browser_id: str | None) -> int | None:
+    if browser_id is None:
+        return None
+    user_id = (anilist_sessions.get_browser(browser_id) or {}).get("user_id")
+    if isinstance(user_id, bool) or not isinstance(user_id, int):
+        return None
+    return user_id
+
+
+def _cursor_arg(name: str) -> int | None:
+    try:
+        return int(request.args[name])
+    except (KeyError, ValueError):
+        return None
 
 
 @app.route("/api/capabilities")

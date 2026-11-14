@@ -31,7 +31,8 @@ playerctl_web/
   __main__.py        CLI entry point (`playerctl-web`)
   backend.py         process lifecycle shared with the Simulplay launcher
   logutil.py         logging helpers
-  web/               Flask app and routes (server.py), dual listeners, SSE hub
+  web/               Flask app and routes (server.py), dual listeners, SSE hub,
+                     notification log
   mpv/               mpv process manager, JSON IPC client, audio devices, thumbnails
   syncplay/          Syncplay protocol client, syncplay.ini read/write, file matching,
                      shared playlist markers, local-intent leases

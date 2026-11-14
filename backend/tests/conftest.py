@@ -17,6 +17,7 @@ from playerctl_web.anilist import sessions as anilist_sessions
 from playerctl_web.anilist import sync as anilist_sync
 from playerctl_web.anilist import user_lists as anilist_user_lists
 from playerctl_web.mpv.client import MpvClient, MpvEvent
+from playerctl_web.web import notifications
 
 # Importing ``server`` runs ``register_anilist_sync``, which would start the
 # real tracker thread against the host's mpv and AniList sessions and race
@@ -49,6 +50,14 @@ def _isolated_anilist_overrides(monkeypatch):
     monkeypatch.setattr(anilist_overrides, "_loaded", False)
     monkeypatch.setattr(anilist_overrides, "_mappings", {})
     monkeypatch.setattr(anilist_overrides, "_rev", 0)
+
+
+@pytest.fixture(autouse=True)
+def _isolated_notification_log(monkeypatch):
+    """Start every test with an empty log that loads from the per-test config directory."""
+    monkeypatch.setattr(notifications, "_entries", [])
+    monkeypatch.setattr(notifications, "_loaded", False)
+    monkeypatch.setattr(notifications, "_last_seq", 0)
 
 
 @pytest.fixture(autouse=True)
