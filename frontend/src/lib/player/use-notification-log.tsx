@@ -42,6 +42,13 @@ function hintSubject(payload: AnilistProgressPayload): string {
   return payload.username ?? "AniList";
 }
 
+function loginHintBody(payload: AnilistProgressPayload): string {
+  const progress = payload.username
+    ? `${payload.username} → ep ${payload.episode}`
+    : `Ep ${payload.episode} was watched`;
+  return `${progress}. Log in to track your own progress.`;
+}
+
 function showLoginHint(payload: AnilistProgressPayload, onLogIn: () => void) {
   const text = payload.message.replace(/^AniList: /, "");
   toast(`${hintSubject(payload)}: ${text}`, {
@@ -94,7 +101,7 @@ function systemNotificationOf(
       if (entry.audience === "unbound") {
         return {
           title: entry.payload.title,
-          body: `${hintSubject(entry.payload)} → ep ${entry.payload.episode}. Log in to track your own progress.`,
+          body: loginHintBody(entry.payload),
           icon: entry.payload.coverImage ?? undefined,
           tag: `anilist-${entry.payload.mediaId}`,
         };
