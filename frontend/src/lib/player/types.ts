@@ -18,7 +18,7 @@ export interface MediaItem {
   episodeLabel?: string;
   /** Second line: domain for URLs, etc. */
   subtitle?: string;
-  /** Absolute or same-origin URL from PlayerCTL-Web /thumb/... */
+  /** Absolute or same-origin URL from the konkikai backend /thumb/... */
   thumbnail?: string;
 }
 

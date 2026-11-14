@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { toast } from "sonner";
-import { playerctlApi } from "@/lib/player/api";
+import { konkikaiApi } from "@/lib/player/api";
 import { streamHasTopic, subscribeTopic } from "@/lib/player/event-stream";
 import {
   planDelivery,
@@ -19,7 +19,7 @@ import {
   type AnilistToastPayload,
 } from "@/lib/player/use-anilist-sync";
 
-const CURSOR_KEY = "pctl-notification-seq";
+const CURSOR_KEY = "konkikai-notification-seq";
 const POLL_MS = 15_000;
 const LOGIN_HINT_MS = 15_000;
 
@@ -172,11 +172,11 @@ export function useNotificationLog({ onLogIn }: { onLogIn: () => void }) {
       // Without a cursor, a page fetched with `after` would replay the whole log,
       // so the first fetch only sets the baseline.
       if (cursor === undefined) {
-        const page = await playerctlApi.notifications();
+        const page = await konkikaiApi.notifications();
         if (!cancelled) storeCursor(page.seq);
         return;
       }
-      const page = await playerctlApi.notifications(cursor);
+      const page = await konkikaiApi.notifications(cursor);
       if (cancelled) return;
       const storage = localStorageOrUndefined();
       const plan = planDelivery(page, {

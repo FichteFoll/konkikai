@@ -1,5 +1,5 @@
 import { create, type StoreApi } from "zustand";
-import { playerctlApi } from "./api";
+import { konkikaiApi } from "./api";
 import { streamHasTopic } from "./event-stream";
 import { clamp } from "./format";
 import { isPlaylistSeparator, moveWithSections, wrapInSection } from "./playlist-markers";
@@ -209,7 +209,7 @@ let playersInFlight = false;
 function applyRowsMove(move: RowsMove | null): void {
   if (!move) return;
   usePlayerStore.setState(move.next);
-  void playerctlApi.applySyncplayPlaylistOps([
+  void konkikaiApi.applySyncplayPlaylistOps([
     { op: "move_paths", paths: move.paths, to: move.to },
   ]);
 }
@@ -264,7 +264,7 @@ function seekToChapter(id: string, target: Chapter): void {
     ...patchRuntime(s.players, id, atPosition(target.time)),
   }));
   // Absolute chapter index (not delta) so concurrent taps do not race.
-  void playerctlApi.mpvSetChapter({ index: target.index }).then(
+  void konkikaiApi.mpvSetChapter({ index: target.index }).then(
     (res) => {
       if (seq !== chapterSeekSeq) return;
       applyChapterPayload(usePlayerStore, res);
@@ -290,7 +290,7 @@ function jumpToPlaylistIndex(index: number): void {
     chapterIndex: null,
     chaptersPath: null,
   });
-  void playerctlApi.setSyncplayIndex(index).finally(() => {
+  void konkikaiApi.setSyncplayIndex(index).finally(() => {
     const state = usePlayerStore.getState();
     void state.refreshSelected();
     void state.refreshPlaylist();
@@ -303,7 +303,7 @@ function stepPlaylist(delta: 1 | -1): void {
   const state = usePlayerStore.getState();
   const id = state.selectedPlayer;
   if (!isMpvPlayer(id)) {
-    const command = delta < 0 ? playerctlApi.previous : playerctlApi.next;
+    const command = delta < 0 ? konkikaiApi.previous : konkikaiApi.next;
     void command(id).then(() => usePlayerStore.getState().refreshSelected());
     return;
   }
@@ -376,7 +376,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     set((s) => ({
       selectedPlayer: id,
       ...patchRuntime(s.players, id, (r) => ({
-        thumbnail: r.thumbnail ?? playerctlApi.pendingThumb(id),
+        thumbnail: r.thumbnail ?? konkikaiApi.pendingThumb(id),
       })),
     }));
     persistSettings({ selectedPlayer: id });
@@ -386,12 +386,12 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
   playPause: () => {
     const state = get();
     const playing = state.players[state.selectedPlayer]?.status === "Playing";
-    sendPlaybackStatus(playing ? "Paused" : "Playing", (id) => playerctlApi.playPause(id));
+    sendPlaybackStatus(playing ? "Paused" : "Playing", (id) => konkikaiApi.playPause(id));
   },
 
-  play: () => sendPlaybackStatus("Playing", (id) => playerctlApi.play(id)),
+  play: () => sendPlaybackStatus("Playing", (id) => konkikaiApi.play(id)),
 
-  pause: () => sendPlaybackStatus("Paused", (id) => playerctlApi.pause(id)),
+  pause: () => sendPlaybackStatus("Paused", (id) => konkikaiApi.pause(id)),
 
   previous: () => stepTrack(-1),
 
@@ -406,14 +406,14 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     const dur = state.players[state.selectedPlayer]?.duration ?? 0;
     const target = getDisplayPosition(state) + delta;
     const position = dur > 0 ? clamp(target, 0, dur) : Math.max(0, target);
-    sendSeek(position, (id) => playerctlApi.seek(id, Math.trunc(delta)));
+    sendSeek(position, (id) => konkikaiApi.seek(id, Math.trunc(delta)));
   },
 
   seekAbsolute: (seconds) => {
     const state = get();
     const dur = state.players[state.selectedPlayer]?.duration ?? 0;
     const position = dur > 0 ? clamp(seconds, 0, dur) : Math.max(0, seconds);
-    sendSeek(position, (id) => playerctlApi.seekAbsolute(id, Math.max(0, Math.floor(position))));
+    sendSeek(position, (id) => konkikaiApi.seekAbsolute(id, Math.max(0, Math.floor(position))));
   },
 
   setVolume: (value) => {
@@ -430,8 +430,8 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
         volumeBeforeMute: level > 0 ? level : r.volumeBeforeMute,
       })),
     );
-    void playerctlApi.setVolume(id, level);
-    if (unmute) void playerctlApi.setMute(id, false);
+    void konkikaiApi.setVolume(id, level);
+    if (unmute) void konkikaiApi.setMute(id, false);
   },
 
   toggleMute: () => {
@@ -442,7 +442,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
       const muted = !runtime.muted;
       grantVolumeTrust();
       set((s) => patchRuntime(s.players, id, () => ({ muted })));
-      void playerctlApi
+      void konkikaiApi
         .setMute(id, muted)
         .catch(() => undefined)
         .finally(() => void get().refreshSelected());
@@ -454,7 +454,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     } else {
       grantVolumeTrust();
       set((s) => patchRuntime(s.players, id, (r) => ({ muted: true, volumeBeforeMute: r.volume })));
-      void playerctlApi.setVolume(id, 0);
+      void konkikaiApi.setVolume(id, 0);
     }
   },
 
@@ -469,7 +469,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     const next = moveRow(state, from, to);
     if (!next) return;
     set(next);
-    void playerctlApi.applySyncplayPlaylistOps([
+    void konkikaiApi.applySyncplayPlaylistOps([
       { op: "move_paths", paths: [state.playlistPaths[from]!], to },
     ]);
   },
@@ -492,7 +492,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     if (order.every((e, i) => e === i)) return;
     const next = reorderRows(state, order);
     set(next);
-    void playerctlApi.setSyncplayPlaylist(next.playlistPaths);
+    void konkikaiApi.setSyncplayPlaylist(next.playlistPaths);
   },
 
   insertSection: (name, ids, at) => {
@@ -502,7 +502,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     if (!order) return false;
     const next = reorderRows(state, order);
     set(next);
-    void playerctlApi.setSyncplayPlaylist(next.playlistPaths);
+    void konkikaiApi.setSyncplayPlaylist(next.playlistPaths);
     return true;
   },
 
@@ -513,7 +513,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     // Hold the rebound index until the server rebinds current-by-path.
     grantPlaylistIndexTrust(removal.next.currentIndex);
     set(removal.next);
-    void playerctlApi.applySyncplayPlaylistOps([{ op: "remove", paths: removal.removed }]);
+    void konkikaiApi.applySyncplayPlaylistOps([{ op: "remove", paths: removal.removed }]);
     return removal.rows;
   },
 
@@ -523,7 +523,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     grantPlaylistIndexTrust(restore.next.currentIndex);
     set(restore.next);
     // Incremental adds, not a full replace, so concurrent edits of other clients survive.
-    void playerctlApi.applySyncplayPlaylistOps(
+    void konkikaiApi.applySyncplayPlaylistOps(
       restore.inserted.map((row) => ({ op: "add", paths: [row.path], at: row.index })),
     );
     enrichPlaylistTitles(usePlayerStore);
@@ -534,7 +534,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     const insertion = insertPath(state, state.playlistPaths.length, input);
     if (!insertion) return null;
     set(insertion.next);
-    void playerctlApi.applySyncplayPlaylistOps([{ op: "add", paths: [insertion.path] }]);
+    void konkikaiApi.applySyncplayPlaylistOps([{ op: "add", paths: [insertion.path] }]);
     enrichPlaylistTitles(usePlayerStore);
     return insertion.item;
   },
@@ -543,7 +543,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     const insertion = insertPath(get(), index, input);
     if (!insertion) return null;
     set(insertion.next);
-    void playerctlApi.setSyncplayPlaylist(insertion.next.playlistPaths);
+    void konkikaiApi.setSyncplayPlaylist(insertion.next.playlistPaths);
     enrichPlaylistTitles(usePlayerStore);
     return insertion.item;
   },
@@ -578,7 +578,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     forgetParsedTitle(trimmed);
     forgetParsedTitle(prevPath);
     set(replacePath(state, index, trimmed));
-    void playerctlApi.applySyncplayPlaylistOps([{ op: "replace", old: prevPath, new: trimmed }]);
+    void konkikaiApi.applySyncplayPlaylistOps([{ op: "replace", old: prevPath, new: trimmed }]);
     enrichPlaylistTitles(usePlayerStore);
   },
 
@@ -586,7 +586,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     const rename = renameSection(get(), id, name);
     if (!rename) return false;
     set(rename.next);
-    void playerctlApi.applySyncplayPlaylistOps(rename.ops);
+    void konkikaiApi.applySyncplayPlaylistOps(rename.ops);
     return true;
   },
 
@@ -638,7 +638,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     if (next === prev) return;
     // Optimistic — playlist polls will reconcile; revert on hard failure.
     set({ autoplay: next });
-    void playerctlApi.setSyncplayAutoplay(next).then(
+    void konkikaiApi.setSyncplayAutoplay(next).then(
       (res) => {
         if (res && typeof res.autoplay === "boolean") {
           set({ autoplay: res.autoplay });
@@ -659,7 +659,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
       return;
     }
     try {
-      const data = await playerctlApi.mpvChapters();
+      const data = await konkikaiApi.mpvChapters();
       applyChapterListPayload(usePlayerStore, id, data);
     } catch {
       // Keep last good list on transient IPC blips — only clear when reported unavailable.
@@ -670,10 +670,10 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     if (playersInFlight) return;
     playersInFlight = true;
     try {
-      const list = await playerctlApi.players();
+      const list = await konkikaiApi.players();
       const all = (Array.isArray(list) ? list : []).map((n) => String(n).trim()).filter(Boolean);
       // Drop dormant MPRIS stubs ("No player could handle this command") and
-      // this page’s media-session instance (album "PlayerCTL Remote").
+      // this page’s media-session instance (album "konkikai Remote").
       const names = await filterReachablePlayers(all);
       set((s) => {
         let players = { ...s.players };
@@ -702,8 +702,8 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     playlistInFlight = true;
     try {
       const [pl, cur] = await Promise.all([
-        playerctlApi.syncplayPlaylist(),
-        playerctlApi.syncplayCurrent(),
+        konkikaiApi.syncplayPlaylist(),
+        konkikaiApi.syncplayCurrent(),
       ]);
       applyPlaylistPayload(usePlayerStore, {
         playlist: pl.playlist,
@@ -728,7 +728,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     const id = get().selectedPlayer;
     const seq = ++statusRequests.seq;
     try {
-      const snap = await playerctlApi.status(id);
+      const snap = await konkikaiApi.status(id);
       // Tab was backgrounded / a newer poll started — drop this sample.
       if (seq !== statusRequests.seq) {
         return;

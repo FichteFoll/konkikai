@@ -85,15 +85,15 @@ describe("cursor storage", () => {
   it("reads back a written cursor", () => {
     const storage = memoryStorage();
     writeCursor(storage, 1763112345678);
-    assert.equal(storage.items.get("pctl-notification-seq"), "1763112345678");
+    assert.equal(storage.items.get("konkikai-notification-seq"), "1763112345678");
     assert.equal(readCursor(storage), 1763112345678);
   });
 
   it("has no cursor when nothing or garbage is stored", () => {
     assert.equal(readCursor(memoryStorage()), undefined);
-    assert.equal(readCursor(memoryStorage({ "pctl-notification-seq": "abc" })), undefined);
-    assert.equal(readCursor(memoryStorage({ "pctl-notification-seq": "-5" })), undefined);
-    assert.equal(readCursor(memoryStorage({ "pctl-notification-seq": "1.5" })), undefined);
+    assert.equal(readCursor(memoryStorage({ "konkikai-notification-seq": "abc" })), undefined);
+    assert.equal(readCursor(memoryStorage({ "konkikai-notification-seq": "-5" })), undefined);
+    assert.equal(readCursor(memoryStorage({ "konkikai-notification-seq": "1.5" })), undefined);
   });
 
   it("tolerates a missing or throwing storage", () => {
@@ -109,7 +109,7 @@ describe("login hint storage", () => {
     const storage = memoryStorage();
     assert.equal(readLoginHintOff(storage), false);
     writeLoginHintOff(storage);
-    assert.equal(storage.items.get("pctl-anilist-login-hint-off"), "1");
+    assert.equal(storage.items.get("konkikai-anilist-login-hint-off"), "1");
     assert.equal(readLoginHintOff(storage), true);
   });
 

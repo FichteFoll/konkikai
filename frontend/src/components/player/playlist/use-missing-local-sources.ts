@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { playerctlApi } from "@/lib/player/api";
+import { konkikaiApi } from "@/lib/player/api";
 import { isNetworkMediaPath, isResolvableVideoUrl } from "@/lib/player/format";
 import { isPlaylistSeparator } from "@/lib/player/playlist-markers";
 import type { MediaItem } from "@/lib/player/types";
@@ -45,7 +45,7 @@ export function useMissingLocalSources(items: MediaItem[], currentId: string | n
     let latest = 0;
     const check = () => {
       const seq = ++latest;
-      void playerctlApi.mediaAvailable(paths).then(
+      void konkikaiApi.mediaAvailable(paths).then(
         (r) => {
           if (cancelled || seq !== latest || !r?.available) return;
           const miss = new Set<string>();
@@ -64,7 +64,7 @@ export function useMissingLocalSources(items: MediaItem[], currentId: string | n
     };
     check();
     const onAvail = () => check();
-    window.addEventListener("simulplay-media-available", onAvail);
+    window.addEventListener("konkikai-media-available", onAvail);
     // Availability check only — full media-dir rescan is throttled to 10min
     // server-side and force-triggered on switch to a missing item.
     // currentId re-runs the check on every switch, so a row that mpv just
@@ -73,7 +73,7 @@ export function useMissingLocalSources(items: MediaItem[], currentId: string | n
     return () => {
       cancelled = true;
       window.clearInterval(id);
-      window.removeEventListener("simulplay-media-available", onAvail);
+      window.removeEventListener("konkikai-media-available", onAvail);
     };
   }, [items, currentId]);
 

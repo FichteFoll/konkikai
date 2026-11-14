@@ -6,7 +6,7 @@ import {
   ToggleRow,
 } from "@/components/player/settings/setting-controls";
 import { RoomJoinControl } from "@/components/player/room-join-control";
-import { playerctlApi, type TrustedDomains as TrustSettings } from "@/lib/player/api";
+import { konkikaiApi, type TrustedDomains as TrustSettings } from "@/lib/player/api";
 import { usePlayerStore } from "@/lib/player/store";
 import { saveTrustedDomains, TRUSTED_DOMAINS_CHANGED } from "@/lib/player/trusted-domains";
 
@@ -16,7 +16,7 @@ export type RoomTabProps = {
   onAutoplay: (value: boolean) => void;
 };
 
-/** Settings of the Syncplay room, shared by everyone using this Simulplay. */
+/** Settings of the Syncplay room, shared by everyone using this konkikai. */
 export function RoomTab({ autoplay, onAutoplay }: RoomTabProps) {
   const isLocal = usePlayerStore((s) => s.isLocal);
 
@@ -54,7 +54,7 @@ function ActiveServer() {
   const [text, setText] = useState<string>();
 
   useEffect(() => {
-    void playerctlApi.syncplayRoom().then(
+    void konkikaiApi.syncplayRoom().then(
       (r) => setText(r.connected && r.server ? `${r.server} \u00b7 ${r.room}` : "Offline"),
       () => setText("Offline"),
     );
@@ -73,11 +73,11 @@ function SavedLists() {
   const [servers, setServers] = useState<string[]>();
 
   useEffect(() => {
-    void playerctlApi.syncplayRooms().then(
+    void konkikaiApi.syncplayRooms().then(
       (r) => setRooms(r?.saved),
       () => {},
     );
-    void playerctlApi.syncplayServers().then(
+    void konkikaiApi.syncplayServers().then(
       (r) => setServers(r?.saved),
       () => {},
     );
@@ -89,7 +89,7 @@ function SavedLists() {
         <CommitTextarea
           value={rooms}
           save={async (values) => {
-            const r = await playerctlApi.setSyncplayRooms(values);
+            const r = await konkikaiApi.setSyncplayRooms(values);
             // The response merges the active room into `rooms`; showing it would save that room too.
             return r.ok ? { ok: true, value: values } : r;
           }}
@@ -107,7 +107,7 @@ function SavedLists() {
           value={servers}
           placeholder="syncplay.pl:8999"
           save={async (values) => {
-            const r = await playerctlApi.setSyncplayServers(values);
+            const r = await konkikaiApi.setSyncplayServers(values);
             return r.ok ? { ok: true, value: r.servers } : r;
           }}
         />
@@ -122,7 +122,7 @@ function TrustedDomains() {
 
   useEffect(() => {
     const load = () =>
-      void playerctlApi.trustedDomains().then(
+      void konkikaiApi.trustedDomains().then(
         (r) => setSettings({ only_trusted: r.only_trusted, domains: r.domains }),
         () => {},
       );

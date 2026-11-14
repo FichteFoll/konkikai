@@ -1,5 +1,5 @@
 import { toast } from "sonner";
-import { playerctlApi } from "@/lib/player/api";
+import { konkikaiApi } from "@/lib/player/api";
 import { lookupQueryFromFilename } from "@/lib/player/lookup-query";
 import type { PathAdd } from "@/lib/player/playlist-edits";
 
@@ -18,7 +18,7 @@ export async function openAnilistPage(opts: {
   const source = opts.source.trim();
   if (!source) return;
   try {
-    const res = await playerctlApi.anilistResolve(source);
+    const res = await konkikaiApi.anilistResolve(source);
     if (res?.url) {
       window.open(res.url, "_blank", "noopener,noreferrer");
     } else {
@@ -38,7 +38,7 @@ export async function addEpisodeAfter(opts: {
   const source = opts.source.trim();
   if (!source) return false;
   return addNextEpisodeFile(
-    () => playerctlApi.anilistNextEpisode(source, { afterRow: true }),
+    () => konkikaiApi.anilistNextEpisode(source, { afterRow: true }),
     opts.onAddPath,
   );
 }
@@ -53,13 +53,13 @@ export async function addNextFromAnilistList(opts: {
   const user = (opts.username || "").trim();
   if (!user || !source) return false;
   return addNextEpisodeFile(
-    () => playerctlApi.anilistNextEpisode(source, { username: user }),
+    () => konkikaiApi.anilistNextEpisode(source, { username: user }),
     opts.onAddPath,
   );
 }
 
 async function addNextEpisodeFile(
-  lookup: () => ReturnType<typeof playerctlApi.anilistNextEpisode>,
+  lookup: () => ReturnType<typeof konkikaiApi.anilistNextEpisode>,
   onAddPath: (path: string) => PathAdd,
 ): Promise<boolean> {
   try {

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
-import { playerctlApi } from "@/lib/player/api";
+import { konkikaiApi } from "@/lib/player/api";
 import {
   candidateAction,
   candidateStatusLabel,
@@ -25,13 +25,13 @@ function basename(path: string): string {
 /** Starts a candidate's download; resolves whether the backend accepted it. */
 async function startDownload(candidate: EpisodeCandidate, remotePath: string): Promise<boolean> {
   try {
-    const res = await playerctlApi.ftpDownload(remotePath);
+    const res = await konkikaiApi.ftpDownload(remotePath);
     if (!res.ok) {
       toast.error(res.message || res.error || "Download failed");
       return false;
     }
     toast.success(`${res.message || "Queued"}: ${candidate.name}`);
-    window.dispatchEvent(new Event("simulplay-media-available"));
+    window.dispatchEvent(new Event("konkikai-media-available"));
     return true;
   } catch {
     toast.error("Download failed");
@@ -75,7 +75,7 @@ export function EpisodeDownloadDialog({
 
   useEffect(() => {
     let cancelled = false;
-    playerctlApi
+    konkikaiApi
       .episodeCandidates(entryName)
       .then((res) => {
         if (cancelled) return;

@@ -3,7 +3,7 @@ import { AnilistAccounts } from "@/components/player/anilist-accounts";
 import { RoomJoinControl } from "@/components/player/room-join-control";
 import { RoomSyncStatus } from "@/components/player/room-sync-status";
 import { RoomUsers, type LastPause, type RoomUser } from "@/components/player/room-users";
-import { playerctlApi } from "@/lib/player/api";
+import { konkikaiApi } from "@/lib/player/api";
 import {
   isStreamOpen,
   streamHasTopic,
@@ -12,7 +12,7 @@ import {
 } from "@/lib/player/event-stream";
 import { useStickToBottom } from "@/lib/player/use-stick-to-bottom";
 
-type RoomPayload = Awaited<ReturnType<typeof playerctlApi.room>>;
+type RoomPayload = Awaited<ReturnType<typeof konkikaiApi.room>>;
 
 /** Local UI in place of the player chrome: room choice, LAN listener, room users and log. */
 export function LocalRoomPanel() {
@@ -25,7 +25,7 @@ export function LocalRoomPanel() {
   const [lanRunning, setLanRunning] = useState(false);
 
   useEffect(() => {
-    void playerctlApi.lanStatus().then(
+    void konkikaiApi.lanStatus().then(
       (s) => setLanRunning(!!s?.running),
       () => {},
     );
@@ -44,7 +44,7 @@ export function LocalRoomPanel() {
       if (r.server) setRoomServer(r.server);
     };
     const tick = () => {
-      void playerctlApi.room(80).then(apply, () => {});
+      void konkikaiApi.room(80).then(apply, () => {});
     };
     const syncPolling = () => {
       const streamed = isStreamOpen() && streamHasTopic("room");
@@ -70,9 +70,9 @@ export function LocalRoomPanel() {
   }, []);
 
   const toggleLan = () => {
-    void playerctlApi.lanStatus().then((s) => {
+    void konkikaiApi.lanStatus().then((s) => {
       const on = !!s?.running;
-      void playerctlApi.setLan(!on).then((r) => setLanRunning(r?.ok ? !!r.running : false));
+      void konkikaiApi.setLan(!on).then((r) => setLanRunning(r?.ok ? !!r.running : false));
     });
   };
 

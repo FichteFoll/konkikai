@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { playerctlApi, type MediaListEntry } from "@/lib/player/api";
+import { konkikaiApi, type MediaListEntry } from "@/lib/player/api";
 
 /** Folder browsing in the server's media directories. */
 export function useMediaBrowser(active: boolean) {
@@ -15,7 +15,7 @@ export function useMediaBrowser(active: boolean) {
     setLoading(true);
     setError(null);
     try {
-      const res = await playerctlApi.mediaList(root, relative);
+      const res = await konkikaiApi.mediaList(root, relative);
       setEntries(Array.isArray(res.entries) ? res.entries : []);
       setRelPath(res.path ?? relative);
     } catch (e) {
@@ -29,7 +29,7 @@ export function useMediaBrowser(active: boolean) {
   useEffect(() => {
     void (async () => {
       try {
-        const res = await playerctlApi.mediaRoots();
+        const res = await konkikaiApi.mediaRoots();
         const list = Array.isArray(res.roots) ? res.roots : [];
         setRoots(list);
         setAvailable(true);

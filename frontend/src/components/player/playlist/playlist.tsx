@@ -40,7 +40,7 @@ import {
   type EpisodePosition,
 } from "@/lib/player/anilist-tones";
 import { displayTitle } from "@/lib/player/anilist-title-language";
-import { playerctlApi, type AnilistMarkWatchedResult } from "@/lib/player/api";
+import { konkikaiApi, type AnilistMarkWatchedResult } from "@/lib/player/api";
 import { playlistView } from "@/lib/player/playlist-filter";
 import {
   formatPlaylistMarker,
@@ -156,7 +156,7 @@ export const Playlist = memo(function Playlist({
     async (source: string, episode: number, showTitle: string, choice?: MarkWatchedChoice) => {
       let res: AnilistMarkWatchedResult;
       try {
-        res = await playerctlApi.anilistMarkSourceWatched(source, choice);
+        res = await konkikaiApi.anilistMarkSourceWatched(source, choice);
       } catch {
         toast.error("Could not reach the backend");
         return;

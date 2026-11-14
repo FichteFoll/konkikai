@@ -1081,14 +1081,14 @@ def api_trusted_domains_check():
     return jsonify({"ok": True, "untrusted": untrusted})
 
 
-@app.get("/api/simulplay_settings")
-def api_simulplay_settings_get():
+@app.get("/api/settings")
+def api_settings_get():
     from konkikai.syncplay.ini import read_simulplay_settings
     return jsonify({"ok": True, **read_simulplay_settings()})
 
 
-@app.post("/api/simulplay_settings")
-def api_simulplay_settings_set():
+@app.post("/api/settings")
+def api_settings_set():
     from konkikai.syncplay.ini import (
         SIMULPLAY_KEYS,
         read_simulplay_settings,

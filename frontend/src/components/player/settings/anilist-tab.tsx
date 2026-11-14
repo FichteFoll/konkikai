@@ -11,7 +11,7 @@ import {
 } from "@/components/player/settings/setting-controls";
 import { describeNoticeReason } from "@/lib/player/anilist-hold";
 import { ANILIST_TITLE_LANGUAGE_OPTIONS } from "@/lib/player/anilist-title-language";
-import { playerctlApi, type AnilistNotice, type SimulplaySettings } from "@/lib/player/api";
+import { konkikaiApi, type AnilistNotice, type AppSettings } from "@/lib/player/api";
 import { parsePercentField } from "@/lib/player/percent-field";
 import { usePlayerStore } from "@/lib/player/store";
 import { cn } from "@/lib/utils";
@@ -123,7 +123,7 @@ export function AnilistTab({
     }
     setBusy(true);
     try {
-      const res = await playerctlApi.anilistLoginWithToken(token);
+      const res = await konkikaiApi.anilistLoginWithToken(token);
       if (!res.ok) {
         toast.error(res.error || "Login failed");
         return;
@@ -144,7 +144,7 @@ export function AnilistTab({
   const logout = async ({ quiet = false } = {}) => {
     setBusy(true);
     try {
-      await playerctlApi.anilistLogout();
+      await konkikaiApi.anilistLogout();
     } catch {
       /* ignore */
     } finally {
@@ -159,12 +159,12 @@ export function AnilistTab({
     setBusy(true);
     setReloadStatus(null);
     try {
-      const res = await playerctlApi.anilistCacheFlush();
+      const res = await konkikaiApi.anilistCacheFlush();
       if (!res.ok) {
         setReloadStatus({ ok: false, text: res.error || "Could not reload the lists" });
         return;
       }
-      window.dispatchEvent(new Event("pctl-anilist-cache-flushed"));
+      window.dispatchEvent(new Event("konkikai-anilist-cache-flushed"));
       setReloadStatus({
         ok: true,
         text:
@@ -311,7 +311,7 @@ function validatePercent(raw: string): string | null {
 async function savePercent(key: PercentKey, raw: string): Promise<FieldSaveResult<string>> {
   const parsed = parsePercentField(raw);
   if (!parsed.ok) return parsed;
-  const r = await playerctlApi.setSimulplaySettings({ [key]: parsed.value });
+  const r = await konkikaiApi.setAppSettings({ [key]: parsed.value });
   return r.ok ? { ok: true, value: r[key] ?? parsed.value } : r;
 }
 
@@ -323,13 +323,13 @@ function parseSyncSetting(value: string | undefined): boolean {
 function ProgressSettings() {
   // The switch stops updates for every account; LAN users switch only their own, with the AniList pill.
   const isLocal = usePlayerStore((s) => s.isLocal);
-  const [settings, setSettings] = useState<SimulplaySettings>();
+  const [settings, setSettings] = useState<AppSettings>();
   const [sync, setSync] = useState(true);
   // Field errors go below the sentence so that a message does not reflow its words.
   const [errorContainer, setErrorContainer] = useState<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    void playerctlApi.simulplaySettings().then(
+    void konkikaiApi.appSettings().then(
       (r) => {
         setSettings(r ?? {});
         setSync(parseSyncSetting(r?.anilistSync));
@@ -340,7 +340,7 @@ function ProgressSettings() {
 
   const toggleSync = (on: boolean) => {
     setSync(on);
-    void playerctlApi.setSimulplaySettings({ anilistSync: on ? "1" : "0" }).then((r) => {
+    void konkikaiApi.setAppSettings({ anilistSync: on ? "1" : "0" }).then((r) => {
       if (r.ok) return;
       setSync(!on);
       toast.error(r.error);

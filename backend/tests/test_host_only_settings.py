@@ -17,7 +17,7 @@ HOST_ONLY_WRITES = [
     ("/api/media_directories", {"directories": ["/x"]}),
     ("/api/syncplay_rooms", {"rooms": ["r"]}),
     ("/api/syncplay_servers", {"servers": ["h:1"]}),
-    ("/api/simulplay_settings", {"searchScript": "s"}),
+    ("/api/settings", {"searchScript": "s"}),
 ]
 
 
@@ -53,7 +53,7 @@ def test_host_can_write_host_settings(ini_client, path, body):
 def test_lan_can_write_anilist_thresholds(ini_client):
     client, ini = ini_client
     body = {"anilistPositionPercent": "60", "anilistPlayedPercent": "30"}
-    response = client.post("/api/simulplay_settings", json=body, environ_base=LAN)
+    response = client.post("/api/settings", json=body, environ_base=LAN)
     assert response.status_code == 200
     settings = read_simulplay_settings(ini)
     assert settings["anilistPositionPercent"] == "60"

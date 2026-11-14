@@ -287,19 +287,19 @@ def test_simulplay_settings_roundtrip_anilist_keys(monkeypatch, tmp_path):
     env = {ENV_KEY: "local"}
 
     client.post(
-        "/api/simulplay_settings",
+        "/api/settings",
         json={"anilistSync": "0", "anilistPositionPercent": "60", "anilistPlayedPercent": "30"},
         environ_base=env,
     )
-    settings = client.get("/api/simulplay_settings", environ_base=env).json
+    settings = client.get("/api/settings", environ_base=env).json
 
     assert settings["anilistSync"] == "0"
     assert settings["anilistPositionPercent"] == "60"
     assert settings["anilistPlayedPercent"] == "30"
     assert settings["ftpHost"] == "h"
 
-    client.post("/api/simulplay_settings", json={"anilistSync": False}, environ_base=env)
-    settings = client.get("/api/simulplay_settings", environ_base=env).json
+    client.post("/api/settings", json={"anilistSync": False}, environ_base=env)
+    settings = client.get("/api/settings", environ_base=env).json
 
     assert settings["anilistSync"] == "0"
 
@@ -310,17 +310,17 @@ def test_simulplay_settings_switch_anilist_sync_from_the_host_only(monkeypatch, 
     lan = {ENV_KEY: "lan"}
 
     response = client.post(
-        "/api/simulplay_settings",
+        "/api/settings",
         json={"anilistSync": "0", "anilistPositionPercent": "60"},
         environ_base=lan,
     )
 
     assert response.status_code == 403
-    settings = client.get("/api/simulplay_settings", environ_base=lan).json
+    settings = client.get("/api/settings", environ_base=lan).json
     assert settings["anilistSync"] == "1"
     assert settings["anilistPositionPercent"] == ""
     response = client.post(
-        "/api/simulplay_settings", json={"anilistPositionPercent": "60"}, environ_base=lan
+        "/api/settings", json={"anilistPositionPercent": "60"}, environ_base=lan
     )
     assert response.status_code == 200
 

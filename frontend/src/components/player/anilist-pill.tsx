@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { toast } from "sonner";
 import { AnilistIcon } from "@/components/player/anilist-icon";
-import { playerctlApi, type AnilistNotice, type AnilistSyncState } from "@/lib/player/api";
+import { konkikaiApi, type AnilistNotice, type AnilistSyncState } from "@/lib/player/api";
 
 const PILL_BASE = "inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2 py-1 text-xs";
 
@@ -81,7 +81,7 @@ export function AnilistPill({
 
   const toggle = () => {
     setBusy(true);
-    void playerctlApi
+    void konkikaiApi
       .anilistSetSync(!sync.enabled)
       .then(
         (r) => {

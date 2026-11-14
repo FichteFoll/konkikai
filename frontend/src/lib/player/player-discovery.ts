@@ -1,4 +1,4 @@
-import { playerctlApi } from "./api";
+import { konkikaiApi } from "./api";
 
 /**
  * playerctl --list-all includes dormant Chromium MPRIS stubs that error on
@@ -23,16 +23,16 @@ export function looksLikeOurMediaSession(
 ): boolean {
   if (!meta) return false;
   const album = (meta.album || "").trim();
-  if (album === "PlayerCTL Remote") return true;
+  if (album === "konkikai Remote") return true;
   const title = (meta.title || "").trim();
   const artist = (meta.artist || "").trim();
-  return title === "PlayerCTL" && (artist === "PlayerCTL" || artist === "");
+  return title === "konkikai" && (artist === "konkikai" || artist === "");
 }
 
 /** true if combined /api/status succeeds (same 400 gate as old metadata). */
 async function playerReachable(name: string): Promise<boolean> {
   try {
-    const snap = await playerctlApi.status(name);
+    const snap = await konkikaiApi.status(name);
     if (!snap || typeof snap !== "object") return false;
     if (snap.error) return false;
     if (looksLikeOurMediaSession(snap)) return false;

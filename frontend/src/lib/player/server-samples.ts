@@ -1,7 +1,7 @@
 /**
  * Applying server samples from polls and the event stream to the store.
  */
-import { playerctlApi, type PlayerStatus } from "./api";
+import { konkikaiApi, type PlayerStatus } from "./api";
 import { currentChapterIndex, parseChapters } from "./chapters";
 import { confirmsBackwardSample, type BackwardSample } from "./backward-sample";
 import { streamHasTopic } from "./event-stream";
@@ -66,7 +66,7 @@ export function applyStatusPayload(store: PlayerStoreApi, id: string, snap: Play
   const serverPosition = Number(snap.position) || 0;
   const duration = Number(snap.length) || 0;
   const nativeMute = typeof snap.muted === "boolean";
-  const thumb = playerctlApi.thumbUrl(snap.thumbnail) ?? undefined;
+  const thumb = konkikaiApi.thumbUrl(snap.thumbnail) ?? undefined;
   const trusting = trustsLocalPlayback();
   const trustingVolume = trustsLocalVolume();
   let durationChanged = false;
@@ -74,7 +74,7 @@ export function applyStatusPayload(store: PlayerStoreApi, id: string, snap: Play
   store.setState((s) => {
     const players = ensureRuntime(s.players, id);
     const prev = players[id]!;
-    const nextThumb = thumb ?? prev.thumbnail ?? playerctlApi.pendingThumb(id);
+    const nextThumb = thumb ?? prev.thumbnail ?? konkikaiApi.pendingThumb(id);
     const volume =
       !trustingVolume && typeof snap.volume === "number" ? clamp(snap.volume, 0, 1) : prev.volume;
     const muted = !trustingVolume && nativeMute ? snap.muted === true : prev.muted;
@@ -265,7 +265,7 @@ export function applyPlaylistPayload(store: PlayerStoreApi, data: PlaylistPayloa
   notePollSuccess();
 }
 
-export type MpvChaptersPayload = Awaited<ReturnType<typeof playerctlApi.mpvChapters>>;
+export type MpvChaptersPayload = Awaited<ReturnType<typeof konkikaiApi.mpvChapters>>;
 
 /** Apply an `/api/mpv/chapters` list, from a poll or the event stream. */
 export function applyChapterListPayload(

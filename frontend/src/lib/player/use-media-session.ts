@@ -60,7 +60,7 @@ function safePause(audio: HTMLMediaElement | null | undefined) {
 
 /**
  * Lock-screen / headset controls.
- * Pattern mirrors the classic PlayerCTL-Web UI:
+ * Pattern mirrors the original web UI:
  *  - <audio loop> with near-silent (or quiet) file
  *  - mediaSession only "ready" after a successful audio.play()
  *  - play/pause action handlers drive the local audio element first
@@ -266,9 +266,9 @@ export function useMediaSession() {
 
     try {
       navigator.mediaSession.metadata = new MediaMetadata({
-        title: title || "PlayerCTL",
+        title: title || "konkikai",
         artist: artist || "Web Interface",
-        album: "PlayerCTL Remote",
+        album: "konkikai Remote",
         artwork: absoluteArtwork(thumbnail),
       });
 

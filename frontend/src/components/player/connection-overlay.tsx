@@ -19,8 +19,8 @@ export function ConnectionOverlay() {
           Reconnecting to backend...
         </p>
         <p className="text-xs text-white/70">
-          Is PlayerCTL-Web running on port 5000? Set{" "}
-          <code className="font-mono">VITE_PLAYERCTL_API</code> if needed.
+          Is konkikai running on port 5000? Set{" "}
+          <code className="font-mono">VITE_KONKIKAI_API</code> if needed.
         </p>
       </div>
     </div>

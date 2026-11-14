@@ -6,7 +6,7 @@ describe("settingsTabs", () => {
   it("lists all five tabs in order on the host", () => {
     assert.deepEqual(settingsTabs(true), [
       { id: "device", label: "This device", caption: "Only this browser" },
-      { id: "room", label: "Room", caption: "Everyone using this Simulplay" },
+      { id: "room", label: "Room", caption: "Everyone using this konkikai" },
       { id: "library", label: "Library", caption: "The host computer" },
       {
         id: "anilist",

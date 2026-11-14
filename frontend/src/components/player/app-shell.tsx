@@ -16,7 +16,7 @@ import type { PlaylistSelectionChange } from "@/components/player/playlist/use-p
 import { SettingsSheet } from "@/components/player/settings/settings-sheet";
 import { TransportBar } from "@/components/player/transport-bar";
 import { Button } from "@/components/ui/button";
-import { playerctlApi } from "@/lib/player/api";
+import { konkikaiApi } from "@/lib/player/api";
 import type { SettingsTabId } from "@/lib/player/settings-tabs";
 import { vibrate } from "@/lib/player/feedback";
 import { isQueueAction } from "@/lib/player/playlist-markers";
@@ -195,7 +195,7 @@ export function AppShell() {
               <p className="text-xs font-medium tracking-widest text-muted-foreground uppercase">
                 Remote
               </p>
-              <h1 className="text-xl font-semibold tracking-tight">PlayerCTL</h1>
+              <h1 className="text-xl font-semibold tracking-tight">konkikai</h1>
             </div>
             <div className="flex items-center gap-2">
               <PlayerSwitcher
@@ -232,7 +232,7 @@ export function AppShell() {
           ) : (
             <NowPlaying
               track={track}
-              thumbnail={liveRuntime.thumbnail || playerctlApi.pendingThumb(selectedPlayer)}
+              thumbnail={liveRuntime.thumbnail || konkikaiApi.pendingThumb(selectedPlayer)}
               status={liveRuntime.status}
               volume={liveRuntime.volume}
               muted={liveRuntime.muted}

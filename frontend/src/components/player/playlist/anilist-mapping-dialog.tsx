@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
-import { playerctlApi, type AnilistSearchCard } from "@/lib/player/api";
+import { konkikaiApi, type AnilistSearchCard } from "@/lib/player/api";
 import { anilistFormatLabel, parseAnilistRef, type AnilistRef } from "@/lib/player/anilist-ref";
 import { useEscapeKey } from "@/lib/use-escape-key";
 import { cn } from "@/lib/utils";
@@ -11,7 +11,7 @@ const MIN_QUERY_LENGTH = 3;
 
 type LookupRef = Exclude<AnilistRef, { kind: "empty" }>;
 
-type MappingInfo = Awaited<ReturnType<typeof playerctlApi.anilistMapping>>;
+type MappingInfo = Awaited<ReturnType<typeof konkikaiApi.anilistMapping>>;
 
 type Results = {
   ref: LookupRef;
@@ -75,7 +75,7 @@ export function AnilistMappingDialog({
 
   useEffect(() => {
     let cancelled = false;
-    playerctlApi
+    konkikaiApi
       .anilistMapping(source)
       .then((res) => {
         if (cancelled) return;
@@ -100,7 +100,7 @@ export function AnilistMappingDialog({
     const seq = ++requestRef.current;
     setSearching(true);
     try {
-      const res = await playerctlApi.anilistSearch(
+      const res = await konkikaiApi.anilistSearch(
         ref.kind === "id" ? { id: ref.id } : { q: ref.query, page },
       );
       if (seq !== requestRef.current) return;
@@ -141,7 +141,7 @@ export function AnilistMappingDialog({
     if (saving) return;
     setSaving(true);
     try {
-      const res = await playerctlApi.anilistSetMapping(source, card.id);
+      const res = await konkikaiApi.anilistSetMapping(source, card.id);
       if (res.ok) {
         toast(`Mapped to ${res.mapping?.title || card.title || `#${card.id}`}`);
         onClose();
@@ -165,7 +165,7 @@ export function AnilistMappingDialog({
     if (saving) return;
     setSaving(true);
     try {
-      const res = await playerctlApi.anilistClearMapping(source);
+      const res = await konkikaiApi.anilistClearMapping(source);
       if (!res.ok) {
         toast.error("Could not reset the mapping");
         return;

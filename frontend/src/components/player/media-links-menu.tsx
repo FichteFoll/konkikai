@@ -17,7 +17,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { playerctlApi } from "@/lib/player/api";
+import { konkikaiApi } from "@/lib/player/api";
 import { AnilistIcon } from "@/components/player/anilist-icon";
 import { addEpisodeAfter, addNextFromAnilistList, openAnilistPage } from "@/lib/player/row-lookups";
 import type { PathAdd } from "@/lib/player/playlist-edits";
@@ -129,10 +129,10 @@ function MediaLinksMenuInner({
     const base = raw.replace(/\\/g, "/").split("/").pop() || raw;
     setDownloadBusy(true);
     try {
-      const res = await playerctlApi.ftpResumePartial(base);
+      const res = await konkikaiApi.ftpResumePartial(base);
       if (res.ok) {
         toast(`Resuming ${base}…`);
-        window.dispatchEvent(new Event("simulplay-media-available"));
+        window.dispatchEvent(new Event("konkikai-media-available"));
       } else if (res.error === "remote_unknown") {
         setOpen(false);
         onDownload?.();
@@ -174,7 +174,7 @@ function MediaLinksMenuInner({
     if (!q || imdbBusy) return;
     setImdbBusy(true);
     try {
-      const res = await playerctlApi.imdbResolve(q);
+      const res = await konkikaiApi.imdbResolve(q);
       if (res?.url) {
         window.open(res.url, "_blank", "noopener,noreferrer");
       } else {

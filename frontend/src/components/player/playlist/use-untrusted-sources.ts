@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { playerctlApi } from "@/lib/player/api";
+import { konkikaiApi } from "@/lib/player/api";
 import { TRUSTED_DOMAINS_CHANGED } from "@/lib/player/trusted-domains";
 import type { MediaItem } from "@/lib/player/types";
 
@@ -21,7 +21,7 @@ export function useUntrustedSources(items: MediaItem[]) {
     let latest = 0;
     const check = () => {
       const seq = ++latest;
-      void playerctlApi.untrustedUrls(urls).then(
+      void konkikaiApi.untrustedUrls(urls).then(
         (r) => {
           if (!cancelled && seq === latest) setUntrusted(new Set(r.untrusted ?? []));
         },

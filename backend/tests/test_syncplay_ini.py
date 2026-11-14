@@ -151,7 +151,7 @@ def test_simulplay_route_rejects_line_breaks(ini_client):
     client, ini = ini_client
     before = ini.read_text(encoding="utf-8")
     response = client.post(
-        "/api/simulplay_settings",
+        "/api/settings",
         json={"searchScript": "a\nb"},
         environ_base={ENV_KEY: "local"},
     )
@@ -233,7 +233,7 @@ def test_parse_server_address_rejects(raw: str):
         ("/api/media_directories", {"directories": ["/x"]}),
         ("/api/syncplay_rooms", {"rooms": ["r"]}),
         ("/api/syncplay_servers", {"servers": ["h:1"]}),
-        ("/api/simulplay_settings", {"searchScript": "s"}),
+        ("/api/settings", {"searchScript": "s"}),
     ],
 )
 def test_failed_save_answers_json_error(tmp_path: Path, monkeypatch, path, body):

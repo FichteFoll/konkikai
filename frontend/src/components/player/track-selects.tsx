@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { AudioLines, Captions } from "lucide-react";
-import { playerctlApi, type MpvTrack } from "@/lib/player/api";
+import { konkikaiApi, type MpvTrack } from "@/lib/player/api";
 import {
   isStreamOpen,
   streamHasTopic,
@@ -100,7 +100,7 @@ export function TrackSelects({
       return;
     }
     try {
-      const data = await playerctlApi.mpvTracks();
+      const data = await konkikaiApi.mpvTracks();
       applyPayload(data);
     } catch {
       setAvailable(false);
@@ -143,7 +143,7 @@ export function TrackSelects({
     else setSid(id);
     setBusy(true);
     try {
-      const res = await playerctlApi.mpvSetTrack(type, id);
+      const res = await konkikaiApi.mpvSetTrack(type, id);
       if (res.available != null || res.audio) applyPayload(res);
       else void refresh();
     } catch {
