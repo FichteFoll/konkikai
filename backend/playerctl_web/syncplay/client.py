@@ -1798,8 +1798,8 @@ class SyncplayConnection:
                 return
         what = "seek" if local_seek else ("pause" if paused else "unpause")
         logger.debug("local %s pushed pos=%s", what, fmt_duration(pos))
-        if local_pause and paused:
-            self._record_pause(self.name, pos)
+        if local_pause:
+            self._record_pause(self.name if paused else None, pos)
         self._log_line(
             f"{self.name} seeked to {fmt_duration(pos)}" if local_seek
             else f"{self.name} paused at {fmt_duration(pos)}" if paused
@@ -1929,8 +1929,7 @@ class SyncplayConnection:
                 if sampled2 is not None:
                     pos = sampled2[0]
                 logger.debug("room pause=%s from %s", paused, who)
-                if paused:
-                    self._record_pause(who, pos)
+                self._record_pause(who if paused else None, pos)
                 message = f"{who} paused at {fmt_duration(pos)}" if paused else f"{who} unpaused"
                 self._log_and_show(message)
 
@@ -2275,17 +2274,19 @@ class SyncplayConnection:
         """Append an entry from outside the Syncplay protocol to the room log."""
         self._log_line(msg)
 
-    def _record_pause(self, by: str, position: float) -> None:
-        """Remember who paused playback last, for the room users panel.
+    def _record_pause(self, by: str | None, position: float) -> None:
+        """Remember who paused playback, for the room users panel; ``by=None`` on unpause.
 
         Called before the matching log line, whose ``room`` notification
         carries the change to the UI.
         """
         with self.lock:
-            self._last_pause = {"by": by, "position": position, "at": time.time()}
+            self._last_pause = (
+                {"by": by, "position": position, "at": time.time()} if by is not None else None
+            )
 
     def get_last_pause(self) -> dict | None:
-        """``{by, position, at}`` of the last pause in this room, ``at`` in epoch seconds."""
+        """``{by, position, at}`` of the pause in effect in this room, ``at`` in epoch seconds."""
         with self.lock:
             return dict(self._last_pause) if self._last_pause else None
 

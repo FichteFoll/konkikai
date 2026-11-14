@@ -186,22 +186,27 @@ def test_remote_pause_unpause_and_seek_show_the_user_in_log_and_osd(conn, stub, 
     assert [line.split("] ", 1)[1] for line in conn._log_lines[-3:]] == osd
 
 
-def test_last_pause_names_the_local_user_and_survives_the_unpause(conn, stub):
+def test_last_pause_names_the_local_user_until_the_unpause(conn, stub):
     assert conn.get_last_pause() is None
 
     stub.set("pause", True)
     conn._on_mpv_event(MpvEvent("property", "pause", True))
-    stub.set("pause", False)
-    conn._on_mpv_event(MpvEvent("property", "pause", False))
-
     assert conn.get_last_pause()["by"] == "me"
 
+    stub.set("pause", False)
+    conn._on_mpv_event(MpvEvent("property", "pause", False))
+    assert conn.get_last_pause() is None
 
-def test_last_pause_names_the_remote_user(conn):
+
+def test_last_pause_names_the_remote_user_until_the_unpause(conn, stub):
     conn._handle_ping_owned_player({"position": 100.0, "paused": True, "setBy": "bob", "doSeek": False})
     last = conn.get_last_pause()
     assert (last["by"], last["position"]) == ("bob", 100.0)
     assert abs(last["at"] - time.time()) < 5
+
+    stub.cache["pause"] = True
+    conn._handle_ping_owned_player({"position": 100.0, "paused": False, "setBy": "bob", "doSeek": False})
+    assert conn.get_last_pause() is None
 
 
 def test_own_state_echo_shows_nothing_on_the_osd(conn, osd):
