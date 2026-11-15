@@ -228,6 +228,7 @@ export const Playlist = memo(function Playlist({
     [items, isMissingLocal, openDownloadForFocus, onPlay],
   );
   const insertIntoPlaylist = usePlayerStore((s) => s.insertIntoPlaylist);
+  const placeInPlaylist = usePlayerStore((s) => s.placeInPlaylist);
   const insertSection = usePlayerStore((s) => s.insertSection);
   const renameSection = usePlayerStore((s) => s.renameSection);
   const insertFiles = useCallback(
@@ -589,7 +590,8 @@ export const Playlist = memo(function Playlist({
               toast.error("The playlist entry is gone");
               return;
             }
-            if (insertIntoPlaylist(index + 1, name)) toast.success("Added below");
+            const placed = placeInPlaylist(index + 1, name);
+            if (placed) toast.success(placed === "moved" ? "Moved below" : "Added below");
             else toast.error("Already in playlist");
           }}
         />

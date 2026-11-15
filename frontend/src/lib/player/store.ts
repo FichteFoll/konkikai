@@ -160,6 +160,8 @@ export interface PlayerStoreState {
   addToPlaylist: (input: string) => MediaItem | null;
   /** Insert path at index (clamped). Basename-only for local files is caller's job. */
   insertIntoPlaylist: (index: number, input: string) => MediaItem | null;
+  /** Insert path at index (clamped), or move the row already holding it there instead. */
+  placeInPlaylist: (index: number, input: string) => PathAdd;
   /**
    * Add the next episode of row `id` below it, or at the end when that row was already played.
    * Below the row, an episode already in the playlist is moved there instead.
@@ -554,6 +556,11 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     const length = state.playlistPaths.length;
     const index = nextEpisodeInsertIndex(rowIndex, state.currentIndex, length);
     if (rowIndex < 0 || index === length) return get().addToPlaylist(input) ? "added" : null;
+    return get().placeInPlaylist(index, input);
+  },
+
+  placeInPlaylist: (index, input) => {
+    const state = get();
     const existing = listedPathIndex(state.playlistPaths, input.trim());
     if (existing < 0) return get().insertIntoPlaylist(index, input) ? "added" : null;
     // `moveRowsTo` counts the target among the rows without the moved one.
