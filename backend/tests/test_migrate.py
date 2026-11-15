@@ -1,4 +1,4 @@
-"""`konkikai import-syncplay`: seeding `config.toml` and moving the old data directories."""
+"""`konkikai import-syncplay`: seeding `config.toml` and moving files to their XDG directories."""
 
 from __future__ import annotations
 
@@ -62,14 +62,13 @@ class _ForbiddenBackend:
 
 @pytest.fixture
 def dirs(tmp_path: Path, monkeypatch) -> dict[str, Path]:
-    config_home = tmp_path / "config"
-    data_home = tmp_path / "data"
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(config_home))
-    monkeypatch.setenv("XDG_DATA_HOME", str(data_home))
+    homes = {kind: tmp_path / kind for kind in ("config", "cache", "data", "state")}
+    for kind, home in homes.items():
+        monkeypatch.setenv(f"XDG_{kind.upper()}_HOME", str(home))
     monkeypatch.setattr(syncplay_ini, "DEFAULT_SYNCPLAY_INI", tmp_path / "default-syncplay.ini")
     monkeypatch.setattr(konkikai.backend, "Backend", _ForbiddenBackend)
     monkeypatch.setattr(logutil, "configure_logging", lambda level=logging.INFO: None)
-    return {"config": config_home, "data": data_home}
+    return homes
 
 
 def _write_ini(tmp_path: Path, text: str = REALISTIC_INI) -> Path:
@@ -190,32 +189,44 @@ def test_import_syncplay_fails_for_a_missing_ini(tmp_path: Path, dirs, capsys):
     assert not config.config_path().exists()
 
 
-def test_import_syncplay_moves_old_data_dirs(tmp_path: Path, dirs, capsys):
-    old_config = dirs["config"] / "playerctl-web"
-    old_data = dirs["data"] / "playerctl-web"
-    new_config = dirs["config"] / "konkikai"
-    new_data = dirs["data"] / "konkikai"
-    old_config.mkdir(parents=True)
-    (old_config / "anilist_sessions.json").write_text("sessions", encoding="utf-8")
-    (old_config / "notifications.json").write_text("old notifications", encoding="utf-8")
-    (old_data / "certs").mkdir(parents=True)
-    (old_data / "certs" / "lan.pem").write_text("cert", encoding="utf-8")
-    new_config.mkdir(parents=True)
-    (new_config / "loopback_port").write_text("5000", encoding="utf-8")
-    (new_config / "notifications.json").write_text("new notifications", encoding="utf-8")
+def _write(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
+def _read(path: Path) -> str:
+    return path.read_text(encoding="utf-8")
+
+
+def test_import_syncplay_moves_files_to_their_xdg_homes(tmp_path: Path, dirs, capsys):
+    legacy_config = dirs["config"] / "playerctl-web"
+    legacy_data = dirs["data"] / "playerctl-web"
+    config_dir = dirs["config"] / "konkikai"
+    cache_dir = dirs["cache"] / "konkikai"
+    data_dir = dirs["data"] / "konkikai"
+    state_dir = dirs["state"] / "konkikai"
+    _write(legacy_config / "anilist_sessions.json", "sessions")
+    _write(legacy_config / "anilist_catalog.json", "legacy catalog")
+    _write(legacy_config / "anime-relations.txt", "relations")
+    _write(legacy_config / "notifications.json", "notifications")
+    _write(legacy_config / "leftover.txt", "leftover")
+    _write(legacy_data / "certs" / "lan-cert.pem", "cert")
+    _write(cache_dir / "anilist_catalog.json", "already cached")
 
     assert cli.main(["import-syncplay", "--syncplay-config", str(_write_ini(tmp_path))]) == 0
 
-    assert (new_config / "anilist_sessions.json").read_text(encoding="utf-8") == "sessions"
-    assert (new_data / "certs" / "lan.pem").read_text(encoding="utf-8") == "cert"
-    assert (new_config / "loopback_port").read_text(encoding="utf-8") == "5000"
-    assert (new_config / "notifications.json").read_text(encoding="utf-8") == "new notifications"
-    assert (old_config / "notifications.json").read_text(encoding="utf-8") == "old notifications"
-    assert sorted(p.name for p in old_config.iterdir()) == ["notifications.json"]
-    assert not old_data.exists()
-    assert (new_config / "config.toml").is_file()
     out = capsys.readouterr().out
-    assert f"Kept {old_config / 'notifications.json'}" in out
+    assert _read(cache_dir / "anime-relations.txt") == "relations"
+    assert _read(cache_dir / "anilist_catalog.json") == "already cached"
+    assert _read(legacy_config / "anilist_catalog.json") == "legacy catalog"
+    assert f"Kept {legacy_config / 'anilist_catalog.json'}" in out
+    assert _read(data_dir / "anilist_sessions.json") == "sessions"
+    assert _read(data_dir / "certs" / "lan-cert.pem") == "cert"
+    assert _read(state_dir / "notifications.json") == "notifications"
+    assert _read(config_dir / "leftover.txt") == "leftover"
+    assert sorted(p.name for p in legacy_config.iterdir()) == ["anilist_catalog.json"]
+    assert not legacy_data.exists()
+    assert sorted(p.name for p in config_dir.iterdir()) == ["config.toml", "leftover.txt"]
 
 
 def test_import_syncplay_rejects_unknown_options(tmp_path: Path, dirs):

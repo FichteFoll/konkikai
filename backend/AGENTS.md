@@ -23,7 +23,7 @@ konkikai/
   config.py          settings in `config.toml`, read and written with tomlkit
   paths.py           XDG config, cache, data and state directories
   migrate.py         `konkikai import-syncplay`: seed `config.toml` from `syncplay.ini`,
-                     move old data directories
+                     move files to their XDG directories
   web/               Flask app and routes (server.py), dual listeners, SSE hub,
                      notification log
   mpv/               mpv process manager, JSON IPC client, audio devices, thumbnails

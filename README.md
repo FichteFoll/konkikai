@@ -121,12 +121,13 @@ konkikai import-syncplay [--syncplay-config PATH] [--force]
 In a checkout, `mise run import-syncplay` runs the same command
 and passes these options through.
 
-It first moves the `playerctl-web` directories
-under `$XDG_CONFIG_HOME` and `$XDG_DATA_HOME` to `konkikai`, entry by entry.
-An entry that already exists under `konkikai` is never overwritten,
-it is kept and reported.
+It first moves konkikai's files
+from the `playerctl-web` directories under `$XDG_CONFIG_HOME` and `$XDG_DATA_HOME`
+to the locations listed under [Files](#files).
+An existing file is never overwritten:
+a file whose target already exists stays where it is and is reported.
 Then it seeds `config.toml` from the ini file
 (`~/.config/syncplay.ini` unless `--syncplay-config` is given).
-The directories are moved even if the command then refuses
+The files are moved even if the command then refuses
 to replace an existing `config.toml`, which requires `--force`.
 konkikai does not read `syncplay.ini` after that.

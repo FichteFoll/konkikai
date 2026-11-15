@@ -1,6 +1,7 @@
 """
 `konkikai import-syncplay`: seed `config.toml` from Syncplay's `syncplay.ini`
-and move the data directories of older versions to their konkikai names.
+and move the files of the `playerctl-web` directories
+to their XDG config, cache, data and state directories.
 
 The import reads the settings konkikai used to share with Syncplay,
 including the `[simulplay]` section that older versions wrote,
@@ -14,6 +15,7 @@ import logging
 import re
 import shutil
 import sys
+from collections.abc import Callable
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -27,6 +29,16 @@ logger = logging.getLogger(__name__)
 
 LEGACY_DIR_NAME = "playerctl-web"
 DEFAULT_SYNCPLAY_PORT = "8999"
+
+_HOMES: dict[str, Callable[[], Path]] = {
+    "anime-relations.txt": paths.cache_dir,
+    "anilist_catalog.json": paths.cache_dir,
+    "anilist_sessions.json": paths.data_dir,
+    "anilist_overrides.json": paths.data_dir,
+    "certs": paths.data_dir,
+    "notifications.json": paths.state_dir,
+    "loopback_port": paths.state_dir,
+}
 
 _DOWNLOAD_KEYS = {
     "ftpHost": "ftp_host",
@@ -162,40 +174,50 @@ def config_from_syncplay(ini_path: Path) -> tomlkit.TOMLDocument:
     return doc
 
 
-def _move_entries(old: Path, new: Path) -> list[str]:
-    """Move every entry of `old` into `new` that does not exist there yet."""
-    if not old.is_dir():
+def _move_entries(source: Path, target_dir_for: Callable[[str], Path]) -> list[str]:
+    """Move every entry of `source` to its target directory unless it exists there already.
+
+    Removes `source` once it is empty.
+    """
+    if not source.is_dir():
         return []
-    new.mkdir(parents=True, exist_ok=True)
     report: list[str] = []
-    for entry in sorted(old.iterdir()):
-        target = new / entry.name
+    for entry in sorted(source.iterdir()):
+        target_dir = target_dir_for(entry.name)
+        target = target_dir / entry.name
         if target.exists() or target.is_symlink():
             report.append(f"Kept {entry}: {target} already exists")
             continue
+        # Created only right before a move, so that no empty directory is left behind.
+        target_dir.mkdir(parents=True, exist_ok=True)
         shutil.move(entry, target)
         report.append(f"Moved {entry} to {target}")
-    if not any(old.iterdir()):
-        old.rmdir()
-        report.append(f"Removed {old}")
+    if not any(source.iterdir()):
+        source.rmdir()
+        report.append(f"Removed {source}")
     return report
 
 
-def migrate_data_dirs() -> list[str]:
-    """Move the `playerctl-web` directories under the XDG config and data homes to `konkikai`.
+def relocate_files() -> list[str]:
+    """Move konkikai's files from the `playerctl-web` directories to their XDG homes.
 
+    Unknown entries move to the konkikai directory of the same kind.
     Returns human-readable report lines.
     """
+    sources = (
+        (paths.config_home() / LEGACY_DIR_NAME, paths.config_dir),
+        (paths.data_home() / LEGACY_DIR_NAME, paths.data_dir),
+    )
     report: list[str] = []
-    for base in (paths.config_home(), paths.data_home()):
-        report += _move_entries(base / LEGACY_DIR_NAME, base / paths.APP_DIR)
+    for source, unknown_home in sources:
+        report += _move_entries(source, lambda name: _HOMES.get(name, unknown_home)())
     return report
 
 
 def import_syncplay(ini_path: Path, *, force: bool) -> int:
     """Run `konkikai import-syncplay`; returns the exit code."""
-    # First, because `config.toml` lives in the migrated config directory.
-    for line in migrate_data_dirs():
+    # The files move first, also when the import then refuses to replace `config.toml`.
+    for line in relocate_files():
         print(line)
     if not ini_path.is_file():
         print(f"konkikai import-syncplay: {ini_path} does not exist", file=sys.stderr)
