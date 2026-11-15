@@ -98,6 +98,9 @@ Run once:
 konkikai import-syncplay [--syncplay-config PATH] [--force]
 ```
 
+In a checkout, `mise run import-syncplay` runs the same command
+and passes these options through.
+
 It first moves the `playerctl-web` directories
 under `$XDG_CONFIG_HOME` and `$XDG_DATA_HOME` to `konkikai`, entry by entry.
 An entry that already exists under `konkikai` is never overwritten,
