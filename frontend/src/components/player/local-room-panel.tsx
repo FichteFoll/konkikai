@@ -3,6 +3,7 @@ import { AnilistAccounts } from "@/components/player/anilist-accounts";
 import { RoomJoinControl } from "@/components/player/room-join-control";
 import { RoomSyncStatus } from "@/components/player/room-sync-status";
 import { RoomUsers, type LastPause, type RoomUser } from "@/components/player/room-users";
+import { Button } from "@/components/ui/button";
 import { konkikaiApi } from "@/lib/player/api";
 import {
   isStreamOpen,
@@ -11,6 +12,7 @@ import {
   subscribeTopic,
 } from "@/lib/player/event-stream";
 import { useStickToBottom } from "@/lib/player/use-stick-to-bottom";
+import { cn } from "@/lib/utils";
 
 type RoomPayload = Awaited<ReturnType<typeof konkikaiApi.room>>;
 
@@ -82,21 +84,19 @@ export function LocalRoomPanel() {
         <p className="text-xs text-muted-foreground">Local mode — control playback in mpv</p>
         <div className="flex flex-wrap items-end gap-2">
           <RoomJoinControl liveRoom={roomName} liveServer={roomServer} />
-          <button
+          <Button
             type="button"
+            size="sm"
+            variant="outline"
             aria-pressed={lanRunning}
-            className={
-              lanRunning
-                ? "inline-flex items-center gap-1.5 rounded-md border border-playing/60 bg-playing/15 px-2 py-1 text-xs font-semibold text-playing"
-                : "inline-flex items-center gap-1.5 rounded-md border border-border bg-secondary px-2 py-1 text-xs font-medium"
-            }
+            className={cn(lanRunning && "bg-playing/15 text-playing hover:bg-playing/25")}
             onClick={toggleLan}
           >
             {lanRunning ? (
               <span className="size-1.5 animate-pulse rounded-full bg-playing" aria-hidden />
             ) : null}
             {lanRunning ? "LAN :8080 on" : "LAN :8080 off"}
-          </button>
+          </Button>
         </div>
       </div>
       <RoomUsers users={roomUsers} lastPause={lastPause} />
