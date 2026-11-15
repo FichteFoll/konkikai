@@ -16,6 +16,8 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
+from konkikai import paths
+
 logger = logging.getLogger(__name__)
 
 RELATIONS_URL = (
@@ -50,10 +52,7 @@ _RULE_RE = re.compile(
 
 
 def _config_dir() -> Path:
-    import os
-
-    base = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
-    d = base / "konkikai"
+    d = paths.config_dir()
     d.mkdir(parents=True, exist_ok=True)
     return d
 

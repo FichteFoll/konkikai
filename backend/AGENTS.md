@@ -21,6 +21,7 @@ konkikai/
   backend.py         process lifecycle shared with the launcher
   logutil.py         logging helpers
   config.py          settings in `config.toml`, read and written with tomlkit
+  paths.py           XDG config, cache, data and state directories
   migrate.py         `konkikai import-syncplay`: seed `config.toml` from `syncplay.ini`,
                      move old data directories
   web/               Flask app and routes (server.py), dual listeners, SSE hub,

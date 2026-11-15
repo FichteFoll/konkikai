@@ -26,6 +26,7 @@ from typing import Any
 import tomlkit
 from tomlkit.exceptions import TOMLKitError
 
+from konkikai import paths
 from konkikai.syncplay.trusted_domains import DEFAULT_TRUSTED_DOMAINS
 
 DEFAULT_SERVER = "syncplay.pl:8999"
@@ -83,8 +84,7 @@ def config_path() -> Path:
     env = (os.environ.get("KONKIKAI_CONFIG") or "").strip()
     if env:
         return Path(env).expanduser()
-    base = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
-    return base / "konkikai" / "config.toml"
+    return paths.config_dir() / "config.toml"
 
 
 def require_single_line(key: str, value: str) -> None:

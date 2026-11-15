@@ -12,8 +12,9 @@ import logging
 import os
 import signal
 import threading
+from pathlib import Path
 
-from konkikai import init_syncplay
+from konkikai import init_syncplay, paths
 from konkikai.media import ftp
 from konkikai.web import server as server_mod
 from konkikai.web.dual_server import DualServer
@@ -22,6 +23,10 @@ from konkikai.mpv.ipc import owns_mpv
 from konkikai.mpv.manager import MpvStartError, get_mpv_manager
 
 logger = logging.getLogger(__name__)
+
+
+def _loopback_port_path() -> Path:
+    return paths.config_dir() / "loopback_port"
 
 
 class BackendStartError(RuntimeError):
@@ -53,12 +58,7 @@ class Backend:
         theme, AniList UI prefs). Fall back to an ephemeral port if the sticky
         one is taken.
         """
-        from pathlib import Path
-
-        cfg = Path(
-            __import__("os").environ.get("XDG_CONFIG_HOME")
-            or (Path.home() / ".config")
-        ) / "konkikai" / "loopback_port"
+        cfg = _loopback_port_path()
         preferred = self._port
         if preferred <= 0:
             try:

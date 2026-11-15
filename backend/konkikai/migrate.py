@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import configparser
 import logging
-import os
 import re
 import shutil
 import sys
@@ -21,13 +20,12 @@ from typing import Any
 
 import tomlkit
 
-from konkikai import config
+from konkikai import config, paths
 from konkikai.syncplay import ini
 
 logger = logging.getLogger(__name__)
 
 LEGACY_DIR_NAME = "playerctl-web"
-DIR_NAME = "konkikai"
 DEFAULT_SYNCPLAY_PORT = "8999"
 
 _DOWNLOAD_KEYS = {
@@ -164,20 +162,6 @@ def config_from_syncplay(ini_path: Path) -> tomlkit.TOMLDocument:
     return doc
 
 
-# Both resolve the variables exactly as the runtime does
-# (`config.config_path`, `anilist/sessions.py`, `web/dual_server.xdg_data_home`),
-# so that the data ends up where konkikai looks for it.
-def _xdg_config_home() -> Path:
-    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
-
-
-def _xdg_data_home() -> Path:
-    raw = os.environ.get("XDG_DATA_HOME", "").strip()
-    if raw:
-        return Path(raw).expanduser()
-    return Path.home() / ".local" / "share"
-
-
 def _move_entries(old: Path, new: Path) -> list[str]:
     """Move every entry of `old` into `new` that does not exist there yet."""
     if not old.is_dir():
@@ -203,8 +187,8 @@ def migrate_data_dirs() -> list[str]:
     Returns human-readable report lines.
     """
     report: list[str] = []
-    for base in (_xdg_config_home(), _xdg_data_home()):
-        report += _move_entries(base / LEGACY_DIR_NAME, base / DIR_NAME)
+    for base in (paths.config_home(), paths.data_home()):
+        report += _move_entries(base / LEGACY_DIR_NAME, base / paths.APP_DIR)
     return report
 
 

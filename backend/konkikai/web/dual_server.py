@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import ipaddress
 import logging
-import os
 import socket
 import ssl
 import threading
@@ -22,21 +21,16 @@ from typing import Any, Callable
 
 from werkzeug.serving import BaseWSGIServer, make_server
 
+from konkikai import paths
+
 logger = logging.getLogger(__name__)
 
 LAN_PORT = 8080
 ENV_KEY = "konkikai.listener"  # "local" | "lan" injected into WSGI environ
 
 
-def xdg_data_home() -> Path:
-    raw = os.environ.get("XDG_DATA_HOME", "").strip()
-    if raw:
-        return Path(raw).expanduser()
-    return Path.home() / ".local" / "share"
-
-
 def cert_dir() -> Path:
-    d = xdg_data_home() / "konkikai" / "certs"
+    d = paths.data_dir() / "certs"
     d.mkdir(parents=True, exist_ok=True)
     return d
 

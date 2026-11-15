@@ -55,6 +55,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from konkikai import paths
 from konkikai.web import events
 
 _lock = threading.Lock()
@@ -66,8 +67,7 @@ UNKNOWN_DEVICE = "unknown client"
 
 
 def _sessions_path() -> Path:
-    base = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
-    d = base / "konkikai"
+    d = paths.config_dir()
     d.mkdir(parents=True, exist_ok=True)
     return d / "anilist_sessions.json"
 

@@ -42,6 +42,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from konkikai import paths
 from konkikai.web import events
 
 logger = logging.getLogger(__name__)
@@ -188,8 +189,7 @@ def _prune_locked(now: float) -> bool:
 
 
 def _log_path() -> Path:
-    base = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
-    return base / "konkikai" / "notifications.json"
+    return paths.config_dir() / "notifications.json"
 
 
 def _ensure_loaded_locked() -> None:

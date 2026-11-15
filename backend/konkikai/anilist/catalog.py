@@ -19,6 +19,8 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
+from konkikai import paths
+
 logger = logging.getLogger(__name__)
 
 try:
@@ -77,10 +79,7 @@ _MEDIA_EXTENSION_RE = re.compile(r"\.(?:mkv|mp4|avi|webm|mov|m4v|ts|m2ts|wmv|flv
 
 
 def _config_dir() -> Path:
-    import os
-
-    base = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
-    d = base / "konkikai"
+    d = paths.config_dir()
     d.mkdir(parents=True, exist_ok=True)
     return d
 
