@@ -33,16 +33,16 @@ export function PlayerSwitcher({
       <DropdownMenuTrigger asChild>
         <button
           type="button"
-          className="inline-flex h-11 max-w-[11rem] items-center gap-2 rounded-full bg-secondary px-3.5 text-sm font-medium"
+          className="inline-flex h-11 min-w-0 max-w-[11rem] items-center gap-2 rounded-full bg-secondary px-3.5 text-sm font-medium"
         >
           <span
             className={cn(
-              "size-1.5 rounded-full",
+              "size-1.5 shrink-0 rounded-full",
               statuses[value] === "Playing" ? "bg-playing" : "bg-fg-subtle",
             )}
           />
           <span className="truncate">{currentLabel}</span>
-          <ChevronDown className="size-4 text-muted-foreground" />
+          <ChevronDown className="size-4 shrink-0 text-muted-foreground" />
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-56">
@@ -51,7 +51,7 @@ export function PlayerSwitcher({
           <DropdownMenuItem key={player} onSelect={() => onChange(player)}>
             <span
               className={cn(
-                "size-1.5 rounded-full",
+                "size-1.5 shrink-0 rounded-full",
                 statuses[player] === "Playing" ? "bg-playing" : "bg-fg-subtle",
               )}
             />

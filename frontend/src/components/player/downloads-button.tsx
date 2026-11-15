@@ -108,7 +108,14 @@ export function DownloadsButton() {
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <Button type="button" variant="secondary" size="icon" aria-label={label} title={label}>
+        <Button
+          type="button"
+          variant="secondary"
+          size="icon"
+          className="shrink-0"
+          aria-label={label}
+          title={label}
+        >
           <IndicatorIcon indicator={indicator} queued={active} />
         </Button>
       </PopoverTrigger>

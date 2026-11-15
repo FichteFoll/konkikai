@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Settings } from "lucide-react";
 import { toast } from "sonner";
 import { AddSheet } from "@/components/player/add-sheet/add-sheet";
-import { AnilistPill } from "@/components/player/anilist-pill";
+import { AnilistMenu } from "@/components/player/anilist-menu";
 import { ConfirmDialog } from "@/components/player/confirm-dialog";
 import { ConnectionOverlay } from "@/components/player/connection-overlay";
 import { DownloadsButton } from "@/components/player/downloads-button";
@@ -191,26 +191,27 @@ export function AppShell() {
           }
         >
           <header className="flex shrink-0 items-center justify-between gap-3">
-            <div>
+            <div className="shrink-0">
               <p className="text-xs font-medium tracking-widest text-muted-foreground uppercase">
                 Remote
               </p>
               <h1 className="text-xl font-semibold tracking-tight">konkikai</h1>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex min-w-0 items-center gap-2">
               <PlayerSwitcher
                 value={selectedPlayer as PlayerId}
                 players={availablePlayers}
                 statuses={statuses}
                 onChange={selectPlayer}
               />
-              <AnilistPill
+              <AnilistMenu
                 loggedIn={anilist.loggedIn}
                 username={anilist.accountName}
                 sync={anilist.syncState}
                 watchEnabled={anilist.watchEnabled}
                 isLocal={isLocal}
                 notice={anilist.notice}
+                onAuthChange={anilist.applyAuthChange}
                 onChanged={() => void anilist.refresh()}
                 onOpenSettings={openAnilistSettings}
               />
@@ -219,6 +220,7 @@ export function AppShell() {
                 type="button"
                 variant="secondary"
                 size="icon"
+                className="shrink-0"
                 aria-label="Settings"
                 onClick={() => openSettings()}
               >
