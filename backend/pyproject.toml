@@ -1,5 +1,5 @@
 [project]
-name = "playerctl-web"
+name = "konkikai"
 version = "0.1.0"
 description = "Web interface for mpv and Syncplay"
 readme = "README.md"
@@ -11,6 +11,7 @@ dependencies = [
     "flask-caching>=2.5",
     "paramiko>=5.1",
     "rapidfuzz>=3.14",
+    "tomlkit>=0.15.2",
     "werkzeug>=3.1",
 ]
 
@@ -20,7 +21,7 @@ dev = [
 ]
 
 [project.scripts]
-playerctl-web = "playerctl_web.__main__:main"
+konkikai = "konkikai.__main__:main"
 
 [build-system]
 requires = ["hatchling"]

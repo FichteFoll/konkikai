@@ -2,7 +2,7 @@ import { useCallback, useState } from "react";
 import { renameSectionMarker } from "@/lib/player/playlist-markers";
 import type { MediaItem } from "@/lib/player/types";
 
-const COLLAPSED_SECTIONS_KEY = "pctl-collapsed-sections";
+const COLLAPSED_SECTIONS_KEY = "konkikai-collapsed-sections";
 
 function loadCollapsedSections(): Set<string> {
   try {

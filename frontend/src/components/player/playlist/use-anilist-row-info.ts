@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { subscribeTopic } from "@/lib/player/event-stream";
-import { playerctlApi } from "@/lib/player/api";
+import { konkikaiApi } from "@/lib/player/api";
 import type { AnilistTitleNames } from "@/lib/player/anilist-title-language";
 import type { MediaItem } from "@/lib/player/types";
 
@@ -135,8 +135,8 @@ export function useAnilistRowInfo(items: MediaItem[], anilistLoggedIn: boolean) 
       setAnilistInfo({});
       setAnilistRefreshTick((n) => n + 1);
     };
-    window.addEventListener("pctl-anilist-cache-flushed", onFlush);
-    return () => window.removeEventListener("pctl-anilist-cache-flushed", onFlush);
+    window.addEventListener("konkikai-anilist-cache-flushed", onFlush);
+    return () => window.removeEventListener("konkikai-anilist-cache-flushed", onFlush);
   }, []);
 
   // Apply progress written by the host (toast / SSE) so episode colors move
@@ -166,7 +166,7 @@ export function useAnilistRowInfo(items: MediaItem[], anilistLoggedIn: boolean) 
     const onProgress = (ev: Event) => {
       applyProgress((ev as CustomEvent<ProgressDetail>).detail || {});
     };
-    window.addEventListener("pctl-anilist-progress", onProgress);
+    window.addEventListener("konkikai-anilist-progress", onProgress);
     // Account, watch setting or cached list changes: re-read list status for known media.
     // The stream does not replay the last value, so the first message counts as a change.
     const unsub = subscribeTopic("anilist", (data) => {
@@ -178,7 +178,7 @@ export function useAnilistRowInfo(items: MediaItem[], anilistLoggedIn: boolean) 
       setListStatusTick((n) => n + 1);
     });
     return () => {
-      window.removeEventListener("pctl-anilist-progress", onProgress);
+      window.removeEventListener("konkikai-anilist-progress", onProgress);
       unsub();
     };
   }, []);
@@ -262,7 +262,7 @@ export function useAnilistRowInfo(items: MediaItem[], anilistLoggedIn: boolean) 
 
       if (toMatch.size > 0) {
         try {
-          const batch = await playerctlApi.anilistMatchBatch([...toMatch]);
+          const batch = await konkikaiApi.anilistMatchBatch([...toMatch]);
           if (cancelled) return;
           retryAfter = batch.retryAfter;
           const deferred = new Set<string>();
@@ -360,7 +360,7 @@ export function useAnilistRowInfo(items: MediaItem[], anilistLoggedIn: boolean) 
       let statusRetryAfter: number | undefined;
       try {
         // Only a cache flush bypasses the backend's shared list collection.
-        const statusRes = await playerctlApi.anilistListStatus([...sourceByMedia.keys()], {
+        const statusRes = await konkikaiApi.anilistListStatus([...sourceByMedia.keys()], {
           bypassCache: forceFresh,
         });
         if (cancelled) return;

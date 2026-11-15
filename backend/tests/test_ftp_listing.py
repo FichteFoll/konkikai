@@ -9,8 +9,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from playerctl_web.media import ftp as ftp_search
-from playerctl_web.web import server
+from konkikai.media import ftp as ftp_search
+from konkikai.web import server
 
 
 class _FakeTransport:
@@ -39,7 +39,7 @@ class _FakeSftp:
     def __init__(self, state):
         self._state = state
         self._channel = _FakeChannel()
-        self._playerctl_transport = _FakeTransport()
+        self._konkikai_transport = _FakeTransport()
         self.calls: list[tuple[str, str]] = []
 
     def get_channel(self) -> _FakeChannel:
@@ -103,7 +103,7 @@ def test_consecutive_operations_share_one_session(sftp):
     assert size == 24
     assert len(sftp.created) == 1
     fake = sftp.created[0]
-    assert fake._playerctl_transport.is_active()
+    assert fake._konkikai_transport.is_active()
     assert fake.get_channel().timeout == ftp_search.SFTP_OP_TIMEOUT_S
 
 
@@ -116,12 +116,12 @@ def test_idle_session_is_closed(sftp, monkeypatch):
     while ftp_search._session is not None and time.monotonic() < deadline:
         time.sleep(0.01)
     assert ftp_search._session is None
-    assert not sftp.created[0]._playerctl_transport.is_active()
+    assert not sftp.created[0]._konkikai_transport.is_active()
 
 
 def test_dropped_session_is_reopened_once(sftp):
     ftp_search.list_ftp_dir("/a")
-    sftp.created[0]._playerctl_transport.active = False
+    sftp.created[0]._konkikai_transport.active = False
 
     listing = ftp_search.list_ftp_dir("/b")
 
@@ -136,14 +136,14 @@ def test_dropped_session_is_reopened_once(sftp):
 
     assert len(sftp.created) == 3
     assert listing["ok"] and listing["entries"] == [{"name": "z.mkv", "type": "file"}]
-    assert not sftp.created[1]._playerctl_transport.is_active()
+    assert not sftp.created[1]._konkikai_transport.is_active()
     assert sftp.created[2].calls == [("listdir_attr", "c")]
 
     sftp.created[-1].get_channel().closed = True
 
     assert ftp_search._remote_size("/a/x.mkv") == 24
     assert len(sftp.created) == 4
-    assert not sftp.created[2]._playerctl_transport.is_active()
+    assert not sftp.created[2]._konkikai_transport.is_active()
 
 
 def test_second_connection_error_propagates(sftp):
@@ -157,7 +157,7 @@ def test_second_connection_error_propagates(sftp):
     assert len(sftp.created) == 2
     assert sftp.created[0].calls[-1] == ("listdir_attr", "c")
     assert sftp.created[1].calls == [("listdir_attr", "c")]
-    assert not sftp.created[0]._playerctl_transport.is_active()
+    assert not sftp.created[0]._konkikai_transport.is_active()
 
 
 def test_failed_session_setup_closes_the_new_client(sftp, monkeypatch):
@@ -170,7 +170,7 @@ def test_failed_session_setup_closes_the_new_client(sftp, monkeypatch):
         ftp_search.list_ftp_dir("/a")
 
     assert ftp_search._session is None
-    assert not sftp.created[0]._playerctl_transport.is_active()
+    assert not sftp.created[0]._konkikai_transport.is_active()
 
 
 def test_missing_folder_keeps_the_session(sftp):
@@ -188,7 +188,7 @@ def test_endpoint_change_opens_a_new_session(sftp, monkeypatch):
     ftp_search.list_ftp_dir("/a")
 
     assert len(sftp.created) == 2
-    assert not sftp.created[0]._playerctl_transport.is_active()
+    assert not sftp.created[0]._konkikai_transport.is_active()
 
 
 def test_closing_the_session_cancels_its_idle_timer(sftp):
@@ -196,7 +196,7 @@ def test_closing_the_session_cancels_its_idle_timer(sftp):
 
     ftp_search.close_sftp_session()
 
-    assert not sftp.created[0]._playerctl_transport.is_active()
+    assert not sftp.created[0]._konkikai_transport.is_active()
     assert ftp_search._session is None
     assert ftp_search._session_timer is None
     ftp_search.close_sftp_session()
@@ -223,7 +223,7 @@ def test_shutdown_does_not_wait_for_a_busy_session(sftp, monkeypatch):
     holder.join()
 
     assert waited < 1.0
-    assert sftp.created[0]._playerctl_transport.is_active()
+    assert sftp.created[0]._konkikai_transport.is_active()
 
 
 def _listdir_calls(sftp) -> list[str]:

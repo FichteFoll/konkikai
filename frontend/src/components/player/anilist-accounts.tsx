@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/player/confirm-dialog";
-import { playerctlApi, type AnilistAccount } from "@/lib/player/api";
+import { konkikaiApi, type AnilistAccount } from "@/lib/player/api";
 import { subscribeTopic } from "@/lib/player/event-stream";
 
 function deviceSummary(account: AnilistAccount): string {
@@ -17,7 +17,7 @@ export function AnilistAccounts() {
 
   const load = useCallback(() => {
     const id = ++requestId.current;
-    void playerctlApi
+    void konkikaiApi
       .anilistAccounts()
       .then((r) => {
         if (!mounted.current || id !== requestId.current) return;
@@ -37,7 +37,7 @@ export function AnilistAccounts() {
   }, [load]);
 
   const toggle = (account: AnilistAccount) => {
-    playerctlApi
+    konkikaiApi
       .anilistAccountSync(account.userId, !account.enabled)
       .then(load)
       .catch(() => toast.error("Could not change AniList updates"));
@@ -46,7 +46,7 @@ export function AnilistAccounts() {
   const remove = (account: AnilistAccount) => {
     // Optimistic: a failed follow-up poll must not resurrect a deleted row.
     setAccounts((prev) => prev.filter((a) => a.userId !== account.userId));
-    playerctlApi
+    konkikaiApi
       .anilistAccountRemove(account.userId)
       .then(load)
       .catch(() => {

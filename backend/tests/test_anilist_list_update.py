@@ -6,7 +6,7 @@ from datetime import date
 
 import pytest
 
-from playerctl_web.anilist.list_update import (
+from konkikai.anilist.list_update import (
     CHOICES,
     CLEARED_DATE,
     EpisodeBeyondTotal,

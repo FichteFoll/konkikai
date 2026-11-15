@@ -6,10 +6,10 @@ import json
 
 import pytest
 
-from playerctl_web.anilist import catalog as anilist_catalog
-from playerctl_web.anilist import overrides
-from playerctl_web.anilist import resolve as anilist_resolve
-from playerctl_web.anilist import targets
+from konkikai.anilist import catalog as anilist_catalog
+from konkikai.anilist import overrides
+from konkikai.anilist import resolve as anilist_resolve
+from konkikai.anilist import targets
 
 OSHI_SRC = "[Kumo] Oshi no Ko S2 - 03 (1080p) [ABCD1234].mkv"
 OSHI_S2 = {
@@ -50,7 +50,7 @@ def _restart() -> None:
 
 
 def _store_path():
-    return anilist_catalog._config_dir() / "anilist_overrides.json"
+    return overrides._store_path()
 
 
 def _manual(fields: dict) -> dict:

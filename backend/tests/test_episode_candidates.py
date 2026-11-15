@@ -5,8 +5,9 @@ from __future__ import annotations
 import pytest
 from flask import Flask
 
-from playerctl_web.media import candidates
-from playerctl_web.media import ftp
+from konkikai import config
+from konkikai.media import candidates
+from konkikai.media import ftp
 
 SHOW = "ReZero kara Hajimeru Isekai Seikatsu"
 JAPDUB = f"{SHOW} S4 E17 [1080p][AAC][JapDub][GerEngSub][Web-DL].mkv"
@@ -46,9 +47,7 @@ def test_episode_candidates_route(tmp_path, monkeypatch):
     (other / E18).touch()
     (downloads / CR).touch()
     (downloads / f".{CR}.incomplete").write_text(f"/r/{CR}\n")
-    ini = tmp_path / "syncplay.ini"
-    ini.write_text(f"[client_settings]\nmediaSearchDirectories = ['{media}']\n")
-    monkeypatch.setenv("SYNCPLAY_CONFIG_PATH", str(ini))
+    config.write_media_directories([str(media)])
     monkeypatch.setenv("FTP_DOWNLOAD_DIR", str(downloads))
 
     queries = []
@@ -105,9 +104,7 @@ def _media_setup(tmp_path, monkeypatch, roots, hits=(), download_root=None):
         root.mkdir(parents=True)
     downloads = (download_root or roots[0]) / "downloads"
     downloads.mkdir()
-    ini = tmp_path / "syncplay.ini"
-    ini.write_text(f"[client_settings]\nmediaSearchDirectories = {[str(r) for r in roots]!r}\n")
-    monkeypatch.setenv("SYNCPLAY_CONFIG_PATH", str(ini))
+    config.write_media_directories([str(r) for r in roots])
     monkeypatch.setenv("FTP_DOWNLOAD_DIR", str(downloads))
     results = [{"name": name, "path": f"/r/{name}", "source": "sftp"} for name in hits]
     monkeypatch.setattr(ftp, "unified_search", lambda q: {"ok": True, "results": results})

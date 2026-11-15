@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2, Volume2, VolumeX } from "lucide-react";
 import { toast } from "sonner";
-import { playerctlApi } from "@/lib/player/api";
+import { konkikaiApi } from "@/lib/player/api";
 import { cn } from "@/lib/utils";
 
 type Sink = {
@@ -26,7 +26,7 @@ export function AudioSettingsPanel({ active }: { active: boolean }) {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await playerctlApi.audioSinks();
+      const res = await konkikaiApi.audioSinks();
       setAvailable(Boolean(res.available));
       setMessage(res.message ?? null);
       setSinks(Array.isArray(res.sinks) ? res.sinks : []);
@@ -58,7 +58,7 @@ export function AudioSettingsPanel({ active }: { active: boolean }) {
     // Optimistic default marker
     setSinks((prev) => prev.map((s) => ({ ...s, default: s.name === name })));
     try {
-      const res = await playerctlApi.setAudioDefaultSink(name, true);
+      const res = await konkikaiApi.setAudioDefaultSink(name, true);
       if (res.ok === false) {
         toast.error(res.error || "Could not switch output");
         void load();
@@ -82,7 +82,7 @@ export function AudioSettingsPanel({ active }: { active: boolean }) {
     if (prev) window.clearTimeout(prev);
     const t = window.setTimeout(() => {
       volTimers.current.delete(name);
-      void playerctlApi.setAudioSinkVolume(name, volume).then(
+      void konkikaiApi.setAudioSinkVolume(name, volume).then(
         (res) => {
           if (res.ok === false) {
             toast.error(res.error || "Could not set volume");
@@ -102,7 +102,7 @@ export function AudioSettingsPanel({ active }: { active: boolean }) {
     const next = !sink.muted;
     setSinks((prev) => prev.map((s) => (s.name === sink.name ? { ...s, muted: next } : s)));
     try {
-      const res = await playerctlApi.setAudioSinkMute(sink.name, next);
+      const res = await konkikaiApi.setAudioSinkMute(sink.name, next);
       if (res.ok === false) {
         toast.error(res.error || "Could not mute");
         void load();

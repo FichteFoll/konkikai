@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import pytest
 
-from playerctl_web.web import server
-from playerctl_web.web.dual_server import ENV_KEY
-from playerctl_web.web.request_body import json_object
+from konkikai.web import server
+from konkikai.web.dual_server import ENV_KEY
+from konkikai.web.request_body import json_object
 
 
 @pytest.mark.parametrize(
@@ -27,8 +27,7 @@ def test_json_object(kwargs, expected):
 
 
 @pytest.fixture
-def client(tmp_path, monkeypatch):
-    monkeypatch.setenv("SYNCPLAY_CONFIG_PATH", str(tmp_path / "syncplay.ini"))
+def client():
     return server.app.test_client()
 
 

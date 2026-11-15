@@ -34,5 +34,6 @@ src/
   lib/player/                 state and logic: zustand store, API client, event stream,
                               playlist editing and markers, AniList helpers, hooks
                               (`*.test.ts` run with `npm test`)
-public/                       silent audio for media sessions, notification service worker
+public/                       silent audio for media sessions, notification service worker,
+                              favicon icons (`icons/`, one wheel per season)
 ```

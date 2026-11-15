@@ -1,4 +1,4 @@
-# PlayerCTL - first-time setup
+# konkikai - first-time setup
 
 Control mpv / Syncplay from a phone or laptop browser.
 This directory is the **web UI**;
@@ -29,7 +29,7 @@ for example `install:frontend`, `test:frontend`, `lint` and `build`.
 
 ### Environment
 
-Leave `VITE_PLAYERCTL_API` empty (same origin).
+Leave `VITE_KONKIKAI_API` empty (same origin).
 Vite proxies `/api` and `/thumb` to Flask on `127.0.0.1:5000`,
 and Flask serves the built SPA itself.
 
@@ -54,7 +54,7 @@ The LAN listener serves the last static build (`mise run build`) without live re
 ## 3. Static build
 
 `npm run build` (or `mise run build`) writes a client-only SPA to `dist-spa/`.
-PlayerCTL-Web serves it when `PLAYERCTL_WEB_WWW` points there;
+konkikai serves it when `KONKIKAI_WWW` points there;
 `mise run serve` in the repository root does both
 and opens the host UI on `http://127.0.0.1:5000`.
 
@@ -67,7 +67,7 @@ then open `https://<lan-ip>:8080/` on the phone.
 
 Browsers treat plain `http://192.168.x.x` as insecure,
 so the LAN listener uses HTTPS with a self-signed certificate,
-generated once under `$XDG_DATA_HOME/playerctl-web/certs`.
+generated once under `$XDG_DATA_HOME/konkikai/certs`.
 Accept the certificate warning on first visit.
 The certificate covers the IPs present when it was generated;
 delete the directory to regenerate it after an IP change.

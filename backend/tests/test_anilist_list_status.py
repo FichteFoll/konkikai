@@ -8,11 +8,11 @@ from types import SimpleNamespace
 import pytest
 
 import rezero_media
-from playerctl_web.anilist import relations as anime_relations
-from playerctl_web.anilist import sync as anilist_sync
-from playerctl_web.anilist import user_lists
-from playerctl_web.web import server
-from playerctl_web.web.dual_server import ENV_KEY
+from konkikai.anilist import relations as anime_relations
+from konkikai.anilist import sync as anilist_sync
+from konkikai.anilist import user_lists
+from konkikai.web import server
+from konkikai.web.dual_server import ENV_KEY
 
 REMOTE = {"X-Client-Id": "b1", "X-Tab-Id": "t1", "X-Client-Device": "Pixel 8 - Chrome"}
 REMOTE_ENV = {ENV_KEY: "lan"}

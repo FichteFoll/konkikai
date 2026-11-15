@@ -8,7 +8,7 @@ import type { NotificationLogPage } from "@/lib/player/notification-log";
  * Backend base URL resolution.
  *
  * Preferred setup (HTTPS Vite + HTTP Flask):
- *   VITE_PLAYERCTL_API=   (empty or unset)
+ *   VITE_KONKIKAI_API=   (empty or unset)
  *   → use window.location.origin (e.g. https://192.168.1.20:8080)
  *   → browser hits Vite; Vite proxies /api and /thumb to http://127.0.0.1:5000
  *
@@ -16,13 +16,13 @@ import type { NotificationLogPage } from "@/lib/player/notification-log";
  * Flask’s default server is HTTP-only; TLS bytes there log as "Bad request version".
  *
  * Direct to Flask (no proxy), HTTP only:
- *   VITE_PLAYERCTL_API=http://127.0.0.1:5000
- *   or VITE_PLAYERCTL_API=http://192.168.1.20:5000
+ *   VITE_KONKIKAI_API=http://127.0.0.1:5000
+ *   or VITE_KONKIKAI_API=http://192.168.1.20:5000
  */
 const envRaw =
   typeof import.meta !== "undefined"
     ? (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env
-        ?.VITE_PLAYERCTL_API
+        ?.VITE_KONKIKAI_API
     : undefined;
 const envIsSet = typeof envRaw === "string";
 
@@ -43,9 +43,9 @@ function resolveBase(): string {
   return "http://127.0.0.1:5000";
 }
 
-const BROWSER_ID_KEY = "pctl-browser-id";
+const BROWSER_ID_KEY = "konkikai-browser-id";
 const LEGACY_CLIENT_ID_KEY = "pctl-client-id";
-const CLIENT_DEVICE_KEY = "pctl-client-device";
+const CLIENT_DEVICE_KEY = "konkikai-client-device";
 
 function generateId(): string {
   return typeof crypto !== "undefined" && "randomUUID" in crypto
@@ -411,7 +411,7 @@ async function postSave<T>(path: string, body: unknown): Promise<SaveResult<T>> 
   return { ...data, ok: true };
 }
 
-export type SimulplaySettings = {
+export type AppSettings = {
   ftpHost?: string;
   ftpDownloadDir?: string;
   rcloneRcAddr?: string;
@@ -444,7 +444,7 @@ export type PlayerStatus = {
   error?: string;
 };
 
-export const playerctlApi = {
+export const konkikaiApi = {
   get base() {
     return resolveBase();
   },
@@ -488,9 +488,9 @@ export const playerctlApi = {
     getJson<{ ok?: boolean; servers?: string[]; current?: string; saved?: string[] }>(
       "/api/syncplay_servers",
     ),
-  simulplaySettings: () => getJson<{ ok?: boolean } & SimulplaySettings>("/api/simulplay_settings"),
-  setSimulplaySettings: (body: SimulplaySettings) =>
-    postSave<SimulplaySettings>("/api/simulplay_settings", body),
+  appSettings: () => getJson<{ ok?: boolean } & AppSettings>("/api/settings"),
+  setAppSettings: (body: AppSettings) =>
+    postSave<AppSettings>("/api/settings", body),
   setSyncplayServers: (servers: string[]) =>
     postSave<{ servers: string[] }>("/api/syncplay_servers", { servers }),
   trustedDomains: () => getJson<{ ok?: boolean } & TrustedDomains>("/api/trusted_domains"),
@@ -804,7 +804,7 @@ export const playerctlApi = {
       userId?: number | null;
       avatar?: string | null;
       sync: AnilistSyncState | null;
-      /** False while `anilistSync` in the host's `syncplay.ini` stops updates for every account. */
+      /** False while `anilist.sync` in the host's `config.toml` stops updates for every account. */
       watchEnabled?: boolean;
       notice: AnilistNotice | null;
     }>("/api/anilist/auth/status"),

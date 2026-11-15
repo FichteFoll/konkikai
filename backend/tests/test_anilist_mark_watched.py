@@ -10,14 +10,14 @@ from types import SimpleNamespace
 import pytest
 
 import rezero_media
-from playerctl_web.anilist import catalog as anilist_catalog
-from playerctl_web.anilist import overrides as anilist_overrides
-from playerctl_web.anilist import relations as anime_relations
-from playerctl_web.anilist import resolve as anilist_resolve
-from playerctl_web.anilist import sync as anilist_sync
-from playerctl_web.anilist import targets
-from playerctl_web.web import notifications, server
-from playerctl_web.web.dual_server import ENV_KEY
+from konkikai.anilist import catalog as anilist_catalog
+from konkikai.anilist import overrides as anilist_overrides
+from konkikai.anilist import relations as anime_relations
+from konkikai.anilist import resolve as anilist_resolve
+from konkikai.anilist import sync as anilist_sync
+from konkikai.anilist import targets
+from konkikai.web import notifications, server
+from konkikai.web.dual_server import ENV_KEY
 
 REMOTE_ENV = {ENV_KEY: "lan"}
 USER_ID = 1

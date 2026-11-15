@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { playerctlApi, type FtpSearchHit, type MediaSearchHit } from "@/lib/player/api";
+import { konkikaiApi, type FtpSearchHit, type MediaSearchHit } from "@/lib/player/api";
 
 /** Local media dirs vs FTP catalog (API only — never walks FTP). */
 export type SearchMode = "local" | "ftp";
@@ -35,7 +35,7 @@ export function useMediaSearch(mode: SearchMode, localAvailable: boolean) {
     else setFtpHits([]);
     const handle = window.setTimeout(() => {
       if (mode === "ftp") {
-        void playerctlApi
+        void konkikaiApi
           .ftpSearch(q)
           .then((res) => {
             if (seq !== seqRef.current) return;
@@ -65,7 +65,7 @@ export function useMediaSearch(mode: SearchMode, localAvailable: boolean) {
           setLoading(false);
           return;
         }
-        void playerctlApi
+        void konkikaiApi
           .mediaSearch(q)
           .then((res) => {
             if (seq !== seqRef.current) return;

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } f
 import { GripVertical, Pause, Play, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { playerctlApi } from "@/lib/player/api";
+import { konkikaiApi } from "@/lib/player/api";
 import { dropIndex, type DownloadItem, type DownloadStatus } from "@/lib/player/downloads";
 import { formatFileSize } from "@/lib/player/format";
 
@@ -17,24 +17,24 @@ type RowAction = {
 const PAUSE: RowAction = {
   label: "Pause download",
   icon: Pause,
-  run: playerctlApi.ftpPauseDownload,
+  run: konkikaiApi.ftpPauseDownload,
 };
-const HOLD: RowAction = { label: "Hold in queue", icon: Pause, run: playerctlApi.ftpPauseDownload };
+const HOLD: RowAction = { label: "Hold in queue", icon: Pause, run: konkikaiApi.ftpPauseDownload };
 const RESUME: RowAction = {
   label: "Resume download",
   icon: Play,
-  run: playerctlApi.ftpResumeDownload,
+  run: konkikaiApi.ftpResumeDownload,
 };
-const ABORT: RowAction = { label: "Abort download", icon: X, run: playerctlApi.ftpCancelDownload };
+const ABORT: RowAction = { label: "Abort download", icon: X, run: konkikaiApi.ftpCancelDownload };
 const REMOVE: RowAction = {
   label: "Remove from queue",
   icon: X,
-  run: playerctlApi.ftpCancelDownload,
+  run: konkikaiApi.ftpCancelDownload,
 };
 const ABORT_PAUSED: RowAction = {
   label: "Abort and delete partial file",
   icon: X,
-  run: playerctlApi.ftpCancelDownload,
+  run: konkikaiApi.ftpCancelDownload,
 };
 
 const ROW_ACTIONS: Partial<Record<DownloadStatus, RowAction[]>> = {
@@ -174,7 +174,7 @@ export function DownloadQueue({ items }: { items: DownloadItem[] }) {
       });
     const target = dropIndex(midpoints, event.clientY);
     if (target === index) return;
-    void report("move", playerctlApi.ftpMoveDownload(drag.path, target));
+    void report("move", konkikaiApi.ftpMoveDownload(drag.path, target));
   };
 
   const runAction = (item: DownloadItem, action: RowAction) => {

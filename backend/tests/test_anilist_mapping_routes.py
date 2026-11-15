@@ -6,13 +6,13 @@ from typing import Any
 
 import pytest
 
-from playerctl_web.anilist import catalog as anilist_catalog
-from playerctl_web.anilist import mapping as anilist_mapping
-from playerctl_web.anilist import overrides as anilist_overrides
-from playerctl_web.anilist import resolve as anilist_resolve
-from playerctl_web.anilist import sync as anilist_sync
-from playerctl_web.web import events, server
-from playerctl_web.web.dual_server import ENV_KEY
+from konkikai.anilist import catalog as anilist_catalog
+from konkikai.anilist import mapping as anilist_mapping
+from konkikai.anilist import overrides as anilist_overrides
+from konkikai.anilist import resolve as anilist_resolve
+from konkikai.anilist import sync as anilist_sync
+from konkikai.web import events, server
+from konkikai.web.dual_server import ENV_KEY
 
 SRC = "[Kumo] Oshi no Ko S2 - 03 (1080p) [ABCD1234].mkv"
 LAN = {ENV_KEY: "lan"}

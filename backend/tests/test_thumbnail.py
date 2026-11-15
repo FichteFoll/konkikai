@@ -7,7 +7,7 @@ import subprocess
 import threading
 from types import SimpleNamespace
 
-from playerctl_web.mpv import thumbnail
+from konkikai.mpv import thumbnail
 
 _PROBE = {
     "streams": [

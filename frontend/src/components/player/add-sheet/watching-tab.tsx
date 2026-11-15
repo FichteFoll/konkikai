@@ -3,11 +3,11 @@ import { X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { playerctlApi } from "@/lib/player/api";
+import { konkikaiApi } from "@/lib/player/api";
 import type { MediaItem } from "@/lib/player/types";
 import type { AnilistAccountStatus } from "@/lib/player/use-anilist-account";
 
-const WATCHING_EXTRAS_KEY = "pctl-anilist-watching-extras";
+const WATCHING_EXTRAS_KEY = "konkikai-anilist-watching-extras";
 
 function loadWatchingExtras(): string[] {
   try {
@@ -117,7 +117,7 @@ export function WatchingTab({
     const n = Math.max(1, Math.min(20, Number(count) || 1));
     setBusy(true);
     try {
-      const res = await playerctlApi.anilistWatchingNext({
+      const res = await konkikaiApi.anilistWatchingNext({
         username: accountName,
         count: n,
         includeFtp,

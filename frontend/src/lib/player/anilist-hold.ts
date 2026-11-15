@@ -7,7 +7,7 @@ export type HoldMemory = { held: boolean; offEpoch: number };
 
 export type NoticeReason = "expired" | "revoked" | "removed";
 
-const HOLD_MEMORY_KEY = "pctl-anilist-hold";
+const HOLD_MEMORY_KEY = "konkikai-anilist-hold";
 
 export function shouldAddHold({
   local,

@@ -1,10 +1,10 @@
 import type { ReactNode } from "react";
 import { toast } from "sonner";
 import { markWatchedErrorMessage } from "@/lib/player/anilist-mark";
-import { playerctlApi, type AnilistMarkWatchedResult } from "@/lib/player/api";
+import { konkikaiApi, type AnilistMarkWatchedResult } from "@/lib/player/api";
 
-const ANILIST_LOGIN_KEY = "pctl-anilist-logged-in";
-const ANILIST_USER_KEY = "pctl-anilist-username";
+const ANILIST_LOGIN_KEY = "konkikai-anilist-logged-in";
+const ANILIST_USER_KEY = "konkikai-anilist-username";
 
 export function seriesTitleForAnilist(item: {
   title: string;
@@ -42,7 +42,7 @@ let anilistToastBusy = false;
 async function setToRewatching(mediaId: number) {
   let res: AnilistMarkWatchedResult;
   try {
-    res = await playerctlApi.anilistMarkWatched(mediaId, 1, "rewatch");
+    res = await konkikaiApi.anilistMarkWatched(mediaId, 1, "rewatch");
   } catch {
     toast.error("Could not reach the backend");
     return;
@@ -163,7 +163,7 @@ function pumpAnilistToasts() {
             mediaId: payload.mediaId,
             score: n,
           });
-          void playerctlApi.anilistScore(payload.mediaId!, n).then(
+          void konkikaiApi.anilistScore(payload.mediaId!, n).then(
             (res) => {
               if (res.ok) {
                 const ui = res.scoreUi ?? n;
@@ -233,7 +233,7 @@ export function showAnilistToast(payload: AnilistToastPayload) {
   // The rewatch prompt must not: it carries episode 1, which is not the list progress.
   if (typeof payload.mediaId === "number" && !isRewatchPrompt(payload)) {
     window.dispatchEvent(
-      new CustomEvent("pctl-anilist-progress", {
+      new CustomEvent("konkikai-anilist-progress", {
         detail: {
           mediaId: payload.mediaId,
           episode: payload.episode,

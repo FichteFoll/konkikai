@@ -1,5 +1,5 @@
 import { displayFromAniparse, joinSubParts } from "./aniparse-display";
-import { playerctlApi } from "./api";
+import { konkikaiApi } from "./api";
 import { isNetworkMediaPath, isResolvableVideoUrl, mediaBasename } from "./format";
 import type { PlayerStoreApi } from "./store";
 import type { MediaItem } from "./types";
@@ -100,9 +100,9 @@ async function enrichPlaylistWithAniparse(
       for (let i = 0; i < pending.length; i += CHUNK) {
         const chunk = pending.slice(i, i + CHUNK);
         const names = chunk.map((p) => p.basename);
-        let batch: Awaited<ReturnType<typeof playerctlApi.parseMediaBatch>>;
+        let batch: Awaited<ReturnType<typeof konkikaiApi.parseMediaBatch>>;
         try {
-          batch = await playerctlApi.parseMediaBatch(names);
+          batch = await konkikaiApi.parseMediaBatch(names);
         } catch {
           // Soft fail — leave keys out of aniparseDone so a later poll retries
           continue;
@@ -203,7 +203,7 @@ async function resolvePlaylistTitles(items: MediaItem[], patchRows: RowPatcher) 
         const item = pending[cursor++]!;
         const key = titleResolveKey(item.source);
         try {
-          const res = await playerctlApi.resolveTitle(item.source);
+          const res = await konkikaiApi.resolveTitle(item.source);
           if (res.title) titles.set(key, res.title);
           else failedTitleKeys.add(key);
         } catch {

@@ -70,8 +70,8 @@ export type DeliveryPlan = {
 
 type StorageLike = Pick<Storage, "getItem" | "setItem">;
 
-const CURSOR_KEY = "pctl-notification-seq";
-const LOGIN_HINT_OFF_KEY = "pctl-anilist-login-hint-off";
+const CURSOR_KEY = "konkikai-notification-seq";
+const LOGIN_HINT_OFF_KEY = "konkikai-anilist-login-hint-off";
 
 function readItem(storage: StorageLike | undefined, key: string): string | null {
   try {

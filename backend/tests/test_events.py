@@ -8,8 +8,8 @@ import time
 
 import pytest
 
-from playerctl_web.web import events
-from playerctl_web.web.events import EventHub, Subscription
+from konkikai.web import events
+from konkikai.web.events import EventHub, Subscription
 
 
 @pytest.fixture
@@ -183,9 +183,9 @@ def ui_hub(monkeypatch) -> _RecordingHub:
 
 @pytest.fixture
 def syncplay(monkeypatch):
-    from playerctl_web.syncplay.client import SyncplayConnection
+    from konkikai.syncplay.client import SyncplayConnection
 
-    monkeypatch.setenv("SIMULPLAY_OWN_MPV", "0")
+    monkeypatch.setenv("KONKIKAI_OWN_MPV", "0")
     return SyncplayConnection("127.0.0.1:1", "room", "me")
 
 

@@ -3,15 +3,14 @@
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 
 import pytest
 
-from playerctl_web.anilist import sessions as anilist_sessions
-from playerctl_web.web import events, notifications, server
-from playerctl_web.web.dual_server import ENV_KEY
-from playerctl_web.web.notifications import ANILIST_TTL_S, DOWNLOAD_TTL_S
+from konkikai.anilist import sessions as anilist_sessions
+from konkikai.web import events, notifications, server
+from konkikai.web.dual_server import ENV_KEY
+from konkikai.web.notifications import ANILIST_TTL_S, DOWNLOAD_TTL_S
 
 NOW = 1_763_112_345.678
 FAILED = {"name": "a.mkv", "path": "/remote/a.mkv", "error": "curl failed"}
@@ -60,7 +59,7 @@ def _kinds(page: dict) -> list[tuple[str, str]]:
 
 
 def _log_path() -> Path:
-    return Path(os.environ["XDG_CONFIG_HOME"]) / "playerctl-web" / "notifications.json"
+    return notifications._log_path()
 
 
 def test_entries_are_visible_by_audience(clock, hub):

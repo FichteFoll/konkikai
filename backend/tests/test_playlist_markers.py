@@ -1,6 +1,6 @@
 """Explicit closing markers named after their sections in ``playlist_markers``."""
 
-from playerctl_web.syncplay.playlist_markers import close_sections, name_section_ends
+from konkikai.syncplay.playlist_markers import close_sections, name_section_ends
 
 
 def _marker(name: str, left: int = 25, right: int = 25) -> str:

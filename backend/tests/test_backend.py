@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from playerctl_web.backend import Backend, lan_enabled_by_env
-from playerctl_web.media import ftp
+from konkikai.backend import Backend, lan_enabled_by_env
+from konkikai.media import ftp
 
 
 @pytest.mark.parametrize(
@@ -14,9 +14,9 @@ from playerctl_web.media import ftp
 )
 def test_lan_enabled_by_env(monkeypatch, value, expected):
     if value is None:
-        monkeypatch.delenv("PLAYERCTL_WEB_LAN", raising=False)
+        monkeypatch.delenv("KONKIKAI_LAN", raising=False)
     else:
-        monkeypatch.setenv("PLAYERCTL_WEB_LAN", value)
+        monkeypatch.setenv("KONKIKAI_LAN", value)
 
     assert lan_enabled_by_env() is expected
 
@@ -29,7 +29,7 @@ class _Recorder:
 def test_stop_stops_mpv_client_before_mpv(monkeypatch):
     calls: list[str] = []
     monkeypatch.setattr(
-        "playerctl_web.backend.get_mpv_client",
+        "konkikai.backend.get_mpv_client",
         lambda: _Recorder(calls, "client", "stop"),
         raising=False,
     )
@@ -54,7 +54,7 @@ def test_mpv_exit_stops_mpv_client(monkeypatch):
         def stop(self) -> None:
             shutdown_states.append(backend._shutdown_requested.is_set())
 
-    monkeypatch.setattr("playerctl_web.backend.get_mpv_client", FakeClient, raising=False)
+    monkeypatch.setattr("konkikai.backend.get_mpv_client", FakeClient, raising=False)
 
     backend._on_mpv_exit(0)
 

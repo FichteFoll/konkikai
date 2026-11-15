@@ -2,7 +2,7 @@
  * Keeping the store in sync with the backend: the event stream, and polls
  * for whatever it does not currently stream.
  */
-import { eventsUrl, playerctlApi, refreshClientDeviceHint, type PlayerStatus } from "./api";
+import { eventsUrl, konkikaiApi, refreshClientDeviceHint, type PlayerStatus } from "./api";
 import { openEventStream, streamHasTopic, type StreamTopic } from "./event-stream";
 import { grantLocalTrust } from "./local-trust";
 import { isMpvPlayer } from "./player-runtime";
@@ -96,7 +96,7 @@ function runPlayerBackendSync(): () => void {
   refreshClientDeviceHint();
 
   const store = usePlayerStore.getState();
-  void playerctlApi.capabilities().then(
+  void konkikaiApi.capabilities().then(
     (c) => {
       if (typeof c?.local === "boolean") {
         usePlayerStore.setState({ isLocal: c.local });

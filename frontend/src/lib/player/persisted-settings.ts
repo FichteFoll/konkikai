@@ -3,7 +3,7 @@ import type { AnilistTitleLanguage } from "./anilist-title-language";
 import type { SwipeActionId } from "./swipe-actions";
 import type { SkipSeconds, ThemePreference } from "./types";
 
-const SETTINGS_KEY = "playerctl-web-settings-v1";
+const SETTINGS_KEY = "konkikai-settings-v1";
 
 export type PersistedSettings = {
   skipSeconds?: SkipSeconds;

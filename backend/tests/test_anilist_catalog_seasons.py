@@ -7,8 +7,8 @@ import time
 import pytest
 
 import rezero_media
-from playerctl_web.anilist import catalog as anilist_catalog
-from playerctl_web.anilist import relations as anime_relations
+from konkikai.anilist import catalog as anilist_catalog
+from konkikai.anilist import relations as anime_relations
 
 _TITLE = "ReZero kara Hajimeru Isekai Seikatsu"
 

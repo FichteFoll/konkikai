@@ -1,2 +1,5 @@
 # Reformat the code base with Prettier
 7fbd472c02a1a5037ce7b9ae724aac0c5e02a9fc
+
+# Rename the Python package and the CLI to konkikai
+0d3e429d06104e1d87bd04cd0fbfc5f265515566

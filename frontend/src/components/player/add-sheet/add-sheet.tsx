@@ -15,7 +15,7 @@ import { useFileSelection } from "@/components/player/add-sheet/use-file-selecti
 import { WatchingTab } from "@/components/player/add-sheet/watching-tab";
 import { AnilistIcon } from "@/components/player/anilist-icon";
 import { addSheetTabs, initialAddSheetTab, type AddSheetTabId } from "@/lib/player/add-sheet-tabs";
-import { playerctlApi } from "@/lib/player/api";
+import { konkikaiApi } from "@/lib/player/api";
 import { vibrate } from "@/lib/player/feedback";
 import { loadPersistedSettings, persistSettings } from "@/lib/player/persisted-settings";
 import { isQueueActionForAppended } from "@/lib/player/playlist-markers";
@@ -59,7 +59,7 @@ export function AddSheet({ open, ...props }: AddSheetProps & { open: boolean }) 
 }
 
 function queueFtpDownload(path: string, name: string) {
-  void playerctlApi
+  void konkikaiApi
     .ftpDownload(path)
     .then((res) => {
       if (res?.ok) {

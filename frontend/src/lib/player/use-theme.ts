@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import type { ThemePreference } from "./types";
 
-const STORAGE_KEY = "playerctl-theme";
+const STORAGE_KEY = "konkikai-theme";
 
 export function readStoredTheme(): ThemePreference {
   if (typeof window === "undefined") return "system";

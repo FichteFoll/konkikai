@@ -1,0 +1,24 @@
+from .syncplay.client import SyncplayConnection
+from . import config
+
+syncplay_connection = None
+
+
+def init_syncplay(*, force: bool = False):
+    """Start Syncplay connection. Safe to call after KONKIKAI_OWN_MPV / mpv are set."""
+    global syncplay_connection
+    if syncplay_connection is not None and not force:
+        return syncplay_connection
+    if syncplay_connection is not None and force:
+        try:
+            syncplay_connection.stop()
+        except Exception:
+            pass
+        syncplay_connection = None
+    settings = config.read_syncplay()
+    syncplay_connection = SyncplayConnection(settings.server, settings.room, settings.name)
+    syncplay_connection.start()
+    return syncplay_connection
+
+
+# Do NOT auto-start at import — konkikai.__main__ / the launcher set env and mpv first, then call init_syncplay().

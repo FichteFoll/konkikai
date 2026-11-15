@@ -1,7 +1,7 @@
 {
-  "name": "playerctl-web-front",
+  "name": "konkikai-frontend",
   "private": true,
-  "sideEffects": false,
+  "sideEffects": ["./src/migrate-legacy-storage.ts"],
   "type": "module",
   "scripts": {
     "dev": "vite",

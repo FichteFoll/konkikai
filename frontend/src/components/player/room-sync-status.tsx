@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { playerctlApi } from "@/lib/player/api";
+import { konkikaiApi } from "@/lib/player/api";
 import {
   isStreamOpen,
   streamHasTopic,
@@ -8,7 +8,7 @@ import {
 } from "@/lib/player/event-stream";
 import { formatTime } from "@/lib/player/format";
 
-type SyncPayload = Awaited<ReturnType<typeof playerctlApi.roomSync>>;
+type SyncPayload = Awaited<ReturnType<typeof konkikaiApi.roomSync>>;
 
 /** A ping older than this means the room connection stalled; only then is its age shown. */
 const STALE_PING_S = 10;
@@ -33,7 +33,7 @@ export function RoomSyncStatus() {
       setReceivedAt(performance.now());
     };
     const tick = () => {
-      void playerctlApi.roomSync().then(apply, () => {});
+      void konkikaiApi.roomSync().then(apply, () => {});
     };
     const syncPolling = () => {
       const streamed = isStreamOpen() && streamHasTopic("sync");

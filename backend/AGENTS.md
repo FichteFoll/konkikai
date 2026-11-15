@@ -16,15 +16,19 @@ toggled from the UI.
 ## File layout
 
 ```
-playerctl_web/
-  __main__.py        CLI entry point (`playerctl-web`)
-  backend.py         process lifecycle shared with the Simulplay launcher
+konkikai/
+  __main__.py        CLI entry point (`konkikai`)
+  backend.py         process lifecycle shared with the launcher
   logutil.py         logging helpers
+  config.py          settings in `config.toml`, read and written with tomlkit
+  paths.py           XDG config, cache, data and state directories
+  migrate.py         `konkikai import-syncplay`: seed `config.toml` from `syncplay.ini`,
+                     move files to their XDG directories
   web/               Flask app and routes (server.py), dual listeners, SSE hub,
                      notification log
   mpv/               mpv process manager, JSON IPC client, audio devices, thumbnails
-  syncplay/          Syncplay protocol client, syncplay.ini read/write, file matching,
-                     shared playlist markers, local-intent leases
+  syncplay/          Syncplay protocol client, reading syncplay.ini for the import,
+                     file matching, shared playlist markers, local-intent leases
   anilist/           AniList OAuth, sessions, title resolution and manual title mappings,
                      the single path from a playlist source to its show and progress target
                      (targets.py), watch-progress sync, shared user list collections
@@ -36,5 +40,4 @@ playerctl_web/
 tests/               pytest suite (`mise run test`)
 ```
 
-Some routes still fall back to `playerctl` (MPRIS) when mpv is not owned;
-this is where the project name comes from.
+Some routes still fall back to `playerctl` (MPRIS) when mpv is not owned.

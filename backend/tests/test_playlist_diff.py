@@ -1,6 +1,6 @@
 """Added, removed and moved entries reported by ``diff_playlists``."""
 
-from playerctl_web.syncplay.playlist_diff import Move, diff_playlists
+from konkikai.syncplay.playlist_diff import Move, diff_playlists
 
 START = f"{'-' * 25}[start]{'-' * 25}"
 END = f"{'-' * 25}[/start]{'-' * 25}"

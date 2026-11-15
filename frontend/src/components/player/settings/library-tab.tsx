@@ -4,28 +4,28 @@ import {
   CommitTextarea,
   SettingRow,
 } from "@/components/player/settings/setting-controls";
-import { playerctlApi, type SimulplaySettings } from "@/lib/player/api";
+import { konkikaiApi, type AppSettings } from "@/lib/player/api";
 
 type SearchKey = "searchScript" | "ftpHost" | "ftpDownloadDir" | "rcloneRcAddr";
 
 async function saveSetting(key: SearchKey, value: string) {
-  const r = await playerctlApi.setSimulplaySettings({ [key]: value });
+  const r = await konkikaiApi.setAppSettings({ [key]: value });
   return r.ok ? { ok: true as const, value: r[key] ?? value } : r;
 }
 
 /** Where the host finds and downloads media. */
 export function LibraryTab() {
   const [directories, setDirectories] = useState<string[]>();
-  const [settings, setSettings] = useState<SimulplaySettings>();
+  const [settings, setSettings] = useState<AppSettings>();
 
   useEffect(() => {
-    void playerctlApi.mediaDirectories().then(
+    void konkikaiApi.mediaDirectories().then(
       (r) => {
         if (r?.ok && Array.isArray(r.directories)) setDirectories(r.directories);
       },
       () => {},
     );
-    void playerctlApi.simulplaySettings().then(
+    void konkikaiApi.appSettings().then(
       (r) => setSettings(r ?? {}),
       () => {},
     );
@@ -44,7 +44,7 @@ export function LibraryTab() {
           value={directories}
           placeholder="/path/to/videos"
           save={async (values) => {
-            const r = await playerctlApi.setMediaDirectories(values);
+            const r = await konkikaiApi.setMediaDirectories(values);
             return r.ok ? { ok: true, value: r.directories } : r;
           }}
         />

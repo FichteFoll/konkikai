@@ -1,7 +1,7 @@
-import type { playerctlApi } from "@/lib/player/api";
+import type { konkikaiApi } from "@/lib/player/api";
 import { formatFileSize, formatTime } from "@/lib/player/format";
 
-type RoomPayload = Awaited<ReturnType<typeof playerctlApi.room>>;
+type RoomPayload = Awaited<ReturnType<typeof konkikaiApi.room>>;
 export type RoomUser = RoomPayload["users"][number];
 export type LastPause = NonNullable<RoomPayload["last_pause"]>;
 

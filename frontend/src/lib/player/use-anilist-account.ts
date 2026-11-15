@@ -8,7 +8,7 @@ import {
 } from "@/lib/player/anilist-hold";
 import {
   anilistReleaseUrl,
-  playerctlApi,
+  konkikaiApi,
   type AnilistNotice,
   type AnilistSyncState,
 } from "@/lib/player/api";
@@ -80,7 +80,7 @@ export function useAnilistAccount({
    */
   const dismissNotice = useCallback(() => {
     setNotice(null);
-    void playerctlApi.anilistLogout().catch(() => {
+    void konkikaiApi.anilistLogout().catch(() => {
       toast.error("Could not dismiss the AniList notice");
     });
   }, []);
@@ -92,9 +92,9 @@ export function useAnilistAccount({
   const loadStatus = useCallback(async () => {
     const request = ++statusRequestRef.current;
     setAccountStatus("loading");
-    let res: Awaited<ReturnType<typeof playerctlApi.anilistAuthStatus>>;
+    let res: Awaited<ReturnType<typeof konkikaiApi.anilistAuthStatus>>;
     try {
-      res = await playerctlApi.anilistAuthStatus();
+      res = await konkikaiApi.anilistAuthStatus();
     } catch {
       if (request === statusRequestRef.current) setAccountStatus("failed");
       return undefined;
@@ -135,7 +135,7 @@ export function useAnilistAccount({
   const resolveLocal = useCallback(async () => {
     if (localRef.current === null) {
       try {
-        const caps = await playerctlApi.capabilities();
+        const caps = await konkikaiApi.capabilities();
         if (typeof caps?.local === "boolean") localRef.current = caps.local;
       } catch {
         /* retried on the next refresh */
@@ -168,7 +168,7 @@ export function useAnilistAccount({
     if (local === null) return;
     holdPendingRef.current = true;
     try {
-      const res = await playerctlApi.anilistSetSync(true);
+      const res = await konkikaiApi.anilistSetSync(true);
       if (res.sync) {
         writeHoldMemory({ held: res.sync.heldHere, offEpoch: res.sync.offEpoch });
       }

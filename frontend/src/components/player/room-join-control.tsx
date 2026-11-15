@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { playerctlApi } from "@/lib/player/api";
+import { konkikaiApi } from "@/lib/player/api";
 import { parseServerAddress } from "@/lib/player/server-address";
 import { cn } from "@/lib/utils";
 
@@ -43,7 +43,7 @@ export function RoomJoinControl({ liveRoom, liveServer }: RoomJoinControlProps) 
 
   useEffect(() => {
     let cancelled = false;
-    void playerctlApi.syncplayRoom().then(
+    void konkikaiApi.syncplayRoom().then(
       (r) => {
         if (cancelled || hasFocusedField(formRef.current)) return;
         setRoom(r.room ?? "");
@@ -53,7 +53,7 @@ export function RoomJoinControl({ liveRoom, liveServer }: RoomJoinControlProps) 
       },
       () => {},
     );
-    void playerctlApi.syncplayServers().then(
+    void konkikaiApi.syncplayServers().then(
       (r) => {
         if (cancelled) return;
         setServers(Array.isArray(r?.servers) ? r.servers : []);
@@ -61,7 +61,7 @@ export function RoomJoinControl({ liveRoom, liveServer }: RoomJoinControlProps) 
       },
       () => {},
     );
-    void playerctlApi.syncplayRooms().then(
+    void konkikaiApi.syncplayRooms().then(
       (r) => {
         if (!cancelled) setRooms(Array.isArray(r?.rooms) ? r.rooms : []);
       },
@@ -100,7 +100,7 @@ export function RoomJoinControl({ liveRoom, liveServer }: RoomJoinControlProps) 
     }
     setServerError("");
     setStatus({ kind: "busy" });
-    const r = await playerctlApi.setSyncplayRoom(roomValue, serverValue);
+    const r = await konkikaiApi.setSyncplayRoom(roomValue, serverValue);
     if (!r.ok) {
       setStatus({ kind: "error", text: r.error });
       return;
@@ -114,7 +114,7 @@ export function RoomJoinControl({ liveRoom, liveServer }: RoomJoinControlProps) 
 
   const leave = async () => {
     setStatus({ kind: "busy" });
-    const r = await playerctlApi.setSyncplayRoom("");
+    const r = await konkikaiApi.setSyncplayRoom("");
     if (!r.ok) {
       setStatus({ kind: "error", text: r.error });
       return;

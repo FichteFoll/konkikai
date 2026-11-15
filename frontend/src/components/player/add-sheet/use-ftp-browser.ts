@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { playerctlApi, type MediaListEntry } from "@/lib/player/api";
+import { konkikaiApi, type MediaListEntry } from "@/lib/player/api";
 
 export function joinFtpPath(dir: string, name: string) {
   const base = dir.replace(/\/+$/, "") || "";
@@ -18,7 +18,7 @@ export function useFtpBrowser(active: boolean) {
     setLoading(true);
     setError(null);
     try {
-      const res = await playerctlApi.ftpList(next || "/", refresh);
+      const res = await konkikaiApi.ftpList(next || "/", refresh);
       if (!res.ok) {
         setEntries([]);
         setError(res.message || res.error || "FTP list failed");

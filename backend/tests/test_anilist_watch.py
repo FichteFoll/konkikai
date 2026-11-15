@@ -12,17 +12,18 @@ from types import SimpleNamespace
 
 import pytest
 
-import playerctl_web
-from playerctl_web.anilist import overrides as anilist_overrides
-from playerctl_web.anilist import resolve as anilist_resolve
-from playerctl_web.anilist import sessions
-from playerctl_web.anilist import sync as anilist_sync
-from playerctl_web.anilist import targets
-from playerctl_web.anilist import user_lists
-from playerctl_web.anilist.sync import WatchSettings
-from playerctl_web.media.parse import ANIPARSE_AVAILABLE
-from playerctl_web.web import events, notifications, server
-from playerctl_web.web.dual_server import ENV_KEY
+import konkikai
+from konkikai import config
+from konkikai.anilist import overrides as anilist_overrides
+from konkikai.anilist import resolve as anilist_resolve
+from konkikai.anilist import sessions
+from konkikai.anilist import sync as anilist_sync
+from konkikai.anilist import targets
+from konkikai.anilist import user_lists
+from konkikai.anilist.sync import WatchSettings
+from konkikai.media.parse import ANIPARSE_AVAILABLE
+from konkikai.web import events, notifications, server
+from konkikai.web.dual_server import ENV_KEY
 
 DEFAULTS = WatchSettings(enabled=True, position_percent=50.0, played_percent=25.0)
 
@@ -37,48 +38,43 @@ def test_progress_route_is_gone():
     assert response.status_code in (404, 405)
 
 
-def _use_ini(monkeypatch, tmp_path, text: str | None):
-    ini = tmp_path / "syncplay.ini"
-    if text is not None:
-        ini.write_text(text)
-    monkeypatch.setenv("SYNCPLAY_CONFIG_PATH", str(ini))
+def _use_config(text: str | None) -> None:
+    path = config.config_path()
+    if text is None:
+        path.unlink(missing_ok=True)
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
 
 
-def test_read_watch_settings_defaults(monkeypatch, tmp_path):
-    _use_ini(monkeypatch, tmp_path, None)
+def test_read_watch_settings_defaults():
+    _use_config(None)
     assert anilist_sync.read_watch_settings() == DEFAULTS
 
-    _use_ini(
-        monkeypatch,
-        tmp_path,
-        "[simulplay]\nanilistSync =\nanilistPositionPercent =\nanilistPlayedPercent =\n",
-    )
+    _use_config("[anilist]\n")
     assert anilist_sync.read_watch_settings() == DEFAULTS
 
 
-def test_read_watch_settings_values(monkeypatch, tmp_path):
-    _use_ini(
-        monkeypatch,
-        tmp_path,
-        "[simulplay]\nanilistSync = 0\nanilistPositionPercent = 40\nanilistPlayedPercent = 10\n",
-    )
+def test_read_watch_settings_values():
+    _use_config("[anilist]\nsync = false\nposition_percent = 40\nplayed_percent = 10.5\n")
     assert anilist_sync.read_watch_settings() == WatchSettings(
-        enabled=False, position_percent=40.0, played_percent=10.0
+        enabled=False, position_percent=40.0, played_percent=10.5
     )
 
-    _use_ini(monkeypatch, tmp_path, "[simulplay]\nanilistSync = OFF\n")
-    assert anilist_sync.read_watch_settings().enabled is False
 
-
-@pytest.mark.parametrize("value", ["abc", "0", "150"])
-def test_read_watch_settings_invalid_percentages(monkeypatch, tmp_path, value):
-    _use_ini(
-        monkeypatch,
-        tmp_path,
-        f"[simulplay]\nanilistPositionPercent = {value}\nanilistPlayedPercent = {value}\n",
-    )
+@pytest.mark.parametrize("value", ["0", "-5", "150", "100.5"])
+def test_read_watch_settings_out_of_range_percentages(value):
+    _use_config(f"[anilist]\nposition_percent = {value}\nplayed_percent = {value}\n")
 
     assert anilist_sync.read_watch_settings() == DEFAULTS
+
+
+def test_invalid_config_pauses_the_watch():
+    _use_config('[anilist]\nposition_percent = "abc"\n')
+
+    with pytest.raises(config.ConfigError):
+        anilist_sync.read_watch_settings()
+    assert anilist_sync.watch_enabled() is False
 
 
 @pytest.mark.parametrize(
@@ -180,7 +176,7 @@ def test_disabled_sync_never_updates(watch):
 def test_switching_sync_logs_and_notifies_once_per_change(watch, caplog):
     off = WatchSettings(enabled=False, position_percent=50.0, played_percent=25.0)
 
-    with caplog.at_level("INFO", logger="playerctl_web.anilist.sync"):
+    with caplog.at_level("INFO", logger="konkikai.anilist.sync"):
         for settings in [off, off, DEFAULTS, DEFAULTS, off]:
             watch.settings = settings
             _tick(watch, 0.0, 0.0)
@@ -188,19 +184,24 @@ def test_switching_sync_logs_and_notifies_once_per_change(watch, caplog):
     assert watch.notified == ["anilist"] * 3
     messages = [r.getMessage() for r in caplog.records if r.getMessage().startswith("AniList watch: o")]
     assert messages == [
-        "AniList watch: off (anilistSync in syncplay.ini)",
+        "AniList watch: off (anilist.sync in config.toml)",
         "AniList watch: on",
-        "AniList watch: off (anilistSync in syncplay.ini)",
+        "AniList watch: off (anilist.sync in config.toml)",
     ]
 
 
-def test_unreadable_settings_warn_once_and_pause(watch, monkeypatch, caplog):
+@pytest.mark.parametrize(
+    "error",
+    [PermissionError("config.toml"), config.ConfigError("config.toml: not valid TOML")],
+    ids=["unreadable", "invalid"],
+)
+def test_unreadable_settings_warn_once_and_pause(watch, monkeypatch, caplog, error):
     def unreadable():
-        raise PermissionError("syncplay.ini")
+        raise error
 
     monkeypatch.setattr(anilist_sync, "read_watch_settings", unreadable)
 
-    with caplog.at_level("WARNING", logger="playerctl_web.anilist.sync"):
+    with caplog.at_level("WARNING", logger="konkikai.anilist.sync"):
         for now, position in [(0.0, 0.0), (1.0, 4.0), (2.0, 3.9), (3.0, 4.0)]:
             _tick(watch, now, position)
 
@@ -281,46 +282,46 @@ def test_watch_tick_updates_enabled_accounts_only():
     assert anilist_sync._sync_session_keys() == ["b1"]
 
 
-def test_simulplay_settings_roundtrip_anilist_keys(monkeypatch, tmp_path):
-    _use_ini(monkeypatch, tmp_path, "[simulplay]\nftpHost = h\n")
+def test_settings_roundtrip_anilist_keys():
+    _use_config('[downloads]\nftp_host = "h"\n')
     client = server.app.test_client()
     env = {ENV_KEY: "local"}
 
     client.post(
-        "/api/simulplay_settings",
+        "/api/settings",
         json={"anilistSync": "0", "anilistPositionPercent": "60", "anilistPlayedPercent": "30"},
         environ_base=env,
     )
-    settings = client.get("/api/simulplay_settings", environ_base=env).json
+    settings = client.get("/api/settings", environ_base=env).json
 
     assert settings["anilistSync"] == "0"
     assert settings["anilistPositionPercent"] == "60"
     assert settings["anilistPlayedPercent"] == "30"
     assert settings["ftpHost"] == "h"
 
-    client.post("/api/simulplay_settings", json={"anilistSync": False}, environ_base=env)
-    settings = client.get("/api/simulplay_settings", environ_base=env).json
+    client.post("/api/settings", json={"anilistSync": False}, environ_base=env)
+    settings = client.get("/api/settings", environ_base=env).json
 
     assert settings["anilistSync"] == "0"
 
 
-def test_simulplay_settings_switch_anilist_sync_from_the_host_only(monkeypatch, tmp_path):
-    _use_ini(monkeypatch, tmp_path, "[simulplay]\nanilistSync = 1\n")
+def test_settings_switch_anilist_sync_from_the_host_only():
+    _use_config("[anilist]\nsync = true\n")
     client = server.app.test_client()
     lan = {ENV_KEY: "lan"}
 
     response = client.post(
-        "/api/simulplay_settings",
+        "/api/settings",
         json={"anilistSync": "0", "anilistPositionPercent": "60"},
         environ_base=lan,
     )
 
     assert response.status_code == 403
-    settings = client.get("/api/simulplay_settings", environ_base=lan).json
+    settings = client.get("/api/settings", environ_base=lan).json
     assert settings["anilistSync"] == "1"
     assert settings["anilistPositionPercent"] == ""
     response = client.post(
-        "/api/simulplay_settings", json={"anilistPositionPercent": "60"}, environ_base=lan
+        "/api/settings", json={"anilistPositionPercent": "60"}, environ_base=lan
     )
     assert response.status_code == 200
 
@@ -483,7 +484,7 @@ def test_progress_toast_reaches_every_browser_of_the_account(progress):
 def test_progress_update_is_added_to_the_room_log(progress, monkeypatch):
     lines: list[str] = []
     monkeypatch.setattr(
-        playerctl_web, "syncplay_connection", SimpleNamespace(add_log_line=lines.append)
+        konkikai, "syncplay_connection", SimpleNamespace(add_log_line=lines.append)
     )
     progress.media_list = {"MediaList": {"progress": 2, "status": "CURRENT", "media": {}}}
 
@@ -645,7 +646,7 @@ SHOW_MEDIA = {
 
 @pytest.fixture
 def media_root(monkeypatch, tmp_path):
-    from playerctl_web.media import browser
+    from konkikai.media import browser
 
     monkeypatch.setattr(browser, "_load_roots", lambda: [tmp_path])
     return tmp_path

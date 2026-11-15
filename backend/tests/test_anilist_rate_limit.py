@@ -2,7 +2,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from playerctl_web.anilist import resolve as anilist_resolve
+from konkikai.anilist import resolve as anilist_resolve
 
 
 @pytest.fixture

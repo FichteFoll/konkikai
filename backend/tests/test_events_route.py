@@ -9,17 +9,17 @@ from typing import Any
 
 import pytest
 
-from playerctl_web import logutil
-from playerctl_web.anilist import overrides as anilist_overrides
-from playerctl_web.anilist import sessions as anilist_sessions
-from playerctl_web.anilist import sync as anilist_sync
-from playerctl_web.anilist import user_lists as anilist_user_lists
-from playerctl_web.media import ftp as ftp_search
-from playerctl_web.mpv import client as mpv_client
-from playerctl_web.mpv import ipc as mpv_ipc
-from playerctl_web.mpv.client import MpvEvent
-from playerctl_web.web import events, server
-from playerctl_web.web.dual_server import ENV_KEY
+from konkikai import config, logutil
+from konkikai.anilist import overrides as anilist_overrides
+from konkikai.anilist import sessions as anilist_sessions
+from konkikai.anilist import sync as anilist_sync
+from konkikai.anilist import user_lists as anilist_user_lists
+from konkikai.media import ftp as ftp_search
+from konkikai.mpv import client as mpv_client
+from konkikai.mpv import ipc as mpv_ipc
+from konkikai.mpv.client import MpvEvent
+from konkikai.web import events, server
+from konkikai.web.dual_server import ENV_KEY
 
 
 @pytest.fixture
@@ -145,17 +145,17 @@ class _RegisteringHub:
 
 
 def test_syncplay_topics_match_their_routes(monkeypatch):
-    import playerctl_web as pctl
-    from playerctl_web.syncplay.client import SyncplayConnection
+    import konkikai as app_module
+    from konkikai.syncplay.client import SyncplayConnection
 
-    monkeypatch.setenv("SIMULPLAY_OWN_MPV", "0")
+    monkeypatch.setenv("KONKIKAI_OWN_MPV", "0")
     registering = _RegisteringHub()
     monkeypatch.setattr(events, "get_hub", lambda: registering)
     sp = SyncplayConnection("127.0.0.1:1", "room", "me")
     sp._process_message({"Set": {"playlistChange": {"files": ["a.mkv", "b.mkv"]}}})
     for i in range(100):
         sp._log_line(f"line {i}")
-    monkeypatch.setattr(pctl, "syncplay_connection", sp)
+    monkeypatch.setattr(app_module, "syncplay_connection", sp)
 
     server._register_event_topics()
 
@@ -185,19 +185,17 @@ def test_syncplay_topics_match_their_routes(monkeypatch):
     assert registering.producers["downloads"]() == client.get("/api/ftp/downloads").get_json()
 
 
-def test_setting_the_room_before_syncplay_is_initialized_notifies(monkeypatch, tmp_path):
-    import playerctl_web as pctl
-    from playerctl_web.syncplay.client import SyncplayConnection
+def test_setting_the_room_before_syncplay_is_initialized_notifies(monkeypatch):
+    import konkikai as app_module
+    from konkikai.syncplay.client import SyncplayConnection
 
-    ini = tmp_path / "syncplay.ini"
-    ini.write_text("[server_data]\nhost = 127.0.0.1\nport = 1\n", encoding="utf-8")
-    monkeypatch.setenv("SYNCPLAY_CONFIG_PATH", str(ini))
-    monkeypatch.setenv("SIMULPLAY_OWN_MPV", "0")
+    config.write_server("127.0.0.1", 1)
+    monkeypatch.setenv("KONKIKAI_OWN_MPV", "0")
     registering = _RegisteringHub()
     monkeypatch.setattr(events, "get_hub", lambda: registering)
-    monkeypatch.setattr(pctl, "syncplay_connection", None)
+    monkeypatch.setattr(app_module, "syncplay_connection", None)
     sp = SyncplayConnection("127.0.0.1:1", "", "me")
-    monkeypatch.setattr(pctl, "init_syncplay", lambda: sp)
+    monkeypatch.setattr(app_module, "init_syncplay", lambda: sp)
 
     response = server.app.test_client().post("/api/syncplay_room", json={"room": "anime"})
 
@@ -248,7 +246,7 @@ def _patch_mpv_failing(monkeypatch) -> None:
 
 @pytest.mark.parametrize("state", ["available", "unavailable", "failing"])
 def test_mpv_topics_match_their_routes(monkeypatch, state):
-    monkeypatch.setenv("SIMULPLAY_OWN_MPV", "1")
+    monkeypatch.setenv("KONKIKAI_OWN_MPV", "1")
     registering = _RegisteringHub()
     monkeypatch.setattr(events, "get_hub", lambda: registering)
     fake_client = _FakeMpvClient()

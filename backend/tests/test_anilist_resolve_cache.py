@@ -5,10 +5,10 @@ import time
 import pytest
 
 import rezero_media
-from playerctl_web.anilist import catalog as anilist_catalog
-from playerctl_web.anilist import relations as anime_relations
-from playerctl_web.anilist import resolve as anilist_resolve
-from playerctl_web.anilist import sync as anilist_sync
+from konkikai.anilist import catalog as anilist_catalog
+from konkikai.anilist import relations as anime_relations
+from konkikai.anilist import resolve as anilist_resolve
+from konkikai.anilist import sync as anilist_sync
 
 
 def _restart():
@@ -188,7 +188,7 @@ def batch_matches(monkeypatch):
 
 
 def _match_batch(body):
-    from playerctl_web.web import server
+    from konkikai.web import server
 
     return server.app.test_client().post("/api/anilist/match_batch", json=body)
 

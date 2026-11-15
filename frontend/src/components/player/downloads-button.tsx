@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { DownloadQueue } from "@/components/player/download-queue";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { playerctlApi } from "@/lib/player/api";
+import { konkikaiApi } from "@/lib/player/api";
 import {
   downloadIndicator,
   downloadsLabel,
@@ -31,7 +31,7 @@ function announceTransitions(
   nextPayload: DownloadsPayload,
 ) {
   if (newlySettledDownloads(previousPayload?.items ?? null, nextPayload.items)) {
-    window.dispatchEvent(new Event("simulplay-media-available"));
+    window.dispatchEvent(new Event("konkikai-media-available"));
   }
 }
 
@@ -56,7 +56,7 @@ export function DownloadsButton() {
     };
     const tick = () => {
       const fetchNumber = ++fetchesIssued;
-      void playerctlApi.ftpDownloads().then(
+      void konkikaiApi.ftpDownloads().then(
         (data) => {
           if (fetchNumber > lastStaleFetch) apply(data);
         },
@@ -98,7 +98,7 @@ export function DownloadsButton() {
   const label = downloadsLabel(items);
 
   const clearFinished = () => {
-    void playerctlApi.ftpClearDownloads().catch((err: unknown) => {
+    void konkikaiApi.ftpClearDownloads().catch((err: unknown) => {
       toast.error("Could not clear completed downloads", {
         description: err instanceof Error ? err.message : String(err),
       });
@@ -240,7 +240,7 @@ function RetryButton({ path }: { path: string }) {
   // A repeated request for a download that is already queued is harmless.
   const retry = () => {
     setBusy(true);
-    void playerctlApi
+    void konkikaiApi
       .ftpDownload(path)
       .then(
         (result) => {

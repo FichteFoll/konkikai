@@ -1,6 +1,6 @@
 /** Per-device opt-in for system notifications of AniList updates and failed downloads. */
 
-const ENABLED_KEY = "pctl-anilist-notifications";
+const ENABLED_KEY = "konkikai-anilist-notifications";
 const SW_URL = "/notification-sw.js";
 
 export function notificationsSupported(): boolean {

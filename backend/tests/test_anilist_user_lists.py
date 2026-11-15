@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from playerctl_web.anilist import user_lists
+from konkikai.anilist import user_lists
 
 UID = 7
 TOKEN = "tok"
