@@ -87,6 +87,26 @@ These environment variables override the file:
 | `RCLONE_RC_ADDR` | `downloads.rclone_rc_addr` (empty disables the refresh) |
 | `KONKIKAI_SEARCH_SCRIPT` | `downloads.search_script` |
 
+### Files
+
+konkikai keeps its files in the XDG directory their nature calls for,
+each under a `konkikai` subdirectory
+(`XDG_CACHE_HOME`, `XDG_DATA_HOME` and `XDG_STATE_HOME`
+default to `~/.cache`, `~/.local/share` and `~/.local/state`):
+
+| File | Contents | Location |
+|------|----------|----------|
+| `config.toml` | configuration | `$XDG_CONFIG_HOME/konkikai` |
+| `anime-relations.txt` | download of erengy/anime-relations, refetched weekly | `$XDG_CACHE_HOME/konkikai` |
+| `anilist_catalog.json` | AniList catalog and title map | `$XDG_CACHE_HOME/konkikai` |
+| `anilist_sessions.json` | AniList tokens per browser | `$XDG_DATA_HOME/konkikai` |
+| `anilist_overrides.json` | manual title mappings | `$XDG_DATA_HOME/konkikai` |
+| `certs/` | LAN listener certificate | `$XDG_DATA_HOME/konkikai/certs` |
+| `notifications.json` | AniList notification log | `$XDG_STATE_HOME/konkikai` |
+| `loopback_port` | last loopback port | `$XDG_STATE_HOME/konkikai` |
+
+The cache may be deleted at any time.
+
 ### Migrating from Syncplay and PlayerCTL-Web
 
 Earlier versions kept their settings in `~/.config/syncplay.ini`,

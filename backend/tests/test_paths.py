@@ -2,7 +2,9 @@ from pathlib import Path
 
 import pytest
 
-from konkikai import paths
+from konkikai import backend, paths
+from konkikai.anilist import catalog, overrides, relations, sessions
+from konkikai.web import dual_server, notifications
 
 HOMES = [
     (paths.config_dir, "XDG_CONFIG_HOME", (".config",)),
@@ -27,3 +29,17 @@ def test_default_when_unset_or_empty(func, var, default, value, tmp_path, monkey
     else:
         monkeypatch.setenv(var, value)
     assert func() == Path(tmp_path).joinpath(*default, "konkikai")
+
+
+def test_files_live_in_their_xdg_homes(tmp_path):
+    cache = tmp_path / "cache" / "konkikai"
+    data = tmp_path / "data" / "konkikai"
+    state = tmp_path / "state" / "konkikai"
+
+    assert relations._cache_path() == cache / "anime-relations.txt"
+    assert catalog._catalog_path() == cache / "anilist_catalog.json"
+    assert sessions._sessions_path() == data / "anilist_sessions.json"
+    assert overrides._store_path() == data / "anilist_overrides.json"
+    assert dual_server.cert_dir() == data / "certs"
+    assert notifications._log_path() == state / "notifications.json"
+    assert backend._loopback_port_path() == state / "loopback_port"

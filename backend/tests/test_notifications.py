@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 
 import pytest
@@ -60,7 +59,7 @@ def _kinds(page: dict) -> list[tuple[str, str]]:
 
 
 def _log_path() -> Path:
-    return Path(os.environ["XDG_CONFIG_HOME"]) / "konkikai" / "notifications.json"
+    return notifications._log_path()
 
 
 def test_entries_are_visible_by_audience(clock, hub):

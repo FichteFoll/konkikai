@@ -58,7 +58,7 @@ def _isolated_anilist_overrides(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _isolated_notification_log(monkeypatch):
-    """Start every test with an empty log that loads from the per-test config directory."""
+    """Start every test with an empty log that loads from the per-test state directory."""
     monkeypatch.setattr(notifications, "_entries", [])
     monkeypatch.setattr(notifications, "_loaded", False)
     monkeypatch.setattr(notifications, "_last_seq", 0)

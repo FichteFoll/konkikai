@@ -26,7 +26,7 @@ logger = logging.getLogger(__name__)
 
 
 def _loopback_port_path() -> Path:
-    return paths.config_dir() / "loopback_port"
+    return paths.state_dir() / "loopback_port"
 
 
 class BackendStartError(RuntimeError):

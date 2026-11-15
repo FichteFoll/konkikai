@@ -67,7 +67,7 @@ UNKNOWN_DEVICE = "unknown client"
 
 
 def _sessions_path() -> Path:
-    d = paths.config_dir()
+    d = paths.data_dir()
     d.mkdir(parents=True, exist_ok=True)
     return d / "anilist_sessions.json"
 

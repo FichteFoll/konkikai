@@ -78,14 +78,10 @@ _KEY_PART_RE = re.compile(r"\b(?:part|cour) (\d+)\b")
 _MEDIA_EXTENSION_RE = re.compile(r"\.(?:mkv|mp4|avi|webm|mov|m4v|ts|m2ts|wmv|flv)$", re.I)
 
 
-def _config_dir() -> Path:
-    d = paths.config_dir()
-    d.mkdir(parents=True, exist_ok=True)
-    return d
-
-
 def _catalog_path() -> Path:
-    return _config_dir() / "anilist_catalog.json"
+    d = paths.cache_dir()
+    d.mkdir(parents=True, exist_ok=True)
+    return d / "anilist_catalog.json"
 
 
 def _fold(s: str) -> str:

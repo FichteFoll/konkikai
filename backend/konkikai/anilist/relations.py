@@ -1,8 +1,9 @@
 
 """erengy/anime-relations — episode redirects across multi-cour / continuous IDs.
 
-Cached under XDG config for 1 week. Used so AniList matching, list status, and
-progress updates agree on the media id that actually owns a given episode.
+Cached under the XDG cache home for 1 week. Used so AniList matching, list
+status, and progress updates agree on the media id that actually owns a given
+episode.
 """
 
 from __future__ import annotations
@@ -51,14 +52,10 @@ _RULE_RE = re.compile(
 )
 
 
-def _config_dir() -> Path:
-    d = paths.config_dir()
-    d.mkdir(parents=True, exist_ok=True)
-    return d
-
-
 def _cache_path() -> Path:
-    return _config_dir() / "anime-relations.txt"
+    d = paths.cache_dir()
+    d.mkdir(parents=True, exist_ok=True)
+    return d / "anime-relations.txt"
 
 
 # Upper bound of an open-ended range such as `13-?` (a still airing sequel).

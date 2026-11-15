@@ -2,8 +2,9 @@
 
 A mapping binds a series title, as derived from a playlist entry's source by
 ``series_key``, to one AniList media and wins over every automatic match.
-Mappings are user data, so they live in their own file next to the AniList
-catalog, which is a cache that flushes and miss resets prune.
+Mappings are user data, so they live in the data directory,
+apart from the AniList catalog, which is a cache
+that flushes and miss resets prune.
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from konkikai import paths
 from konkikai.anilist import catalog as anilist_catalog
 from konkikai.web import events
 
@@ -30,7 +32,9 @@ _rev = 0
 
 
 def _store_path() -> Path:
-    return anilist_catalog._config_dir() / "anilist_overrides.json"
+    d = paths.data_dir()
+    d.mkdir(parents=True, exist_ok=True)
+    return d / "anilist_overrides.json"
 
 
 def _valid_id(value: Any) -> bool:

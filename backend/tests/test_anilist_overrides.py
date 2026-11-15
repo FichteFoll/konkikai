@@ -50,7 +50,7 @@ def _restart() -> None:
 
 
 def _store_path():
-    return anilist_catalog._config_dir() / "anilist_overrides.json"
+    return overrides._store_path()
 
 
 def _manual(fields: dict) -> dict:
