@@ -35,7 +35,70 @@ _socket_cache: tuple[str | None, float] = (None, 0.0)
 _SOCKET_CACHE_TTL = 8.0  # seconds — short so a restarted mpv is found quickly
 
 
+def _is_named_pipe_path(path: str) -> bool:
+    if not path:
+        return False
+    # mpv uses \\.\pipe\NAME (or //./pipe/NAME)
+    normalized = path.replace("/", "\\")
+    return normalized.startswith("\\\\.\\pipe\\") or (
+        os.name == "nt" and "\\pipe\\" in normalized.lower()
+    )
+
+
+def _pipe_paths_match(a: str, b: str) -> bool:
+    """Compare named-pipe paths ignoring slash direction and case of the prefix."""
+    na = a.replace("/", "\\").lower()
+    nb = b.replace("/", "\\").lower()
+    return na == nb
+
+
+def _pipe_held_by_client(path: str) -> bool:
+    """True when the persistent MpvClient is already connected to this path.
+
+    Prefer the live client over opening a second handle just to probe
+    readiness — that avoids racing the reader while a load or command is in
+    flight.
+    """
+    try:
+        client = mpv_client.get_mpv_client()
+        held = client.socket_path
+        return bool(held and client.connected and _pipe_paths_match(held, path))
+    except Exception:
+        return False
+
+
+def _pipe_ready(path: str, timeout: float = 0.2) -> bool:
+    """Non-destructive readiness for a named pipe.
+
+    Prefer the live MpvClient or the owned MpvManager endpoint. Only open a
+    throwaway connection when nothing else claims the pipe (startup race).
+    """
+    if _pipe_held_by_client(path):
+        return True
+    try:
+        from konkikai.mpv.manager import get_mpv_manager
+
+        mgr = get_mpv_manager()
+        if mgr.running and _pipe_paths_match(str(mgr.ipc_socket), path):
+            # Manager started mpv with this endpoint; do not open a second handle.
+            return True
+    except Exception:
+        pass
+    # Last resort (e.g. attach-to-external mode): brief probe only.
+    try:
+        from konkikai.mpv.winpipe import open_pipe
+
+        pipe = open_pipe(path, timeout=timeout)
+        pipe.close()
+        return True
+    except Exception as e:
+        logger.debug("named-pipe probe failed for %s: %s", path, e)
+        return False
+
+
 def _is_socket(path: str) -> bool:
+    if _is_named_pipe_path(path):
+        return _pipe_ready(path)
     try:
         return stat.S_ISSOCK(os.stat(path).st_mode)
     except OSError:
@@ -133,13 +196,15 @@ def discover_mpv_socket(*, force: bool = False) -> str | None:
     return None
 
 
-def _command(command: mpv_client.MpvCommand) -> dict[str, Any]:
+def _command(
+    command: mpv_client.MpvCommand, *, timeout: float = 1.5
+) -> dict[str, Any]:
     """Send ``command`` to mpv over the persistent connection: one attempt, bounded by
     the command timeout. A resend could repeat a non-idempotent command such as a
     relative seek, and callers holding ``SyncplayConnection._mpv_state_lock``
     must not delay the ping reply waiting for that lock.
     """
-    return mpv_client.get_mpv_client().command(command)
+    return mpv_client.get_mpv_client().command(command, timeout=timeout)
 
 
 def _normalize_track(raw: dict[str, Any]) -> dict[str, Any] | None:
@@ -444,20 +509,42 @@ def register_mpv_ipc(app: Flask) -> None:
 # Playback control used by the managed-mpv path (replaces playerctl for us).
 # ---------------------------------------------------------------------------
 
-def get_playback_state() -> dict[str, Any]:
-    """Return pause, time-pos, duration, volume, mute, path/media-title, eof and idle."""
-    if not discover_mpv_socket():
-        return {"available": False}
+def get_playback_state(*, fresh: bool = True, timeout: float = 1.5) -> dict[str, Any]:
+    """Return pause, time-pos, duration, volume, mute, path/media-title, eof and idle.
+
+    ``fresh=False`` reads pause/path/duration from the observe cache and only
+    fetches ``time-pos`` (with ``timeout``). Use that on the Syncplay State/ping
+    path so a slow mpv (UNC open, cold seek) cannot delay the reply and get us
+    kicked by the server.
+    """
     client = mpv_client.get_mpv_client()
-    if not client.ensure_connected(0.3):
-        return {"available": False}
+    # Prefer the live connection. discover_mpv_socket() used to probe-open the
+    # Windows named pipe on every sample, which broke the only client slot and
+    # made Syncplay State replies time out (server then kicks the room member).
+    if not client.connected:
+        if not discover_mpv_socket():
+            return {"available": False}
+        if not client.ensure_connected(min(0.3, timeout)):
+            return {"available": False}
 
     out: dict[str, Any] = {"available": True, "socket": client.socket_path}
-    # pause is asked for, not cached: callers sample right after their own writes.
-    # Right after a new connection the cache may not hold mpv's initial values yet;
-    # the defaults below then match those of an unavailable property.
-    out["paused"] = bool(client.get_fresh("pause", True))
-    out["position"] = client.position() or 0.0
+    if fresh:
+        # pause is asked for, not cached: callers sample right after their own writes.
+        out["paused"] = bool(client.get_fresh("pause", True))
+        try:
+            reply = client.command(["get_property", "time-pos"], timeout=timeout)
+            data = reply.get("data") if reply.get("error") == "success" else None
+            out["position"] = float(data) if isinstance(data, (int, float)) else 0.0
+        except Exception:
+            out["position"] = client.position() or 0.0
+    else:
+        out["paused"] = bool(client.get("pause", True))
+        try:
+            reply = client.command(["get_property", "time-pos"], timeout=timeout)
+            data = reply.get("data") if reply.get("error") == "success" else None
+            out["position"] = float(data) if isinstance(data, (int, float)) else 0.0
+        except Exception:
+            out["position"] = 0.0
     dur = client.get("duration")
     out["duration"] = float(dur) if dur is not None else None
     vol = client.get("volume")
@@ -470,8 +557,8 @@ def get_playback_state() -> dict[str, Any]:
     return out
 
 
-def set_pause(paused: bool) -> dict[str, Any]:
-    reply = _command(["set_property", "pause", bool(paused)])
+def set_pause(paused: bool, *, timeout: float = 1.5) -> dict[str, Any]:
+    reply = _command(["set_property", "pause", bool(paused)], timeout=timeout)
     err = reply.get("error")
     if err not in (None, "success"):
         raise RuntimeError(err or "mpv error")
@@ -483,8 +570,11 @@ def show_text(text: str, duration_ms: int = 3000) -> None:
     mpv_client.get_mpv_client().send(["show-text", text, int(duration_ms)])
 
 
-def seek_absolute(seconds: float) -> dict[str, Any]:
-    reply = _command(["set_property", "time-pos", float(max(0.0, seconds))])
+def seek_absolute(seconds: float, *, timeout: float = 5.0) -> dict[str, Any]:
+    # Seeks on network files can be slow; default above the general 1.5s budget.
+    reply = _command(
+        ["set_property", "time-pos", float(max(0.0, seconds))], timeout=timeout
+    )
     err = reply.get("error")
     if err not in (None, "success"):
         raise RuntimeError(err or "mpv error")
@@ -527,6 +617,16 @@ def set_rate(rate: float) -> dict[str, Any]:
     return {"ok": True, "rate": r}
 
 
+# Windows only: count of loadfile calls waiting for the demuxer to expose a path.
+# State/ping sampling skips live IPC while this is > 0 so a slow UNC open does
+# not pile get_property commands onto a busy mpv.
+_load_in_flight = 0
+
+
+def load_in_flight() -> bool:
+    return _load_in_flight > 0
+
+
 def load_file(
     path: str,
     *,
@@ -540,14 +640,76 @@ def load_file(
     ``loadfile`` only queues the load, so a ``time-pos`` write right after it
     would fail on an idle mpv or seek the outgoing file. The command uses named
     arguments, since mpv 0.38 inserted an index argument before the options.
+
+    On Windows, the command is sent without waiting for mpv's reply and we poll
+    the observe cache for ``path``: a blocking wait on a UNC open can stall the
+    IPC reader for tens of seconds. On other platforms the reply is checked as
+    usual so load errors surface immediately.
     """
+    global _load_in_flight
+    import sys
+
     mode = "replace" if replace else "append"
     want_pause = True if pause is None else bool(pause)
     options = {"pause": "yes" if want_pause else "no"}
     if start is not None:
         options["start"] = str(max(0.0, float(start)))
-    reply = _command({"name": "loadfile", "url": path, "flags": mode, "options": options})
-    err = reply.get("error")
-    if err not in (None, "success"):
-        raise RuntimeError(err or "mpv error")
-    return {"ok": True, "path": path, "mode": mode, "start": start, "pause": want_pause}
+    cmd = {"name": "loadfile", "url": path, "flags": mode, "options": options}
+
+    if sys.platform != "win32":
+        reply = _command(cmd)
+        err = reply.get("error")
+        if err not in (None, "success"):
+            raise RuntimeError(err or "mpv error")
+        return {"ok": True, "path": path, "mode": mode, "start": start, "pause": want_pause}
+
+    client = mpv_client.get_mpv_client()
+    if not client.connected and not client.ensure_connected(1.0):
+        raise FileNotFoundError("no mpv IPC socket")
+
+    client.send(cmd)
+    logger.debug("mpv loadfile sent (async) path=%s start=%s", path, start)
+
+    _load_in_flight += 1
+    try:
+        deadline = time.monotonic() + 60.0
+        path_norm = path.replace("/", "\\").lower()
+        last_log = 0.0
+        t_wait0 = time.monotonic()
+        while time.monotonic() < deadline:
+            cur = client.get("path")
+            if isinstance(cur, str) and cur:
+                cur_norm = cur.replace("/", "\\").lower()
+                # Basename match is enough — mpv may normalize UNC separators.
+                if (
+                    cur_norm == path_norm
+                    or cur_norm.endswith(path_norm.rsplit("\\", 1)[-1])
+                    or path_norm.endswith(cur_norm.rsplit("\\", 1)[-1])
+                ):
+                    logger.debug(
+                        "mpv loadfile path visible after %.3fs: %s",
+                        time.monotonic() - t_wait0,
+                        cur,
+                    )
+                    return {
+                        "ok": True,
+                        "path": path,
+                        "mode": mode,
+                        "start": start,
+                        "pause": want_pause,
+                    }
+            now = time.monotonic()
+            if now - last_log > 5.0:
+                logger.debug(
+                    "mpv loadfile waiting %.1fs have_path=%r connected=%s",
+                    now - t_wait0,
+                    cur,
+                    client.connected,
+                )
+                last_log = now
+            if not client.connected:
+                raise ConnectionError("mpv IPC disconnected while waiting for loadfile path")
+            time.sleep(0.1)
+        raise TimeoutError(f"mpv did not expose path for {path!r} within 60s")
+    finally:
+        _load_in_flight = max(0, _load_in_flight - 1)
