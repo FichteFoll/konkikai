@@ -148,6 +148,10 @@ class SyncplayConnection:
         self._load_wanted = threading.Event()
         self._load_requested = 0
         self._load_served = 0
+        # Room-head seeks must not run on the State/ping path: mpv IPC (especially
+        # on Windows + UNC) can exceed the server's ping budget and get us kicked.
+        self._seek_in_flight = False
+        self._seek_lock = threading.Lock()
         self._suppress_local_seek_until = 0.0
         self._last_local_playlist_index_change = 0.0  # mono
         self._allow_autoplay_ready = False
@@ -409,6 +413,12 @@ class SyncplayConnection:
         self._teardown_connection()
 
     def _teardown_connection(self):
+        logger.log(
+            TRACE,
+            "teardown_connection gen=%s connected=%s",
+            self._conn_generation,
+            self._connected,
+        )
         with self._conn_lock:
             conn = self.connection
             self.connection = None
@@ -431,8 +441,8 @@ class SyncplayConnection:
         if conn is not None:
             try:
                 conn.close()
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug("teardown close socket: %s", e)
         self._notify_ui("playlist", "room")
 
     def _connect_and_hello(self):
@@ -593,7 +603,14 @@ class SyncplayConnection:
                     attempt,
                     self.room,
                 )
-                logger.debug("connection error detail", exc_info=True)
+                logger.debug(
+                    "connection error detail owns_player=%s join_synced=%s room_pos=%s current=%r",
+                    getattr(self, "_owns_player", False),
+                    getattr(self, "_join_synced", False),
+                    self._room_pos,
+                    self.current_item,
+                    exc_info=True,
+                )
                 self._teardown_connection()
                 delay = self._reconnect_delay(attempt)
                 attempt += 1
@@ -1592,6 +1609,12 @@ class SyncplayConnection:
             if want_load:
                 self._load_requested += 1
         if want_load:
+            logger.info(
+                "room playhead known (pos=%s paused=%s) — requesting deferred mpv load for %r",
+                fmt_duration(float(self._room_pos)) if self._room_pos is not None else "-",
+                self._room_paused,
+                self._basename(self.current_item or ""),
+            )
             self._load_wanted.set()
 
     def _detect_local_intent(
@@ -1866,19 +1889,15 @@ class SyncplayConnection:
         if aged is not None and self._leases.is_open(PAUSE):
             self._leases.note_convergence(PAUSE, srv_paused)
 
-        # Join: stay paused at room position; never advertise 0/playing into the room
+        # Join: stay paused at room position; never advertise 0/playing into the room.
+        # Seek is async — never block the State reply on mpv IPC.
         if not self._join_synced:
             if aged is not None:
-                if self._maybe_seek_to_room(reason="state"):
-                    # Trust room head for a few replies even if demuxer still at 0
-                    self._last_reported_pos = float(aged)
-                    self._last_reported_paused = bool(srv_paused)
-                    self._ps_pos = float(aged)
-                    self._ps_paused = bool(srv_paused)
-                    return self._owned_state_out(
-                        float(aged), bool(srv_paused), force_do_seek=False
-                    )
-                # Not loaded yet — echo room so we don't yank peers to 0
+                self._request_join_seek(reason="state")
+                self._last_reported_pos = float(aged)
+                self._last_reported_paused = bool(srv_paused)
+                self._ps_pos = float(aged)
+                self._ps_paused = bool(srv_paused)
                 return self._owned_state_out(
                     float(aged), bool(srv_paused), force_do_seek=False
                 )
@@ -1894,9 +1913,9 @@ class SyncplayConnection:
                     self._mpv_aligned = True
                     logger.info("mpv aligned with room head pos=%s", fmt_duration(pos))
                 else:
-                    # Re-assert seek occasionally while waiting
+                    # Re-assert seek occasionally while waiting (async)
                     if int(time.monotonic()) % 3 == 0:
-                        self._maybe_seek_to_room(reason="realign", force=True)
+                        self._request_join_seek(reason="realign", force=True)
                     return self._owned_state_out(
                         float(aged), bool(srv_paused), force_do_seek=False
                     )
@@ -1909,6 +1928,7 @@ class SyncplayConnection:
         # The baseline is set before the write and not from a resample: the
         # cached pause lags behind the write, and its property-change arrives
         # later still, so neither may read as a local pause.
+        # Keep IPC short — this runs on the State/ping path.
         pause_forced = bool(getattr(self, "_iotf_forced", False))
         if (
             (other_name or pause_forced)
@@ -1918,7 +1938,7 @@ class SyncplayConnection:
             from konkikai.mpv import ipc as mpv_ipc
             self._last_reported_paused = self._ps_paused = bool(srv_paused)
             try:
-                mpv_ipc.set_pause(bool(srv_paused))
+                mpv_ipc.set_pause(bool(srv_paused), timeout=0.4)
             except Exception as e:
                 # mpv kept its state; report that instead of the room's
                 self._last_reported_paused = self._ps_paused = paused
@@ -1933,7 +1953,8 @@ class SyncplayConnection:
                 message = f"{who} paused at {fmt_duration(pos)}" if paused else f"{who} unpaused"
                 self._log_and_show(message)
 
-        # Apply inbound room → mpv only through the gate
+        # Apply inbound room → mpv only through the gate.
+        # Seek is fire-and-forget on this path so a slow demuxer cannot delay State.
         if (
             other_name
             and do_seek
@@ -2043,13 +2064,14 @@ class SyncplayConnection:
 
         The baseline is set before the write and the target is reported instead
         of a resample, which may still show the position before the seek.
+        Bounded timeout: this is invoked from the State/ping path.
         """
         from konkikai.mpv import ipc as mpv_ipc
         with self._mpv_state_lock:
             self._last_reported_pos = float(target)
             self._ps_mono = time.monotonic()
             try:
-                mpv_ipc.seek_absolute(target)
+                mpv_ipc.seek_absolute(target, timeout=0.5)
             except Exception as e:
                 logger.warning("%s failed: %s", what, e)
                 self._last_reported_pos = pos
@@ -2117,8 +2139,8 @@ class SyncplayConnection:
         if getattr(self, "_owns_player", False):
             self._ingest_room_playstate(playstate)
 
-        # Held through the send: a push between building and sending this reply
-        # would otherwise be overtaken by the older playstate.
+        # Build under the state lock; send outside so concurrent loadfile/seek
+        # cannot delay the TCP write (late State replies get us kicked).
         with self._mpv_state_lock:
             self._last_client_rtt = client_rtt
             # Parse ignoringOnTheFly before applying room→player
@@ -2163,25 +2185,34 @@ class SyncplayConnection:
                 state_data=state_data,
             )
 
-            conn = self.connection
-            if conn is None:
-                logger.debug("State reply skipped — no connection")
-                return
-            try:
-                logger.log(
-                    TRACE,
-                    "State reply pos=%s paused=%s doSeek=%s",
-                    fmt_duration(float(out_ps.get("position") or 0)),
-                    out_ps.get("paused"),
-                    out_ps.get("doSeek"),
+        conn = self.connection
+        if conn is None:
+            logger.debug("State reply skipped — no connection")
+            return
+        try:
+            reply_took = time.monotonic() - received
+            logger.log(
+                TRACE,
+                "State reply pos=%s paused=%s doSeek=%s took=%.3fs",
+                fmt_duration(float(out_ps.get("position") or 0)),
+                out_ps.get("paused"),
+                out_ps.get("doSeek"),
+                reply_took,
+            )
+            if reply_took > 0.4:
+                logger.debug(
+                    "State reply slow took=%.3fs join_synced=%s mpv_aligned=%s",
+                    reply_took,
+                    self._join_synced,
+                    self._mpv_aligned,
                 )
-                conn.send(ping_response)
-            except (OSError, ConnectionError) as e:
-                logger.warning("Failed to send State reply: %s", e)
-                logger.debug("State send failure", exc_info=True)
-                self._teardown_connection()
-                return
-            self._record_sync_status(playstate, out_ps, client_rtt)
+            conn.send(ping_response)
+        except (OSError, ConnectionError) as e:
+            logger.warning("Failed to send State reply: %s", e)
+            logger.debug("State send failure", exc_info=True)
+            self._teardown_connection()
+            return
+        self._record_sync_status(playstate, out_ps, client_rtt)
 
     def _record_sync_status(self, playstate: dict, out_ps: dict, client_rtt: float) -> None:
         """Keep the room playhead and our reply of the latest ping for the frontend."""
@@ -2367,55 +2398,102 @@ class SyncplayConnection:
         out.sort(key=lambda u: (not u.get("is_self"), (u.get("name") or "").lower()))
         return out
 
+    def _request_join_seek(self, *, reason: str = "state", force: bool = False) -> None:
+        """Schedule a room-head seek off the State/ping path.
+
+        mpv IPC (UNC load, cold seek) can take seconds. Doing it under the ping
+        reply stalls State and the server aborts the TCP session (WinError 10053).
+        """
+        if not getattr(self, "_owns_player", False):
+            return
+        if self._join_synced and not force and reason != "realign":
+            return
+        try:
+            from konkikai.mpv import ipc as mpv_ipc
+
+            if mpv_ipc.load_in_flight():
+                return
+        except Exception:
+            pass
+        with self._seek_lock:
+            if self._seek_in_flight:
+                return
+            self._seek_in_flight = True
+
+        def _run() -> None:
+            try:
+                ok = self._maybe_seek_to_room(reason=reason, force=force)
+                logger.debug(
+                    "async room seek done ok=%s reason=%s join_synced=%s",
+                    ok,
+                    reason,
+                    self._join_synced,
+                )
+            except Exception:
+                logger.exception("async room seek failed reason=%s", reason)
+            finally:
+                with self._seek_lock:
+                    self._seek_in_flight = False
+
+        threading.Thread(target=_run, name="mpv-room-seek", daemon=True).start()
+
     def _maybe_seek_to_room(self, *, reason: str = "", force: bool = False) -> bool:
-        """Seek managed mpv to last known room position. True only if mpv is near target."""
+        """Seek managed mpv to last known room position. True only if mpv is near target.
+
+        Must not be called from the State/ping reply path — use
+        ``_request_join_seek`` instead so IPC latency cannot delay pings.
+        """
         if not getattr(self, "_owns_player", False):
             return False
         if self._join_synced and not force and reason != "realign":
             return False
-        with self._mpv_state_lock:
-            pos = self._room_head_now()
-            if pos is None:
-                return False
-            return self._seek_to_room_locked(float(pos), reason=reason)
+        pos = self._room_head_now()
+        if pos is None:
+            return False
+        return self._seek_to_room_locked(float(pos), reason=reason)
 
     def _seek_to_room_locked(self, target: float, *, reason: str) -> bool:
+        """Seek mpv to *target*. IPC runs outside the state lock; bookkeeping under it."""
         try:
             from konkikai.mpv import ipc as mpv_ipc
-            st = mpv_ipc.get_playback_state()
+
+            # IPC — never under _mpv_state_lock
+            st = mpv_ipc.get_playback_state(fresh=False, timeout=0.5)
             if not st.get("available"):
                 return False
             path = st.get("path") or st.get("media_title")
             if not path and not st.get("duration"):
                 return False
             before = float(st.get("position") or 0.0)
-            paused = bool(self._room_paused)
-            self._last_reported_pos = target
-            self._last_reported_paused = paused
-            self._ps_pos = target
-            self._ps_mono = time.monotonic()
-            self._suppress_local_seek_until = max(
-                self._suppress_local_seek_until, time.monotonic() + 2.0
-            )
-            mpv_ipc.set_pause(True)
+            with self._mpv_state_lock:
+                paused = bool(self._room_paused)
+                self._last_reported_pos = target
+                self._last_reported_paused = paused
+                self._ps_pos = target
+                self._ps_mono = time.monotonic()
+                self._suppress_local_seek_until = max(
+                    self._suppress_local_seek_until, time.monotonic() + 2.0
+                )
+
+            mpv_ipc.set_pause(True, timeout=2.0)
             # A target of 0:00 needs a seek too: loadfile start= may have opened
             # the file at a stale head of the previous episode.
             if abs(before - target) > 0.5:
-                mpv_ipc.seek_absolute(target)
-            mpv_ipc.set_pause(paused)
-            # Verify — cold HD seeks can take a long time; do not claim success early
-            st2 = mpv_ipc.get_playback_state()
+                mpv_ipc.seek_absolute(target, timeout=10.0)
+            mpv_ipc.set_pause(paused, timeout=2.0)
+
+            st2 = mpv_ipc.get_playback_state(fresh=False, timeout=1.0)
             cur = float(st2.get("position") or 0.0)
             ok = abs(cur - target) <= 3.0
             if ok:
-                self._join_synced = True
-                if abs(cur - target) <= 2.0:
-                    self._mpv_aligned = True
-                # _ps_pos/_ps_mono keep the pre-write reference (target at that
-                # time), consistent with _last_reported_pos.
-                self._ps_paused = paused
-                self._ps_initialized = True
-                set_by = f" set by {self._room_set_by}" if self._room_set_by else ""
+                with self._mpv_state_lock:
+                    self._join_synced = True
+                    if abs(cur - target) <= 2.0:
+                        self._mpv_aligned = True
+                    self._ps_paused = paused
+                    self._ps_initialized = True
+                    set_by_name = self._room_set_by
+                set_by = f" set by {set_by_name}" if set_by_name else ""
                 msg = (
                     f"Seeking to room position {fmt_duration(target)}{set_by} "
                     f"(mpv={fmt_duration(cur)} {'paused' if paused else 'playing'})"
@@ -2486,8 +2564,9 @@ class SyncplayConnection:
             self._advertised_file = None
             self._ready_advertised = False
             start_zero = bool(getattr(self, "_start_at_zero", False))
-            # Only the writes hold the lock: path resolution above
-            # and the meta wait below must not delay ping replies.
+            # Bookkeeping under the lock only — never hold it across loadfile IPC.
+            # A 45s UNC open under _mpv_state_lock starved State replies and the
+            # server kicked us (WinError 10053 / join-then-leave).
             with self._mpv_state_lock:
                 start = 0.0 if start_zero else self._room_head_now()
                 self._join_synced = False
@@ -2499,18 +2578,25 @@ class SyncplayConnection:
                     self._last_reported_pos = 0.0
                     self._last_reported_paused = True
                     self._ps_mono = time.monotonic()
-                # Opens paused at the room head. A seek or unpause sent now would
-                # reach the outgoing file, so the join sync of the ping replies
-                # verifies the position and applies the room's pause state.
-                mpv_ipc.load_file(path, replace=True, start=start, pause=True)
-                logger.info(
-                    "mpv loadfile %s start=%s pause=True start_at_zero=%s",
-                    path,
-                    fmt_duration(start) if start is not None else "-",
-                    start_zero,
-                )
-                logger.debug("mpv loadfile issued path=%s item=%r", path, item)
-                if start_zero:
+
+            # Opens paused at the room head. Runs on the loader thread with no
+            # state lock held so Syncplay State/ping replies stay responsive.
+            logger.info(
+                "mpv loadfile starting path=%s start=%s",
+                path,
+                fmt_duration(start) if start is not None else "-",
+            )
+            mpv_ipc.load_file(path, replace=True, start=start, pause=True)
+            logger.info(
+                "mpv loadfile %s start=%s pause=True start_at_zero=%s",
+                path,
+                fmt_duration(start) if start is not None else "-",
+                start_zero,
+            )
+            logger.debug("mpv loadfile issued path=%s item=%r", path, item)
+
+            if start_zero:
+                with self._mpv_state_lock:
                     self._room_pos = 0.0
                     self._room_pos_mono = time.monotonic()
                     self._room_paused = True
@@ -2602,7 +2688,8 @@ class SyncplayConnection:
             return None
         if self._is_network_path(s):
             return s
-        if s.startswith("/") and os.path.isfile(s):
+        # Absolute local path (POSIX /, Windows drive letter or UNC \\server\share).
+        if os.path.isabs(s) and os.path.isfile(s):
             return s
         try:
             from konkikai.media.browser import find_basename_path, mark_basename_present
@@ -2616,19 +2703,38 @@ class SyncplayConnection:
 
 
     def _sample_mpv(self) -> tuple[float, bool] | None:
-        """Return (position, paused) from managed mpv, or None if unavailable."""
+        """Return (position, paused) from managed mpv, or None if unavailable.
+
+        Uses the observe cache + a short time-pos timeout so the Syncplay
+        State/ping path never waits on a slow demuxer or UNC open. While a
+        loadfile is in flight, skip live IPC entirely and return None so the
+        ping path echoes the room head without touching the pipe.
+        """
         if not getattr(self, "_owns_player", False):
             return None
         try:
             from konkikai.mpv import ipc as mpv_ipc
-            st = mpv_ipc.get_playback_state()
+
+            if mpv_ipc.load_in_flight():
+                return None
+            t0 = time.monotonic()
+            st = mpv_ipc.get_playback_state(fresh=False, timeout=0.25)
+            took = time.monotonic() - t0
+            if took > 0.2:
+                logger.debug(
+                    "mpv sample slow took=%.3fs available=%s path=%r",
+                    took,
+                    st.get("available"),
+                    st.get("path"),
+                )
             # Without a file, mpv has no time-pos, which get_playback_state reports as 0.0.
             if not st.get("available") or not st.get("path"):
                 return None
             pos = float(st.get("position") or 0.0)
             paused = bool(st.get("paused", True))
             return pos, paused
-        except Exception:
+        except Exception as e:
+            logger.debug("mpv sample failed: %s", e, exc_info=True)
             return None
 
     def switch_room(self, room: str | None, server: str | None = None) -> dict:

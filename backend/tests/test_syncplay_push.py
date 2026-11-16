@@ -163,7 +163,7 @@ def test_remote_pause_is_not_echoed_as_local_intent(conn, stub, mpv_writes):
         {"position": 100.0, "paused": True, "setBy": "other", "doSeek": False}
     )
 
-    assert mpv_writes == [("set_pause", True, {})]
+    assert mpv_writes == [("set_pause", True, {"timeout": 0.4})]
     assert stub.get("pause") is False  # property-change not delivered yet
     assert out_ps["paused"] is True
 
@@ -711,14 +711,14 @@ def test_hello_recv_failure_is_not_a_success(conn, scripted_sockets, monkeypatch
 def test_sample_ignores_an_mpv_without_a_file(conn, monkeypatch):
     monkeypatch.setattr(
         mpv_ipc, "get_playback_state",
-        lambda: {"available": True, "paused": False, "position": 0.0, "path": None},
+        lambda **kwargs: {"available": True, "paused": False, "position": 0.0, "path": None},
     )
 
     assert SyncplayConnection._sample_mpv(conn) is None
 
 
 def test_restarted_mpv_does_not_seek_the_room_to_zero(conn, stub, monkeypatch):
-    def playback_state() -> dict[str, Any]:
+    def playback_state(**kwargs) -> dict[str, Any]:
         return {"available": True, "paused": stub.fresh["pause"], "position": stub.position(), "path": "/a.mkv"}
 
     monkeypatch.setattr(mpv_ipc, "get_playback_state", playback_state)
@@ -736,6 +736,10 @@ def test_restarted_mpv_does_not_seek_the_room_to_zero(conn, stub, monkeypatch):
     (reply,) = conn.connection.states()
     assert reply["playstate"]["position"] == pytest.approx(100.0, abs=0.5)
     assert reply["playstate"]["doSeek"] is False
+    # Join seek runs off the State path; wait for it to land on the room head.
+    deadline = time.monotonic() + 2.0
+    while time.monotonic() < deadline and stub.position() < 99.0:
+        time.sleep(0.01)
     assert stub.position() == pytest.approx(100.0, abs=0.5)
 
 
@@ -860,7 +864,7 @@ def test_the_echo_of_an_own_switch_still_announces_the_start_at_zero(conn, loads
 
 
 def test_a_late_join_reply_echoes_the_room_head_as_of_the_reply(conn, monkeypatch):
-    monkeypatch.setattr(mpv_ipc, "get_playback_state", lambda: {"available": False})
+    monkeypatch.setattr(mpv_ipc, "get_playback_state", lambda **kwargs: {"available": False})
     conn._join_synced = conn._mpv_aligned = False
 
     out_ps = conn._handle_ping_owned_player(
@@ -944,7 +948,7 @@ def test_realign_seeks_to_a_room_head_at_zero(conn, stub, mpv_writes, monkeypatc
     monkeypatch.setattr(
         mpv_ipc,
         "get_playback_state",
-        lambda: {"available": True, "path": "/media/b.mkv", "position": stub.position()},
+        lambda **kwargs: {"available": True, "path": "/media/b.mkv", "position": stub.position()},
     )
     stub.fresh["time-pos"] = 1482.0
     conn._owns_player = True
@@ -955,7 +959,7 @@ def test_realign_seeks_to_a_room_head_at_zero(conn, stub, mpv_writes, monkeypatc
 
     assert conn._maybe_seek_to_room(reason="realign", force=True)
 
-    assert ("seek_absolute", 0.0, {}) in mpv_writes
+    assert any(c[0] == "seek_absolute" and c[1] == 0.0 for c in mpv_writes)
     assert conn._mpv_aligned
 
 
