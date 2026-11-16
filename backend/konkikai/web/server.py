@@ -1,6 +1,7 @@
 import functools
 import os
 from pathlib import Path
+import mimetypes
 import subprocess
 import hashlib
 import base64
@@ -83,17 +84,61 @@ def _mpv_thumbnail_route(path: str | None) -> str | None:
 cache = Cache(app, config={'CACHE_TYPE': 'SimpleCache'})
 
 # Optional static frontend (PKGBUILD installs dist/ here).
+# Explicit types: on Windows, mimetypes.guess_type(".js") is often text/plain,
+# which makes <script type="module"> fail strict MIME checks (black UI).
+_STATIC_MIME = {
+    ".js": "text/javascript",
+    ".mjs": "text/javascript",
+    ".css": "text/css",
+    ".html": "text/html",
+    ".htm": "text/html",
+    ".json": "application/json",
+    ".svg": "image/svg+xml",
+    ".webp": "image/webp",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".gif": "image/gif",
+    ".ico": "image/x-icon",
+    ".woff": "font/woff",
+    ".woff2": "font/woff2",
+    ".ttf": "font/ttf",
+    ".map": "application/json",
+    ".wasm": "application/wasm",
+}
+
+# Built-asset suffixes: never SPA-fallback these (wrong body + wrong MIME → blank UI).
+_ASSET_SUFFIXES = tuple(_STATIC_MIME.keys())
+
+for _ext, _mime in _STATIC_MIME.items():
+    mimetypes.add_type(_mime, _ext)
+
+
 def _www_root() -> Path | None:
     """Resolve static frontend dir at request time (env may be set after import)."""
+    here = Path(__file__).resolve()
     candidates = [
         Path(os.environ["KONKIKAI_WWW"]) if os.environ.get("KONKIKAI_WWW") else None,
         Path("/usr/share/konkikai/www"),
-        Path(__file__).resolve().parents[2] / "www",
+        here.parents[2] / "www",
+        # Monorepo dev / Windows PoC layouts
+        here.parents[3] / "frontend" / "dist-spa",
+        here.parents[3] / "frontend" / "dist",
     ]
     for p in candidates:
         if p and p.is_dir() and (p / "index.html").is_file():
             return p
     return None
+
+
+def _send_www(root: Path, relative: str):
+    """send_from_directory with correct MIME on every platform."""
+    rel = relative.replace(chr(92), "/").lstrip("/")
+    resp = send_from_directory(root, rel)
+    mime = _STATIC_MIME.get(Path(rel).suffix.lower())
+    if mime:
+        resp.headers["Content-Type"] = mime
+    return resp
 media_browser.register_media_browser(app)
 resolve_title.register_title_resolver(app)
 parse_media.register_parse_media(app)
@@ -375,10 +420,8 @@ def update_syncplay_playlist():
 def index():
     """Serve SPA index when www/ is installed; otherwise API-only JSON."""
     root = _www_root()
-    if root is not None:
-        index_html = root / "index.html"
-        if index_html.is_file():
-            return send_from_directory(root, "index.html")
+    if root is not None and (root / "index.html").is_file():
+        return _send_www(root, "index.html")
     return jsonify(
         {
             "ok": True,
@@ -395,17 +438,22 @@ def static_frontend(asset: str):
     root = _www_root()
     if asset.startswith("api/") or root is None:
         abort(404)
-    target = (root / asset).resolve()
+    # Normalize URL path to a relative path under root (forward slashes).
+    rel = asset.replace(chr(92), "/").lstrip("/")
+    root_resolved = root.resolve()
+    target = (root / rel).resolve()
     try:
-        target.relative_to(root.resolve())
+        target.relative_to(root_resolved)
     except ValueError:
         abort(404)
     if target.is_file():
-        return send_from_directory(root, asset)
-    # SPA fallback
-    index_html = root / "index.html"
-    if index_html.is_file():
-        return send_from_directory(root, "index.html")
+        return _send_www(root, rel)
+    # SPA fallback only for navigations, not for missing hashed assets.
+    lower = rel.lower()
+    if lower.endswith(_ASSET_SUFFIXES):
+        abort(404)
+    if (root / "index.html").is_file():
+        return _send_www(root, "index.html")
     abort(404)
 
 
