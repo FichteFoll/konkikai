@@ -11,13 +11,25 @@ from __future__ import annotations
 
 import ast
 import json
+import os
 import re
+import sys
 from pathlib import Path
 from typing import Any
 
 from konkikai.syncplay.trusted_domains import DEFAULT_TRUSTED_DOMAINS
 
-DEFAULT_SYNCPLAY_INI = Path("~/.config/syncplay.ini").expanduser()
+
+def _default_syncplay_ini() -> Path:
+    """Official Syncplay location: ~/.config on Unix, %APPDATA% on Windows."""
+    if sys.platform == "win32":
+        appdata = (os.environ.get("APPDATA") or "").strip()
+        base = Path(appdata).expanduser() if appdata else Path.home() / "AppData" / "Roaming"
+        return base / "syncplay.ini"
+    return Path("~/.config/syncplay.ini").expanduser()
+
+
+DEFAULT_SYNCPLAY_INI = _default_syncplay_ini()
 
 _SECTION_RE = re.compile(r"^\s*\[([^\]]+)\]\s*$")
 _MEDIA_KEY_RE = re.compile(

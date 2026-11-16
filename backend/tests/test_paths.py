@@ -6,23 +6,36 @@ from konkikai import backend, paths
 from konkikai.anilist import catalog, overrides, relations, sessions
 from konkikai.web import dual_server, notifications
 
-HOMES = [
+# Unix XDG mappings used when not on Windows.
+XDG_HOMES = [
     (paths.config_dir, "XDG_CONFIG_HOME", (".config",)),
     (paths.cache_dir, "XDG_CACHE_HOME", (".cache",)),
     (paths.data_dir, "XDG_DATA_HOME", (".local", "share")),
     (paths.state_dir, "XDG_STATE_HOME", (".local", "state")),
 ]
 
+# Windows env vars that override the AppData bases.
+WIN_HOMES = [
+    (paths.config_dir, "APPDATA", ("AppData", "Roaming")),
+    (paths.cache_dir, "LOCALAPPDATA", ("AppData", "Local")),
+    (paths.data_dir, "LOCALAPPDATA", ("AppData", "Local")),
+    (paths.state_dir, "LOCALAPPDATA", ("AppData", "Local")),
+]
 
-@pytest.mark.parametrize(("func", "var", "default"), HOMES)
-def test_variable_is_used_when_set(func, var, default, tmp_path, monkeypatch):
+
+@pytest.mark.parametrize(("func", "var", "default"), XDG_HOMES)
+def test_xdg_variable_is_used_when_set(func, var, default, tmp_path, monkeypatch):
+    if paths._IS_WINDOWS:
+        pytest.skip("XDG paths are not used on Windows")
     monkeypatch.setenv(var, str(tmp_path / "x"))
     assert func() == tmp_path / "x" / "konkikai"
 
 
 @pytest.mark.parametrize("value", [None, "  "])
-@pytest.mark.parametrize(("func", "var", "default"), HOMES)
-def test_default_when_unset_or_empty(func, var, default, value, tmp_path, monkeypatch):
+@pytest.mark.parametrize(("func", "var", "default"), XDG_HOMES)
+def test_xdg_default_when_unset_or_empty(func, var, default, value, tmp_path, monkeypatch):
+    if paths._IS_WINDOWS:
+        pytest.skip("XDG paths are not used on Windows")
     monkeypatch.setenv("HOME", str(tmp_path))
     if value is None:
         monkeypatch.delenv(var, raising=False)
@@ -31,7 +44,31 @@ def test_default_when_unset_or_empty(func, var, default, value, tmp_path, monkey
     assert func() == Path(tmp_path).joinpath(*default, "konkikai")
 
 
-def test_files_live_in_their_xdg_homes(tmp_path):
+@pytest.mark.parametrize(("func", "var", "default"), WIN_HOMES)
+def test_windows_variable_is_used_when_set(func, var, default, tmp_path, monkeypatch):
+    if not paths._IS_WINDOWS:
+        pytest.skip("Windows AppData paths are only used on Windows")
+    monkeypatch.setenv(var, str(tmp_path / "x"))
+    assert func() == tmp_path / "x" / "konkikai"
+
+
+@pytest.mark.parametrize("value", [None, "  "])
+@pytest.mark.parametrize(("func", "var", "default"), WIN_HOMES)
+def test_windows_default_when_unset_or_empty(func, var, default, value, tmp_path, monkeypatch):
+    if not paths._IS_WINDOWS:
+        pytest.skip("Windows AppData paths are only used on Windows")
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    if value is None:
+        monkeypatch.delenv(var, raising=False)
+    else:
+        monkeypatch.setenv(var, value)
+    assert func() == Path(tmp_path).joinpath(*default, "konkikai")
+
+
+def test_files_live_in_their_xdg_homes(tmp_path, monkeypatch):
+    """With XDG_* set (the usual test fixture), derived paths land under them."""
+    if paths._IS_WINDOWS:
+        pytest.skip("fixture uses XDG_* which Windows code ignores")
     cache = tmp_path / "cache" / "konkikai"
     data = tmp_path / "data" / "konkikai"
     state = tmp_path / "state" / "konkikai"
