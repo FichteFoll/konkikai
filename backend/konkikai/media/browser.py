@@ -470,7 +470,7 @@ def register_media_browser(app: Flask) -> None:
                 out[base] = True
                 out[raw] = True
                 continue
-            if base.lower() in index or (raw.startswith("/") and os.path.isfile(raw)):
+            if base.lower() in index or (os.path.isabs(raw) and os.path.isfile(raw)):
                 out[base] = True
                 out[raw] = True
                 flag_if_partial(raw, base)
