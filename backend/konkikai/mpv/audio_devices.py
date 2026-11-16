@@ -1,7 +1,12 @@
 """
-System playback devices via pactl (PulseAudio / PipeWire).
+System playback devices.
 
-List sinks, set default sink (and move active streams onto it), get/set sink volume.
+On Linux: via pactl (PulseAudio / PipeWire) — list sinks, set default sink
+(and move active streams onto it), get/set sink volume.
+
+On Windows: not implemented yet (no system-wide device API without extra
+deps). The endpoints return available=false with a clear message so the UI
+can show “unavailable” instead of a pactl-specific error.
 """
 
 from __future__ import annotations
@@ -10,6 +15,7 @@ import logging
 import re
 import shutil
 import subprocess
+import sys
 from typing import Any
 
 from flask import Flask, jsonify
@@ -18,7 +24,18 @@ from konkikai.web.request_body import json_object
 
 logger = logging.getLogger(__name__)
 
-PACTL = shutil.which("pactl")
+_IS_WINDOWS = sys.platform == "win32"
+PACTL = None if _IS_WINDOWS else shutil.which("pactl")
+
+
+def _unavailable_message() -> str:
+    if _IS_WINDOWS:
+        return (
+            "System audio device control is not yet implemented on Windows "
+            "(pactl is Linux-only). Use the OS sound settings or mpv’s "
+            "audio-device property for now."
+        )
+    return "pactl unavailable (PulseAudio/PipeWire not reachable)"
 
 
 def _run(args: list[str], timeout: float = 8.0) -> tuple[int, str, str]:
@@ -207,7 +224,7 @@ def register_audio_devices(app: Flask) -> None:
                     "available": False,
                     "sinks": [],
                     "default": None,
-                    "message": "pactl unavailable (PulseAudio/PipeWire not reachable)",
+                    "message": _unavailable_message(),
                 }
             )
         try:
@@ -236,7 +253,7 @@ def register_audio_devices(app: Flask) -> None:
     @app.post("/api/audio/default_sink")
     def audio_default_sink():
         if not _available():
-            return jsonify({"ok": False, "error": "pactl unavailable"}), 501
+            return jsonify({"ok": False, "error": _unavailable_message()}), 501
         body = json_object()
         name = (body.get("name") or body.get("sink") or "").strip()
         if not name:
@@ -253,7 +270,7 @@ def register_audio_devices(app: Flask) -> None:
     @app.post("/api/audio/sink_volume")
     def audio_sink_volume():
         if not _available():
-            return jsonify({"ok": False, "error": "pactl unavailable"}), 501
+            return jsonify({"ok": False, "error": _unavailable_message()}), 501
         body = json_object()
         name = (body.get("name") or body.get("sink") or "").strip()
         if not name:
@@ -287,7 +304,7 @@ def register_audio_devices(app: Flask) -> None:
     @app.post("/api/audio/sink_mute")
     def audio_sink_mute():
         if not _available():
-            return jsonify({"ok": False, "error": "pactl unavailable"}), 501
+            return jsonify({"ok": False, "error": _unavailable_message()}), 501
         body = json_object()
         name = (body.get("name") or body.get("sink") or "").strip()
         if not name:
