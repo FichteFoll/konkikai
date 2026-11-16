@@ -43,6 +43,32 @@ from konkikai.logutil import rate_limit
 
 logger = logging.getLogger(__name__)
 
+
+def _open_ipc(path: str, timeout: float):
+    """Open a Unix domain socket or a Windows named pipe to mpv.
+
+    Returns an object with sendall / recv / settimeout / shutdown / close.
+    """
+    import sys
+
+    # Named-pipe paths look like \\.\pipe\NAME (or //./pipe/NAME).
+    normalized = path.replace("/", chr(92))
+    pipe_prefix = chr(92) * 2 + '.' + chr(92) + "pipe" + chr(92)
+    if sys.platform == "win32" or normalized.startswith(pipe_prefix):
+        from konkikai.mpv.winpipe import open_pipe
+
+        return open_pipe(path, timeout=timeout)
+    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        sock.settimeout(timeout)
+        sock.connect(path)
+        sock.settimeout(None)
+    except OSError:
+        sock.close()
+        raise
+    return sock
+
+
 OBSERVED_PROPERTIES = (
     "pause", "speed", "duration", "path", "media-title", "filename",
     "eof-reached", "volume", "mute", "track-list", "chapter-list",
@@ -76,7 +102,7 @@ class MpvClient:
         self._connect_lock = threading.Lock()
         self._send_lock = threading.Lock()
         self._state_lock = threading.Lock()
-        self._sock: socket.socket | None = None
+        self._sock: Any = None
         self._socket_path: str | None = None
         # time.monotonic() before which no connect is attempted; guarded by _connect_lock.
         self._hold_off_until = 0.0
@@ -159,11 +185,12 @@ class MpvClient:
         name = command.get("name") if isinstance(command, dict) else command[0]
         raise TimeoutError(f"no reply from mpv to {name!r} within {timeout}s")
 
-    def send(self, command: list[Any]) -> None:
+    def send(self, command: MpvCommand) -> None:
         """Send ``command`` without waiting for the reply, which is dropped.
 
         For commands whose outcome does not matter, such as OSD messages,
-        sent where waiting for mpv would delay something more important.
+        or long-running ones (``loadfile`` on a UNC path) that must not block
+        the IPC reader for other clients of this connection.
         """
         # An unregistered request id makes _complete_request ignore the reply.
         line = (json.dumps({"command": command, "request_id": next(self._request_ids)}) + "\n").encode()
@@ -231,14 +258,12 @@ class MpvClient:
             remaining = deadline - time.monotonic()
             if not path or remaining <= 0:
                 return False
-            sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
             try:
-                sock.settimeout(remaining)
-                sock.connect(path)
-                sock.settimeout(None)
+                sock = _open_ipc(path, remaining)
             except OSError as exc:
                 logger.debug("mpv IPC connect to %s failed: %s", path, exc)
-                self._fail_connect(sock)
+                # Same hold-off as a dropped observe: avoid hammering a dead endpoint.
+                self._hold_off_until = time.monotonic() + _RECONNECT_INTERVAL_S
                 return False
             try:
                 sock.sendall(_observe_lines())
@@ -255,7 +280,7 @@ class MpvClient:
         self._wake.set()
         return True
 
-    def _fail_connect(self, sock: socket.socket) -> None:
+    def _fail_connect(self, sock: Any) -> None:
         self._hold_off_until = time.monotonic() + _RECONNECT_INTERVAL_S
         sock.close()
 
@@ -268,7 +293,7 @@ class MpvClient:
                 self._wake.wait(_RECONNECT_INTERVAL_S)
                 self._wake.clear()
 
-    def _read_until_closed(self, sock: socket.socket) -> None:
+    def _read_until_closed(self, sock: Any) -> None:
         buf = b""
         try:
             while True:
@@ -326,7 +351,7 @@ class MpvClient:
         request.reply = reply
         request.done.set()
 
-    def _handle_disconnect(self, sock: socket.socket) -> None:
+    def _handle_disconnect(self, sock: Any) -> None:
         with self._connect_lock:
             self._hold_off_until = time.monotonic() + _RECONNECT_INTERVAL_S
             if self._sock is sock:
