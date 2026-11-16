@@ -1,10 +1,13 @@
 """
 Own and manage a single mpv process for konkikai.
 
-Spawns mpv with --input-ipc-server on an XDG runtime socket, reuses the
-existing JSON IPC client in mpv_ipc, and defines lifecycle:
+Spawns mpv with --input-ipc-server:
+  - POSIX: Unix domain socket under XDG_RUNTIME_DIR
+  - Windows: named pipe \\\\.\\pipe\\konkikai-mpv-<pid>
 
-  - App quit → SIGTERM mpv (then SIGKILL after grace).
+Reuses the JSON IPC client and defines lifecycle:
+
+  - App quit → terminate mpv (then kill after grace).
   - mpv crash / user close → on_exit callback (the backend shuts down).
   - Coexists with user mpv.conf and scripts; only passes flags we need.
 """
@@ -15,12 +18,15 @@ import logging
 import os
 import signal
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
 from typing import Any, Callable
 
 logger = logging.getLogger(__name__)
+
+_IS_WINDOWS = sys.platform == "win32"
 
 
 class MpvStartError(RuntimeError):
@@ -43,9 +49,19 @@ def xdg_runtime_dir() -> Path:
     return fallback
 
 
+def default_ipc_endpoint() -> str:
+    """IPC address for --input-ipc-server (Unix path or \\\\.\\pipe\\name)."""
+    if _IS_WINDOWS:
+        # Per-process name so a second instance / official Syncplay cannot collide.
+        return rf"\\.\pipe\konkikai-mpv-{os.getpid()}"
+    return str(xdg_runtime_dir() / f"konkikai-mpv-{os.getpid()}.sock")
+
+
 def default_ipc_socket_path() -> Path:
-    # Per-process path so official Syncplay's mpv (or a second instance) cannot collide.
-    return xdg_runtime_dir() / f"konkikai-mpv-{os.getpid()}.sock"
+    """POSIX-only helper kept for existing tests that pass a Path."""
+    if _IS_WINDOWS:
+        raise RuntimeError("default_ipc_socket_path is POSIX-only; use default_ipc_endpoint()")
+    return Path(default_ipc_endpoint())
 
 
 class MpvManager:
@@ -58,11 +74,16 @@ class MpvManager:
     def __init__(
         self,
         *,
-        socket_path: Path | None = None,
+        socket_path: Path | str | None = None,
         extra_args: list[str] | None = None,
         on_exit: Callable[[int | None], None] | None = None,
     ):
-        self.socket_path = Path(socket_path) if socket_path else default_ipc_socket_path()
+        if socket_path is not None:
+            self.ipc_endpoint = str(socket_path)
+        else:
+            self.ipc_endpoint = default_ipc_endpoint()
+        # Historical attribute: Path on POSIX, pipe path string on Windows.
+        self.socket_path = Path(self.ipc_endpoint) if not _IS_WINDOWS else self.ipc_endpoint  # type: ignore[assignment]
         self.extra_args = list(extra_args or [])
         self.on_exit = on_exit
         self._proc: subprocess.Popen | None = None
@@ -82,43 +103,52 @@ class MpvManager:
 
     @property
     def ipc_socket(self) -> str:
-        return str(self.socket_path)
+        return self.ipc_endpoint
 
-    def _socket_ready(self) -> bool:
-        path = self.socket_path
+    def _endpoint_ready(self) -> bool:
+        if _IS_WINDOWS:
+            try:
+                from konkikai.mpv.winpipe import open_pipe
+
+                pipe = open_pipe(self.ipc_endpoint, timeout=0.2)
+                pipe.close()
+                return True
+            except Exception:
+                return False
+        path = Path(self.ipc_endpoint)
         try:
             import stat
+
             st = path.stat()
             return stat.S_ISSOCK(st.st_mode)
         except OSError:
             return False
 
     def start(self, *, load_file: str | None = None) -> None:
-        """Spawn mpv if not already running; raise ``MpvStartError`` when its IPC socket does not come up."""
+        """Spawn mpv if not already running; raise when its IPC endpoint does not come up."""
         with self._lock:
             if self._proc is not None and self._proc.poll() is None:
                 if load_file:
                     self._last_file = load_file
-                    # loadfile via IPC when already up — caller can also use mpv_ipc
                 return
             self._spawn_locked(load_file=load_file)
 
     def _spawn_locked(self, *, load_file: str | None = None) -> None:
-        # Remove stale socket
-        try:
-            if self.socket_path.exists():
-                self.socket_path.unlink()
-        except OSError:
-            pass
-        self.socket_path.parent.mkdir(parents=True, exist_ok=True)
+        if not _IS_WINDOWS:
+            try:
+                p = Path(self.ipc_endpoint)
+                if p.exists():
+                    p.unlink()
+            except OSError:
+                pass
+            Path(self.ipc_endpoint).parent.mkdir(parents=True, exist_ok=True)
 
         args = [
             "mpv",
-            f"--input-ipc-server={self.socket_path}",
+            f"--input-ipc-server={self.ipc_endpoint}",
             "--idle=yes",
             "--force-window=yes",
             "--keep-open=yes",
-            # Do not override user config; only add what we need.
             "--no-terminal",
         ]
         args.extend(self.extra_args)
@@ -127,17 +157,30 @@ class MpvManager:
             self._last_file = load_file
 
         logger.info("Starting mpv: %s", " ".join(args[:6]) + " …")
+        popen_kwargs: dict[str, Any] = {
+            "stdin": subprocess.DEVNULL,
+            "stdout": subprocess.DEVNULL,
+            "stderr": subprocess.DEVNULL,
+        }
+        if _IS_WINDOWS:
+            creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            if creationflags:
+                popen_kwargs["creationflags"] = creationflags
+        else:
+            popen_kwargs["start_new_session"] = True
         try:
-            self._proc = subprocess.Popen(
-                args,
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                start_new_session=True,  # own process group for clean kill
-            )
+            self._proc = subprocess.Popen(args, **popen_kwargs)
         except FileNotFoundError as e:
             self._proc = None
             raise MpvStartError("mpv binary not found on PATH") from e
+
+        if _IS_WINDOWS and self._proc is not None:
+            try:
+                from konkikai.winjob import assign_pid_to_job
+
+                assign_pid_to_job(self._proc.pid)
+            except Exception as e:
+                logger.debug("Job Object assign for mpv skipped: %s", e)
 
         self._watch_thread = threading.Thread(
             target=self._watch_loop,
@@ -145,21 +188,20 @@ class MpvManager:
             daemon=True,
         )
         self._watch_thread.start()
-        # Wait until the path is a live Unix socket (exists alone is not enough).
         deadline = time.monotonic() + 8.0
         while time.monotonic() < deadline:
-            if self._socket_ready():
-                os.environ["MPV_IPC_SOCKET"] = str(self.socket_path)
+            if self._endpoint_ready():
+                os.environ["MPV_IPC_SOCKET"] = self.ipc_endpoint
                 logger.info(
                     "mpv ready pid=%s ipc=%s",
                     self._proc.pid if self._proc else "?",
-                    self.socket_path,
+                    self.ipc_endpoint,
                 )
                 return
             if self._proc and self._proc.poll() is not None:
                 raise MpvStartError(f"mpv exited during startup (code={self._proc.returncode})")
             time.sleep(0.05)
-        raise MpvStartError(f"mpv IPC socket {self.socket_path} not ready within 8s")
+        raise MpvStartError(f"mpv IPC endpoint {self.ipc_endpoint} not ready within 8s")
 
     def _watch_loop(self) -> None:
         proc = self._proc
@@ -174,18 +216,21 @@ class MpvManager:
                 logger.exception("on_exit callback failed")
 
     def stop(self, *, grace_s: float = 2.0) -> None:
-        """Terminate mpv and clean socket. Safe to call multiple times."""
+        """Terminate mpv and clean endpoint. Safe to call multiple times."""
         with self._lock:
             proc = self._proc
             self._proc = None
         if proc is None:
-            self._cleanup_socket()
+            self._cleanup_endpoint()
             return
         if proc.poll() is not None:
-            self._cleanup_socket()
+            self._cleanup_endpoint()
             return
         try:
-            os.killpg(proc.pid, signal.SIGTERM)
+            if _IS_WINDOWS:
+                proc.terminate()
+            else:
+                os.killpg(proc.pid, signal.SIGTERM)
         except (ProcessLookupError, OSError):
             try:
                 proc.terminate()
@@ -194,9 +239,12 @@ class MpvManager:
         try:
             proc.wait(timeout=grace_s)
         except subprocess.TimeoutExpired:
-            logger.warning("mpv did not exit after SIGTERM; SIGKILL")
+            logger.warning("mpv did not exit after terminate; killing")
             try:
-                os.killpg(proc.pid, signal.SIGKILL)
+                if _IS_WINDOWS:
+                    proc.kill()
+                else:
+                    os.killpg(proc.pid, signal.SIGKILL)
             except (ProcessLookupError, OSError):
                 try:
                     proc.kill()
@@ -206,16 +254,18 @@ class MpvManager:
                 proc.wait(timeout=1.0)
             except subprocess.TimeoutExpired:
                 pass
-        self._cleanup_socket()
+        self._cleanup_endpoint()
         logger.info("mpv stopped")
 
-    def _cleanup_socket(self) -> None:
-        try:
-            if self.socket_path.exists():
-                self.socket_path.unlink()
-        except OSError:
-            pass
-        if os.environ.get("MPV_IPC_SOCKET") == str(self.socket_path):
+    def _cleanup_endpoint(self) -> None:
+        if not _IS_WINDOWS:
+            try:
+                p = Path(self.ipc_endpoint)
+                if p.exists():
+                    p.unlink()
+            except OSError:
+                pass
+        if os.environ.get("MPV_IPC_SOCKET") == self.ipc_endpoint:
             os.environ.pop("MPV_IPC_SOCKET", None)
 
     def status_snapshot(self) -> dict[str, Any]:
@@ -223,12 +273,11 @@ class MpvManager:
         return {
             "running": self.running,
             "pid": self.pid,
-            "ipc_socket": str(self.socket_path) if self.running else None,
+            "ipc_socket": self.ipc_endpoint if self.running else None,
             "last_file": self._last_file,
         }
 
 
-# Process-global manager (one mpv per Flask process).
 _manager: MpvManager | None = None
 _manager_lock = threading.Lock()
 
