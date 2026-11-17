@@ -24,21 +24,34 @@ from pathlib import Path
 __version__ = "0.1.0-windows-poc"
 
 
+def _frozen() -> bool:
+    return bool(getattr(sys, "frozen", False))
+
+
 def _repo_root() -> Path:
+    if _frozen():
+        # Onedir layout: exe next to _internal/; keep data beside the exe.
+        return Path(sys.executable).resolve().parent
     return Path(__file__).resolve().parent.parent
+
+
+def _bundle_dir() -> Path | None:
+    """PyInstaller extract dir (``sys._MEIPASS``) when running a frozen build."""
+    meipass = getattr(sys, "_MEIPASS", None)
+    return Path(meipass) if meipass else None
 
 
 def _ensure_mpv_on_path() -> None:
     if shutil.which("mpv") or shutil.which("mpv.exe"):
         return
-    for candidate in (
-        Path.cwd() / "mpv.exe",
-        Path(__file__).resolve().parent / "mpv.exe",
-        _repo_root() / "mpv.exe",
-    ):
-        if candidate.is_file():
-            os.environ["PATH"] = str(candidate.parent) + os.pathsep + os.environ.get("PATH", "")
-            return
+    roots = [_repo_root(), Path.cwd()]
+    if not _frozen():
+        roots.append(Path(__file__).resolve().parent)
+    for root in roots:
+        for candidate in (root / "mpv.exe", root / "mpv" / "mpv.exe"):
+            if candidate.is_file():
+                os.environ["PATH"] = str(candidate.parent) + os.pathsep + os.environ.get("PATH", "")
+                return
     sys.exit("mpv.exe not found on PATH or next to the launcher — install mpv or drop mpv.exe here")
 
 
@@ -83,11 +96,19 @@ def _www_dir() -> Path | None:
         if (p / "index.html").is_file():
             return p
         sys.exit(f"KONKIKAI_WWW={env!r} has no index.html")
-    for candidate in (
-        _repo_root() / "frontend" / "dist-spa",  # Vite outDir
-        _repo_root() / "frontend" / "dist",
-        _repo_root() / "www",
-    ):
+    candidates: list[Path] = []
+    bundle = _bundle_dir()
+    if bundle is not None:
+        candidates.append(bundle / "www")
+    root = _repo_root()
+    candidates.extend(
+        (
+            root / "www",
+            root / "frontend" / "dist-spa",
+            root / "frontend" / "dist",
+        )
+    )
+    for candidate in candidates:
         if (candidate / "index.html").is_file():
             return candidate
     return None
@@ -115,11 +136,12 @@ def main(argv: list[str] | None = None) -> int:
         verbose = max(verbose, 1)
     _ensure_mpv_on_path()
 
-    # Backend import path: repo layout
-    root = _repo_root()
-    backend = root / "backend"
-    if str(backend) not in sys.path:
-        sys.path.insert(0, str(backend))
+    # Backend import path: repo layout (not needed when frozen into one package)
+    if not _frozen():
+        root = _repo_root()
+        backend = root / "backend"
+        if str(backend) not in sys.path:
+            sys.path.insert(0, str(backend))
 
     www = _www_dir()
     if www is not None:

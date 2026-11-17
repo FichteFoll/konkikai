@@ -31,6 +31,23 @@ mpv uses a private named pipe (`\\.\pipe\konkikai-mpv-<pid>`) with overlapped
 I/O. Children are placed in a Job Object with `KILL_ON_JOB_CLOSE`.
 System audio device control (pactl) is Linux-only.
 
+## Packaged build (onedir)
+
+On a Windows machine with Python, Node, and (for a complete runtime) mpv:
+
+```powershell
+python scripts\build-windows.py
+# output: dist\konkikai\konkikai.exe
+# copy mpv.exe next to konkikai.exe if it is not on PATH
+```
+
+`scripts\build-windows.py` builds the SPA, installs the backend + PyInstaller,
+and runs `packaging\windows\konkikai.spec` (with `packaging\windows\konkikai.ico`).
+
+Publishing a GitHub Release runs the **Windows package** workflow and uploads
+`konkikai-windows-<tag>.zip` to that release; GitHub already attaches source
+archives. `workflow_dispatch` still produces a dry-run artifact.
+
 ## Known gaps
 
 - System audio device list / default / volume not implemented on Windows
