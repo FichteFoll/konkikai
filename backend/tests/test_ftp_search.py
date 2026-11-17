@@ -274,12 +274,18 @@ def test_download_snapshot_lists_entries_without_local_paths(downloads, monkeypa
     ("ftp_host", "env", "expected"),
     [
         ("host", {}, ("host", 22)),
+        ("host:2022", {}, ("host", 2022)),
         ("sftp://host:22", {}, ("host", 22)),
+        ("sftp://host:2022", {}, ("host", 2022)),
+        ("ftp://host:2121", {}, ("host", 2121)),
         ("https://host:8443/api", {}, ("host", 22)),
         ("https://host:8443", {"SFTP_PORT": "2200"}, ("host", 2200)),
         ("sftp://host:22", {"FTP_PORT": "2200"}, ("host", 2200)),
+        ("host:2022", {"SFTP_PORT": "2200"}, ("host", 2200)),
         ("user@[::1]:22", {}, ("::1", 22)),
-        ("[::1]:443", {}, ("::1", 22)),
+        ("user@[::1]:2022", {}, ("::1", 2022)),
+        ("[::1]:443", {}, ("::1", 443)),
+        ("https://[::1]:443", {}, ("::1", 22)),
     ],
 )
 def test_sftp_endpoint_prefers_the_env_port_and_ignores_web_ports(monkeypatch, ftp_host, env, expected):
