@@ -15,6 +15,10 @@ export function applyTheme(theme: ThemePreference) {
   const systemDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
   const dark = theme === "system" ? systemDark : theme === "dark";
   root.classList.toggle("light", !dark);
+  // Tell the browser which scheme to use for native UI (scrollbars, inputs).
+  root.style.colorScheme = dark ? "dark" : "light";
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute("content", dark ? "#0b0b0c" : "#f3f0ea");
 }
 
 export function useThemeEffect(theme: ThemePreference) {
