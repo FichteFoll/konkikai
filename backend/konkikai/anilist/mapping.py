@@ -253,8 +253,19 @@ def register_anilist_mapping(app: Flask) -> None:
         if key is None:
             return _bad_source()
         media_id = body.get("mediaId")
+        # null / omitted mediaId → permanent unmatched (not anime / no AniList entry)
+        if media_id is None:
+            try:
+                mapping = anilist_overrides.set_override(key, {"unmatched": True, "id": None})
+            except ValueError as e:
+                return _bad_request(str(e))
+            except OSError as e:
+                return _save_failed(e)
+            anilist_sync.forget_reported()
+            return jsonify({"ok": True, "key": key, "mapping": mapping})
+
         if not isinstance(media_id, int) or isinstance(media_id, bool) or not 1 <= media_id <= MAX_MEDIA_ID:
-            return _bad_request(f"mediaId must be an integer from 1 to {MAX_MEDIA_ID}")
+            return _bad_request(f"mediaId must be an integer from 1 to {MAX_MEDIA_ID}, or null to unmatch")
 
         page, failure = fetch_media_page(MEDIA_BY_ID_QUERY, {"id": media_id})
         if failure is not None:

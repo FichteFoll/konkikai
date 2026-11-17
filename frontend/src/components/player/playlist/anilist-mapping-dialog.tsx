@@ -40,6 +40,7 @@ function failureMessage(error: string | undefined, rateLimitedFor: number | unde
 
 function currentMatchLabel(current: MappingInfo["current"]): string {
   if (current.matched) return current.title || "Untitled";
+  if (current.mode === "unmatched") return "Unmatched (not AniList)";
   if (current.rateLimited) return "Not known yet, AniList is rate limiting requests";
   return "No match";
 }
@@ -179,8 +180,27 @@ export function AnilistMappingDialog({
     }
   };
 
+  const unmatch = async () => {
+    if (saving) return;
+    setSaving(true);
+    try {
+      const res = await konkikaiApi.anilistUnmatch(source);
+      if (!res.ok) {
+        toast.error("Could not clear the AniList match");
+        return;
+      }
+      toast("Marked as unmatched");
+      onClose();
+    } catch {
+      toast.error("Could not clear the AniList match");
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const current = info?.current;
   const isManual = current?.mode === "manual";
+  const isUnmatched = current?.mode === "unmatched";
   const busy = (!info && !loadFailed) || searching;
 
   return (
@@ -303,8 +323,8 @@ export function AnilistMappingDialog({
           </div>
         ) : null}
 
-        <div className="mt-4 flex justify-end gap-2">
-          {isManual ? (
+        <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
+          {isManual || isUnmatched ? (
             <button
               type="button"
               disabled={saving}
@@ -312,6 +332,16 @@ export function AnilistMappingDialog({
               onClick={() => void resetToAutomatic()}
             >
               Reset to automatic
+            </button>
+          ) : null}
+          {!isUnmatched ? (
+            <button
+              type="button"
+              disabled={saving || !info}
+              className="rounded-lg px-3 py-2 text-sm text-muted-foreground hover:bg-secondary disabled:opacity-60"
+              onClick={() => void unmatch()}
+            >
+              Unmatch
             </button>
           ) : null}
           <button

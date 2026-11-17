@@ -146,6 +146,38 @@ def test_mapping_overrides_the_automatic_match_until_cleared(anilist, client):
     assert again.json == {"ok": True, "key": "Oshi no Ko S2", "cleared": False}
 
 
+def test_mapping_null_media_id_marks_the_show_unmatched(anilist, client):
+    assert _match(client, SRC)["matched"] is True
+
+    response = client.post(
+        "/api/anilist/mapping", json={"source": SRC, "mediaId": None}, environ_base=LAN
+    )
+    assert response.status_code == 200
+    assert response.json["ok"] is True
+    assert response.json["mapping"] == {
+        "url": None,
+        "mode": "unmatched",
+        "id": None,
+        "title": None,
+        "coverImage": None,
+        "episodes": None,
+    }
+
+    match = _match(client, SRC)
+    assert match["matched"] is False
+    assert match["mode"] == "unmatched"
+    assert match["id"] is None
+
+    after = client.get("/api/anilist/mapping", query_string={"source": SRC}, environ_base=LAN).json
+    assert after["mapping"]["mode"] == "unmatched"
+    assert after["current"]["mode"] == "unmatched"
+    assert after["current"]["matched"] is False
+
+    cleared = client.post("/api/anilist/mapping/clear", json={"source": SRC}, environ_base=LAN)
+    assert cleared.json == {"ok": True, "key": "Oshi no Ko S2", "cleared": True}
+    assert _match(client, SRC)["id"] == 1
+
+
 def test_mapping_of_a_low_confidence_file_name_covers_the_whole_show(anilist, client):
     response = client.post(
         "/api/anilist/mapping", json={"source": "Frieren - 05.mkv", "mediaId": 154587}, environ_base=LAN
@@ -228,7 +260,6 @@ def test_failed_save_of_a_clear_is_a_json_error(anilist, client, monkeypatch):
         {"source": SRC, "mediaId": 0},
         {"source": SRC, "mediaId": True},
         {"source": SRC, "mediaId": 2**31},
-        {"source": SRC},
     ],
 )
 def test_set_mapping_rejects_bad_requests(anilist, client, body):

@@ -53,11 +53,16 @@ def _read_mappings(path: Path) -> dict[str, dict[str, Any]]:
     if not isinstance(mappings, dict):
         logger.warning("AniList overrides malformed, starting empty: %s", path)
         return {}
-    return {
-        str(key): entry
-        for key, entry in mappings.items()
-        if isinstance(entry, dict) and _valid_id(entry.get("id"))
-    }
+    out: dict[str, dict[str, Any]] = {}
+    for key, entry in mappings.items():
+        if not isinstance(entry, dict):
+            continue
+        # Positive AniList id, or an explicit unmatched (null id) mapping.
+        if _valid_id(entry.get("id")) or (
+            entry.get("id") is None and entry.get("unmatched")
+        ):
+            out[str(key)] = entry
+    return out
 
 
 def _load() -> None:
@@ -90,6 +95,15 @@ def _replace(mappings: dict[str, dict[str, Any]]) -> None:
 
 
 def _as_result(entry: dict[str, Any]) -> dict[str, Any]:
+    if entry.get("unmatched") or entry.get("id") is None:
+        return {
+            "url": None,
+            "mode": "unmatched",
+            "id": None,
+            "title": None,
+            "coverImage": None,
+            "episodes": None,
+        }
     return {
         "url": entry.get("url"),
         "mode": "manual",
@@ -126,18 +140,30 @@ def set_override(query: str, result: dict[str, Any]) -> dict[str, Any]:
     if not key:
         raise ValueError(f"empty mapping key for {query!r}")
     media_id = result.get("id")
-    if not _valid_id(media_id):
-        raise ValueError(f"bad AniList id {media_id!r}")
-    url = result.get("url")
-    entry = {
-        "query": query.strip()[:_QUERY_MAX],
-        "id": media_id,
-        "title": _optional(result.get("title"), str),
-        "url": url if isinstance(url, str) and url else f"https://anilist.co/anime/{media_id}",
-        "coverImage": _optional(result.get("coverImage"), str),
-        "episodes": _optional(result.get("episodes"), int),
-        "at": time.time(),
-    }
+    if result.get("unmatched") or media_id is None:
+        entry = {
+            "query": query.strip()[:_QUERY_MAX],
+            "id": None,
+            "unmatched": True,
+            "title": None,
+            "url": None,
+            "coverImage": None,
+            "episodes": None,
+            "at": time.time(),
+        }
+    else:
+        if not _valid_id(media_id):
+            raise ValueError(f"bad AniList id {media_id!r}")
+        url = result.get("url")
+        entry = {
+            "query": query.strip()[:_QUERY_MAX],
+            "id": media_id,
+            "title": _optional(result.get("title"), str),
+            "url": url if isinstance(url, str) and url else f"https://anilist.co/anime/{media_id}",
+            "coverImage": _optional(result.get("coverImage"), str),
+            "episodes": _optional(result.get("episodes"), int),
+            "at": time.time(),
+        }
     _load()
     with _lock:
         _replace({**_mappings, key: entry})
