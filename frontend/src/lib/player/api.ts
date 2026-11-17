@@ -935,6 +935,9 @@ export const konkikaiApi = {
     }>("/api/anilist/mapping", { source }),
   anilistSetMapping: (source: string, mediaId: number) =>
     postJsonResult<AnilistMappingWriteResult>("/api/anilist/mapping", { source, mediaId }),
+  /** Permanent “not anime / no AniList entry” mapping (wins over automatic match). */
+  anilistUnmatch: (source: string) =>
+    postJsonResult<AnilistMappingWriteResult>("/api/anilist/mapping", { source, mediaId: null }),
   anilistClearMapping: (source: string) =>
     postJsonResult<AnilistMappingWriteResult>("/api/anilist/mapping/clear", { source }),
   anilistMarkWatched: (mediaId: number, episode: number, choice?: MarkWatchedChoice) =>
