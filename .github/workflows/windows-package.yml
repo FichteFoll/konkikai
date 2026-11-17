@@ -1,0 +1,93 @@
+# Build the Windows onedir zip and attach it to a published GitHub Release.
+#
+# Intended flow:
+#   1. Create a tag and a draft release in the GitHub UI (edit notes as you like).
+#   2. Publish the release.
+#   3. This workflow builds on windows-latest and uploads konkikai-windows-<tag>.zip
+#      to that release. GitHub already attaches Source code (zip/tar.gz).
+#
+# workflow_dispatch remains for a dry-run artifact without a release.
+
+name: Windows package
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      skip_tests:
+        description: "Skip the backend test suite before packaging"
+        type: boolean
+        default: false
+
+jobs:
+  package:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'release' && github.event.release.tag_name || github.ref }}
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install backend (editable) + test tools
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e backend pytest
+
+      - name: Backend tests
+        if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.skip_tests != true)
+        working-directory: backend
+        run: python -m pytest -q
+
+      - name: Build Windows package
+        run: python scripts/build-windows.py
+
+      - name: Stage zip
+        shell: pwsh
+        run: |
+          $src = "dist/konkikai"
+          if (-not (Test-Path $src)) { throw "missing $src" }
+          $tag = if ($env:GITHUB_EVENT_NAME -eq "release") {
+            $env:GITHUB_REF_NAME
+          } elseif ($env:GITHUB_REF_TYPE -eq "tag") {
+            $env:GITHUB_REF_NAME
+          } else {
+            "dev"
+          }
+          $name = "konkikai-windows-$tag.zip"
+          if (Test-Path $name) { Remove-Item $name }
+          Compress-Archive -Path "$src\*" -DestinationPath $name -Force
+          Get-Item $name | Format-List Name, Length
+          "ZIP_NAME=$name" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Upload workflow artifact
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: konkikai-windows
+          path: ${{ env.ZIP_NAME }}
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Attach zip to the GitHub Release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        shell: pwsh
+        run: |
+          gh release upload $env:RELEASE_TAG $env:ZIP_NAME --clobber
