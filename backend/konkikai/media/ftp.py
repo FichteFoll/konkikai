@@ -204,13 +204,17 @@ def _parse_sftp_endpoint() -> tuple[str, int]:
     """Parse configured FTP/SFTP host into (hostname, port).
 
     Accepts host, host:port, or sftp://host:port. No built-in default host.
-    SFTP_PORT/FTP_PORT win over a port in the host,
-    which counts only when it is an SFTP port (22):
-    the host may be a web URL such as https://host:8443.
+    SFTP_PORT/FTP_PORT always win over a port in the host string.
+    A port in the host is used when the value looks like an SFTP endpoint
+    (bare host, or sftp:// / ftp:// / ftps://). Ports on http(s) URLs are
+    ignored so a pasted web address does not become the SFTP port.
     """
-    host = _ftp_host()
+    raw = _ftp_host()
+    host = raw
+    scheme = ""
     for prefix in ("sftp://", "ftp://", "ftps://", "https://", "http://"):
         if host.lower().startswith(prefix):
+            scheme = prefix.rstrip(":/").lower()
             host = host[len(prefix) :]
             break
     # drop path/query (https://host:8443/api/… or host/foo)
@@ -236,7 +240,9 @@ def _parse_sftp_endpoint() -> tuple[str, int]:
     host = host.strip().strip(".")
     if not host or host.lower() in ("https", "http", "sftp", "ftp"):
         host = ""
-    return host, _sftp_port(host_port)
+    # http(s) host strings are not SFTP endpoints; only env can override their port.
+    use_host_port = scheme in ("", "sftp", "ftp", "ftps")
+    return host, _sftp_port(host_port if use_host_port else "")
 
 
 def _sftp_port(host_port: str) -> int:
@@ -244,8 +250,10 @@ def _sftp_port(host_port: str) -> int:
         env_port = (os.environ.get(key) or "").strip()
         if env_port.isdigit():
             return int(env_port)
-    if host_port in ("22",):
-        return int(host_port)
+    if host_port.isdigit():
+        port = int(host_port)
+        if 1 <= port <= 65535:
+            return port
     return 22
 
 
