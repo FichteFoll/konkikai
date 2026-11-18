@@ -20,6 +20,7 @@ from typing import Any
 
 from flask import Flask, jsonify
 
+from konkikai import winproc
 from konkikai.web.request_body import json_object
 
 logger = logging.getLogger(__name__)
@@ -42,7 +43,7 @@ def _run(args: list[str], timeout: float = 8.0) -> tuple[int, str, str]:
     if not PACTL:
         return 127, "", "pactl not found"
     try:
-        proc = subprocess.run(
+        proc = winproc.run(
             [PACTL, *args],
             capture_output=True,
             text=True,

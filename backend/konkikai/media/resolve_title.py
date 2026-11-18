@@ -13,6 +13,8 @@ from urllib.parse import urlparse
 
 from flask import Flask, jsonify, request
 
+from konkikai import winproc
+
 YT_DLP = shutil.which("yt-dlp") or shutil.which("youtube-dl")
 
 # Keep in sync with RESOLVABLE_HOST_RULES in format.ts
@@ -78,7 +80,7 @@ def _cached_yt_dlp_title(url: str) -> str | None:
     if not YT_DLP:
         return None
     try:
-        proc = subprocess.run(
+        proc = winproc.run(
             [
                 YT_DLP,
                 "-J",
