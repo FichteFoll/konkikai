@@ -1,4 +1,5 @@
 import subprocess
+
 import json
 import tempfile
 import threading
@@ -6,6 +7,8 @@ import os
 import logging
 import urllib.parse
 from collections import OrderedDict
+
+from konkikai import winproc
 
 THUMBSIZE = 512
 TIMEOUT = 60
@@ -21,7 +24,7 @@ logger = logging.getLogger(__name__)
 
 def _run(cmd, *, timeout=TIMEOUT):
     """Run ffmpeg/ffprobe with stderr captured (never spam the terminal)."""
-    return subprocess.run(
+    return winproc.run(
         cmd,
         capture_output=True,
         timeout=timeout,

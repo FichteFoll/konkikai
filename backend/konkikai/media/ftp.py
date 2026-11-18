@@ -54,6 +54,7 @@ from typing import Any, Callable, TypeVar
 
 from flask import Flask, jsonify, request
 
+from konkikai import winproc
 from konkikai import config
 from konkikai.web import events, notifications
 from konkikai.web.request_body import json_object
@@ -672,7 +673,7 @@ def _rclone_vfs_refresh_download(local_path: Path | None = None) -> None:
         f"--rc-addr={rc_addr}",
     ]
     try:
-        proc = subprocess.run(
+        proc = winproc.run(
             cmd,
             capture_output=True,
             text=True,
@@ -841,7 +842,7 @@ def _ftp_download(
                 raise DownloadStopped("shutdown")
         marker = _incomplete_marker(local_path)
         marker.write_text(norm + "\n", encoding="utf-8")
-        proc = subprocess.Popen(
+        proc = winproc.Popen(
             cmd,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -1626,7 +1627,7 @@ def search_via_script(query: str, *, limit: int = 50) -> list[dict[str, Any]]:
     logger.debug("searchScript run: %s %r", exe, query)
     started = time.monotonic()
     try:
-        proc = subprocess.run(
+        proc = winproc.run(
             [exe, query],
             capture_output=True,
             text=True,

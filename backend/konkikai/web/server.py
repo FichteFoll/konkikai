@@ -10,6 +10,7 @@ from konkikai.mpv import thumbnail
 from urllib.parse import unquote
 from flask import Flask, Response, jsonify, request, redirect, make_response, url_for, abort, send_from_directory, stream_with_context
 import konkikai as _app
+from konkikai import winproc
 from konkikai.anilist import mapping as anilist_mapping
 from konkikai.anilist import overrides as anilist_overrides
 from konkikai.anilist import resolve as anilist_resolve
@@ -308,7 +309,7 @@ def run_playerctl(command, args=[], player=None):
     player_arg = [f"--player={player}"] if player else []
     full_command = ["playerctl"] + ignore_args + player_arg + [command] + args
     try:
-        proc = subprocess.run(
+        proc = winproc.run(
             full_command,
             capture_output=True,
             text=True,
