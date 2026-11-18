@@ -1612,23 +1612,115 @@ def register_ftp_search(app: Flask) -> None:
         )
 
 
+def _resolve_search_script(script: str) -> str | None:
+    """Locate searchScript without preferring cwd.
+
+    Order: absolute/expanded path if it is a file; else next to a frozen
+    executable (portable layout); else PATH. Cwd is not searched — same
+    rationale as mpv binary lookup.
+    """
+    import shutil
+    import sys
+
+    raw = (script or "").strip()
+    if not raw:
+        return None
+    candidate = Path(raw).expanduser()
+    if candidate.is_absolute() and candidate.is_file():
+        return str(candidate.resolve())
+    if getattr(sys, "frozen", False) and not candidate.is_absolute():
+        hit = Path(sys.executable).parent / raw
+        if hit.is_file():
+            return str(hit.resolve())
+    if candidate.is_absolute():
+        return None
+    return shutil.which(raw)
+
+
+def _python_for_search_script() -> str | None:
+    """Interpreter for ``.py`` helpers.
+
+    Unfrozen: the running interpreter. Frozen: a real ``python`` / ``py -3``
+    on PATH — ``sys.executable`` is the app binary and must not be re-entered.
+    """
+    import shutil
+    import sys
+
+    if not getattr(sys, "frozen", False):
+        return sys.executable
+    for name in ("python", "python3", "py"):
+        found = shutil.which(name)
+        if found:
+            return found
+    return None
+
+
+def _search_script_argv(script_path: str) -> list[str] | None:
+    """Build argv for the helper, or None when it cannot be launched.
+
+    On Windows, ``.py`` needs an explicit interpreter (no reliable shebang).
+    On POSIX, an executable file keeps its shebang; only non-executable
+    ``.py`` files are prefixed with a Python. ``.ps1`` is Windows-only.
+    """
+    import os
+    import sys
+
+    path = Path(script_path)
+    suffix = path.suffix.lower()
+    if suffix == ".py":
+        needs_interpreter = sys.platform == "win32" or not os.access(path, os.X_OK)
+        if needs_interpreter:
+            python = _python_for_search_script()
+            if not python:
+                logger.warning(
+                    "searchScript %s needs Python on PATH (frozen builds do not embed one)",
+                    path,
+                )
+                return None
+            if Path(python).name.lower() in ("py", "py.exe"):
+                return [python, "-3", str(path)]
+            return [python, str(path)]
+        return [str(path)]
+    if suffix == ".ps1":
+        if sys.platform != "win32":
+            logger.warning("searchScript .ps1 is only supported on Windows: %s", path)
+            return None
+        return [
+            "powershell.exe",
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            str(path),
+        ]
+    if suffix in (".bat", ".cmd") and sys.platform == "win32":
+        # cmd.exe meta-characters in the query can inject commands; refuse.
+        logger.warning(
+            "searchScript .bat/.cmd is not supported (query quoting risk); use .py: %s",
+            path,
+        )
+        return None
+    return [str(path)]
+
+
 def search_via_script(query: str, *, limit: int = 50) -> list[dict[str, Any]]:
     """Run configured searchScript with query; expect one result path per stdout line."""
-    import shutil
-    import subprocess
     import time
     script = _search_script()
     if not script:
         return []
-    exe = shutil.which(script) if not Path(script).is_file() else script
+    exe = _resolve_search_script(script)
     if not exe:
         logger.warning("searchScript not found: %s", script)
         return []
-    logger.debug("searchScript run: %s %r", exe, query)
+    argv = _search_script_argv(exe)
+    if not argv:
+        return []
+    logger.debug("searchScript run: %s %r", argv, query)
     started = time.monotonic()
     try:
         proc = winproc.run(
-            [exe, query],
+            [*argv, query],
             capture_output=True,
             text=True,
             timeout=60,
