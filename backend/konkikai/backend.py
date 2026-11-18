@@ -97,12 +97,13 @@ class Backend:
             try:
                 self._mpv.start()
             except MpvStartError as e:
-                raise BackendStartError(f"mpv did not start: {e}") from e
+                # Allow Settings → Library to set a custom path, then restart.
+                logger.error("mpv did not start: %s — UI is up; fix the path and restart", e)
 
         # A thread, since the download directory may be on an rclone mount whose stat can block.
         threading.Thread(target=ftp.discover_partials, name="ftp-discover", daemon=True).start()
 
-        # Syncplay after mpv + KONKIKAI_OWN_MPV so we are a real client (no suffix).
+        # Syncplay after mpv so we are a real client (no suffix).
         self._syncplay = init_syncplay()
 
         server_mod.dual_server = self._dual

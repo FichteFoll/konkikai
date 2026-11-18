@@ -40,6 +40,8 @@ _APP_SETTINGS = {
     "ftpDownloadDir": ("downloads", "download_dir"),
     "rcloneRcAddr": ("downloads", "rclone_rc_addr"),
     "searchScript": ("downloads", "search_script"),
+    "mpvPath": ("mpv", "path"),
+    "mpvArgs": ("mpv", "args"),
     "anilistSync": ("anilist", "sync"),
     "anilistPositionPercent": ("anilist", "position_percent"),
     "anilistPlayedPercent": ("anilist", "played_percent"),
