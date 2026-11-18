@@ -192,9 +192,6 @@ export function AppShell() {
         >
           <header className="flex shrink-0 items-center justify-between gap-3">
             <div className="shrink-0">
-              <p className="text-xs font-medium tracking-widest text-muted-foreground uppercase">
-                Remote
-              </p>
               <h1 className="text-xl font-semibold tracking-tight">konkikai</h1>
             </div>
             <div className="flex min-w-0 items-center gap-2">
