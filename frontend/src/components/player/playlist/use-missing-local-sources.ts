@@ -85,5 +85,24 @@ export function useMissingLocalSources(items: MediaItem[], currentId: string | n
     (source: string) => hasSourceKey(partialLocalSources, source),
     [partialLocalSources],
   );
-  return { isMissing, isPartial };
+
+  /** Optimistically treat a path as an in-progress download (e.g. just queued). */
+  const markPartial = useCallback((source: string) => {
+    const base = baseName(source);
+    setPartialLocalSources((prev) => {
+      const next = new Set(prev);
+      addSourceKeys(next, source, base);
+      return next;
+    });
+    setMissingLocalSources((prev) => {
+      if (!hasSourceKey(prev, source)) return prev;
+      const next = new Set(prev);
+      next.delete(source);
+      next.delete(base);
+      next.delete(base.toLowerCase());
+      return next;
+    });
+  }, []);
+
+  return { isMissing, isPartial, markPartial };
 }

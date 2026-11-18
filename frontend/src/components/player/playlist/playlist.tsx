@@ -207,10 +207,11 @@ export const Playlist = memo(function Playlist({
   } = selection;
 
   const listRef = useRef<HTMLUListElement>(null);
-  const { isMissing: isMissingLocal, isPartial: isPartialLocal } = useMissingLocalSources(
-    items,
-    currentId,
-  );
+  const {
+    isMissing: isMissingLocal,
+    isPartial: isPartialLocal,
+    markPartial,
+  } = useMissingLocalSources(items, currentId);
   const isUntrusted = useUntrustedSources(items);
   const isLocal = usePlayerStore((s) => s.isLocal);
   const trustRowDomain = useCallback((domain: string) => {
@@ -219,16 +220,23 @@ export const Playlist = memo(function Playlist({
       () => toast.error("Could not reach the backend"),
     );
   }, []);
-  const downloadPrompt = useDownloadPrompt(items, currentId, isMissingLocal);
+  const downloadPrompt = useDownloadPrompt(
+    items,
+    currentId,
+    isMissingLocal,
+    isPartialLocal,
+  );
   const { openForFocus: openDownloadForFocus } = downloadPrompt;
-  /** Playing an entry missing locally offers its download, also when it is focused already. */
+  /** Offer download only when the file is fully absent — not when a partial is already playing. */
   const playRow = useCallback(
     (index: number) => {
       const item = items[index];
-      if (item && isMissingLocal(item.source)) openDownloadForFocus(item);
+      if (item && isMissingLocal(item.source) && !isPartialLocal(item.source)) {
+        openDownloadForFocus(item);
+      }
       onPlay(index);
     },
-    [items, isMissingLocal, openDownloadForFocus, onPlay],
+    [items, isMissingLocal, isPartialLocal, openDownloadForFocus, onPlay],
   );
   const insertIntoPlaylist = usePlayerStore((s) => s.insertIntoPlaylist);
   const placeInPlaylist = usePlayerStore((s) => s.placeInPlaylist);
@@ -583,6 +591,7 @@ export const Playlist = memo(function Playlist({
 
       {downloadItem ? (
         <EpisodeDownloadDialog
+          onDownloadStarted={markPartial}
           key={downloadItem.id}
           item={downloadItem}
           onActionChosen={downloadPrompt.markActionChosen}
