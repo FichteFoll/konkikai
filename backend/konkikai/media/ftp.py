@@ -1612,23 +1612,72 @@ def register_ftp_search(app: Flask) -> None:
         )
 
 
+def _resolve_search_script(script: str) -> str | None:
+    """Absolute path or PATH lookup for searchScript.
+
+    Relative names are tried next to a frozen executable (portable layout),
+    then as given, then on PATH. Bare names on PATH still work.
+    """
+    import shutil
+    import sys
+
+    raw = (script or "").strip()
+    if not raw:
+        return None
+    candidate = Path(raw).expanduser()
+    if candidate.is_file():
+        return str(candidate.resolve())
+    if not candidate.is_absolute():
+        roots: list[Path] = []
+        if getattr(sys, "frozen", False):
+            roots.append(Path(sys.executable).parent)
+        roots.append(Path.cwd())
+        for root in roots:
+            hit = root / raw
+            if hit.is_file():
+                return str(hit.resolve())
+    found = shutil.which(raw)
+    return found
+
+
+def _search_script_argv(script_path: str) -> list[str]:
+    """Build argv so ``.py`` scripts run under the same interpreter on Windows."""
+    import sys
+
+    path = Path(script_path)
+    suffix = path.suffix.lower()
+    if suffix == ".py":
+        # Frozen builds still ship a usable python for helpers; prefer the
+        # interpreter that is running us so venv / embed matches.
+        return [sys.executable, str(path)]
+    if suffix in (".ps1",):
+        return [
+            "powershell.exe",
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            str(path),
+        ]
+    return [str(path)]
+
+
 def search_via_script(query: str, *, limit: int = 50) -> list[dict[str, Any]]:
     """Run configured searchScript with query; expect one result path per stdout line."""
-    import shutil
-    import subprocess
     import time
     script = _search_script()
     if not script:
         return []
-    exe = shutil.which(script) if not Path(script).is_file() else script
+    exe = _resolve_search_script(script)
     if not exe:
         logger.warning("searchScript not found: %s", script)
         return []
-    logger.debug("searchScript run: %s %r", exe, query)
+    argv = _search_script_argv(exe)
+    logger.debug("searchScript run: %s %r", argv, query)
     started = time.monotonic()
     try:
         proc = winproc.run(
-            [exe, query],
+            [*argv, query],
             capture_output=True,
             text=True,
             timeout=60,

@@ -1011,3 +1011,36 @@ def test_download_dir_env_wins_over_a_broken_config(tmp_path, monkeypatch):
     monkeypatch.setenv("FTP_DOWNLOAD_DIR", str(tmp_path / "dl"))
 
     assert ftp_search._download_dir() == (tmp_path / "dl").resolve()
+
+
+def test_resolve_search_script_finds_relative_next_to_cwd(tmp_path, monkeypatch):
+    script = tmp_path / "pcs_search.py"
+    script.write_text("print('ok')\n", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    assert ftp_search._resolve_search_script("pcs_search.py") == str(script.resolve())
+
+
+def test_search_script_argv_uses_python_for_py_files(tmp_path):
+    script = tmp_path / "pcs_search.py"
+    script.write_text("", encoding="utf-8")
+    argv = ftp_search._search_script_argv(str(script))
+    assert argv[0]
+    assert argv[-1] == str(script)
+    assert len(argv) == 2
+
+
+def test_search_via_script_runs_a_python_helper(tmp_path, monkeypatch):
+    script = tmp_path / "pcs_search.py"
+    script.write_text(
+        "import sys\nprint('/FTP-Zugang Server/' + sys.argv[1] + '.mkv')\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("KONKIKAI_SEARCH_SCRIPT", str(script))
+    rows = ftp_search.search_via_script("Show")
+    assert rows == [
+        {
+            "name": "Show.mkv",
+            "path": "/FTP-Zugang Server/Show.mkv",
+            "source": "script",
+        }
+    ]
