@@ -1,7 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, useMemo } from "react";
 import { cn } from "@/lib/utils";
 import type { MediaItem } from "@/lib/player/types";
-import { useMemo } from "react";
 
 function posterIndex(title: string) {
   let hash = 2166136261;
@@ -47,8 +46,8 @@ function PlaceholderArt({ item, className }: { item: MediaItem; className?: stri
 }
 
 /**
- * ALWAYS mounts an <img> when `src` is non-empty so the browser issues a
- * /thumb/ request. Letter art sits underneath until onLoad.
+ * Letter art by default. Thumbnail network request (and thus ffmpeg) only starts
+ * once the cover is actually visible in the viewport.
  */
 export function Cover({
   item,
@@ -63,13 +62,35 @@ export function Cover({
   className?: string;
 }) {
   const rawSrc = (thumbnail || item?.thumbnail || "").trim();
-  const src =
-    !rawSrc || rawSrc.includes("/thumb/_pending") || rawSrc.includes("_pending.webp") ? "" : rawSrc;
+  const candidate =
+    !rawSrc || rawSrc.includes("/thumb/_pending") || rawSrc.includes("_pending.webp")
+      ? ""
+      : rawSrc;
+  const [visible, setVisible] = useState(false);
   const [imgOk, setImgOk] = useState(false);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const hasItem = !!item;
 
   useEffect(() => {
+    setVisible(false);
     setImgOk(false);
-  }, [src]);
+  }, [candidate]);
+
+  useEffect(() => {
+    const el = rootRef.current;
+    if (!el || !candidate || !hasItem) return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setVisible(true);
+          io.disconnect();
+        }
+      },
+      { root: null, rootMargin: "50px", threshold: 0.01 },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [candidate, hasItem]);
 
   if (!item) {
     return (
@@ -88,9 +109,11 @@ export function Cover({
   }
 
   const isAudio = item.kind === "audio";
+  const src = visible ? candidate : "";
 
   return (
     <div
+      ref={rootRef}
       className={cn(
         "relative overflow-hidden rounded-xl shadow-[var(--shadow-border)]",
         playing && "ring-2 ring-playing/70",
@@ -99,7 +122,6 @@ export function Cover({
     >
       <PlaceholderArt item={item} />
 
-      {/* Unconditional when src is set — do not gate on load state */}
       {src ? (
         <img
           key={src}
@@ -113,7 +135,6 @@ export function Cover({
           )}
           onLoad={() => setImgOk(true)}
           onError={() => {
-            // Keep the node in the DOM so the failed request stays visible in Network
             console.warn("[Cover] thumb error:", src);
           }}
         />
