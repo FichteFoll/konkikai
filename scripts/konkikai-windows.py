@@ -19,6 +19,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 
 __version__ = "0.1.0-windows-poc"
@@ -211,6 +212,11 @@ def main(argv: list[str] | None = None) -> int:
             f"--app={url}/",
         ]
         # Browser must show its window; do not use CREATE_NO_WINDOW.
+        # A dedicated --user-data-dir keeps a private process. On Windows the
+        # first chrome/msedge.exe can still exit with 0 after handing off to a
+        # child — the watch heuristic below keeps the backend up in that case.
+        # Do not wrap in `cmd /c start`: that races the Job Object assignment and
+        # re-parses paths through the shell.
         chrome_proc = subprocess.Popen(
             cmd,
             stdout=subprocess.DEVNULL,
@@ -225,12 +231,21 @@ def main(argv: list[str] | None = None) -> int:
                     "could not assign browser to job: %s", e
                 )
 
+        launched_at = time.monotonic()
+
         def _watch() -> None:
             assert chrome_proc is not None
-            chrome_proc.wait()
-            backend_inst.request_shutdown(
-                f"browser exited (code={chrome_proc.returncode})"
-            )
+            code = chrome_proc.wait()
+            # A 0 exit within a couple of seconds usually means the launcher
+            # handed off and died; keep the backend up and wait for Ctrl+C /
+            # job close rather than tearing everything down instantly.
+            if code == 0 and (time.monotonic() - launched_at) < 3.0:
+                logging.getLogger(__name__).warning(
+                    "browser process exited immediately (code=0); "
+                    "keeping backend running — close the window or this console to stop"
+                )
+                return
+            backend_inst.request_shutdown(f"browser exited (code={code})")
 
         threading.Thread(target=_watch, name="browser-watch", daemon=True).start()
         backend_inst.wait()
