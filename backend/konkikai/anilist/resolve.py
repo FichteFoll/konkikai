@@ -1297,82 +1297,115 @@ def _file_resolves_to_media(name: str, media_id: int) -> bool:
     return resolved.get("id") == media_id and resolved.get("mode") not in _UNACCEPTED_FILE_MODES
 
 
+def _build_video_list() -> list[dict[str, Any]]:
+    """Scan media roots once: {name, rel, root, name_fold, stem_tokens}.
+
+    Built per watching_next / media_episodes batch and passed into
+    `_find_episode_file` — no process-wide TTL cache that can hide new files.
+    Uses scandir so type checks avoid extra stat calls on every name.
+    """
+    from konkikai.media.browser import _is_video_filename, _load_roots
+
+    files: list[dict[str, Any]] = []
+    for root_idx, root in enumerate(_load_roots()):
+        try:
+            root_resolved = root.resolve()
+        except OSError:
+            continue
+        stack = [root_resolved]
+        while stack:
+            current = stack.pop()
+            try:
+                with os.scandir(current) as it:
+                    for entry in it:
+                        name = entry.name
+                        if name.startswith("."):
+                            continue
+                        try:
+                            is_dir = entry.is_dir(follow_symlinks=False)
+                            is_file = entry.is_file(follow_symlinks=False)
+                        except OSError:
+                            continue
+                        if is_dir:
+                            if not entry.is_symlink():
+                                stack.append(Path(entry.path))
+                            continue
+                        if not is_file or not _is_video_filename(name):
+                            continue
+                        full = Path(entry.path)
+                        try:
+                            rel = str(full.relative_to(root_resolved)).replace(chr(92), "/")
+                        except ValueError:
+                            continue
+                        files.append(
+                            {
+                                "name": name,
+                                "rel": rel,
+                                "root": root_idx,
+                                "name_fold": name.casefold(),
+                                "stem_tokens": set(_fold(Path(name).stem).split()),
+                            }
+                        )
+            except OSError:
+                continue
+    logger.debug("episode file: indexed %s video files under media roots", len(files))
+    return files
+
+
+def _title_score(name_fold: str, stem_tokens: set[str], titles: list[str]) -> int:
+    title_folds = [t.casefold() for t in titles if t]
+    score = 0
+    for tf in title_folds:
+        if tf and tf in name_fold:
+            score = max(score, 100 + len(tf))
+    if score > 0:
+        return score
+    title_token_sets = [{w for w in _fold(t).split() if len(w) > 1} for t in titles if t]
+    for ts in title_token_sets:
+        if not ts:
+            continue
+        if ts.issubset(stem_tokens):
+            score = max(score, 50 + len(ts))
+        elif len(ts & stem_tokens) >= max(2, len(ts) - 1):
+            score = max(score, 30 + len(ts & stem_tokens))
+    return score
+
+
 def _find_episode_file(
     titles: list[str],
     episode: int,
     *,
     media_id: int | None = None,
     series_title: str | None = None,
+    files: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any] | None:
-    """Walk media roots for episode `episode` belonging to AniList media_id.
+    """Find episode `episode` under media roots for AniList media_id.
 
-    Coarse title filter ranks candidates; acceptance requires the same media id
-    the rest of the app would assign (`targets.match_source`). Never return
-    a file for a different show just because the episode number matches.
-    Without a media id, `series_title` restricts hits to files whose parsed
-    series title equals it.
+    Pass `files` from `_build_video_list()` when looking up many episodes in one
+    batch. Acceptance still requires the same media id the rest of the app
+    would assign (`targets.match_source`).
     """
     from konkikai.anilist import targets
-    from konkikai.media.browser import _is_video_filename, _load_roots
 
-    roots = _load_roots()
-    if not roots:
+    file_rows = files if files is not None else _build_video_list()
+    if not file_rows or not titles:
         return None
 
-    title_folds = [t.casefold() for t in titles if t]
-
-    def tokens(s: str) -> set[str]:
-        return {w for w in _fold(s).split() if len(w) > 1}
-
-    title_token_sets = [tokens(t) for t in titles if tokens(t)]
-
     hits: list[dict[str, Any]] = []
-    for root_idx, root in enumerate(roots):
-        try:
-            root_resolved = root.resolve()
-        except OSError:
+    for f in file_rows:
+        if not _filename_matches_episode(f["name"], episode):
             continue
-        for dirpath, dirnames, filenames in os.walk(root_resolved, followlinks=False):
-            dirnames[:] = [
-                d
-                for d in dirnames
-                if not d.startswith(".")
-                and not (Path(dirpath) / d).is_symlink()
-            ]
-            for name in filenames:
-                if name.startswith(".") or not _is_video_filename(name):
-                    continue
-                if not _filename_matches_episode(name, episode):
-                    continue
-                name_fold = name.casefold()
-                score = 0
-                for tf in title_folds:
-                    if tf and tf in name_fold:
-                        score = max(score, 100 + len(tf))
-                if score == 0:
-                    name_tokens = set(_fold(Path(name).stem).split())
-                    for ts in title_token_sets:
-                        if ts and ts.issubset(name_tokens):
-                            score = max(score, 50 + len(ts))
-                        elif ts and len(ts & name_tokens) >= max(2, len(ts) - 1):
-                            score = max(score, 30 + len(ts & name_tokens))
-                if score <= 0:
-                    continue
-                full = Path(dirpath) / name
-                try:
-                    if full.is_symlink() or not full.is_file():
-                        continue
-                    rel = str(full.relative_to(root_resolved)).replace(chr(92), "/")
-                except (OSError, ValueError):
-                    continue
-                hits.append(
-                    {
-                        "name": name,
-                        "rel": rel,
-                        "root": root_idx,
-                        "score": score,
-                    }
-                )
+        score = _title_score(f["name_fold"], f["stem_tokens"], titles)
+        if score <= 0:
+            continue
+        hits.append(
+            {
+                "name": f["name"],
+                "rel": f["rel"],
+                "root": f["root"],
+                "score": score,
+            }
+        )
 
     if not hits:
         return None
@@ -1598,9 +1631,12 @@ query ($userName: String) {
         media {
           id
           episodes
+          format
+          seasonYear
           siteUrl
           synonyms
           title { romaji english native userPreferred }
+          coverImage { medium large }
         }
       }
     }
@@ -1609,8 +1645,39 @@ query ($userName: String) {
 """.strip()
 
 
+_WATCHING_LIST_TTL = 60.0
+_WATCHING_LIST_CACHE_MAX = 32
+_watching_list_cache: dict[str, tuple[float, list[dict[str, Any]]]] = {}
+
+
+def invalidate_watching_list_cache(username: str | None = None) -> None:
+    """Drop cached CURRENT lists so Progress reflects a just-synced episode."""
+    if username is None:
+        _watching_list_cache.clear()
+        return
+    _watching_list_cache.pop(username.casefold(), None)
+
+
 def _fetch_watching_entries(username: str) -> list[dict[str, Any]] | None:
-    """CURRENT list entries for a user, or None on transport failure."""
+    """CURRENT list entries for a user, or None on transport failure.
+
+    Cached briefly so Progress "Next" and extras intersection do not re-hit
+    AniList for the same username within a short window. Returns a shallow
+    copy so callers cannot mutate the cache entry.
+    """
+    key = username.casefold()
+    now = time.monotonic()
+    hit = _watching_list_cache.get(key)
+    if hit is not None and now < hit[0]:
+        return list(hit[1])
+
+    if len(_watching_list_cache) >= _WATCHING_LIST_CACHE_MAX:
+        for k, (exp, _) in list(_watching_list_cache.items()):
+            if exp <= now:
+                _watching_list_cache.pop(k, None)
+        while len(_watching_list_cache) >= _WATCHING_LIST_CACHE_MAX:
+            _watching_list_cache.pop(next(iter(_watching_list_cache)), None)
+
     payload = _graphql(WATCHING_COLLECTION, {"userName": username})
     if payload is None:
         return None
@@ -1623,7 +1690,8 @@ def _fetch_watching_entries(username: str) -> list[dict[str, Any]] | None:
         for ent in lst.get("entries") or []:
             if isinstance(ent, dict):
                 entries.append(ent)
-    return entries
+    _watching_list_cache[key] = (now + _WATCHING_LIST_TTL, entries)
+    return list(entries)
 
 
 def _watching_media_ids(entries: list[dict[str, Any]]) -> set[int]:
@@ -1633,6 +1701,61 @@ def _watching_media_ids(entries: list[dict[str, Any]]) -> set[int]:
         if isinstance(media, dict) and isinstance(media.get("id"), int):
             out.add(int(media["id"]))
     return out
+
+
+def _group_watching_added(
+    added: list[dict[str, Any]], entries: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Group playlist candidates by AniList media for the selection UI."""
+    covers: dict[int, str | None] = {}
+    formats: dict[int, str | None] = {}
+    years: dict[int, int | None] = {}
+    totals: dict[int, int | None] = {}
+    for ent in entries:
+        media = ent.get("media")
+        if not isinstance(media, dict) or not isinstance(media.get("id"), int):
+            continue
+        mid = int(media["id"])
+        cover = media.get("coverImage")
+        if isinstance(cover, dict):
+            covers[mid] = cover.get("large") or cover.get("medium")
+        elif isinstance(cover, str):
+            covers[mid] = cover
+        formats[mid] = media.get("format") if isinstance(media.get("format"), str) else None
+        year = media.get("seasonYear")
+        years[mid] = int(year) if isinstance(year, int) else None
+        eps = media.get("episodes")
+        try:
+            totals[mid] = int(eps) if eps is not None else None
+        except (TypeError, ValueError):
+            totals[mid] = None
+
+    order: list[int] = []
+    by_id: dict[int, dict[str, Any]] = {}
+    for row in added:
+        mid = row.get("mediaId")
+        if not isinstance(mid, int):
+            continue
+        if mid not in by_id:
+            order.append(mid)
+            by_id[mid] = {
+                "mediaId": mid,
+                "title": row.get("title"),
+                "coverImage": covers.get(mid),
+                "format": formats.get(mid),
+                "seasonYear": years.get(mid),
+                "episodes": totals.get(mid),
+                "files": [],
+            }
+        by_id[mid]["files"].append(
+            {
+                "path": row.get("path"),
+                "name": row.get("name") or row.get("path"),
+                "episode": row.get("episode"),
+                "source": row.get("source"),
+            }
+        )
+    return [by_id[mid] for mid in order]
 
 
 def _watching_next_batch(
@@ -1699,8 +1822,7 @@ def _watching_next_batch(
 
     added: list[dict[str, Any]] = []
     skipped: list[dict[str, Any]] = []
-    ftp_started: list[dict[str, Any]] = []
-
+    video_files = _build_video_list()
     ftp_mod = None
     if include_ftp:
         try:
@@ -1737,7 +1859,9 @@ def _watching_next_batch(
                     }
                 )
                 break
-            hit = _find_episode_file(titles, next_ep, media_id=int(media["id"]))
+            hit = _find_episode_file(
+                titles, next_ep, media_id=int(media["id"]), files=video_files
+            )
             if hit:
                 # Syncplay playlist entries are filenames only (not full paths).
                 path = hit.get("name") or Path(hit.get("rel") or "").name
@@ -1827,57 +1951,178 @@ def _watching_next_batch(
                     }
                 )
                 continue
-            try:
-                dl = ftp_mod.start_download(str(remote))
-            except Exception as e:
+            # Playlist only: never start a download from watching_next. The user
+            # can pull missing files later via the per-row Download action.
+            ftp_name = Path(str(pick.get("name") or remote)).name
+            if not ftp_name:
                 skipped.append(
                     {
                         "title": show,
                         "episode": next_ep,
-                        "reason": "ftp_download_failed",
-                        "message": str(e),
+                        "reason": "bad_ftp_path",
                     }
                 )
                 continue
-            local_path = (dl or {}).get("local_path")
-            ftp_started.append(
+            added.append(
                 {
-                    "remote": remote,
-                    "local_path": local_path,
-                    "name": (dl or {}).get("name") or pick.get("name"),
+                    "path": ftp_name,
+                    "name": ftp_name,
                     "episode": next_ep,
                     "title": show,
                     "mediaId": media["id"],
-                    "status": (dl or {}).get("status"),
+                    "source": "ftp",
+                    "remote": str(remote),
                 }
             )
-            if local_path:
-                ftp_name = (
-                    (dl or {}).get("name")
-                    or pick.get("name")
-                    or Path(str(local_path)).name
-                )
-                added.append(
-                    {
-                        "path": Path(str(ftp_name)).name,
-                        "name": Path(str(ftp_name)).name,
-                        "episode": next_ep,
-                        "title": show,
-                        "mediaId": media["id"],
-                        "source": "ftp",
-                    }
-                )
 
+    shows = _group_watching_added(added, entries)
     return {
         "ok": True,
         "added": added,
+        "shows": shows,
         "skipped": skipped,
-        "ftpStarted": ftp_started,
         "watchingCount": len(entries),
         "count": count,
         "includeFtp": include_ftp,
         "username": username,
         "extraUsernames": extras,
+    }
+
+
+def _media_episodes_batch(
+    media: dict[str, Any],
+    *,
+    count: int,
+    start_episode: int = 1,
+    include_ftp: bool = False,
+) -> dict[str, Any]:
+    """Find up to ``count`` episode files for one AniList media, starting at ``start_episode``."""
+    count = max(1, min(int(count), 20))
+    start_episode = max(1, int(start_episode))
+    if not isinstance(media.get("id"), int):
+        return {"ok": False, "error": "bad_media", "message": "media id required"}
+    media_id = int(media["id"])
+    titles = _media_search_titles(media)
+    if not titles:
+        return {"ok": False, "error": "no_titles", "message": "media has no searchable title"}
+    show = titles[0]
+    total = media.get("episodes")
+    try:
+        total_i = int(total) if total is not None else None
+    except (TypeError, ValueError):
+        total_i = None
+
+    ftp_mod = None
+    if include_ftp:
+        try:
+            from konkikai.media import ftp as ftp_mod
+        except Exception as e:
+            logger.warning("FTP module unavailable for media episodes: %s", e)
+
+    added: list[dict[str, Any]] = []
+    skipped: list[dict[str, Any]] = []
+    video_files = _build_video_list()
+    for i in range(count):
+        ep = start_episode + i
+        if total_i is not None and ep > total_i:
+            skipped.append(
+                {"title": show, "episode": ep, "reason": "past_end", "total": total_i}
+            )
+            break
+        hit = _find_episode_file(titles, ep, media_id=media_id, files=video_files)
+        if hit:
+            path = hit.get("name") or Path(hit.get("rel") or "").name
+            if path:
+                added.append(
+                    {
+                        "path": path,
+                        "name": path,
+                        "episode": ep,
+                        "title": show,
+                        "mediaId": media_id,
+                        "source": "local",
+                    }
+                )
+            continue
+        if not include_ftp or ftp_mod is None:
+            skipped.append(
+                {"title": show, "episode": ep, "reason": "no_local_file", "mediaId": media_id}
+            )
+            continue
+        q = f"{show} {ep:02d}"
+        try:
+            search = ftp_mod.unified_search(q) or {}
+        except Exception as e:
+            skipped.append(
+                {
+                    "title": show,
+                    "episode": ep,
+                    "reason": "ftp_search_failed",
+                    "message": str(e),
+                }
+            )
+            continue
+        results = search.get("results") or []
+        pick = None
+        for r in results:
+            name = r.get("name") or r.get("path") or ""
+            if _filename_matches_episode(name, ep):
+                pick = r
+                break
+        if not pick:
+            skipped.append(
+                {"title": show, "episode": ep, "reason": "no_ftp_hit", "mediaId": media_id}
+            )
+            continue
+        remote = pick.get("path") or pick.get("remote_path")
+        ftp_name = Path(str(pick.get("name") or remote or "")).name
+        if not remote or not ftp_name:
+            skipped.append({"title": show, "episode": ep, "reason": "bad_ftp_path"})
+            continue
+        added.append(
+            {
+                "path": ftp_name,
+                "name": ftp_name,
+                "episode": ep,
+                "title": show,
+                "mediaId": media_id,
+                "source": "ftp",
+                "remote": str(remote),
+            }
+        )
+
+    cover = media.get("coverImage")
+    cover_url = None
+    if isinstance(cover, dict):
+        cover_url = cover.get("large") or cover.get("medium")
+    elif isinstance(cover, str):
+        cover_url = cover
+    show_row = {
+        "mediaId": media_id,
+        "title": show,
+        "coverImage": cover_url,
+        "format": media.get("format") if isinstance(media.get("format"), str) else None,
+        "seasonYear": media.get("seasonYear") if isinstance(media.get("seasonYear"), int) else None,
+        "episodes": total_i,
+        "files": [
+            {
+                "path": a.get("path"),
+                "name": a.get("name") or a.get("path"),
+                "episode": a.get("episode"),
+                "source": a.get("source"),
+            }
+            for a in added
+        ],
+    }
+    return {
+        "ok": True,
+        "added": added,
+        "shows": [show_row] if added else [],
+        "skipped": skipped,
+        "count": count,
+        "includeFtp": include_ftp,
+        "startEpisode": start_episode,
+        "mediaId": media_id,
     }
 
 
@@ -1896,7 +2141,7 @@ def register_anilist_resolve(app: Flask) -> None:
 
     @app.post("/api/anilist/watching_next")
     def anilist_watching_next():
-        """Add next N episodes for every CURRENT (watching) show on the user's list."""
+        """Propose next N episode files for every CURRENT show on the user's list."""
         body = json_object()
         username = body.get("username")
         if not isinstance(username, str) or not username.strip():
@@ -1919,6 +2164,54 @@ def register_anilist_resolve(app: Flask) -> None:
             extra_usernames=extras,
         )
         status = 200 if result.get("ok") else 503 if result.get("error") == "anilist_down" else 400
+        return jsonify(result), status
+
+    @app.post("/api/anilist/media_episodes")
+    def anilist_media_episodes():
+        """Propose episode files for one AniList media id (search-tab flow)."""
+        body = json_object()
+        media_id = body.get("mediaId")
+        if not isinstance(media_id, int) or isinstance(media_id, bool) or media_id < 1:
+            return jsonify({"ok": False, "error": "bad_request", "message": "mediaId required"}), 400
+        try:
+            count = int(body.get("count") or 1)
+        except (TypeError, ValueError):
+            return jsonify({"ok": False, "error": "bad_request", "message": "count must be an integer"}), 400
+        try:
+            start_episode = int(body.get("startEpisode") or 1)
+        except (TypeError, ValueError):
+            return jsonify({"ok": False, "error": "bad_request", "message": "startEpisode must be an integer"}), 400
+        include_ftp = bool(body.get("includeFtp") or body.get("include_ftp"))
+
+        # Prefer a media object the client already has (search card); else minimal stub.
+        media = body.get("media") if isinstance(body.get("media"), dict) else None
+        if media is None or media.get("id") != media_id:
+            raw_title = body.get("title")
+            if isinstance(raw_title, dict):
+                title = {
+                    k: v
+                    for k, v in raw_title.items()
+                    if isinstance(k, str) and isinstance(v, str)
+                }
+                if not title.get("romaji") and not title.get("userPreferred") and not title.get("english"):
+                    title = {"romaji": "", "userPreferred": ""}
+            elif isinstance(raw_title, str) and raw_title.strip():
+                title = {"romaji": raw_title, "userPreferred": raw_title}
+            else:
+                title = {"romaji": "", "userPreferred": ""}
+            media = {
+                "id": media_id,
+                "title": title,
+                "episodes": body.get("episodes"),
+                "format": body.get("format"),
+                "seasonYear": body.get("seasonYear"),
+                "coverImage": body.get("coverImage"),
+                "synonyms": body.get("synonyms") or [],
+            }
+        result = _media_episodes_batch(
+            media, count=count, start_episode=start_episode, include_ftp=include_ftp
+        )
+        status = 200 if result.get("ok") else 400
         return jsonify(result), status
 
     @app.post("/api/anilist_next_episode")

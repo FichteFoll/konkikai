@@ -980,6 +980,15 @@ def try_update_progress(*, client_key: str, source: str, episode: int) -> dict[s
                 plan = plan2
     _store_saved_entry(user_id, media_id, saved)
 
+    try:
+        from konkikai.anilist import resolve as anilist_resolve
+
+        anilist_resolve.invalidate_watching_list_cache(
+            str(auth.get("username") or "") or None
+        )
+    except Exception:
+        pass
+
     _mark_reported(user_id, reported_as, episode, generation)
     status = plan["status"]
 
