@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { MediaItem } from "@/lib/player/types";
 
+const NEVER_PARTIAL = (_source: string) => false;
+
 type DownloadPrompt = {
   item: MediaItem;
   /** Opened for the focused entry: closes when the focus moves on before an action is chosen. */
@@ -17,6 +19,7 @@ export function useDownloadPrompt(
   items: MediaItem[],
   currentId: string | null,
   isMissing: (source: string) => boolean,
+  isPartial: (source: string) => boolean = NEVER_PARTIAL,
 ) {
   const [prompt, setPrompt] = useState<DownloadPrompt | null>(null);
   const actionChosenRef = useRef(false);
@@ -49,7 +52,10 @@ export function useDownloadPrompt(
       // Only a move closes it: a double-click opens it before the focus follows.
       // Closing re-runs this effect, which may then offer the newly focused entry.
       const movedAway = moved && prompt.item.id !== currentId;
-      if (untouched && (movedAway || !isMissing(prompt.item.source))) {
+      if (
+        untouched &&
+        (movedAway || !isMissing(prompt.item.source) || isPartial(prompt.item.source))
+      ) {
         setPrompt(null);
         return;
       }
@@ -60,10 +66,10 @@ export function useDownloadPrompt(
     if (focus.prompted) return;
     const item = items.find((it) => it.id === currentId);
     // Availability may still be checking: offered once the check reports it missing
-    if (!item || !isMissing(item.source)) return;
+    if (!item || !isMissing(item.source) || isPartial(item.source)) return;
     focus.prompted = true;
     open(item, true);
-  }, [items, currentId, isMissing, prompt, open]);
+  }, [items, currentId, isMissing, isPartial, prompt, open]);
 
   return { prompt, openFromMenu, openForFocus, close, markActionChosen };
 }

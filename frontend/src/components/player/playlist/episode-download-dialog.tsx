@@ -23,7 +23,11 @@ function basename(path: string): string {
 }
 
 /** Starts a candidate's download; resolves whether the backend accepted it. */
-async function startDownload(candidate: EpisodeCandidate, remotePath: string): Promise<boolean> {
+async function startDownload(
+  candidate: EpisodeCandidate,
+  remotePath: string,
+  onStarted?: (name: string) => void,
+): Promise<boolean> {
   try {
     const res = await konkikaiApi.ftpDownload(remotePath);
     if (!res.ok) {
@@ -31,7 +35,7 @@ async function startDownload(candidate: EpisodeCandidate, remotePath: string): P
       return false;
     }
     toast.success(`${res.message || "Queued"}: ${candidate.name}`);
-    window.dispatchEvent(new Event("konkikai-media-available"));
+    onStarted?.(candidate.name);
     return true;
   } catch {
     toast.error("Download failed");
@@ -49,6 +53,7 @@ export function EpisodeDownloadDialog({
   item,
   onActionChosen,
   onAddBelow,
+  onDownloadStarted,
   onClose,
 }: {
   item: MediaItem;
@@ -56,6 +61,8 @@ export function EpisodeDownloadDialog({
   onActionChosen?: () => void;
   /** Insert `name` directly below the entry. */
   onAddBelow: (name: string) => void;
+  /** Fired when a download was accepted so the row can turn partial immediately. */
+  onDownloadStarted?: (source: string) => void;
   onClose: () => void;
 }) {
   const entryName = basename(item.source);
@@ -100,7 +107,15 @@ export function EpisodeDownloadDialog({
     onActionChosen?.();
     if (action === "download" && candidate.remote_path) {
       setChoosing(candidate.name);
-      const started = await startDownload(candidate, candidate.remote_path);
+      const started = await startDownload(
+        candidate,
+        candidate.remote_path,
+        (name) => {
+          // Mark the playlist row and the downloaded basename so either key matches.
+          onDownloadStarted?.(entryName);
+          if (name && name !== entryName) onDownloadStarted?.(name);
+        },
+      );
       if (!mountedRef.current) return;
       setChoosing(null);
       // A failed download never offers a row that would stay red
@@ -108,6 +123,9 @@ export function EpisodeDownloadDialog({
         onClose();
         return;
       }
+      // Defer the availability refresh so the optimistic partial is not replaced by a
+      // still-missing server answer in the same tick.
+      window.setTimeout(() => window.dispatchEvent(new Event("konkikai-media-available")), 400);
     }
     if (offersAddBelow(candidate)) {
       setAddCandidate(candidate);
