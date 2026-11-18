@@ -189,6 +189,7 @@ def _positive_int(raw: str, upper: int | None = None) -> int | None:
     return value
 
 
+
 def register_anilist_mapping(app: Flask) -> None:
     @app.get("/api/anilist/search")
     def anilist_search():
@@ -230,6 +231,46 @@ def register_anilist_mapping(app: Flask) -> None:
         }
         _cache_put(key, payload)
         return jsonify(payload)
+
+
+    @app.get("/api/anilist/media_progress")
+    def anilist_media_progress():
+        """Progress for one media id: cached CURRENT list first, else one MediaList query."""
+        username = " ".join((request.args.get("username") or "").split())
+        media_id = _positive_int(request.args.get("id"), MAX_MEDIA_ID)
+        if not username or media_id is None:
+            return _bad_request("username and id required")
+        # Warm list from Progress tab avoids a network call.
+        entries = anilist_resolve._fetch_watching_entries(username)
+        if entries is not None:
+            for ent in entries:
+                media = ent.get("media") if isinstance(ent, dict) else None
+                if isinstance(media, dict) and media.get("id") == media_id:
+                    try:
+                        progress = int(ent.get("progress") or 0)
+                    except (TypeError, ValueError):
+                        progress = 0
+                    return jsonify({"ok": True, "progress": max(0, progress), "source": "watching_list"})
+        # Not on CURRENT / list miss → one targeted lookup (null MediaList → 0).
+        payload = anilist_resolve._graphql(
+            """
+            query ($userName: String!, $mediaId: Int!) {
+              MediaList(userName: $userName, mediaId: $mediaId) { progress }
+            }
+            """.strip(),
+            {"userName": username, "mediaId": media_id},
+        )
+        if payload is None:
+            return jsonify({"ok": False, "error": "unavailable", "progress": 0}), 503
+        data = payload.get("data") if isinstance(payload, dict) else None
+        row = (data or {}).get("MediaList") if isinstance(data, dict) else None
+        progress = 0
+        if isinstance(row, dict):
+            try:
+                progress = int(row.get("progress") or 0)
+            except (TypeError, ValueError):
+                progress = 0
+        return jsonify({"ok": True, "progress": max(0, progress), "source": "media_list"})
 
     @app.get("/api/anilist/mapping")
     def anilist_mapping():

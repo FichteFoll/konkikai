@@ -907,6 +907,14 @@ export const konkikaiApi = {
       retryAfter?: number | null;
     }>("/api/anilist/match_batch", { sources }),
 
+  anilistMediaProgress: (username: string, mediaId: number) =>
+    getJson<{
+      ok: boolean;
+      progress?: number;
+      source?: string;
+      error?: string;
+    }>("/api/anilist/media_progress", { username, id: mediaId }),
+
   anilistSearch: (params: { q: string; page?: number } | { id: number }) =>
     getJson<{
       ok: boolean;
@@ -1029,7 +1037,7 @@ export const konkikaiApi = {
    * On-demand AniList link. Uses series title (aniparse). Cached server-side.
    * mode: single | exact → entry page; search → search results.
    */
-  /** Next N episodes for every CURRENT (watching) show; optional FTP fill-in. */
+  /** Next episode files for every CURRENT (watching) show; optional SFTP filename fill-in. */
   anilistWatchingNext: async (body: {
     username: string;
     count: number;
@@ -1059,10 +1067,76 @@ export const konkikaiApi = {
         title?: string;
         mediaId?: number;
         source?: string;
+        remote?: string;
+      }>;
+      shows?: Array<{
+        mediaId: number;
+        title?: string;
+        coverImage?: string | null;
+        format?: string | null;
+        seasonYear?: number | null;
+        episodes?: number | null;
+        files?: Array<{ path: string; name?: string; episode?: number; source?: string }>;
       }>;
       skipped?: Array<{ title?: string; episode?: number; reason?: string }>;
-      ftpStarted?: Array<{ remote?: string; local_path?: string; name?: string }>;
       watchingCount?: number;
+      message?: string;
+      error?: string;
+    };
+  },
+
+  /** Episode files for one AniList media (AniList Search add flow). */
+  anilistMediaEpisodes: async (body: {
+    mediaId: number;
+    count: number;
+    startEpisode?: number;
+    includeFtp?: boolean;
+    title?: string;
+    episodes?: number;
+    format?: string;
+    seasonYear?: number;
+    coverImage?: string | null;
+  }) => {
+    const res = await fetch(url("/api/anilist/media_episodes"), {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        ...clientIdentityHeaders(),
+      },
+      body: JSON.stringify({
+        mediaId: body.mediaId,
+        count: body.count,
+        startEpisode: body.startEpisode ?? 1,
+        includeFtp: body.includeFtp ?? false,
+        title: body.title,
+        episodes: body.episodes,
+        format: body.format,
+        seasonYear: body.seasonYear,
+        coverImage: body.coverImage,
+      }),
+    });
+    return (await res.json()) as {
+      ok: boolean;
+      added?: Array<{
+        path: string;
+        name?: string;
+        episode?: number;
+        title?: string;
+        mediaId?: number;
+        source?: string;
+        remote?: string;
+      }>;
+      shows?: Array<{
+        mediaId: number;
+        title?: string;
+        coverImage?: string | null;
+        format?: string | null;
+        seasonYear?: number | null;
+        episodes?: number | null;
+        files?: Array<{ path: string; name?: string; episode?: number; source?: string }>;
+      }>;
+      skipped?: Array<{ title?: string; episode?: number; reason?: string }>;
       message?: string;
       error?: string;
     };

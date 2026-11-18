@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { toast } from "sonner";
+import { ShowPicker, type ShowPick } from "@/components/player/add-sheet/show-picker";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { konkikaiApi } from "@/lib/player/api";
 import type { MediaItem } from "@/lib/player/types";
 import type { AnilistAccountStatus } from "@/lib/player/use-anilist-account";
+import { useFtpConfigured } from "@/lib/player/use-ftp-configured";
 
 const WATCHING_EXTRAS_KEY = "konkikai-anilist-watching-extras";
 
@@ -67,6 +69,28 @@ function AccountLine({
   );
 }
 
+function showsFromResponse(res: {
+  shows?: Array<{
+    mediaId: number;
+    title?: string;
+    coverImage?: string | null;
+    format?: string | null;
+    seasonYear?: number | null;
+    episodes?: number | null;
+    files?: ShowPick["files"];
+  }>;
+}): ShowPick[] {
+  return (res.shows || []).map((s) => ({
+    id: s.mediaId,
+    title: s.title || "Untitled",
+    coverImage: s.coverImage,
+    format: s.format,
+    seasonYear: s.seasonYear,
+    episodes: s.episodes,
+    files: s.files || [],
+  }));
+}
+
 /** Adds the next episodes of the shows on the AniList watching list. */
 export function WatchingTab({
   accountName,
@@ -86,11 +110,14 @@ export function WatchingTab({
   onAdded: () => void;
   onBusyChange: (busy: boolean) => void;
 }) {
+  const { configured: sftpConfigured } = useFtpConfigured();
   const [count, setCount] = useState("1");
   const [includeFtp, setIncludeFtp] = useState(false);
   const [busy, setBusy] = useState(false);
   const [extras, setExtras] = useState(loadWatchingExtras);
   const [extraInput, setExtraInput] = useState("");
+  const [shows, setShows] = useState<ShowPick[] | null>(null);
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set());
   const mountedRef = useRef(false);
 
   useEffect(() => {
@@ -105,6 +132,10 @@ export function WatchingTab({
     };
   }, [onBusyChange]);
 
+  useEffect(() => {
+    if (!sftpConfigured) setIncludeFtp(false);
+  }, [sftpConfigured]);
+
   const updateExtras = (update: (prev: string[]) => string[]) => {
     setExtras((prev) => {
       const next = update(prev);
@@ -113,37 +144,64 @@ export function WatchingTab({
     });
   };
 
-  const submit = async () => {
+  const fetchCandidates = async () => {
+    // Treat a pending username as Add user only after a successful fetch.
+    const pending = extraInput.trim();
+    let nextExtras = extras;
+    if (pending && !extras.some((x) => x.toLowerCase() === pending.toLowerCase())) {
+      nextExtras = [...extras, pending];
+    }
     const n = Math.max(1, Math.min(20, Number(count) || 1));
     setBusy(true);
     try {
       const res = await konkikaiApi.anilistWatchingNext({
         username: accountName,
         count: n,
-        includeFtp,
-        extraUsernames: extras,
+        includeFtp: sftpConfigured && includeFtp,
+        extraUsernames: nextExtras,
       });
       if (!res.ok) {
         toast.error(res.message || res.error || "AniList request failed");
         return;
       }
-      let added = 0;
-      for (const row of res.added || []) {
-        if (row.path && onAdd(row.path)) added += 1;
+      if (pending) {
+        updateExtras(() => nextExtras);
+        setExtraInput("");
       }
-      const ftpN = res.ftpStarted?.length ?? 0;
-      const skipN = res.skipped?.length ?? 0;
-      toast.success(
-        `Added ${added} file${added === 1 ? "" : "s"}` +
-          (ftpN ? ` · ${ftpN} FTP download${ftpN === 1 ? "" : "s"}` : "") +
-          (skipN ? ` · ${skipN} skipped` : ""),
-      );
-      if (added > 0 && mountedRef.current) onAdded();
+      const nextShows = showsFromResponse(res);
+      if (nextShows.length === 0) {
+        const skipN = res.skipped?.length ?? 0;
+        toast.message(
+          skipN
+            ? `No files found · ${skipN} skipped`
+            : "No next-episode files found for the watching list",
+        );
+        setShows([]);
+        setSelectedIds(new Set());
+        return;
+      }
+      setShows(nextShows);
+      setSelectedIds(new Set(nextShows.map((s) => s.id)));
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Could not add from watching");
+      toast.error(e instanceof Error ? e.message : "Could not load watching episodes");
     } finally {
       setBusy(false);
     }
+  };
+
+  const confirmAdd = () => {
+    if (!shows) return;
+    let added = 0;
+    for (const show of shows) {
+      if (!selectedIds.has(show.id)) continue;
+      for (const file of show.files) {
+        if (file.path && onAdd(file.path)) added += 1;
+      }
+    }
+    toast.success(`Added ${added} file${added === 1 ? "" : "s"}`);
+    if (added > 0 && mountedRef.current) onAdded();
+    setShows(null);
+    setSelectedIds(new Set());
   };
 
   return (
@@ -163,6 +221,7 @@ export function WatchingTab({
           value={count}
           onChange={(e) => setCount(e.target.value)}
           className="h-9"
+          disabled={busy || shows !== null}
         />
       </label>
       <div className="mt-3 space-y-1.5">
@@ -205,29 +264,71 @@ export function WatchingTab({
             placeholder="AniList username"
             className="h-9 text-sm"
             autoComplete="off"
+            disabled={busy || shows !== null}
           />
-          <Button type="submit" variant="secondary" size="sm" className="shrink-0">
+          <Button type="submit" variant="secondary" size="sm" className="shrink-0" disabled={busy || shows !== null}>
             Add user
           </Button>
         </form>
       </div>
-      <label className="mt-3 flex items-center gap-2 text-sm">
-        <input
-          type="checkbox"
-          checked={includeFtp}
-          onChange={(e) => setIncludeFtp(e.target.checked)}
-          className="size-4 rounded border-border"
-        />
-        Also search FTP (download + add)
-      </label>
-      <Button
-        type="button"
-        className="mt-4 w-full"
-        disabled={busy || !accountName}
-        onClick={() => void submit()}
-      >
-        {busy ? "Working…" : "Add"}
-      </Button>
+      {sftpConfigured ? (
+        <label className="mt-3 flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={includeFtp}
+            onChange={(e) => setIncludeFtp(e.target.checked)}
+            className="size-4 rounded border-border"
+            disabled={busy || shows !== null}
+          />
+          Also search SFTP (add filenames only)
+        </label>
+      ) : null}
+
+      {shows !== null ? (
+        <>
+          {shows.length > 0 ? (
+            <ShowPicker
+              shows={shows}
+              selectedIds={selectedIds}
+              onChange={setSelectedIds}
+              disabled={busy}
+            />
+          ) : (
+            <p className="mt-3 text-sm text-muted-foreground">Nothing to add.</p>
+          )}
+          <div className="mt-4 flex gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              className="flex-1"
+              disabled={busy}
+              onClick={() => {
+                setShows(null);
+                setSelectedIds(new Set());
+              }}
+            >
+              Back
+            </Button>
+            <Button
+              type="button"
+              className="flex-1"
+              disabled={busy || selectedIds.size === 0}
+              onClick={confirmAdd}
+            >
+              Add
+            </Button>
+          </div>
+        </>
+      ) : (
+        <Button
+          type="button"
+          className="mt-4 w-full"
+          disabled={busy || !accountName}
+          onClick={() => void fetchCandidates()}
+        >
+          {busy ? "Working…" : "Next"}
+        </Button>
+      )}
     </div>
   );
 }
