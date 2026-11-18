@@ -60,3 +60,11 @@ archives. `workflow_dispatch` still produces a dry-run artifact.
   Build the SPA (`frontend/dist-spa`). The backend forces `text/javascript`
   for static assets because Windows `mimetypes` often labels `.js` as
   `text/plain`, which Chromium rejects for `type="module"`.
+
+## Search script (SFTP catalog)
+
+`downloads.search_script` may be an absolute path or a name next to the
+portable `.exe`. Python helpers (`.py`) need a real `python` or `py` on
+PATH when running the frozen build — the app binary is not an interpreter.
+Do not use `.bat`/`.cmd` (query quoting is unsafe); prefer `.py`.
+
