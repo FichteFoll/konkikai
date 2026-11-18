@@ -114,6 +114,20 @@ def _www_dir() -> Path | None:
     return None
 
 
+def _setup_frozen_log() -> Path | None:
+    """When frozen (no console), overwrite konkikai.log next to the exe."""
+    if not _frozen():
+        return None
+    log_path = Path(sys.executable).resolve().parent / "konkikai.log"
+    try:
+        log_file = open(log_path, "w", encoding="utf-8", errors="replace", buffering=1)
+        sys.stdout = log_file  # type: ignore[assignment]
+        sys.stderr = log_file  # type: ignore[assignment]
+    except OSError:
+        return log_path
+    return log_path
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     if "--version" in argv or "-V" in argv:
@@ -165,6 +179,7 @@ def main(argv: list[str] | None = None) -> int:
         level = logging.DEBUG
     else:
         level = logging.INFO
+    _setup_frozen_log()
     logutil.configure_logging(level)
 
     # Kill-on-close job so mpv (and the browser below) die when this process
