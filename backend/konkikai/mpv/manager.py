@@ -29,6 +29,138 @@ logger = logging.getLogger(__name__)
 _IS_WINDOWS = sys.platform == "win32"
 
 
+def resolve_mpv_binary(configured: str | None = None) -> str:
+    """Configured path, else next to a frozen exe, else PATH.
+
+    Raises ``MpvStartError`` when nothing is found. Does not search ``cwd``,
+    and does not walk through a venv's ``sys.executable`` symlink into
+    ``/usr/bin`` (that would always pick system mpv over a PATH override).
+    """
+    import shutil
+
+    raw = (configured or "").strip()
+    if raw:
+        candidate = Path(raw).expanduser()
+        if candidate.is_file():
+            return str(candidate.resolve())
+        which = shutil.which(raw)
+        if which:
+            return which
+        raise MpvStartError(f"configured mpv path not found: {raw}")
+
+    # Only next to the real on-disk binary when frozen (PyInstaller onedir).
+    # Do not Path.resolve() the interpreter — that follows a venv to /usr/bin.
+    if getattr(sys, "frozen", False):
+        root = Path(sys.executable).parent
+        for name in ("mpv.exe", "mpv"):
+            for hit in (root / name, root / "mpv" / name):
+                if hit.is_file():
+                    return str(hit)
+
+    which = shutil.which("mpv") or shutil.which("mpv.exe")
+    if which:
+        return which
+    raise MpvStartError("mpv binary not found on PATH")
+
+
+_PROTECTED_MPV_FLAGS = (
+    "--input-ipc-server",
+    "--idle",
+    "--no-idle",
+    "--force-window",
+    "--keep-open",
+    "--no-keep-open",
+    "--no-terminal",
+)
+# Only these take a separate following token when written without '='.
+_PROTECTED_MPV_FLAGS_WITH_VALUE = frozenset({"--input-ipc-server"})
+
+
+def _split_mpv_args(raw: str) -> list[str]:
+    """Split ``[mpv] args``.
+
+    POSIX uses ``shlex`` (single quotes, backslash escapes). Windows uses a
+    simple double-quote tokenizer so paths with spaces stay one token.
+    """
+    import shlex
+
+    if not _IS_WINDOWS:
+        try:
+            return shlex.split(raw)
+        except ValueError as e:
+            logger.warning("invalid mpv.args %r: %s", raw, e)
+            return []
+    out: list[str] = []
+    buf: list[str] = []
+    in_quote = False
+    i = 0
+    while i < len(raw):
+        c = raw[i]
+        if c == '"':
+            in_quote = not in_quote
+            i += 1
+            continue
+        if c.isspace() and not in_quote:
+            if buf:
+                out.append("".join(buf))
+                buf = []
+            i += 1
+            continue
+        buf.append(c)
+        i += 1
+    if buf:
+        out.append("".join(buf))
+    return out
+
+
+def extra_args_from_config() -> list[str]:
+    """Parse ``[mpv] args`` from config.toml.
+
+    Protected flags that would break our IPC ownership are dropped (accident
+    guard, not a security boundary — ``--script=`` and friends still pass).
+    Only ``--input-ipc-server`` consumes a following space-separated value.
+    """
+    try:
+        from konkikai import config
+
+        raw = (config.read_app_settings().get("mpvArgs") or "").strip()
+    except Exception:
+        return []
+    if not raw:
+        return []
+    tokens = _split_mpv_args(raw)
+    out: list[str] = []
+    skip_next = False
+    for tok in tokens:
+        if skip_next:
+            skip_next = False
+            logger.warning("ignoring value of protected mpv arg: %r", tok)
+            continue
+        if not tok:
+            continue
+        head = tok.split("=", 1)[0]
+        protected = head in _PROTECTED_MPV_FLAGS or any(
+            tok.startswith(f"{p}=") for p in _PROTECTED_MPV_FLAGS
+        )
+        if protected:
+            logger.warning("ignoring protected mpv arg %r", tok)
+            if "=" not in tok and head in _PROTECTED_MPV_FLAGS_WITH_VALUE:
+                skip_next = True
+            continue
+        out.append(tok)
+    return out
+
+
+def configured_mpv_path() -> str | None:
+    try:
+        from konkikai import config
+
+        raw = (config.read_app_settings().get("mpvPath") or "").strip()
+        return raw or None
+    except Exception:
+        return None
+
+
 class MpvStartError(RuntimeError):
     pass
 
@@ -143,20 +275,23 @@ class MpvManager:
                 pass
             Path(self.ipc_endpoint).parent.mkdir(parents=True, exist_ok=True)
 
+        binary = resolve_mpv_binary(configured_mpv_path())
+        # Instance extra_args (tests) win; otherwise config.toml [mpv] args.
+        runtime_extra = list(self.extra_args) if self.extra_args else extra_args_from_config()
         args = [
-            "mpv",
+            binary,
             f"--input-ipc-server={self.ipc_endpoint}",
             "--idle=yes",
             "--force-window=yes",
             "--keep-open=yes",
             "--no-terminal",
         ]
-        args.extend(self.extra_args)
+        args.extend(runtime_extra)
         if load_file:
             args.append(load_file)
             self._last_file = load_file
 
-        logger.info("Starting mpv: %s", " ".join(args[:6]) + " …")
+        logger.info("Starting mpv binary=%s: %s", binary, " ".join(args[:6]) + " …")
         popen_kwargs: dict[str, Any] = {
             "stdin": subprocess.DEVNULL,
             "stdout": subprocess.DEVNULL,
@@ -170,9 +305,9 @@ class MpvManager:
             popen_kwargs["start_new_session"] = True
         try:
             self._proc = subprocess.Popen(args, **popen_kwargs)
-        except FileNotFoundError as e:
+        except OSError as e:
             self._proc = None
-            raise MpvStartError("mpv binary not found on PATH") from e
+            raise MpvStartError(f"could not start mpv ({binary}): {e}") from e
 
         if _IS_WINDOWS and self._proc is not None:
             try:

@@ -165,6 +165,8 @@ def test_import_syncplay_seeds_config(tmp_path: Path, dirs, capsys):
         "ftpDownloadDir": "/data/Downloads/anime",
         "rcloneRcAddr": "127.0.0.1:5573",
         "searchScript": "/usr/local/bin/search",
+        "mpvPath": "",
+        "mpvArgs": "",
         "anilistSync": "0",
         "anilistPositionPercent": "75",
         "anilistPlayedPercent": "33.5",

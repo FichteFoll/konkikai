@@ -416,6 +416,8 @@ export type AppSettings = {
   ftpDownloadDir?: string;
   rcloneRcAddr?: string;
   searchScript?: string;
+  mpvPath?: string;
+  mpvArgs?: string;
   anilistSync?: string;
   anilistPositionPercent?: string;
   anilistPlayedPercent?: string;

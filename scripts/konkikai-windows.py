@@ -43,9 +43,10 @@ def _bundle_dir() -> Path | None:
 
 
 def _ensure_mpv_on_path() -> None:
+    """Prefer a nearby mpv.exe on PATH; never exit — path may come from Settings."""
     if shutil.which("mpv") or shutil.which("mpv.exe"):
         return
-    roots = [_repo_root(), Path.cwd()]
+    roots = [_repo_root()]
     if not _frozen():
         roots.append(Path(__file__).resolve().parent)
     for root in roots:
@@ -53,7 +54,28 @@ def _ensure_mpv_on_path() -> None:
             if candidate.is_file():
                 os.environ["PATH"] = str(candidate.parent) + os.pathsep + os.environ.get("PATH", "")
                 return
-    sys.exit("mpv.exe not found on PATH or next to the launcher — install mpv or drop mpv.exe here")
+    # Configured path is resolved later by the backend; only warn when unset.
+    configured = ""
+    try:
+        from pathlib import Path as _P
+        import tomllib
+
+        cfg = _P(os.environ.get("KONKIKAI_CONFIG") or "")
+        if not cfg.is_file():
+            xdg = os.environ.get("XDG_CONFIG_HOME") or str(_P.home() / ".config")
+            cfg = _P(xdg) / "konkikai" / "config.toml"
+        if cfg.is_file():
+            data = tomllib.loads(cfg.read_text(encoding="utf-8"))
+            configured = str((data.get("mpv") or {}).get("path") or "").strip()
+    except Exception:
+        configured = ""
+    if configured:
+        return
+    print(
+        "WARNING: mpv.exe not on PATH or next to the launcher. "
+        "Set the mpv binary under Settings → Library, or install mpv.",
+        flush=True,
+    )
 
 
 def _find_browser() -> str:
@@ -168,8 +190,6 @@ def main(argv: list[str] | None = None) -> int:
             "UI will be API-only until you run: cd frontend && npm ci && npm run build",
             flush=True,
         )
-
-    os.environ.setdefault("KONKIKAI_OWN_MPV", "1")
 
     from konkikai import logutil
     import logging

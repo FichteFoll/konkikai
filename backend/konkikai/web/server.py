@@ -572,7 +572,7 @@ def get_media_directories():
     return jsonify({"ok": True, "directories": dirs, "path": str(config.config_path())})
 
 
-LIBRARY_KEYS = ("ftpHost", "ftpDownloadDir", "rcloneRcAddr", "searchScript")
+LIBRARY_KEYS = ("ftpHost", "ftpDownloadDir", "rcloneRcAddr", "searchScript", "mpvPath", "mpvArgs")
 
 
 def _host_only(what: str):
@@ -690,7 +690,6 @@ def set_syncplay_room():
         from konkikai import init_syncplay
         # Only init if non-empty room
         if room:
-            os.environ.setdefault("KONKIKAI_OWN_MPV", "1")
             sp = init_syncplay()
             if sp:
                 sp.room = room

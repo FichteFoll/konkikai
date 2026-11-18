@@ -85,6 +85,8 @@ def test_settings_routes_leave_syncplay_ini_alone(tmp_path: Path, monkeypatch, o
         "ftpDownloadDir": "",
         "rcloneRcAddr": "",
         "searchScript": "toml-script",
+        "mpvPath": "",
+        "mpvArgs": "",
         "anilistSync": "1",
         "anilistPositionPercent": "60",
         "anilistPlayedPercent": "",
@@ -211,3 +213,13 @@ def test_settings_route_stores_number_and_removes_null(config_file: Path):
 
     client.post("/api/settings", json={"anilistPositionPercent": None}, environ_base=LOCAL)
     assert config.read_app_settings()["anilistPositionPercent"] == ""
+
+
+def test_lan_client_cannot_set_mpv_path(monkeypatch, offline):
+    """mpvPath/mpvArgs are host-only like other library settings."""
+    monkeypatch.setattr(server, "is_local_request", lambda: False)
+    client = server.app.test_client()
+    res = client.post("/api/settings", json={"mpvPath": r"C:\evil\mpv.exe"})
+    assert res.status_code == 403
+    res = client.post("/api/settings", json={"mpvArgs": "--vo=gpu"})
+    assert res.status_code == 403
