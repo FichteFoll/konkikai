@@ -9,8 +9,6 @@ All reads and commands go through the persistent connection of
 ``mpv_client.get_mpv_client()``: observed properties come from its cache,
 ``pause`` and ``time-pos`` (and the ``fresh`` reads after own writes) are
 asked for over that connection, so no call opens a socket of its own.
-
-Env override: MPV_IPC_SOCKET=/path/to/socket
 """
 
 from __future__ import annotations
@@ -84,7 +82,7 @@ def _pipe_ready(path: str, timeout: float = 0.2) -> bool:
             return True
     except Exception:
         pass
-    # Last resort (e.g. attach-to-external mode): brief probe only.
+    # Last resort: brief probe of the known endpoint only.
     try:
         from konkikai.mpv.winpipe import open_pipe
 
@@ -105,51 +103,15 @@ def _is_socket(path: str) -> bool:
         return False
 
 
-def _sockets_from_proc() -> list[str]:
-    """Parse /proc/*/cmdline for mpv --input-ipc-server=… (no pgrep dependency)."""
-    found: list[str] = []
-    proc = Path("/proc")
-    try:
-        entries = list(proc.iterdir())
-    except OSError:
-        return found
-
-    for pid_dir in entries:
-        name = pid_dir.name
-        if not name.isdigit():
-            continue
-        try:
-            raw = (pid_dir / "cmdline").read_bytes()
-        except OSError:
-            continue
-        if not raw:
-            continue
-        parts = [p.decode("utf-8", "replace") for p in raw.split(b"\0") if p]
-        if not parts:
-            continue
-        # argv0 may be a full path (/usr/bin/mpv)
-        if Path(parts[0]).name != "mpv":
-            continue
-        for arg in parts:
-            if arg.startswith("--input-ipc-server="):
-                sock = arg.split("=", 1)[1].strip()
-                if sock and sock not in found and _is_socket(sock):
-                    found.append(sock)
-    return found
-
-
 def owns_mpv() -> bool:
-    """True unless ``KONKIKAI_OWN_MPV`` is off, which attaches to an external mpv instead."""
-    return (os.environ.get("KONKIKAI_OWN_MPV") or "").strip().lower() not in (
-        "0", "false", "no", "off",
-    )
+    """Always true: the backend starts and owns its mpv process."""
+    return True
 
 
 def discover_mpv_socket(*, force: bool = False) -> str | None:
-    """Return a live mpv IPC socket path, or None.
+    """Return the IPC endpoint of our MpvManager when it is live, or None.
 
-    When konkikai owns mpv, ONLY the MpvManager socket is used — never
-    /proc discovery (that can hit official Syncplay's mpv on the same machine).
+    Never scans other processes: only the mpv we started is valid.
     """
     global _socket_cache
     now = time.monotonic()
@@ -163,34 +125,15 @@ def discover_mpv_socket(*, force: bool = False) -> str | None:
     try:
         from konkikai.mpv.manager import get_mpv_manager
         mgr = get_mpv_manager()
-        if mgr.running and _is_socket(mgr.ipc_socket):
-            _socket_cache = (mgr.ipc_socket, now + _SOCKET_CACHE_TTL)
-            return mgr.ipc_socket
-        # Own-mpv mode: do not fall through to /proc (wrong player)
-        if getattr(mgr, "socket_path", None) and owns_mpv():
-            if _is_socket(str(mgr.socket_path)):
-                _socket_cache = (str(mgr.socket_path), now + _SOCKET_CACHE_TTL)
-                return str(mgr.socket_path)
-            # Not cached: the path is known, and a miss cached before mpv started
-            # would fail the first commands after it did.
-            return None
+        endpoint = mgr.ipc_socket
+        if _is_socket(endpoint):
+            _socket_cache = (endpoint, now + _SOCKET_CACHE_TTL)
+            return endpoint
+        # Not cached: a miss written before mpv started would hide the first
+        # successful lookup after it did.
+        return None
     except Exception:
         pass
-
-    legacy_attach = not owns_mpv()
-    env = (os.environ.get("MPV_IPC_SOCKET") or "").strip()
-    if env and _is_socket(env):
-        # In own-mpv mode only trust env if it is our konkikai socket name
-        if legacy_attach or "konkikai-mpv" in env:
-            _socket_cache = (env, now + _SOCKET_CACHE_TTL)
-            return env
-
-    # Legacy attach mode only: scan /proc
-    if legacy_attach:
-        candidates = _sockets_from_proc()
-        for path in candidates:
-            _socket_cache = (path, now + _SOCKET_CACHE_TTL)
-            return path
 
     _socket_cache = (None, now + min(3.0, _SOCKET_CACHE_TTL))
     return None

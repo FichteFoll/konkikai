@@ -148,10 +148,11 @@ def test_syncplay_topics_match_their_routes(monkeypatch):
     import konkikai as app_module
     from konkikai.syncplay.client import SyncplayConnection
 
-    monkeypatch.setenv("KONKIKAI_OWN_MPV", "0")
+    monkeypatch.setattr("konkikai.mpv.ipc.owns_mpv", lambda: False)
     registering = _RegisteringHub()
     monkeypatch.setattr(events, "get_hub", lambda: registering)
     sp = SyncplayConnection("127.0.0.1:1", "room", "me")
+    assert sp._owns_player is False
     sp._process_message({"Set": {"playlistChange": {"files": ["a.mkv", "b.mkv"]}}})
     for i in range(100):
         sp._log_line(f"line {i}")
@@ -190,7 +191,7 @@ def test_setting_the_room_before_syncplay_is_initialized_notifies(monkeypatch):
     from konkikai.syncplay.client import SyncplayConnection
 
     config.write_server("127.0.0.1", 1)
-    monkeypatch.setenv("KONKIKAI_OWN_MPV", "0")
+    monkeypatch.setattr("konkikai.mpv.ipc.owns_mpv", lambda: False)
     registering = _RegisteringHub()
     monkeypatch.setattr(events, "get_hub", lambda: registering)
     monkeypatch.setattr(app_module, "syncplay_connection", None)
