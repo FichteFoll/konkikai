@@ -5,7 +5,7 @@ syncplay_connection = None
 
 
 def init_syncplay(*, force: bool = False):
-    """Start Syncplay connection. Safe to call after KONKIKAI_OWN_MPV / mpv are set."""
+    """Start Syncplay connection. Safe to call after mpv is up."""
     global syncplay_connection
     if syncplay_connection is not None and not force:
         return syncplay_connection
