@@ -163,8 +163,24 @@ export function usePlaylistFileDrop({
       e.preventDefault();
       const rect = placeZone();
       const inside = !!rect && contains(rect, e.clientX, e.clientY);
-      // `insert` is a rest rank, which equals the playlist index as nothing is dragged
-      const at = layoutRef.current?.insert ?? latest.current.items.length;
+      // Prefer the gap built during dragover. If the last dragover closed the gap
+      // (pointer briefly outside the section), rebuild slots from the drop Y so
+      // files do not silently fall to the end of the playlist.
+      let at = layoutRef.current?.insert;
+      if (at == null && inside && listRef.current) {
+        const { items, hiddenBy } = latest.current;
+        const gapHeight = fileRowHeight(listRef.current, items) * Math.max(1, e.dataTransfer.files.length);
+        const layout = new DragLayout(
+          listRef.current,
+          items,
+          { ids: new Set(), gapHeight },
+          hiddenBy,
+          e.clientY,
+        );
+        at = layout.insert;
+        layout.clear();
+      }
+      if (at == null) at = latest.current.items.length;
       const files = [...e.dataTransfer.files];
       end();
       if (inside && files.length > 0) latest.current.onDropFiles(files, at);
