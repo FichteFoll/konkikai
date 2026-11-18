@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { konkikaiApi } from "@/lib/player/api";
@@ -30,12 +30,12 @@ export type RoomJoinControlProps = {
 };
 
 /**
- * Server field (with suggestions) and a room dropdown of every configured room.
- * Joining never adds the server or room to the saved lists.
+ * Server dropdown of configured servers only, and a room dropdown of every
+ * configured room (with a free-form custom room field). Joining never adds
+ * the server to the saved lists; a custom room is persisted when joining.
  */
 export function RoomJoinControl({ liveRoom, liveServer }: RoomJoinControlProps) {
   const formRef = useRef<HTMLFormElement>(null);
-  const serverListId = useId();
   const [server, setServer] = useState("");
   const [room, setRoom] = useState("");
   const [servers, setServers] = useState<string[]>([]);
@@ -59,8 +59,11 @@ export function RoomJoinControl({ liveRoom, liveServer }: RoomJoinControlProps) 
     void konkikaiApi.syncplayServers().then(
       (r) => {
         if (cancelled) return;
-        setServers(Array.isArray(r?.servers) ? r.servers : []);
-        if (r?.current && !hasFocusedField(formRef.current)) setServer(r.current);
+        const list = Array.isArray(r?.servers) ? r.servers : [];
+        setServers(list);
+        if (hasFocusedField(formRef.current)) return;
+        if (r?.current && list.includes(r.current)) setServer(r.current);
+        else if (list.length && !list.includes(server)) setServer(list[0]);
       },
       () => {},
     );
@@ -95,8 +98,12 @@ export function RoomJoinControl({ liveRoom, liveServer }: RoomJoinControlProps) 
   const join = async (event: FormEvent) => {
     event.preventDefault();
     const roomValue = room.trim();
-    const serverValue = server.trim();
+    const serverValue = (servers.includes(server) ? server : servers[0] ?? "").trim();
     if (!roomValue) return;
+    if (!serverValue) {
+      setServerError("Configure a server under Settings first");
+      return;
+    }
     if (!parseServerAddress(serverValue)) {
       setServerError("Server must be host:port");
       return;
@@ -135,20 +142,26 @@ export function RoomJoinControl({ liveRoom, liveServer }: RoomJoinControlProps) 
       <div className="flex flex-wrap items-end gap-2">
         <label className="flex min-w-[10rem] flex-1 flex-col gap-1 text-xs text-muted-foreground">
           Server
-          <Input
-            list={serverListId}
-            value={server}
-            placeholder="host:port"
-            autoComplete="off"
-            spellCheck={false}
+          <select
+            value={servers.includes(server) ? server : (servers[0] ?? "")}
+            className="h-9 rounded-md border border-input bg-background px-2 font-mono text-sm text-foreground"
             aria-invalid={!!serverError}
-            className="h-9 font-mono"
-            onFocus={(e) => e.currentTarget.select()}
+            aria-label="Server"
             onChange={(e) => {
               setServer(e.target.value);
               setServerError("");
             }}
-          />
+          >
+            {servers.length === 0 ? (
+              <option value="">No servers configured</option>
+            ) : (
+              servers.map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))
+            )}
+          </select>
         </label>
         <label className="flex min-w-[8rem] flex-1 flex-col gap-1 text-xs text-muted-foreground">
           Room
@@ -186,11 +199,6 @@ export function RoomJoinControl({ liveRoom, liveServer }: RoomJoinControlProps) 
           </Button>
         ) : null}
       </div>
-      <datalist id={serverListId}>
-        {servers.map((s) => (
-          <option key={s} value={s} />
-        ))}
-      </datalist>
       {serverError ? <p className="text-xs text-destructive">{serverError}</p> : null}
       {status.kind === "error" || status.kind === "done" ? (
         <p
