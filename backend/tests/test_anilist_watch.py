@@ -659,6 +659,9 @@ def _fake_graphql(monkeypatch, payload):
         calls.append(variables)
         return payload
 
+    # Drop short-lived list / disk caches so consecutive tests with the same
+    # username or media root do not reuse each other's answers.
+    anilist_resolve._watching_list_cache.clear()
     monkeypatch.setattr(anilist_resolve, "_graphql", fake)
     return calls
 
@@ -918,3 +921,92 @@ def test_resolve_many_prefers_catalog_match(monkeypatch):
 @pytest.mark.parametrize("name", ["Show - 04.mkv", "Season 1/Show - 04.mkv", "Season 1\\Show - 04.mkv"])
 def test_series_query_reads_the_nested_aniparse_title(name):
     assert targets.series_query(name) == "Show"
+
+
+def test_watching_next_ftp_adds_filename_without_downloading(monkeypatch):
+    from konkikai.media import ftp as ftp_mod
+
+    entry = {
+        "progress": 2,
+        "status": "CURRENT",
+        "media": {
+            "id": 99,
+            "episodes": 12,
+            "synonyms": [],
+            "title": {"romaji": "Show Title"},
+            "coverImage": {"large": "https://img/99.jpg"},
+        },
+    }
+    _fake_graphql(
+        monkeypatch, {"data": {"MediaListCollection": {"lists": [{"entries": [entry]}]}}}
+    )
+    monkeypatch.setattr(anilist_resolve, "_find_episode_file", lambda *a, **k: None)
+
+    def unified_search(q):
+        assert "Show Title" in q
+        return {
+            "ok": True,
+            "results": [
+                {"name": "Show Title - 03.mkv", "path": "/remote/Show Title - 03.mkv"},
+            ],
+        }
+
+    def start_download(remote):
+        raise AssertionError(f"must not download {remote}")
+
+    monkeypatch.setattr(ftp_mod, "unified_search", unified_search)
+    monkeypatch.setattr(ftp_mod, "start_download", start_download)
+
+    response = server.app.test_client().post(
+        "/api/anilist/watching_next",
+        json={"username": "u", "count": 1, "includeFtp": True},
+        environ_base={ENV_KEY: "local"},
+    )
+
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["added"] == [
+        {
+            "path": "Show Title - 03.mkv",
+            "name": "Show Title - 03.mkv",
+            "episode": 3,
+            "title": "Show Title",
+            "mediaId": 99,
+            "source": "ftp",
+            "remote": "/remote/Show Title - 03.mkv",
+        }
+    ]
+    assert data["shows"][0]["mediaId"] == 99
+    assert data["shows"][0]["files"][0]["path"] == "Show Title - 03.mkv"
+
+
+def test_media_episodes_finds_local_files(monkeypatch, media_root):
+    (media_root / "Show Title - 01.mkv").touch()
+    (media_root / "Show Title - 02.mkv").touch()
+    monkeypatch.setattr(
+        anilist_resolve,
+        "_find_episode_file",
+        lambda titles, ep, media_id=None, files=None: {
+            "name": f"Show Title - {ep:02d}.mkv",
+            "rel": f"Show Title - {ep:02d}.mkv",
+        },
+    )
+
+    response = server.app.test_client().post(
+        "/api/anilist/media_episodes",
+        json={
+            "mediaId": 42,
+            "count": 2,
+            "startEpisode": 1,
+            "title": "Show Title",
+            "episodes": 12,
+        },
+        environ_base={ENV_KEY: "local"},
+    )
+
+    assert response.status_code == 200
+    data = response.get_json()
+    assert [a["path"] for a in data["added"]] == [
+        "Show Title - 01.mkv",
+        "Show Title - 02.mkv",
+    ]
