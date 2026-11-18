@@ -7,6 +7,7 @@ export function BrowseBar({
   roots,
   rootIndex,
   ftpTab,
+  showFtp = true,
   segments,
   onSelectRoot,
   onSelectFtp,
@@ -18,6 +19,8 @@ export function BrowseBar({
   roots: string[];
   rootIndex: number;
   ftpTab: boolean;
+  /** When false, the SFTP root tab is hidden. */
+  showFtp?: boolean;
   segments: string[];
   onSelectRoot: (index: number) => void;
   onSelectFtp: () => void;
@@ -43,17 +46,19 @@ export function BrowseBar({
             {rootLabel(r)}
           </button>
         ))}
-        <button
-          type="button"
-          onClick={onSelectFtp}
-          className={cn(
-            "shrink-0 rounded-full px-2.5 py-1 text-xs",
-            ftpTab ? "bg-secondary font-medium" : "text-muted-foreground",
-          )}
-          title="Browse FTP (one folder at a time); search uses search catalog"
-        >
-          FTP
-        </button>
+        {showFtp ? (
+          <button
+            type="button"
+            onClick={onSelectFtp}
+            className={cn(
+              "shrink-0 rounded-full px-2.5 py-1 text-xs",
+              ftpTab ? "bg-secondary font-medium" : "text-muted-foreground",
+            )}
+            title="Browse SFTP (one folder at a time); search uses search catalog"
+          >
+            SFTP
+          </button>
+        ) : null}
       </div>
 
       <div className="flex shrink-0 items-center gap-0.5 px-2 pb-2 text-xs">
@@ -62,7 +67,7 @@ export function BrowseBar({
             type="button"
             onClick={onHome}
             className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-secondary"
-            aria-label={ftpTab ? "FTP root" : "Media root"}
+            aria-label={ftpTab ? "SFTP root" : "Media root"}
           >
             <Home className="size-3.5" />
           </button>
@@ -85,7 +90,7 @@ export function BrowseBar({
             onClick={onRefresh}
             disabled={refreshing}
             className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-secondary"
-            aria-label="Refresh FTP folder"
+            aria-label="Refresh SFTP folder"
             title="Reload this folder from the server (clears the FTP folder cache)"
           >
             <RefreshCw className={cn("size-3.5", refreshing && "animate-spin")} />

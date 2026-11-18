@@ -44,6 +44,7 @@ const RowMenu = memo(function RowMenu({
   isMarker,
   isSection,
   missingLocal,
+  sftpConfigured,
   partialLocal,
   sourceName,
   onDownload,
@@ -69,6 +70,7 @@ const RowMenu = memo(function RowMenu({
   isMarker: boolean;
   isSection: boolean;
   missingLocal: boolean;
+  sftpConfigured?: boolean;
   partialLocal: boolean;
   sourceName: string;
   onDownload?: () => void;
@@ -101,6 +103,7 @@ const RowMenu = memo(function RowMenu({
           : undefined
       }
       missingLocal={missingLocal}
+      sftpConfigured={sftpConfigured}
       partialLocal={partialLocal}
       sourceName={sourceName}
       onDownload={onDownload}
@@ -198,6 +201,7 @@ export const PlaylistRow = memo(function PlaylistRow({
   anilistTitleTooltip,
   episodeOrderWarning = false,
   missingLocal = false,
+  sftpConfigured = false,
   partialLocal = false,
   untrusted = false,
   onTrustDomain,
@@ -256,6 +260,7 @@ export const PlaylistRow = memo(function PlaylistRow({
   episodeOrderWarning?: boolean;
   /** True when basename is not under the media directories (local only). */
   missingLocal?: boolean;
+  sftpConfigured?: boolean;
   /** True when the local file is an unfinished download that can be resumed. */
   partialLocal?: boolean;
   /** URL on a domain that is not trusted: opens only when picked in this client. */
@@ -556,6 +561,7 @@ export const PlaylistRow = memo(function PlaylistRow({
               isMarker={marker != null}
               isSection={marker?.kind === "section"}
               missingLocal={missingLocal}
+              sftpConfigured={sftpConfigured}
               partialLocal={showPartial}
               sourceName={item.source}
               onDownload={marker ? undefined : handleDownload}

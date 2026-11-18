@@ -5,6 +5,7 @@ import {
   SettingRow,
 } from "@/components/player/settings/setting-controls";
 import { konkikaiApi, type AppSettings } from "@/lib/player/api";
+import { refreshFtpConfigured } from "@/lib/player/use-ftp-configured";
 
 type SearchKey = "searchScript" | "ftpHost" | "ftpDownloadDir" | "rcloneRcAddr";
 
@@ -56,12 +57,14 @@ export function LibraryTab() {
           save={(v) => saveSetting("searchScript", v)}
         />
       </SettingRow>
-      <SettingRow label="FTP downloads" stacked>
+      <SettingRow label="SFTP downloads" stacked>
         <div className="grid gap-3 sm:grid-cols-2">
           <CommitInput
             label="Host"
             value={value("ftpHost")}
-            save={(v) => saveSetting("ftpHost", v)}
+            save={(v) => {
+              void saveSetting("ftpHost", v).then(() => refreshFtpConfigured());
+            }}
           />
           <CommitInput
             label="Download folder"

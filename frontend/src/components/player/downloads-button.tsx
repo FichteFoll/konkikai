@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Check, Download, Pause, RotateCw, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 import { DownloadQueue } from "@/components/player/download-queue";
+import { useFtpConfigured } from "@/lib/player/use-ftp-configured";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { konkikaiApi } from "@/lib/player/api";
@@ -37,11 +38,16 @@ function announceTransitions(
 
 /** Header button with the aggregate download state; opens the queue and finished downloads. */
 export function DownloadsButton() {
+  const { configured } = useFtpConfigured();
   const [payload, setPayload] = useState<DownloadsPayload | null>(null);
   const previousRef = useRef<DownloadsPayload | null>(null);
 
   // Downloads streamed when possible, else polled.
   useEffect(() => {
+    if (!configured) {
+      setPayload(null);
+      return;
+    }
     let cancelled = false;
     let intervalId: number | undefined;
     let fetchesIssued = 0;
@@ -87,12 +93,14 @@ export function DownloadsButton() {
       unsubscribeOpen();
       window.clearInterval(intervalId);
     };
-  }, []);
+  }, [configured]);
 
   if (!payload || (!payload.configured && payload.items.length === 0)) return null;
 
   const { items } = payload;
   const indicator = downloadIndicator(items);
+  if (!configured) return null;
+
   const { queue, finished } = groupDownloads(items);
   const active = queue.filter((item) => item.status !== "paused").length;
   const label = downloadsLabel(items);
