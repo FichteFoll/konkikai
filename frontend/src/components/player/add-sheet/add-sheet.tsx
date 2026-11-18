@@ -12,6 +12,8 @@ import { joinFtpPath, useFtpBrowser } from "@/components/player/add-sheet/use-ft
 import { rootLabel, useMediaBrowser } from "@/components/player/add-sheet/use-media-browser";
 import { useMediaSearch, type SearchMode } from "@/components/player/add-sheet/use-media-search";
 import { useFileSelection } from "@/components/player/add-sheet/use-file-selection";
+import { SearchTab } from "@/components/player/add-sheet/search-tab";
+import { useFtpConfigured } from "@/lib/player/use-ftp-configured";
 import { WatchingTab } from "@/components/player/add-sheet/watching-tab";
 import { AnilistIcon } from "@/components/player/anilist-icon";
 import { addSheetTabs, initialAddSheetTab, type AddSheetTabId } from "@/lib/player/add-sheet-tabs";
@@ -81,6 +83,7 @@ function AddSheetBody({
   anilistAccountStatus = "loading",
   onAnilistRetry = () => {},
 }: AddSheetProps) {
+  const { configured: sftpConfigured } = useFtpConfigured();
   const playNextMany = usePlayerStore((s) => s.playNextMany);
   const playlistPaths = usePlayerStore((s) => s.playlistPaths);
   const currentIndex = usePlayerStore((s) => s.currentIndex);
@@ -109,8 +112,9 @@ function AddSheetBody({
   const selection = useFileSelection();
 
   const browser = useMediaBrowser(browseShown && !ftpTab);
-  const search = useMediaSearch(searchMode, browser.available);
-  const ftp = useFtpBrowser(browseShown && ftpTab && !search.searching);
+  const effectiveSearchMode = sftpConfigured ? searchMode : "local";
+  const search = useMediaSearch(effectiveSearchMode, browser.available);
+  const ftp = useFtpBrowser(browseShown && sftpConfigured && ftpTab && !search.searching);
   const { searching } = search;
 
   const close = () => onOpenChange(false);
@@ -218,7 +222,7 @@ function AddSheetBody({
   // While searching, mode alone decides; browse uses the FTP tab flag.
   // (Do not use bare ftpTab during local search — switching Local/FTP used to
   // leave ftpTab true and desync checkboxes vs "N selected" / Add.)
-  const ftpSelecting = searching ? searchMode === "ftp" : ftpTab;
+  const ftpSelecting = searching ? effectiveSearchMode === "ftp" : Boolean(sftpConfigured && ftpTab);
   const selectedCount = ftpSelecting ? selection.ftp.size : selection.local.size;
   const allVisibleSelected =
     filesInView.size > 0 &&
@@ -388,6 +392,7 @@ function AddSheetBody({
 
       {!searching ? (
         <BrowseBar
+          showFtp={sftpConfigured}
           roots={browser.roots}
           rootIndex={browser.rootIndex}
           ftpTab={ftpTab}
@@ -432,10 +437,10 @@ function AddSheetBody({
         {renderList()}
       </div>
 
-      {searching ? (
+      {searching && sftpConfigured ? (
         <div className="shrink-0 border-t border-border px-3 py-2">
           <Button type="button" variant="secondary" className="w-full" onClick={toggleSearchMode}>
-            {searchMode === "ftp" ? "Local search" : "FTP search"}
+            {searchMode === "ftp" ? "Local search" : "SFTP search"}
           </Button>
         </div>
       ) : null}
@@ -448,12 +453,22 @@ function AddSheetBody({
 
   const renderPanel = () => {
     if (tab === "path") return <PathTab onSubmit={submit} />;
-    if (tab === "anilist") {
+    if (tab === "anilist-progress") {
       return (
         <WatchingTab
           accountName={anilistAccountName}
           accountStatus={anilistAccountStatus}
           onRetry={onAnilistRetry}
+          onAdd={onAdd}
+          onAdded={close}
+          onBusyChange={setWatchingBusy}
+        />
+      );
+    }
+    if (tab === "anilist-search") {
+      return (
+        <SearchTab
+          accountName={anilistAccountName}
           onAdd={onAdd}
           onAdded={close}
           onBusyChange={setWatchingBusy}
@@ -499,7 +514,7 @@ function AddSheetBody({
               )}
               onClick={() => selectTab(id)}
             >
-              {id === "anilist" ? <AnilistIcon /> : null}
+              {id === "anilist-progress" || id === "anilist-search" ? <AnilistIcon /> : null}
               {label}
             </button>
           );
