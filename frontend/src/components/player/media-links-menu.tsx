@@ -55,6 +55,7 @@ function MediaLinksMenuInner({
   triggerClassName,
   showLookups = true,
   missingLocal = false,
+  sftpConfigured = false,
   partialLocal = false,
   sourceName = "",
   onDownload,
@@ -98,6 +99,8 @@ function MediaLinksMenuInner({
   showLookups?: boolean;
   /** Show Download when file is missing under media dirs */
   missingLocal?: boolean;
+  /** SFTP host configured in settings; hides Download when false. */
+  sftpConfigured?: boolean;
   /** Show Resume download instead of Download when the local file is a partial download */
   partialLocal?: boolean;
   /** Playlist source (filename) whose partial download Resume download continues */
@@ -116,8 +119,9 @@ function MediaLinksMenuInner({
   // Parent missingLocal is the same flag as the row's "missing" badge (basename under media dirs).
   // Never gate on display title — that produced false "missing" for every white row.
   // A partial whose remote path is unknown falls back to the picker.
-  const showDownload = showLookups && (missingLocal || partialLocal);
-  const showResume = showLookups && partialLocal;
+  const showDownload =
+    showLookups && Boolean(sftpConfigured) && (missingLocal || partialLocal);
+  const showResume = showLookups && Boolean(sftpConfigured) && partialLocal;
 
   const resumePartial = async () => {
     if (!showResume || downloadBusy) return;

@@ -1,4 +1,5 @@
 import { memo, useCallback, useMemo, useRef, useState } from "react";
+import { useFtpConfigured } from "@/lib/player/use-ftp-configured";
 import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/player/confirm-dialog";
 import { MarkerDialog } from "@/components/player/marker-dialog";
@@ -94,6 +95,8 @@ export const Playlist = memo(function Playlist({
   anilistLoggedIn?: boolean;
   onAddAfterRow?: (id: string, path: string) => PathAdd;
 }) {
+  const { configured: sftpConfigured } = useFtpConfigured();
+
   const [editing, setEditing] = useState<MediaItem | null>(null);
   const [mappingItem, setMappingItem] = useState<MediaItem | null>(null);
   /** Row index the new marker goes below, while the add-marker dialog is open. */
@@ -492,6 +495,7 @@ export const Playlist = memo(function Playlist({
               anilistTitleTooltip={anilistLoggedIn ? anilistTitleTooltip(info) : undefined}
               episodeOrderWarning={orderWarningIds.has(item.id)}
               missingLocal={isMissingLocal(item.source)}
+              sftpConfigured={sftpConfigured}
               partialLocal={isPartialLocal(item.source)}
               untrusted={isUntrusted(item.source)}
               onTrustDomain={isLocal ? trustRowDomain : undefined}
