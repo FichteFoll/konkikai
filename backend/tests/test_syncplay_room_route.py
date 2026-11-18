@@ -82,7 +82,8 @@ def test_room_route_switches_server(config_file: Path, fake: _FakeConnection):
     assert _syncplay_table(config_file) == {
         "server": "example.org:8999",
         "room": "r2",
-        "saved_rooms": ["a"],
+        # Joining appends the room to the saved list when it was missing.
+        "saved_rooms": ["r2", "a"],
         "saved_servers": ["syncplay.pl:8999"],
     }
     assert client.get("/api/syncplay_room").get_json()["server"] == "example.org:8999"

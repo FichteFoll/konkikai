@@ -15,7 +15,11 @@ const STATUS_CLEAR_MS = 4000;
 
 const hasFocusedField = (form: HTMLFormElement | null) => {
   const active = document.activeElement;
-  return active instanceof HTMLInputElement && !!form?.contains(active);
+  return (
+    !!form &&
+    (active instanceof HTMLInputElement || active instanceof HTMLSelectElement) &&
+    form.contains(active)
+  );
 };
 
 export type RoomJoinControlProps = {
@@ -26,13 +30,12 @@ export type RoomJoinControlProps = {
 };
 
 /**
- * Free-text server and room fields that make the host join them.
- * Joining never adds the server or room to the saved lists; those are only suggested.
+ * Server field (with suggestions) and a room dropdown of every configured room.
+ * Joining never adds the server or room to the saved lists.
  */
 export function RoomJoinControl({ liveRoom, liveServer }: RoomJoinControlProps) {
   const formRef = useRef<HTMLFormElement>(null);
   const serverListId = useId();
-  const roomListId = useId();
   const [server, setServer] = useState("");
   const [room, setRoom] = useState("");
   const [servers, setServers] = useState<string[]>([]);
@@ -109,6 +112,7 @@ export function RoomJoinControl({ liveRoom, liveServer }: RoomJoinControlProps) 
     setRoom(r.room);
     setServer(joinedServer);
     setConnected(r.connected);
+    if (Array.isArray(r.rooms)) setRooms(r.rooms);
     setStatus({ kind: "done", text: `Joined ${r.room} on ${joinedServer}` });
   };
 
@@ -148,15 +152,30 @@ export function RoomJoinControl({ liveRoom, liveServer }: RoomJoinControlProps) 
         </label>
         <label className="flex min-w-[8rem] flex-1 flex-col gap-1 text-xs text-muted-foreground">
           Room
-          <Input
-            list={roomListId}
-            value={room}
-            autoComplete="off"
-            spellCheck={false}
-            className="h-9 font-mono"
-            onFocus={(e) => e.currentTarget.select()}
+          <select
+            value={rooms.includes(room) ? room : ""}
+            className="h-9 rounded-md border border-input bg-background px-2 font-mono text-sm text-foreground"
             onChange={(e) => setRoom(e.target.value)}
-          />
+            aria-label="Room"
+          >
+            <option value="">Custom…</option>
+            {rooms.map((r) => (
+              <option key={r} value={r}>
+                {r}
+              </option>
+            ))}
+          </select>
+          {!rooms.includes(room) ? (
+            <Input
+              value={room}
+              placeholder="Room name"
+              autoComplete="off"
+              spellCheck={false}
+              className="mt-1 h-9 font-mono"
+              onFocus={(e) => e.currentTarget.select()}
+              onChange={(e) => setRoom(e.target.value)}
+            />
+          ) : null}
         </label>
         <Button type="submit" size="sm" disabled={busy || !room.trim()}>
           Join
@@ -170,11 +189,6 @@ export function RoomJoinControl({ liveRoom, liveServer }: RoomJoinControlProps) 
       <datalist id={serverListId}>
         {servers.map((s) => (
           <option key={s} value={s} />
-        ))}
-      </datalist>
-      <datalist id={roomListId}>
-        {rooms.map((r) => (
-          <option key={r} value={r} />
         ))}
       </datalist>
       {serverError ? <p className="text-xs text-destructive">{serverError}</p> : null}

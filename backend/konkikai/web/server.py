@@ -651,7 +651,7 @@ def set_syncplay_room():
     Body: { "room": "name", "server"?: "host:port" }.
     Empty room disconnects and stays offline.
     Persists both to config.toml when possible,
-    without adding them to the saved lists (`saved_rooms`, `saved_servers`).
+    Adding a non-empty room also appends it to `saved_rooms` when missing.
     """
     data = request.json if request.is_json else None
     if not isinstance(data, dict) or "room" not in data:
@@ -668,6 +668,14 @@ def set_syncplay_room():
         config.write_room(room)
     except OSError as e:
         logger.warning("could not persist room to config.toml: %s", e)
+    # Free-form join also remembers the room in the configured list.
+    if room:
+        try:
+            saved = config.read_saved_rooms(include_current=False)
+            if room not in saved:
+                config.write_saved_rooms([room, *saved])
+        except OSError as e:
+            logger.warning("could not persist saved room to config.toml: %s", e)
     new_server = None
     if address:
         host, port = address
@@ -692,8 +700,11 @@ def set_syncplay_room():
             "room": room,
             "connected": bool(room),
             "server": sp.server if sp else _configured_server(),
+            "rooms": config.read_saved_rooms(),
         })
     result = sp.switch_room(room, server=new_server)
+    if isinstance(result, dict):
+        result = {**result, "rooms": config.read_saved_rooms()}
     return jsonify(result)
 
 @app.route("/api/room", methods=["GET"])
