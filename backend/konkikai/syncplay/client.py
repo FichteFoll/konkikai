@@ -808,9 +808,7 @@ class SyncplayConnection:
         self.current_item = new_item
         if new_base and new_base != old_base:
             # New episode — drop duration/size learned for the previous file.
-            self._ps_duration = None
-            self._ps_duration_source = None
-            self._ps_size = None
+            self._clear_local_file_meta()
             self._meta_dirty = True
             self._ps_initialized = False
             self._join_synced = False
@@ -969,6 +967,25 @@ class SyncplayConnection:
     # Last-resort only — prefer peer / mpv values. 12h+1GB caused wrong "12:00:00 / 953MB".
     _FALLBACK_DURATION = 0.0
     _FALLBACK_SIZE = 0
+
+
+    def _clear_local_file_meta(self) -> None:
+        """Forget duration/size for the previous file so the room UI does not keep them."""
+        self._ps_duration = None
+        self._ps_duration_source = None
+        self._ps_size = None
+        # Our own room_users entry still holds the last advertised file until Set file;
+        # strip size/duration so the panel cannot show the previous episode's bytes.
+        try:
+            entry = self.room_users.get(self.name)
+            if isinstance(entry, dict):
+                file_ = entry.get("file")
+                if isinstance(file_, dict):
+                    entry["file"] = {
+                        k: v for k, v in file_.items() if k not in ("size", "duration")
+                    }
+        except Exception:
+            pass
 
     def _try_mpv_file_meta(self, expected_path: str | None = None) -> None:
         """Pull duration + size from local mpv when peers have not reported yet.
@@ -2558,9 +2575,7 @@ class SyncplayConnection:
         try:
             from konkikai.mpv import ipc as mpv_ipc
             # Drop stale meta so we never advertise the previous episode's length/size.
-            self._ps_duration = None
-            self._ps_duration_source = None
-            self._ps_size = None
+            self._clear_local_file_meta()
             self._advertised_file = None
             self._ready_advertised = False
             start_zero = bool(getattr(self, "_start_at_zero", False))
