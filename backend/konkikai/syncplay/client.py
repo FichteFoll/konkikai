@@ -244,6 +244,7 @@ class SyncplayConnection:
         self._ps_duration: float | None = None
         self._ps_duration_source: str | None = None  # "peer" | "fallback"
         self._ps_size: int | None = None  # bytes, from peers
+        self._ps_meta_path: str | None = None  # path size/duration belong to
         self._meta_dirty = False
         # Smoothed one-way delay estimate (seconds) for messageAge.
         self._fwd_delay = 0.05
@@ -562,9 +563,13 @@ class SyncplayConnection:
                 if self.connection is None:
                     self._connect_and_hello()
                     attempt = 0
+                conn = self.connection
+                if conn is None:
+                    # stop()/teardown raced between the check and recv.
+                    continue
                 # Read before the blocking recv: a teardown during it makes its result stale.
                 generation = self._conn_generation
-                msg = self.connection.recv()
+                msg = conn.recv()
                 if msg is None:
                     # Timeout with no full line — normal; keep looping so sends stay free.
                     continue
@@ -889,6 +894,33 @@ class SyncplayConnection:
             return entry.strip()
         return f'"{self._basename(entry)}"'
 
+    def _same_media_path(self, a: str, b: str) -> bool:
+        """True when two paths refer to the same local file.
+
+        Prefer full-path equality (after normcase/normpath) so ``Season1/01.mkv``
+        and ``Season2/01.mkv`` stay distinct; fall back to basename only when
+        one side is a bare playlist name.
+        """
+        a = (a or "").strip()
+        b = (b or "").strip()
+        if not a or not b:
+            return False
+        if a == b:
+            return True
+        # Bare playlist entry vs absolute/relative path from mpv.
+        if "/" not in a.replace(chr(92), "/") and chr(92) not in a:
+            return self._basename(a) == self._basename(b)
+        if "/" not in b.replace(chr(92), "/") and chr(92) not in b:
+            return self._basename(a) == self._basename(b)
+        try:
+            import os
+
+            return os.path.normcase(os.path.normpath(a)) == os.path.normcase(
+                os.path.normpath(b)
+            )
+        except Exception:
+            return self._basename(a) == self._basename(b)
+
     def _basename(self, path_or_name: str) -> str:
         """Last path segment for comparisons (URLs, user:pass@host/…, local paths)."""
         s = (path_or_name or "").strip()
@@ -974,6 +1006,7 @@ class SyncplayConnection:
         self._ps_duration = None
         self._ps_duration_source = None
         self._ps_size = None
+        self._ps_meta_path = None
         # Our own room_users entry still holds the last advertised file until Set file;
         # strip size/duration so the panel cannot show the previous episode's bytes.
         try:
@@ -992,10 +1025,24 @@ class SyncplayConnection:
 
         With expected_path, learn nothing until mpv reports that path: right after
         loadfile the cache still holds the previous file's duration and size.
+        Meta is always tagged with `_ps_meta_path` so a later advertise cannot
+        re-use the previous episode's bytes under a new name.
         """
         client = mpv_client.get_mpv_client()
-        if expected_path is not None and client.get("path") != expected_path:
-            return
+        mpv_path = client.get("path")
+        if expected_path is not None:
+            if mpv_path is None:
+                return
+            if not self._same_media_path(str(mpv_path), expected_path):
+                return
+        # Drop stale meta that still belongs to a different path.
+        if mpv_path and self._ps_meta_path and not self._same_media_path(
+            self._ps_meta_path, str(mpv_path)
+        ):
+            self._ps_duration = None
+            self._ps_duration_source = None
+            self._ps_size = None
+            self._ps_meta_path = None
         try:
             if self._ps_duration is None or self._ps_duration <= 0:
                 d = client.get("duration")
@@ -1004,6 +1051,8 @@ class SyncplayConnection:
                     if df > 1:
                         self._ps_duration = df
                         self._ps_duration_source = "mpv"
+                        if mpv_path:
+                            self._ps_meta_path = str(mpv_path)
                         self._meta_dirty = True
                         logger.debug("file meta: learned duration=%s from mpv", fmt_duration(df))
         except Exception as e:
@@ -1015,6 +1064,8 @@ class SyncplayConnection:
                     si = int(s)
                     if si > 1:
                         self._ps_size = si
+                        if mpv_path:
+                            self._ps_meta_path = str(mpv_path)
                         self._meta_dirty = True
                         logger.debug("file meta: learned size=%d from mpv", si)
         except Exception as e:
@@ -1251,8 +1302,22 @@ class SyncplayConnection:
         if not force and path_or_name == self._advertised_file and self._ready_advertised:
             return
         # Prefer peer/mpv metadata before advertising so the room does not see 12h/1GB.
+        # Bind the probe to this file so a slow load cannot leak the previous episode.
+        if getattr(self, "_owns_player", False) and path_or_name and "://" not in path_or_name:
+            resolved = self._resolve_media_path(path_or_name) or path_or_name
+        else:
+            resolved = path_or_name
         if self._ps_duration is None or self._ps_duration <= 0 or self._ps_size is None or self._ps_size <= 0:
-            self._try_mpv_file_meta()
+            self._try_mpv_file_meta(expected_path=resolved)
+        # Drop size/duration that still belong to another path even when both are set.
+        if self._ps_meta_path and resolved and not (
+            self._same_media_path(self._ps_meta_path, str(resolved))
+            or self._same_media_path(self._ps_meta_path, path_or_name)
+        ):
+            self._ps_duration = None
+            self._ps_duration_source = None
+            self._ps_size = None
+            self._ps_meta_path = None
         # When we own mpv, do not spam the room with fallback duration=60 — wait for
         # demuxer meta (async post-load) unless force + we still have nothing.
         if getattr(self, "_owns_player", False):
