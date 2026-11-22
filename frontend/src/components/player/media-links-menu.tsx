@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { konkikaiApi } from "@/lib/player/api";
 import { AnilistIcon } from "@/components/player/anilist-icon";
+import { openExternal } from "@/lib/player/open-external";
 import { addEpisodeAfter, addNextFromAnilistList, openAnilistPage } from "@/lib/player/row-lookups";
 import type { PathAdd } from "@/lib/player/playlist-edits";
 
@@ -180,13 +181,13 @@ function MediaLinksMenuInner({
     try {
       const res = await konkikaiApi.imdbResolve(q);
       if (res?.url) {
-        window.open(res.url, "_blank", "noopener,noreferrer");
+        await openExternal(res.url);
       } else {
         toast.error("Could not open IMDb");
       }
     } catch {
       const fallback = `https://www.imdb.com/find/?q=${encodeURIComponent(q)}&s=tt`;
-      window.open(fallback, "_blank", "noopener,noreferrer");
+      await openExternal(fallback);
     } finally {
       setImdbBusy(false);
     }

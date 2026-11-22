@@ -455,6 +455,8 @@ export const konkikaiApi = {
     getJson<{
       ok: boolean;
       local: boolean;
+      /** True only on the loopback host; gates system-browser opens. */
+      can_open_url?: boolean;
       player?: string;
       lan?: { running: boolean; port: number };
       loopback_port?: number;
@@ -1248,6 +1250,13 @@ export const konkikaiApi = {
       error?: string;
     }>("/api/mpv/chapter", body);
   },
+
+  /**
+   * Ask the host to open an http(s) URL in the system default browser.
+   * Only available on the loopback host (app-mode external links).
+   */
+  openUrl: (url: string) =>
+    postJson<{ ok?: boolean; error?: string }>("/api/open_url", { url }),
 };
 
 export type MpvTrack = {

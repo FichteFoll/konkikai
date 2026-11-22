@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { konkikaiApi } from "@/lib/player/api";
+import { openExternalSync } from "@/lib/player/open-external";
 
 /**
  * Same public OAuth client Trackma uses. response_type=token leads to the AniList pin page
@@ -77,10 +78,12 @@ export function useAnilistLogin({
 
   const startLogin = () => {
     // Open immediately on the click gesture so mobile/desktop popup blockers allow it.
-    const w = window.open(ANILIST_AUTHORIZE_URL, "_blank", "noopener,noreferrer");
+    // Host app-mode (can_open_url + standalone) delegates to the backend and
+    // returns undefined; otherwise window.open runs on the gesture stack.
     setPinMode(true);
     setTokenPaste("");
-    if (!w) {
+    const w = openExternalSync(ANILIST_AUTHORIZE_URL);
+    if (w === null) {
       toast.error(
         "Pop-up blocked. Allow pop-ups or open anilist.co/api/v2/oauth/authorize?client_id=537&response_type=token",
       );

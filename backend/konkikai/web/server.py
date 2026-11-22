@@ -6,8 +6,10 @@ import subprocess
 import hashlib
 import base64
 import logging
+import threading
+import webbrowser
 from konkikai.mpv import thumbnail
-from urllib.parse import unquote
+from urllib.parse import unquote, urlparse
 from flask import Flask, Response, jsonify, request, redirect, make_response, url_for, abort, send_from_directory, stream_with_context
 import konkikai as _app
 from konkikai import winproc
@@ -491,12 +493,14 @@ def capabilities():
 
     `local` is True only when this request hit the loopback listener.
     LAN clients can never obtain local=true (Host allowlist + separate bind).
+    `can_open_url` mirrors that: only the host may ask the OS to open links.
     """
     local = is_local_request()
     ds = get_dual_server()
     payload = {
         "ok": True,
         "local": local,
+        "can_open_url": local,
         "player": "mpv",
         "lan": {
             "running": bool(ds and ds.lan_running),
@@ -506,6 +510,89 @@ def capabilities():
     if local and ds and ds.loopback_port is not None:
         payload["loopback_port"] = ds.loopback_port
     return jsonify(payload)
+
+
+_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+
+
+def _open_url_guard() -> tuple[int, str] | None:
+    """
+    Cheap CSRF / simple-request guards for the host-only open_url endpoint.
+
+    Returns (status, error) to reject, or None to allow.
+    `is_local_request()` is the primary gate (loopback listener tag, not Host).
+    """
+    if not is_local_request():
+        return 403, "only the host can open URLs"
+    # Force a CORS preflight for cross-origin callers (text/plain simple POSTs
+    # would otherwise reach us without one).
+    if request.mimetype != "application/json":
+        return 415, "content-type must be application/json"
+    # Default to same-origin when the header is absent (non-browser clients /
+    # older browsers). same-site is broader than the SPA needs (any localhost
+    # port), so only same-origin and none are accepted.
+    site = (request.headers.get("Sec-Fetch-Site") or "same-origin").lower()
+    if site not in ("same-origin", "none"):
+        return 403, "cross-site requests are not allowed"
+    # A present Origin must resolve to a loopback hostname. Opaque origins
+    # (`null`, sandboxed iframes) have no hostname and are rejected.
+    origin = request.headers.get("Origin")
+    if origin is not None:
+        try:
+            hostname = (urlparse(origin).hostname or "").lower()
+        except Exception:
+            return 403, "invalid origin"
+        if hostname not in _LOOPBACK_HOSTS:
+            return 403, "origin not allowed"
+    return None
+
+
+@app.route("/api/open_url", methods=["POST"])
+def open_url():
+    """
+    Open an http(s) URL in the host's default browser.
+
+    Intended for SPA app-mode (--app / display-mode: standalone) so external
+    links (AniList, IMDb, OAuth) leave the locked-down window. Only the
+    loopback host may call this; LAN clients stay sandboxed.
+    """
+    denied = _open_url_guard()
+    if denied is not None:
+        status, err = denied
+        return jsonify({"ok": False, "error": err}), status
+    body = json_object()
+    raw = body.get("url")
+    if not isinstance(raw, str) or not raw.strip():
+        return jsonify({"ok": False, "error": "url required"}), 400
+    url = raw.strip()
+    if len(url) > 2048:
+        return jsonify({"ok": False, "error": "url too long"}), 400
+    if not url.isprintable():
+        return jsonify({"ok": False, "error": "url contains control characters"}), 400
+    try:
+        parsed = urlparse(url)
+    except Exception:
+        return jsonify({"ok": False, "error": "invalid url"}), 400
+    scheme = (parsed.scheme or "").lower()
+    if scheme not in ("http", "https") or not parsed.hostname:
+        return jsonify({"ok": False, "error": "only http(s) urls are allowed"}), 400
+    # webbrowser.open can block (console browsers on Linux). Run off-thread
+    # with a short join so real failures can still surface.
+    result: dict[str, bool] = {}
+
+    def _open() -> None:
+        try:
+            result["ok"] = bool(webbrowser.open(url, new=2))
+        except Exception as e:
+            logger.warning("open_url failed for %s: %s", url, e)
+            result["ok"] = False
+
+    t = threading.Thread(target=_open, name="open-url", daemon=True)
+    t.start()
+    t.join(timeout=1.0)
+    if not t.is_alive() and not result.get("ok"):
+        return jsonify({"ok": False, "error": "browser refused to open url"}), 500
+    return jsonify({"ok": True})
 
 
 @app.route("/api/lan", methods=["GET"])
