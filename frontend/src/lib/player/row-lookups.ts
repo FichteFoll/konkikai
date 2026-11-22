@@ -1,6 +1,7 @@
 import { toast } from "sonner";
 import { konkikaiApi } from "@/lib/player/api";
 import { lookupQueryFromFilename } from "@/lib/player/lookup-query";
+import { openExternal, openExternalSync } from "@/lib/player/open-external";
 import type { PathAdd } from "@/lib/player/playlist-edits";
 
 /** Opens the matched AniList page, or resolves the playlist `source` first. */
@@ -10,9 +11,10 @@ export async function openAnilistPage(opts: {
 }): Promise<void> {
   // Prefer the matched (relations-redirected) id so multi-cour shows open
   // the right season, not a title search that lands on season 1.
-  // Must stay synchronous (no await before it) so popup blockers allow the window.
+  // Known-id path stays fully synchronous for normal browser tabs so popup
+  // blockers allow the window; app-mode is dispatched without await.
   if (typeof opts.mediaId === "number" && opts.mediaId > 0) {
-    window.open(`https://anilist.co/anime/${opts.mediaId}/`, "_blank", "noopener,noreferrer");
+    openExternalSync(`https://anilist.co/anime/${opts.mediaId}/`);
     return;
   }
   const source = opts.source.trim();
@@ -20,13 +22,13 @@ export async function openAnilistPage(opts: {
   try {
     const res = await konkikaiApi.anilistResolve(source);
     if (res?.url) {
-      window.open(res.url, "_blank", "noopener,noreferrer");
+      await openExternal(res.url);
     } else {
       toast.error("Could not open AniList");
     }
   } catch {
     const fallback = `https://anilist.co/search/anime?search=${encodeURIComponent(lookupQueryFromFilename(source))}`;
-    window.open(fallback, "_blank", "noopener,noreferrer");
+    await openExternal(fallback);
   }
 }
 

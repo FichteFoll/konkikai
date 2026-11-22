@@ -5,6 +5,7 @@
 import { eventsUrl, konkikaiApi, refreshClientDeviceHint, type PlayerStatus } from "./api";
 import { openEventStream, streamHasTopic, type StreamTopic } from "./event-stream";
 import { grantLocalTrust } from "./local-trust";
+import { noteCapabilities } from "./open-external";
 import { isMpvPlayer } from "./player-runtime";
 import {
   applyChapterListPayload,
@@ -98,6 +99,7 @@ function runPlayerBackendSync(): () => void {
   const store = usePlayerStore.getState();
   void konkikaiApi.capabilities().then(
     (c) => {
+      noteCapabilities(c);
       if (typeof c?.local === "boolean") {
         usePlayerStore.setState({ isLocal: c.local });
       }
