@@ -85,7 +85,11 @@ def test_open_url_rejects_foreign_origin(client, capture_open):
 
 
 def test_open_url_rejects_rebinding_shaped_origin(client, capture_open):
-    """Origin hostname must be loopback; Host is not trusted (rebinding)."""
+    """Origin must be loopback; the allowlist does not consult Host.
+
+    Host is a valid loopback name so the global Host allowlist does not
+    short-circuit; rejection must come from the Origin check (403).
+    """
     seen, _ = capture_open
     res = client.post(
         "/api/open_url",
@@ -94,10 +98,28 @@ def test_open_url_rejects_rebinding_shaped_origin(client, capture_open):
         environ_base=LOCAL,
         headers={
             "Origin": "http://evil.example",
-            "Host": "evil.example",
+            "Host": "127.0.0.1",
         },
     )
     assert res.status_code == 403
+    assert res.get_json()["ok"] is False
+    assert seen == []
+
+
+def test_open_url_rejects_non_loopback_host_on_local_listener(client, capture_open):
+    """DNS-rebinding shaped Host on the loopback listener is rejected early."""
+    seen, _ = capture_open
+    res = client.post(
+        "/api/open_url",
+        json={"url": "https://example.com"},
+        content_type="application/json",
+        environ_base=LOCAL,
+        headers={
+            "Origin": "http://127.0.0.1",
+            "Host": "evil.example",
+        },
+    )
+    assert res.status_code == 400
     assert seen == []
 
 
