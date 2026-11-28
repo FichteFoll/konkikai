@@ -253,3 +253,184 @@ def test_lan_client_cannot_set_mpv_path(monkeypatch, offline):
     assert res.status_code == 403
     res = client.post("/api/settings", json={"mpvArgs": "--vo=gpu"})
     assert res.status_code == 403
+
+
+@pytest.fixture
+def syncplay_ini_path(tmp_path: Path, monkeypatch) -> Path:
+    """Point DEFAULT_SYNCPLAY_INI at a written sample under tmp_path."""
+    ini = tmp_path / "syncplay.ini"
+    ini.write_text(SYNCPLAY_INI, encoding="utf-8")
+    monkeypatch.setattr("konkikai.syncplay.ini.DEFAULT_SYNCPLAY_INI", ini)
+    return ini
+
+
+def test_import_syncplay_from_ini(tmp_path: Path, monkeypatch, offline, syncplay_ini_path: Path):
+    config_path = tmp_path / "config.toml"
+    monkeypatch.setenv("KONKIKAI_CONFIG", str(config_path))
+
+    client = server.app.test_client()
+    response = client.post("/api/import_syncplay", json={}, environ_base=LOCAL)
+    assert response.status_code == 200, response.get_json()
+    payload = response.get_json()
+    assert payload["ok"] is True
+    assert payload["name"] == "ini-name"
+    assert payload["room"] == "ini-room"
+    assert payload["server"] == "ini.example:1111"
+    assert payload["backup"] is None
+    written = tomllib.loads(config_path.read_text(encoding="utf-8"))
+    assert written["syncplay"]["name"] == "ini-name"
+    assert written["syncplay"]["room"] == "ini-room"
+    assert written["syncplay"]["server"] == "ini.example:1111"
+
+    # Second import without force is refused and leaves the file alone.
+    before = config_path.read_bytes()
+    blocked = client.post("/api/import_syncplay", json={}, environ_base=LOCAL)
+    assert blocked.status_code == 409
+    assert blocked.get_json()["exists"] is True
+    assert config_path.read_bytes() == before
+
+    assert not list(tmp_path.glob("config.toml.*.bak"))
+
+    # Forced import replaces contents and keeps a timestamped .bak of the previous file.
+    syncplay_ini_path.write_text(
+        SYNCPLAY_INI.replace("ini-name", "forced-name").replace("ini-room", "forced-room"),
+        encoding="utf-8",
+    )
+    forced = client.post("/api/import_syncplay", json={"force": True}, environ_base=LOCAL)
+    assert forced.status_code == 200
+    forced_payload = forced.get_json()
+    assert forced_payload["ok"] is True
+    assert forced_payload["name"] == "forced-name"
+    assert forced_payload["room"] == "forced-room"
+    backup = Path(forced_payload["backup"])
+    assert backup.name.startswith("config.toml.") and backup.name.endswith(".bak")
+    assert backup.is_file()
+    assert tomllib.loads(config_path.read_text(encoding="utf-8"))["syncplay"]["name"] == "forced-name"
+    assert tomllib.loads(backup.read_text(encoding="utf-8"))["syncplay"]["name"] == "ini-name"
+
+
+def test_import_syncplay_missing_ini(tmp_path: Path, monkeypatch, offline):
+    missing = tmp_path / "missing.ini"
+    monkeypatch.setenv("KONKIKAI_CONFIG", str(tmp_path / "config.toml"))
+    monkeypatch.setattr("konkikai.syncplay.ini.DEFAULT_SYNCPLAY_INI", missing)
+    response = server.app.test_client().post("/api/import_syncplay", json={}, environ_base=LOCAL)
+    assert response.status_code == 404
+    assert response.get_json()["ok"] is False
+    assert not (tmp_path / "config.toml").exists()
+
+
+def test_import_syncplay_rejects_non_dict_body(tmp_path: Path, monkeypatch, offline, syncplay_ini_path: Path):
+    monkeypatch.setenv("KONKIKAI_CONFIG", str(tmp_path / "config.toml"))
+    response = server.app.test_client().post(
+        "/api/import_syncplay", json=["not", "an", "object"], environ_base=LOCAL
+    )
+    assert response.status_code == 400
+    assert response.get_json()["ok"] is False
+    assert not (tmp_path / "config.toml").exists()
+
+
+@pytest.mark.parametrize("value", ["false", "no", 1, 0, "true"])
+def test_import_syncplay_rejects_non_boolean_force(
+    tmp_path: Path, monkeypatch, offline, syncplay_ini_path: Path, value
+):
+    config_path = tmp_path / "config.toml"
+    config_path.write_text('[syncplay]\nname = "keep"\n', encoding="utf-8")
+    monkeypatch.setenv("KONKIKAI_CONFIG", str(config_path))
+    before = config_path.read_bytes()
+    response = server.app.test_client().post(
+        "/api/import_syncplay", json={"force": value}, environ_base=LOCAL
+    )
+    assert response.status_code == 400
+    assert response.get_json()["ok"] is False
+    assert config_path.read_bytes() == before
+
+
+def test_import_syncplay_host_only(tmp_path: Path, monkeypatch, offline, syncplay_ini_path: Path):
+    config_path = tmp_path / "config.toml"
+    monkeypatch.setenv("KONKIKAI_CONFIG", str(config_path))
+    response = server.app.test_client().post("/api/import_syncplay", json={})
+    assert response.status_code == 403
+    assert response.get_json()["ok"] is False
+    assert not config_path.exists()
+
+
+def test_import_syncplay_malformed_ini(tmp_path: Path, monkeypatch, offline, syncplay_ini_path: Path):
+    """Parse failures become 400 and never create config.toml.
+
+    `config_from_syncplay` skips many invalid values; the route still maps
+    raised parse errors (configparser, ValueError, …) to 400.
+    """
+    import configparser
+
+    monkeypatch.setenv("KONKIKAI_CONFIG", str(tmp_path / "config.toml"))
+
+    def boom(_path):
+        raise configparser.Error("bad section")
+
+    monkeypatch.setattr("konkikai.migrate.config_from_syncplay", boom)
+    response = server.app.test_client().post("/api/import_syncplay", json={}, environ_base=LOCAL)
+    assert response.status_code == 400
+    assert response.get_json()["ok"] is False
+    assert not (tmp_path / "config.toml").exists()
+
+
+def test_import_syncplay_backup_failure_aborts(tmp_path: Path, monkeypatch, offline, syncplay_ini_path: Path):
+    config_path = tmp_path / "config.toml"
+    config_path.write_text('[syncplay]\nname = "keep-me"\n', encoding="utf-8")
+    monkeypatch.setenv("KONKIKAI_CONFIG", str(config_path))
+
+    wrote = {"called": False}
+
+    def boom(*_args, **_kwargs):
+        raise PermissionError("denied")
+
+    def capture_write(*_args, **_kwargs):
+        wrote["called"] = True
+        raise AssertionError("write_document must not run after a failed backup")
+
+    monkeypatch.setattr(server.shutil, "copy2", boom)
+    monkeypatch.setattr(config, "write_document", capture_write)
+    before = config_path.read_bytes()
+    response = server.app.test_client().post(
+        "/api/import_syncplay", json={"force": True}, environ_base=LOCAL
+    )
+    assert response.status_code == 500
+    assert response.get_json()["ok"] is False
+    assert config_path.read_bytes() == before
+    assert not list(tmp_path.glob("config.toml.*.bak"))
+    assert wrote["called"] is False
+
+
+def test_import_syncplay_write_failure_leaves_original(
+    tmp_path: Path, monkeypatch, offline, syncplay_ini_path: Path
+):
+    config_path = tmp_path / "config.toml"
+    config_path.write_text('[syncplay]\nname = "keep-me"\n', encoding="utf-8")
+    monkeypatch.setenv("KONKIKAI_CONFIG", str(config_path))
+
+    def boom_write(*_args, **_kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(config, "write_document", boom_write)
+    before = config_path.read_bytes()
+    response = server.app.test_client().post(
+        "/api/import_syncplay", json={"force": True}, environ_base=LOCAL
+    )
+    assert response.status_code == 500
+    assert response.get_json()["ok"] is False
+    assert config_path.read_bytes() == before
+
+
+def test_import_syncplay_updates_live_original_name(
+    tmp_path: Path, monkeypatch, offline, syncplay_ini_path: Path
+):
+    monkeypatch.setenv("KONKIKAI_CONFIG", str(tmp_path / "config.toml"))
+
+    class FakeSp:
+        original_name = "stale"
+
+    fake = FakeSp()
+    monkeypatch.setattr(server, "_sp", lambda: fake)
+    response = server.app.test_client().post("/api/import_syncplay", json={}, environ_base=LOCAL)
+    assert response.status_code == 200
+    assert fake.original_name == "ini-name"

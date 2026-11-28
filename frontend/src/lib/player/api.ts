@@ -514,6 +514,20 @@ export const konkikaiApi = {
   setSyncplayName: (name: string) =>
     postSave<{ name: string }>("/api/syncplay_name", { name }),
 
+  /** Seed config.toml from the official Syncplay ini (`konkikai import-syncplay`). */
+  importSyncplay: (opts?: { force?: boolean }) =>
+    postJsonResult<{
+      ok: boolean;
+      error?: string;
+      exists?: boolean;
+      path?: string;
+      from?: string;
+      name?: string;
+      room?: string;
+      server?: string;
+      backup?: string | null;
+    }>("/api/import_syncplay", opts ?? {}),
+
   room: (logLimit = 100) =>
     getJson<{
       ok: boolean;
