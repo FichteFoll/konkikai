@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import {
+  CommitInput,
   CommitTextarea,
   SettingRow,
   ToggleRow,
@@ -42,10 +43,41 @@ export function RoomTab({ autoplay, onAutoplay }: RoomTabProps) {
   return (
     <>
       {autoplayRow}
+      <SyncplayName />
       <ActiveServer />
       <SavedLists />
       <TrustedDomains />
     </>
+  );
+}
+
+/** Display name this client joins Syncplay rooms as. */
+function SyncplayName() {
+  const [name, setName] = useState<string>();
+
+  useEffect(() => {
+    void konkikaiApi.syncplayName().then(
+      (r) => setName(r.name ?? r.configured ?? ""),
+      () => {},
+    );
+  }, []);
+
+  return (
+    <SettingRow
+      label="Username"
+      hint="How others see you in the room. Takes effect on the next join or reconnect."
+    >
+      <CommitInput
+        value={name}
+        placeholder="Anonymous"
+        save={async (value) => {
+          const r = await konkikaiApi.setSyncplayName(value);
+          if (!r.ok) return r;
+          setName(r.name);
+          return { ok: true, value: r.name };
+        }}
+      />
+    </SettingRow>
   );
 }
 

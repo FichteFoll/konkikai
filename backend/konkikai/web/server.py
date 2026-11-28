@@ -792,6 +792,45 @@ def set_syncplay_room():
         result = {**result, "rooms": config.read_saved_rooms()}
     return jsonify(result)
 
+@app.route("/api/syncplay_name", methods=["GET"])
+def get_syncplay_name():
+    """Configured Syncplay display name (what this client joins as)."""
+    settings = config.read_syncplay()
+    sp = _sp()
+    return jsonify({
+        "ok": True,
+        "name": (getattr(sp, "original_name", None) if sp else None) or settings.name,
+        "configured": settings.name,
+    })
+
+
+@app.route("/api/syncplay_name", methods=["POST"])
+def set_syncplay_name():
+    """
+    Set the Syncplay display name persisted in config.toml.
+    Body: { "name": "..." }. Empty becomes the default.
+    Takes effect on the next join or reconnect.
+    """
+    if not is_local_request():
+        return _host_only("Syncplay name")
+    data = request.json if request.is_json else None
+    if not isinstance(data, dict) or "name" not in data:
+        return jsonify({"ok": False, "error": "name string required"}), 400
+    if not isinstance(data["name"], str):
+        return jsonify({"ok": False, "error": "name must be a string"}), 400
+    try:
+        name = config.write_name(data["name"])
+    except ValueError as e:
+        return _invalid_value(e)
+    except OSError as e:
+        return _save_failed(e)
+    sp = _sp()
+    if sp is not None:
+        # Keep the preferred name for the next Hello; the live room nick stays until reconnect.
+        sp.original_name = name
+    return jsonify({"ok": True, "name": name})
+
+
 @app.route("/api/room", methods=["GET"])
 def room_status():
     """Users in the Syncplay room and recent log (for local UI panels)."""

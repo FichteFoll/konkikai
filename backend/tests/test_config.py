@@ -28,6 +28,7 @@ from konkikai.config import (
     write_app_settings,
     write_document,
     write_media_directories,
+    write_name,
     write_room,
     write_saved_rooms,
     write_saved_servers,
@@ -222,6 +223,22 @@ def test_room_rejects_line_breaks(toml: Path, value: str):
     before = toml.read_text(encoding="utf-8")
     with pytest.raises(ValueError):
         write_room(value, toml)
+    assert toml.read_text(encoding="utf-8") == before
+
+
+def test_write_name_round_trip(toml: Path):
+    assert write_name("Alice", toml) == "Alice"
+    assert read_syncplay(toml).name == "Alice"
+    assert write_name("  ", toml) == config.DEFAULT_NAME
+    assert read_syncplay(toml).name == config.DEFAULT_NAME
+
+
+@pytest.mark.parametrize("value", LINE_BREAKS)
+def test_name_rejects_line_breaks(toml: Path, value: str):
+    write_name("Bob", toml)
+    before = toml.read_text(encoding="utf-8")
+    with pytest.raises(ValueError):
+        write_name(value, toml)
     assert toml.read_text(encoding="utf-8") == before
 
 

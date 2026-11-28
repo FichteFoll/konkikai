@@ -128,6 +128,7 @@ def test_room_route_rejects_line_breaks(config_file: Path, offline):
         ("/api/media_directories", {"directories": ["/a\nb"]}),
         ("/api/syncplay_rooms", {"rooms": ["a\nb"]}),
         ("/api/syncplay_servers", {"servers": ["a\nb:1"]}),
+        ("/api/syncplay_name", {"name": "a\nb"}),
         ("/api/trusted_domains", {"only_trusted": True, "domains": ["a\nb"]}),
     ],
 )
@@ -143,6 +144,7 @@ HOST_WRITES = [
     ("/api/media_directories", {"directories": ["/x"]}),
     ("/api/syncplay_rooms", {"rooms": ["r"]}),
     ("/api/syncplay_servers", {"servers": ["h:1"]}),
+    ("/api/syncplay_name", {"name": "HostUser"}),
     ("/api/trusted_domains", {"only_trusted": True, "domains": ["a.com"]}),
     ("/api/settings", {"searchScript": "s"}),
 ]
@@ -190,6 +192,34 @@ def test_room_route_strips_surrounding_whitespace(config_file: Path, offline):
 
     assert response.status_code == 200
     assert tomllib.loads(config_file.read_text(encoding="utf-8"))["syncplay"]["room"] == "r2"
+
+
+def test_syncplay_name_round_trip(config_file: Path, offline):
+    client = server.app.test_client()
+    response = client.post("/api/syncplay_name", json={"name": "  Alice  "}, environ_base=LOCAL)
+    assert response.status_code == 200
+    assert response.get_json() == {"ok": True, "name": "Alice"}
+    assert tomllib.loads(config_file.read_text(encoding="utf-8"))["syncplay"]["name"] == "Alice"
+    got = client.get("/api/syncplay_name", environ_base=LOCAL).get_json()
+    assert got["ok"] is True
+    assert got["name"] == "Alice"
+
+
+def test_syncplay_name_host_only(config_file: Path, offline):
+    response = server.app.test_client().post("/api/syncplay_name", json={"name": "Remote"})
+    assert response.status_code == 403
+    assert response.get_json()["ok"] is False
+
+
+@pytest.mark.parametrize("value", [["Alice"], 1, {"n": "x"}, True, None])
+def test_syncplay_name_rejects_non_string(config_file: Path, offline, value):
+    before = config_file.read_bytes()
+    response = server.app.test_client().post(
+        "/api/syncplay_name", json={"name": value}, environ_base=LOCAL
+    )
+    assert response.status_code == 400
+    assert response.get_json()["ok"] is False
+    assert config_file.read_bytes() == before
 
 
 @pytest.mark.parametrize("value", [0, 0.0, False, 150])

@@ -509,6 +509,11 @@ export const konkikaiApi = {
       server === undefined ? { room } : { room, server },
     ),
 
+  syncplayName: () =>
+    getJson<{ ok: boolean; name?: string; configured?: string }>("/api/syncplay_name"),
+  setSyncplayName: (name: string) =>
+    postSave<{ name: string }>("/api/syncplay_name", { name }),
+
   room: (logLimit = 100) =>
     getJson<{
       ok: boolean;

@@ -289,6 +289,14 @@ def write_room(room: str, path: Path | None = None) -> None:
     _edit(path, lambda doc, p: _set(doc, p, "syncplay", "room", room))
 
 
+def write_name(name: str, path: Path | None = None) -> str:
+    """Persist the Syncplay display name; empty becomes the default."""
+    name = (name or "").strip() or DEFAULT_NAME
+    require_single_line("name", name)
+    _edit(path, lambda doc, p: _set(doc, p, "syncplay", "name", name))
+    return name
+
+
 def write_server(host: str, port: int, path: Path | None = None) -> None:
     server = f"{host}:{port}"
     _edit(path, lambda doc, p: _set(doc, p, "syncplay", "server", server))
