@@ -154,18 +154,20 @@ export function AppShell() {
 
   const currentId = playlist[currentIndex]?.id ?? null;
 
-  // Prevent Chromium from navigating when a video file is dropped on the page
+  // Prevent Chromium/Edge from navigating when a video file is dropped on the page.
+  // Capture phase so we still win if something lower stops propagation.
   useEffect(() => {
     const block = (e: DragEvent) => {
-      if (e.dataTransfer?.types?.includes("Files")) {
+      const types = e.dataTransfer?.types;
+      if (types && Array.from(types as ArrayLike<string>).includes("Files")) {
         e.preventDefault();
       }
     };
-    window.addEventListener("dragover", block);
-    window.addEventListener("drop", block);
+    window.addEventListener("dragover", block, true);
+    window.addEventListener("drop", block, true);
     return () => {
-      window.removeEventListener("dragover", block);
-      window.removeEventListener("drop", block);
+      window.removeEventListener("dragover", block, true);
+      window.removeEventListener("drop", block, true);
     };
   }, []);
 

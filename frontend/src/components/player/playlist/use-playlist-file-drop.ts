@@ -6,8 +6,14 @@ import { DragLayout } from "@/components/player/playlist/drag-layout";
 
 type Rect = { left: number; top: number; right: number; bottom: number };
 
+/**
+ * True when the event carries files from the OS.
+ * Array.from keeps this working if `types` is a DOMStringList without `.includes`.
+ */
 function hasFiles(e: DragEvent) {
-  return !!e.dataTransfer?.types.includes("Files");
+  const types = e.dataTransfer?.types;
+  if (!types) return false;
+  return Array.from(types as ArrayLike<string>).includes("Files");
 }
 
 function contains(rect: Rect, x: number, y: number) {
@@ -37,6 +43,14 @@ function fileRowHeight(list: HTMLElement, items: MediaItem[]) {
   const gap = parseFloat(window.getComputedStyle(list).rowGap) || 0;
   return row.getBoundingClientRect().height + gap;
 }
+
+/**
+ * How long after the last drag* event a pointermove may treat the drag as
+ * cancelled. Tablet/Windows drivers sometimes synthesize pointermove while a
+ * file drag is still active; ignoring those keeps the blue outline stable.
+ * A cancelled drag still clears once moves arrive after the quiet period.
+ */
+const POINTER_QUIET_MS = 400;
 
 /**
  * Dropping files from the system onto the playlist section.
@@ -75,6 +89,12 @@ export function usePlaylistFileDrop({
     let depth = 0;
     /** Rows moved under the pointer since the drop slots were measured. */
     let scrolled = false;
+    /** `performance.now()` of the last dragenter / dragover / dragleave / drop. */
+    let lastDragEvent = 0;
+
+    const noteDrag = () => {
+      lastDragEvent = performance.now();
+    };
 
     const section = () => zoneRef.current?.closest<HTMLElement>("[data-playlist-root]") ?? null;
 
@@ -135,18 +155,21 @@ export function usePlaylistFileDrop({
 
     const onDragEnter = (e: DragEvent) => {
       if (!hasFiles(e)) return;
+      noteDrag();
       depth += 1;
       placeZone();
     };
 
     const onDragLeave = (e: DragEvent) => {
       if (!hasFiles(e)) return;
+      noteDrag();
       depth = Math.max(0, depth - 1);
       if (depth === 0) end();
     };
 
     const onDragOver = (e: DragEvent) => {
       if (!hasFiles(e) || !e.dataTransfer) return;
+      noteDrag();
       e.preventDefault();
       const rect = placeZone();
       if (!rect || !contains(rect, e.clientX, e.clientY)) {
@@ -160,6 +183,7 @@ export function usePlaylistFileDrop({
 
     const onDrop = (e: DragEvent) => {
       if (!hasFiles(e) || !e.dataTransfer) return;
+      noteDrag();
       e.preventDefault();
       const rect = placeZone();
       const inside = !!rect && contains(rect, e.clientX, e.clientY);
@@ -190,10 +214,11 @@ export function usePlaylistFileDrop({
       scrolled = true;
     };
 
-    // Safety net: a cancelled drag may leave `depth` above 0, but mouse events
-    // only fire again once the drag is over.
+    // Safety net for a cancelled drag that never delivered a final dragleave
+    // (depth stuck > 0). Only act after the drag stream has been quiet so
+    // mid-drag pointermoves from tablets / Windows do not hide the zone.
     const onPointerMove = () => {
-      if (depth > 0) end();
+      if (depth > 0 && performance.now() - lastDragEvent > POINTER_QUIET_MS) end();
     };
 
     window.addEventListener("dragenter", onDragEnter, true);
