@@ -35,6 +35,9 @@ export function usePlaylistSelection(
   }, []);
   /** Anchor for Shift+click range selection. */
   const selectAnchorRef = useRef<string | null>(null);
+  /** Latest values for `shiftSelect`, which stays stable for the memoized rows. */
+  const latestRef = useRef({ items, hiddenBy, selecting });
+  latestRef.current = { items, hiddenBy, selecting };
 
   const exitSelect = useCallback(() => {
     setSelecting(false);
@@ -68,6 +71,7 @@ export function usePlaylistSelection(
   /** Shift+click: start multi-select, or select the inclusive range from the anchor. */
   const shiftSelect = useCallback(
     (id: string) => {
+      const { items, hiddenBy, selecting } = latestRef.current;
       if (!selecting) {
         enterSelect(id);
         return;
@@ -81,7 +85,7 @@ export function usePlaylistSelection(
       setSelectedIds(new Set(rangeIds(items, hiddenBy, anchor, id)));
       // Keep original anchor so further Shift+clicks extend from the same end.
     },
-    [selecting, items, hiddenBy, enterSelect, toggleSelect],
+    [enterSelect, toggleSelect],
   );
 
   // Drop stale and hidden ids if the playlist or its view changes under us; exit if none left
