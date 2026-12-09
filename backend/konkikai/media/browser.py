@@ -283,65 +283,22 @@ def register_media_browser(app: Flask) -> None:
             )
 
         needle = q.casefold()
-        results: list[dict] = []
-        scanned_videos = 0
-        truncated = False
+        eligible = [
+            f
+            for f in library.snapshot(max_age_s=library.MISS_REFRESH_S).files
+            if f.video and not f.hidden and not f.symlink
+        ]
+        hits = sorted(
+            (f for f in eligible if needle in f.name.casefold() and f.path.is_file()),
+            key=lambda f: f.name.lower(),
+        )
+        results = [
+            {"name": f.name, "type": "file", "root": f.root, "rel": f.rel}
+            for f in hits[:MAX_SEARCH_RESULTS]
+        ]
+        truncated = len(hits) > MAX_SEARCH_RESULTS
+        scanned_videos = len(eligible)
 
-        for root_idx, root in enumerate(roots):
-            if len(results) >= MAX_SEARCH_RESULTS:
-                truncated = True
-                break
-            try:
-                root_resolved = root.resolve()
-            except OSError:
-                continue
-            # Full recursive walk — no per-scan file budget (rclone cache friendly).
-            for dirpath, dirnames, filenames in os.walk(root_resolved, followlinks=False):
-                if len(results) >= MAX_SEARCH_RESULTS:
-                    truncated = True
-                    break
-                # Prune hidden / symlink dirs but keep descending everywhere else.
-                kept = []
-                for d in dirnames:
-                    if d.startswith("."):
-                        continue
-                    full = Path(dirpath) / d
-                    try:
-                        if full.is_symlink():
-                            continue
-                    except OSError:
-                        continue
-                    kept.append(d)
-                dirnames[:] = kept
-
-                for name in filenames:
-                    if name.startswith("."):
-                        continue
-                    if not _is_video_filename(name):
-                        continue
-                    scanned_videos += 1
-                    if needle not in name.casefold():
-                        continue
-                    full = Path(dirpath) / name
-                    try:
-                        if full.is_symlink() or not full.is_file():
-                            continue
-                        rel = str(full.relative_to(root_resolved)).replace(chr(92), "/")
-                    except (OSError, ValueError):
-                        continue
-                    results.append(
-                        {
-                            "name": name,
-                            "type": "file",
-                            "root": root_idx,
-                            "rel": rel,
-                        }
-                    )
-                    if len(results) >= MAX_SEARCH_RESULTS:
-                        truncated = True
-                        break
-
-        results.sort(key=lambda x: x["name"].lower())
         return jsonify(
             {
                 "q": q,

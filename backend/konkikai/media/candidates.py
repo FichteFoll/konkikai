@@ -21,7 +21,6 @@ GET /api/media/episode-candidates?name=<playlist entry>
 
 from __future__ import annotations
 
-import os
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -33,6 +32,7 @@ from flask import Flask, jsonify, request
 from konkikai.anilist import catalog
 from konkikai.media import browser
 from konkikai.media import ftp
+from konkikai.media import library
 from konkikai.media import parse
 
 
@@ -118,38 +118,21 @@ def _search_query(name: str) -> str:
     return re.sub(r"\s+S0*1\s*$", "", s, flags=re.IGNORECASE).strip()
 
 
-def _walk_videos(root: Path):
-    """Video files under `root`, skipping hidden entries and symlinked directories."""
-    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
-        dirnames[:] = [
-            d for d in dirnames if not d.startswith(".") and not (Path(dirpath) / d).is_symlink()
-        ]
-        for fn in filenames:
-            if not fn.startswith(".") and browser._is_video_filename(fn):
-                yield Path(dirpath) / fn
-
-
 def _local_candidates(matches: Callable[[str], bool]) -> dict[str, dict[str, Any]]:
     download_dir = ftp._download_dir().resolve()
     found: dict[str, dict[str, Any]] = {}
-    for root in browser._load_roots():
-        try:
-            root_resolved = root.resolve()
-        except OSError:
+    # Symlinked files are kept, as mpv's name resolution plays them.
+    for f in library.snapshot(max_age_s=library.MISS_REFRESH_S).files:
+        if not f.video or f.hidden:
             continue
-        for path in _walk_videos(root_resolved):
-            fn = path.name
-            known = found.get(fn.casefold())
-            if (known and not known["partial"]) or not matches(fn):
-                continue
-            # Symlinked files are kept, as mpv's name resolution plays them.
-            if not path.is_file():
-                continue
-            entry = _local_entry(path, download_dir)
-            # A complete copy wins over a partial download of the same name,
-            # whichever the walk reaches first, so it is never downloaded again.
-            if known is None or not entry["partial"]:
-                found[fn.casefold()] = entry
+        known = found.get(f.name.casefold())
+        if (known and not known["partial"]) or not matches(f.name) or not f.path.is_file():
+            continue
+        entry = _local_entry(f.path, download_dir)
+        # A complete copy wins over a partial download of the same name,
+        # whichever the walk reaches first, so it is never downloaded again.
+        if known is None or not entry["partial"]:
+            found[f.name.casefold()] = entry
     return found
 
 

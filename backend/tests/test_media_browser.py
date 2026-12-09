@@ -163,3 +163,35 @@ def test_partial_file_is_reported_partial(client, tmp_path, monkeypatch):
     body = check()
     assert body["partial"] == {"[Grp] Show - 01.mkv": True}
     assert body["available"]["[Grp] Show - 01.mkv"] is True
+
+
+def _search(client, q):
+    return client.get("/api/media/search", query_string={"q": q}).json
+
+
+def test_repeated_searches_list_the_root_once(client, root_listings):
+    for _ in range(2):
+        assert [r["name"] for r in _search(client, "show")["results"]] == ["[Grp] Show - 01.mkv"]
+    assert len(root_listings) == 1, root_listings
+
+
+def test_search_skips_hidden_and_symlinked_entries_and_sorts_by_name(client, tmp_path):
+    media, outside = tmp_path / "media", tmp_path / "outside"
+    outside.mkdir()
+    (outside / "Show - linked dir.mkv").touch()
+    (outside / "Show - linked file.mkv").touch()
+    (media / "Show - b.mkv").touch()
+    (media / "show - A.mkv").touch()
+    (media / "Show - notes.txt").touch()
+    (media / ".Show - hidden.mkv").touch()
+    (media / ".hidden").mkdir()
+    (media / ".hidden" / "Show - in hidden dir.mkv").touch()
+    (media / "linked").symlink_to(outside, target_is_directory=True)
+    (media / "Show - linked file.mkv").symlink_to(outside / "Show - linked file.mkv")
+
+    body = _search(client, "show")
+
+    assert [r["name"] for r in body["results"]] == ["[Grp] Show - 01.mkv", "show - A.mkv", "Show - b.mkv"]
+    assert body["results"][0] == {"name": "[Grp] Show - 01.mkv", "type": "file", "root": 0, "rel": "sub/[Grp] Show - 01.mkv"}
+    assert body["truncated"] is False
+    assert body["scanned"] == 3

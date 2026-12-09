@@ -16,6 +16,8 @@ import threading
 import time
 from pathlib import Path
 
+from konkikai.media import library
+
 logger = logging.getLogger(__name__)
 
 # Seconds before EOF to start preparing the next item (named constant on purpose).
@@ -44,8 +46,6 @@ def _basename(path_or_name: str) -> str:
 
 def resolve_local_path(name_or_path: str) -> Path | None:
     """Resolve a playlist entry to an existing local file under media roots."""
-    from konkikai.media import browser as media_browser
-
     s = (name_or_path or "").strip()
     if not s or _is_separator(s) or "://" in s:
         return None
@@ -53,23 +53,13 @@ def resolve_local_path(name_or_path: str) -> Path | None:
     if p.is_file():
         return p.resolve()
     base = _basename(s)
-    # Prefer basename index + walk roots for a match
     try:
-        roots = media_browser._load_roots()
+        hit = library.lookup({base}).get(base.lower())
     except Exception:
         return None
-    base_l = base.lower()
-    for root in roots:
-        try:
-            for dirpath, _dns, fnames in os.walk(root):
-                for fn in fnames:
-                    if fn.lower() == base_l:
-                        full = Path(dirpath) / fn
-                        if full.is_file():
-                            return full.resolve()
-        except OSError:
-            continue
-    return None
+    if hit is None or not hit.path.is_file():
+        return None
+    return hit.path.resolve()
 
 
 def warm_file(path: Path) -> None:

@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import os
+
+from konkikai import config
 from konkikai.media import browser as media_browser
 from konkikai.media import warmup as media_warmup
 
@@ -42,3 +45,36 @@ def test_prepare_refreshes_reuse_a_recent_collection(monkeypatch):
     media_warmup._refresh_anilist_for_prepare("/media/Show - 02.mkv", reason="next")
 
     assert len(calls) == 1
+
+
+def test_resolve_local_path_finds_files_under_a_root_and_lists_it_once(tmp_path, monkeypatch):
+    media = tmp_path / "media"
+    (media / "sub").mkdir(parents=True)
+    (media / "sub" / ".Hidden - 01.mkv").touch()
+    (media / "sub" / "Show - 01.mkv").touch()
+    config.write_media_directories([str(media)])
+    root = str(media.resolve())
+    listings = []
+    real_scandir = os.scandir
+
+    def scandir(path="."):
+        if str(path) == root:
+            listings.append(path)
+        return real_scandir(path)
+
+    monkeypatch.setattr(os, "scandir", scandir)
+
+    found = media_warmup.resolve_local_path("/elsewhere/show - 01.MKV")
+    assert found == (media / "sub" / "Show - 01.mkv").resolve()
+    assert media_warmup.resolve_local_path("Show - 01.mkv") == found
+    assert media_warmup.resolve_local_path(".Hidden - 01.mkv") == (media / "sub" / ".Hidden - 01.mkv").resolve()
+    assert len(listings) == 1, listings
+
+
+def test_resolve_local_path_is_none_when_the_roots_cannot_be_loaded(monkeypatch):
+    def broken():
+        raise config.ConfigError("malformed config.toml")
+
+    monkeypatch.setattr(media_browser, "_load_roots", broken)
+
+    assert media_warmup.resolve_local_path("x.mkv") is None
