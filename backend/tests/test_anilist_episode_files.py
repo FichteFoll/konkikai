@@ -7,6 +7,7 @@ import os
 import pytest
 
 from konkikai.anilist import resolve as anilist_resolve
+from konkikai.media import name_rules
 from konkikai.media import parse
 from konkikai.web import server
 from konkikai.web.dual_server import ENV_KEY
@@ -66,6 +67,35 @@ def test_find_episode_file_matches_by_the_aniparse_episode_number(media_root):
 
     hit = anilist_resolve._find_episode_file(["Show Title"], 5)
 
+    assert hit is not None
+    assert hit["name"] == "Show Title 05.mkv"
+
+
+def test_find_episode_file_matches_the_rewritten_file_name(media_root):
+    (media_root / "ES 05 [x].mkv").touch()
+
+    assert anilist_resolve._find_episode_file(["Example Show"], 5) is None
+
+    name_rules.install([r"s/^ES /Example Show /"])
+    hit = anilist_resolve._find_episode_file(["Example Show"], 5)
+
+    assert hit is not None
+    assert hit["name"] == "ES 05 [x].mkv"
+
+
+def test_find_episode_file_reparses_the_episode_when_the_rules_change(media_root):
+    (media_root / "Show Title 05.mkv").touch()
+    # Installed up front, so that no lazy load bumps the revision during the
+    # first lookup and makes it skip storing the episode number.
+    name_rules.install([])
+
+    assert anilist_resolve._find_episode_file(["Show Title"], 5) is not None
+    assert anilist_resolve._episode_numbers["Show Title 05.mkv"] == 5
+
+    name_rules.install([r"s/ 05\./ 06./"])
+
+    assert anilist_resolve._find_episode_file(["Show Title"], 5) is None
+    hit = anilist_resolve._find_episode_file(["Show Title"], 6)
     assert hit is not None
     assert hit["name"] == "Show Title 05.mkv"
 

@@ -10,6 +10,7 @@ from flask import Flask
 from konkikai import config
 from konkikai.media import candidates
 from konkikai.media import ftp
+from konkikai.media import name_rules
 
 SHOW = "ReZero kara Hajimeru Isekai Seikatsu"
 JAPDUB = f"{SHOW} S4 E17 [1080p][AAC][JapDub][GerEngSub][Web-DL].mkv"
@@ -226,3 +227,17 @@ def test_repeated_requests_list_the_root_once(tmp_path, monkeypatch):
         res = client.get("/api/media/episode-candidates", query_string={"name": JAPDUB})
         assert [c["name"] for c in res.json["candidates"]] == [GERJAPDUB]
     assert len(listings) == 1, listings
+
+
+def test_local_file_is_matched_by_its_rewritten_name(tmp_path, monkeypatch):
+    media = tmp_path / "media"
+    _media_setup(tmp_path, monkeypatch, [media])
+    (media / "ES 05 [x].mkv").touch()
+
+    assert _flags(candidates.find_episode_candidates("Example Show 05.mkv")) == []
+
+    name_rules.install([r"s/^ES /Example Show /"])
+
+    assert _flags(candidates.find_episode_candidates("Example Show 05.mkv")) == [
+        ("ES 05 [x].mkv", False, True, False)
+    ]

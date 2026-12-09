@@ -49,7 +49,7 @@ from urllib.parse import urlencode
 from flask import Flask, jsonify, request
 
 from konkikai import http_keepalive
-from konkikai.media import library, parse
+from konkikai.media import library, name_rules, parse
 from konkikai.web.request_body import json_object
 
 logger = logging.getLogger(__name__)
@@ -1277,12 +1277,18 @@ def _file_resolves_to_media(name: str, media_id: int) -> bool:
     return resolved.get("id") == media_id and resolved.get("mode") not in _UNACCEPTED_FILE_MODES
 
 
-# Derived data of video file names, keyed by name: (casefolded name, folded
-# stem tokens) and the aniparse episode number. Pruned to the names of the
-# current library snapshot whenever a new one is seen; `_episode_numbers` is
-# filled lazily because aniparse is slow and most files fail the title check.
+# Derived data of video file names, keyed by the raw name: (casefolded name,
+# folded stem tokens) of the name rewritten by the file name rules, and the
+# aniparse episode number. Pruned to the names of the current library snapshot
+# whenever a new one is seen, and cleared when the rules change;
+# `_episode_numbers` is filled lazily because aniparse is slow and most files
+# fail the title check.
+# `_file_cache_rules_rev` is the rules revision read before the entries were
+# computed: a change racing a computation leaves it older than the rules the
+# entry saw, which only causes one extra clear.
 _file_cache_lock = threading.Lock()
 _file_cache_snapshot: library.Snapshot | None = None
+_file_cache_rules_rev: int | None = None
 _name_keys: dict[str, tuple[str, frozenset[str]]] = {}
 _episode_numbers: dict[str, int | None] = {}
 
@@ -1293,11 +1299,16 @@ def _video_rows() -> list[dict[str, Any]]:
     Hidden files, files in hidden directories and symlinked files are left out.
     Pass the rows to `_find_episode_file` when looking up many episodes in one batch.
     """
-    global _file_cache_snapshot
+    global _file_cache_snapshot, _file_cache_rules_rev
     snap = library.snapshot(max_age_s=library.MISS_REFRESH_S)
     videos = [f for f in snap.files if f.video and not f.hidden and not f.symlink]
     rows: list[dict[str, Any]] = []
+    rules_rev = name_rules.revision()
     with _file_cache_lock:
+        if _file_cache_rules_rev != rules_rev:
+            _name_keys.clear()
+            _episode_numbers.clear()
+            _file_cache_rules_rev = rules_rev
         if _file_cache_snapshot is not snap:
             names = {f.name for f in videos}
             for cache in (_name_keys, _episode_numbers):
@@ -1307,7 +1318,8 @@ def _video_rows() -> list[dict[str, Any]]:
         for f in videos:
             keys = _name_keys.get(f.name)
             if keys is None:
-                keys = (f.name.casefold(), frozenset(_fold(Path(f.name).stem).split()))
+                rewritten = name_rules.apply(f.name)
+                keys = (rewritten.casefold(), frozenset(_fold(Path(rewritten).stem).split()))
                 _name_keys[f.name] = keys
             rows.append(
                 {
@@ -1325,9 +1337,11 @@ def _episode_of(name: str) -> int | None:
     with _file_cache_lock:
         if name in _episode_numbers:
             return _episode_numbers[name]
+    rules_rev = name_rules.revision()
     number = parse.episode_number(name)
     with _file_cache_lock:
-        _episode_numbers[name] = number
+        if _file_cache_rules_rev == rules_rev:
+            _episode_numbers[name] = number
     return number
 
 
