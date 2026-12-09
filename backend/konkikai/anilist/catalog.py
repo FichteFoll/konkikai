@@ -58,6 +58,8 @@ _catalog: dict[str, dict[str, Any]] = {}  # media_id str → entry
 _title_map: dict[str, dict[str, Any]] = {}  # folded query → {id, score, at}
 _misses: dict[str, dict[str, Any]] = {}  # folded query → {url, at}
 _loaded = False
+# Bumped when the names in `_catalog` change; `_fuzzy_choices` memoizes against it.
+_catalog_rev = 0
 
 _SEASON_RE = re.compile(r"\s+S(\d+)\s*$", re.I)
 _COLON_MAP = str.maketrans(
@@ -329,6 +331,7 @@ def remember_media(
 
     Pass `save=False` when merging many entries and call `_save` once afterwards.
     """
+    global _catalog_rev
     _load()
     mid = media.get("id")
     if not isinstance(mid, int):
@@ -359,6 +362,14 @@ def remember_media(
         prev = _catalog.get(key) or {}
         merged_titles = list(dict.fromkeys((prev.get("titles") or []) + titles))
         merged_syn = list(dict.fromkeys((prev.get("synonyms") or []) + syn_clean))
+        names_changed = (
+            key not in _catalog
+            or prev.get("id") != mid
+            or merged_titles != prev.get("titles")
+            or merged_syn != prev.get("synonyms")
+        )
+        if names_changed:
+            _catalog_rev += 1
         entry = {
             "id": mid,
             "titles": merged_titles,
@@ -434,6 +445,49 @@ def _match_by_key(want: TitleKey) -> dict[str, Any] | None:
     return hits[0] if len(hits) == 1 else None
 
 
+_choices_memo: dict[tuple[int, int | None], dict[str, int]] = {}
+_choices_memo_key: tuple[dict[str, dict[str, Any]], int] | None = None
+
+
+def _fuzzy_choices(season: int, part: int | None) -> dict[str, int]:
+    """Series words of the titles fitting season and part → first media id.
+
+    Memoized while `_catalog` is the same object and `_catalog_rev` is unchanged.
+    """
+    global _choices_memo_key
+    with _lock:
+        memo_key = (_catalog, _catalog_rev)
+        if _choices_memo_key is None or _choices_memo_key[0] is not memo_key[0] or (
+            _choices_memo_key[1] != memo_key[1]
+        ):
+            _choices_memo.clear()
+            _choices_memo_key = memo_key
+        if (season, part) in _choices_memo:
+            return _choices_memo[(season, part)]
+
+        def fits(k: TitleKey) -> bool:  # `key_matches` for equal series words
+            if k.season != season:
+                return False
+            return k.part in (None, 1) if part is None else k.part == part
+
+        choice_map: dict[str, int] = {}
+        for entry in _catalog.values():
+            mid = entry.get("id")
+            if not isinstance(mid, int):
+                continue
+            keys = [k for k in map(_name_key, _entry_names(entry)) if k.words]
+            fitting = [k for k in keys if fits(k)]
+            if not fitting:
+                continue
+            # An entry of the wanted season also offers its unmarked titles,
+            # such as the romaji `Boku no Hero Academia 4` of `... Season 4`.
+            unmarked = [k for k in keys if k.season == 1 and k.part is None]
+            for k in fitting + unmarked:
+                choice_map.setdefault(k.words, mid)
+        _choices_memo[(season, part)] = choice_map
+        return choice_map
+
+
 def try_match(query: str) -> dict[str, Any] | None:
     """Local match, resolve-shaped; `is_weak_match` tells a guess from a confident hit."""
     _load()
@@ -485,21 +539,7 @@ def try_match(query: str) -> dict[str, Any] | None:
         return None
 
     # 3) rapidfuzz against the series words of titles and synonyms of the wanted season
-    choice_map: dict[str, int] = {}  # title key words → first media id
-    with _lock:
-        for entry in _catalog.values():
-            mid = entry.get("id")
-            if not isinstance(mid, int):
-                continue
-            keys = [k for k in map(_name_key, _entry_names(entry)) if k.words]
-            fitting = [k for k in keys if key_matches(want, replace(k, words=want.words))]
-            if not fitting:
-                continue
-            # An entry of the wanted season also offers its unmarked titles,
-            # such as the romaji `Boku no Hero Academia 4` of `... Season 4`.
-            unmarked = [k for k in keys if k.season == 1 and k.part is None]
-            for k in fitting + unmarked:
-                choice_map.setdefault(k.words, mid)
+    choice_map = _fuzzy_choices(want.season, want.part)
     if not choice_map:
         return None
     choice_list = list(choice_map)
