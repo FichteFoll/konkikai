@@ -26,7 +26,5 @@ export function initialAddSheetTab(
   tabs: AddSheetTab[],
   remembered: string | undefined,
 ): AddSheetTabId {
-  // Migrate the previous single "anilist" id to Progress.
-  const key = remembered === "anilist" ? "anilist-progress" : remembered;
-  return tabs.find((tab) => tab.id === key)?.id ?? "browse";
+  return tabs.find((tab) => tab.id === remembered)?.id ?? "browse";
 }
