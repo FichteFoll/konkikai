@@ -77,6 +77,7 @@ trusted_domains = ["youtube.com", "youtu.be"]
 
 [media]
 directories = ["/path"]            # unset: the effective download directory
+name_rules = ['s/^(Example Show [\dv]+) - .*\.mkv$/$1.mkv/']  # rewrite file names before aniparse, see below
 
 [downloads]
 ftp_host = ""
@@ -96,6 +97,25 @@ played_percent = 25.0              # 0 < value <= 100
 
 Downloads go to `~/Downloads/konkikai` unless configured otherwise.
 That directory is also the media directory while `media.directories` is not set.
+
+`media.name_rules` rewrites file names before aniparse parses them,
+for names it cannot handle.
+Each rule is `s/pattern/replacement/flags`,
+applied in order, each to the output of the previous one.
+The pattern is a Python regular expression,
+and any character other than letters, digits, whitespace and backslashes
+can replace `/` as the delimiter.
+The replacement refers to groups with `$1`, `${1}` or `${name}`,
+to the whole match with `$0`,
+and writes a literal `$` as `$$`.
+A backslash before the delimiter escapes it,
+and other backslashes in the replacement are literal.
+The flags are `g` (replace every match, not only the first)
+and `i` (ignore case).
+Use TOML literal strings (single quotes),
+so that backslashes need no escaping.
+Rules saved from the UI take effect at once,
+hand edits on the next start.
 
 These environment variables override the file:
 
