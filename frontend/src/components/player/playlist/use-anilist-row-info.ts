@@ -128,6 +128,7 @@ export function useAnilistRowInfo(items: MediaItem[], anilistLoggedIn: boolean) 
   const [listStatusTick, setListStatusTick] = useState(0);
   const lastStatusTickRef = useRef(-1);
   const lastAnilistTopicRef = useRef<AnilistTopicPayload | null>(null);
+  const lastNameRulesRevRef = useRef<number | null>(null);
 
   useEffect(() => {
     const onFlush = () => {
@@ -177,9 +178,21 @@ export function useAnilistRowInfo(items: MediaItem[], anilistLoggedIn: boolean) 
       lastAnilistTopicRef.current = next;
       setListStatusTick((n) => n + 1);
     });
+    // Changed file name rules can change what a source matches: rematch every row.
+    // The stream sends the current revision first, which is not a change.
+    const unsubNameRules = subscribeTopic("name_rules", (data) => {
+      const rev = (data as { rev?: unknown } | null)?.rev;
+      if (typeof rev !== "number") return;
+      const prev = lastNameRulesRevRef.current;
+      lastNameRulesRevRef.current = rev;
+      if (prev === null || prev === rev) return;
+      anilistRematchRef.current = true;
+      setListStatusTick((n) => n + 1);
+    });
     return () => {
       window.removeEventListener("konkikai-anilist-progress", onProgress);
       unsub();
+      unsubNameRules();
     };
   }, []);
 

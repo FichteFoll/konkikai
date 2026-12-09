@@ -1,6 +1,7 @@
 import { displayFromAniparse, joinSubParts } from "./aniparse-display";
 import { konkikaiApi } from "./api";
 import { isNetworkMediaPath, isResolvableVideoUrl, mediaBasename } from "./format";
+import { pathToMediaItem } from "./playlist-items";
 import type { PlayerStoreApi } from "./store";
 import type { MediaItem } from "./types";
 
@@ -23,10 +24,20 @@ function isPlaceholderTitle(title: string) {
 const aniparseDone = new Set<string>();
 const aniparseInFlight = new Set<string>();
 let aniparseBatch: Promise<void> | null = null;
+/**
+ * Sources to parse again although their rows look enriched, since the file name
+ * rules changed; they keep that until a pass has a result for them.
+ */
+const forcedSources = new Set<string>();
+/** A forced pass was requested while a batch was in flight, whose results predate it. */
+let reparseAfterBatch = false;
 
-/** Look up better titles for the rows that still show their file name or a placeholder. */
-export function enrichPlaylistTitles(store: PlayerStoreApi): void {
-  const patchRows: RowPatcher = (patch) => {
+type AniparseDisplay = { title: string | null; episodeLabel?: string; subtitle?: string };
+/** `display: null` puts a forced row back to the regex display of its path. */
+type AniparseUpdate = { forced: boolean; display: AniparseDisplay | null };
+
+function rowPatcher(store: PlayerStoreApi): RowPatcher {
+  return (patch) => {
     store.setState((s) => {
       let any = false;
       const playlist = s.playlist.map((row) => {
@@ -38,14 +49,70 @@ export function enrichPlaylistTitles(store: PlayerStoreApi): void {
       return any ? { playlist } : s;
     });
   };
+}
+
+/** Look up better titles for the rows that still show their file name or a placeholder. */
+export function enrichPlaylistTitles(store: PlayerStoreApi): void {
+  const patchRows = rowPatcher(store);
   const items = store.getState().playlist;
   void resolvePlaylistTitles(items, patchRows);
   void enrichPlaylistWithAniparse(items, patchRows, () => store.getState().playlist);
 }
 
+/** Parse every local and direct media title again, after the file name rules changed. */
+export function reparsePlaylistTitles(store: PlayerStoreApi): void {
+  if (aniparseBatch) {
+    reparseAfterBatch = true;
+    return;
+  }
+  startForcedAniparse(rowPatcher(store), () => store.getState().playlist);
+}
+
+function startForcedAniparse(patchRows: RowPatcher, readPlaylist: () => MediaItem[]) {
+  aniparseDone.clear();
+  const items = readPlaylist();
+  for (const item of items) {
+    if (!isResolvableVideoUrl(item.source)) forcedSources.add(item.source);
+  }
+  void enrichPlaylistWithAniparse(items, patchRows, readPlaylist);
+}
+
 /** Parse `source` again the next time it is enriched, after it was edited or removed. */
 export function forgetParsedTitle(source: string): void {
   aniparseDone.delete(source);
+  forcedSources.delete(source);
+}
+
+function isEnriched(item: MediaItem, basename: string): boolean {
+  if (forcedSources.has(item.source)) return false;
+  return Boolean(item.title && item.title !== basename && item.episodeLabel);
+}
+
+function applyAniparseUpdate(row: MediaItem, update: AniparseUpdate): MediaItem | undefined {
+  // A forced row starts from its path, so that nothing an old rule produced survives.
+  const base = update.forced ? pathToMediaItem(row.source) : row;
+  const d = update.display;
+  const next: MediaItem = d
+    ? {
+        ...row,
+        title: d.title ?? base.title,
+        episodeLabel: d.episodeLabel ?? base.episodeLabel,
+        subtitle: d.subtitle,
+        artist: d.subtitle || base.artist || "",
+      }
+    : {
+        ...row,
+        title: base.title,
+        episodeLabel: base.episodeLabel,
+        subtitle: base.subtitle,
+        artist: base.artist,
+      };
+  const unchanged =
+    next.title === row.title
+    && next.episodeLabel === row.episodeLabel
+    && next.subtitle === row.subtitle
+    && next.artist === row.artist;
+  return unchanged ? undefined : next;
 }
 
 /** Parse local and direct media file names once via Flask → aniparse. */
@@ -60,7 +127,7 @@ async function enrichPlaylistWithAniparse(
   // but the drain below must not retry them at once, or a down server loops.
   const attempted = new Set<string>();
   aniparseBatch = (async () => {
-    type Pending = { key: string; basename: string };
+    type Pending = { key: string; basename: string; forced: boolean };
     const pending: Pending[] = [];
 
     for (const item of items) {
@@ -73,14 +140,15 @@ async function enrichPlaylistWithAniparse(
       if (!basename || (basename === key && isNetworkMediaPath(key))) {
         // Could not extract a filename from a network path — skip.
         aniparseDone.add(key);
+        forcedSources.delete(key);
         continue;
       }
       // Already enriched (series title + episode) — skip network.
-      if (item.title && item.title !== basename && item.episodeLabel) {
+      if (isEnriched(item, basename)) {
         aniparseDone.add(key);
         continue;
       }
-      pending.push({ key, basename });
+      pending.push({ key, basename, forced: forcedSources.has(key) });
     }
 
     if (pending.length === 0) return;
@@ -90,10 +158,7 @@ async function enrichPlaylistWithAniparse(
       attempted.add(p.key);
     }
 
-    const allUpdates = new Map<
-      string,
-      { title: string | null; episodeLabel?: string; subtitle?: string }
-    >();
+    const allUpdates = new Map<string, AniparseUpdate>();
 
     try {
       const CHUNK = 150;
@@ -114,30 +179,32 @@ async function enrichPlaylistWithAniparse(
         }
 
         const results = batch.results ?? {};
-        for (const { key, basename } of chunk) {
-          const entry = results[basename];
-          if (!entry) {
-            // No parse for this name — do not hammer the server every cycle.
-            aniparseDone.add(key);
-            continue;
-          }
-          const disp = displayFromAniparse(
-            {
-              available: true,
-              parsed: entry.parsed,
-              confidence: entry.confidence,
-            },
-            basename,
-          );
+        for (const { key, basename, forced } of chunk) {
+          // Done even without a usable parse, so the server is not asked every cycle.
           aniparseDone.add(key);
-          if (!disp) continue;
-          if (!disp.title && !disp.episodeLabel && disp.subParts.length === 0) {
+          forcedSources.delete(key);
+          const entry = results[basename];
+          const disp = entry
+            ? displayFromAniparse(
+                {
+                  available: true,
+                  parsed: entry.parsed,
+                  confidence: entry.confidence,
+                },
+                basename,
+              )
+            : null;
+          if (!disp || (!disp.title && !disp.episodeLabel && disp.subParts.length === 0)) {
+            if (forced) allUpdates.set(key, { forced, display: null });
             continue;
           }
           allUpdates.set(key, {
-            title: disp.title,
-            episodeLabel: disp.episodeLabel,
-            subtitle: joinSubParts(disp.subParts) || undefined,
+            forced,
+            display: {
+              title: disp.title,
+              episodeLabel: disp.episodeLabel,
+              subtitle: joinSubParts(disp.subParts) || undefined,
+            },
           });
         }
       }
@@ -145,15 +212,8 @@ async function enrichPlaylistWithAniparse(
       // Single store write for the whole enrichment pass.
       if (allUpdates.size > 0) {
         patchRows((row) => {
-          const u = allUpdates.get(row.source);
-          if (!u) return undefined;
-          return {
-            ...row,
-            title: u.title != null ? u.title : row.title,
-            episodeLabel: u.episodeLabel ?? row.episodeLabel,
-            subtitle: u.subtitle,
-            artist: u.subtitle || row.artist || "",
-          };
+          const update = allUpdates.get(row.source);
+          return update ? applyAniparseUpdate(row, update) : undefined;
         });
       }
     } finally {
@@ -161,6 +221,11 @@ async function enrichPlaylistWithAniparse(
     }
   })().finally(() => {
     aniparseBatch = null;
+    if (reparseAfterBatch) {
+      reparseAfterBatch = false;
+      startForcedAniparse(patchRows, readPlaylist);
+      return;
+    }
     // A drop of several files queues one enrich per insert; only the first ran
     // while the batch lock was held. Drain anything still unparsed.
     const latest = readPlaylist();
@@ -170,8 +235,7 @@ async function enrichPlaylistWithAniparse(
       if (aniparseDone.has(item.source) || aniparseInFlight.has(item.source)) return false;
       const basename = mediaBasename(item.source);
       if (!basename) return false;
-      if (item.title && item.title !== basename && item.episodeLabel) return false;
-      return true;
+      return !isEnriched(item, basename);
     });
     if (still) void enrichPlaylistWithAniparse(latest, patchRows, readPlaylist);
   });
