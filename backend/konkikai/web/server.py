@@ -642,6 +642,8 @@ def set_name_rules():
         return _invalid_value(e)
     except OSError as e:
         return _save_failed(e)
+    # As after a mapping change: a rule can move the playing file to another show.
+    anilist_sync.forget_reported()
     events.get_hub().notify("name_rules")
     return jsonify({"ok": True, "rules": stored})
 

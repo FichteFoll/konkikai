@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from konkikai.anilist import sync as anilist_sync
 from konkikai.media import name_rules, parse
 from konkikai.web import events, server
 from konkikai.web.dual_server import ENV_KEY
@@ -42,6 +43,13 @@ def aniparse(monkeypatch):
 
 
 @pytest.fixture
+def forgotten(monkeypatch):
+    calls: list[None] = []
+    monkeypatch.setattr(anilist_sync, "forget_reported", lambda: calls.append(None) or 0)
+    return calls
+
+
+@pytest.fixture
 def client(tmp_path: Path, monkeypatch):
     path = tmp_path / "config.toml"
     path.write_text('[media]\ndirectories = ["/x"]\n', encoding="utf-8")
@@ -63,7 +71,7 @@ def test_aniparse_receives_the_rewritten_name(aniparse):
     assert aniparse.received == ["Example Show 05.mkv"]
 
 
-def test_saved_rules_apply_to_parse_media(aniparse, client):
+def test_saved_rules_apply_to_parse_media(aniparse, client, forgotten):
     http, _, hub = client
     rev = name_rules.revision()
 
@@ -73,6 +81,7 @@ def test_saved_rules_apply_to_parse_media(aniparse, client):
     assert saved.get_json() == {"ok": True, "rules": [EXAMPLE_RULE]}
     assert http.get("/api/name_rules", environ_base=LOCAL).get_json() == {"ok": True, "rules": [EXAMPLE_RULE]}
     assert "name_rules" in hub.notified
+    assert forgotten, "the playing episode must sync again under the new rules"
     assert name_rules.revision() > rev
 
     parsed = http.post(
@@ -84,7 +93,7 @@ def test_saved_rules_apply_to_parse_media(aniparse, client):
     assert aniparse.received == ["Example Show 05.mkv"]
 
 
-def test_an_invalid_rule_is_rejected_and_nothing_is_written(client):
+def test_an_invalid_rule_is_rejected_and_nothing_is_written(client, forgotten):
     http, toml, hub = client
     before = toml.read_bytes()
 
@@ -96,6 +105,7 @@ def test_an_invalid_rule_is_rejected_and_nothing_is_written(client):
     assert "file name rule 1" in payload["error"]
     assert toml.read_bytes() == before
     assert hub.notified == []
+    assert forgotten == []
 
 
 @pytest.mark.parametrize("body", [{}, {"rules": "s/a/b/"}, {"rules": ["s/a/b/", 1]}])
