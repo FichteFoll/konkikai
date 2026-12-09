@@ -33,6 +33,7 @@ from konkikai.anilist import catalog
 from konkikai.media import browser
 from konkikai.media import ftp
 from konkikai.media import library
+from konkikai.media import name_rules
 from konkikai.media import parse
 
 
@@ -85,9 +86,9 @@ def episode_key(name: str) -> EpisodeKey | None:
 
 
 def _prefilter(key: EpisodeKey, fn: str) -> bool:
-    """Cheap check before parsing: the series words occur in the file name."""
+    """Cheap check before parsing: the series words occur in the rewritten file name."""
     # `_fold` keeps `\w`, which includes `_`, so underscores are dropped here too.
-    return key.series in re.sub(r"[\W_]+", "", catalog._fold(fn))
+    return key.series in re.sub(r"[\W_]+", "", catalog._fold(name_rules.apply(fn)))
 
 
 _MEDIA_EXT_RE = re.compile(

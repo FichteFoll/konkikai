@@ -428,6 +428,17 @@ def write_media_directories(paths: list[str], path: Path | None = None) -> dict[
     return {"ok": True, "path": str(path), "directories": cleaned}
 
 
+def read_name_rules(path: Path | None = None) -> list[str]:
+    return _Values(path).strings("media", "name_rules") or []
+
+
+def write_name_rules(rules: list[str], path: Path | None = None) -> list[str]:
+    """Store the cleaned rules without validating them; an empty list removes the key."""
+    cleaned = _clean(rules, "media.name_rules")
+    _edit(path, lambda doc, p: _set(doc, p, "media", "name_rules", cleaned or None))
+    return read_name_rules(path)
+
+
 # --- app settings ([downloads] and [anilist] as the strings of `/api/settings`) ---
 
 

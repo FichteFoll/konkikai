@@ -3,9 +3,10 @@
  * for whatever it does not currently stream.
  */
 import { eventsUrl, konkikaiApi, refreshClientDeviceHint, type PlayerStatus } from "./api";
-import { openEventStream, streamHasTopic, type StreamTopic } from "./event-stream";
+import { openEventStream, streamHasTopic, subscribeTopic, type StreamTopic } from "./event-stream";
 import { grantLocalTrust } from "./local-trust";
 import { noteCapabilities } from "./open-external";
+import { reparsePlaylistTitles } from "./playlist-titles";
 import {
   applyChapterListPayload,
   applyPlaylistPayload,
@@ -117,6 +118,17 @@ function runPlayerBackendSync(): () => void {
     setPollInterval(chaptersPoll, polled("chapters") ? 4000 : 0);
   };
 
+  // Kept across reconnects, so that a change made while the tab was hidden still counts.
+  let nameRulesRev: number | null = null;
+  // The stream sends the current revision first, which is not a change.
+  const unsubscribeNameRules = subscribeTopic("name_rules", (data) => {
+    const rev = (data as { rev?: unknown } | null)?.rev;
+    if (typeof rev !== "number") return;
+    const prev = nameRulesRev;
+    nameRulesRev = rev;
+    if (prev !== null && prev !== rev) reparsePlaylistTitles(usePlayerStore);
+  });
+
   let closeStream: (() => void) | null = null;
 
   const openStream = () => {
@@ -183,6 +195,7 @@ function runPlayerBackendSync(): () => void {
     document.removeEventListener("visibilitychange", onVisibility);
     window.clearTimeout(resumeRefreshTimer);
     stopStream();
+    unsubscribeNameRules();
     for (const poll of [statusPoll, playlistPoll, chaptersPoll]) {
       window.clearInterval(poll.timer);
     }

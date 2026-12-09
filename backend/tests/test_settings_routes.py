@@ -60,6 +60,7 @@ def test_settings_routes_leave_syncplay_ini_alone(tmp_path: Path, monkeypatch, o
         ("/api/syncplay_rooms", {"rooms": ["toml-room-a"]}),
         ("/api/trusted_domains", {"only_trusted": True, "domains": ["toml.example"]}),
         ("/api/media_directories", {"directories": [media]}),
+        ("/api/name_rules", {"rules": ["s/a/b/"]}),
         (
             "/api/settings",
             {
@@ -101,7 +102,7 @@ def test_settings_routes_leave_syncplay_ini_alone(tmp_path: Path, monkeypatch, o
             "only_switch_to_trusted_domains": True,
             "trusted_domains": ["toml.example"],
         },
-        "media": {"directories": [media]},
+        "media": {"directories": [media], "name_rules": ["s/a/b/"]},
         "downloads": {"ftp_host": "toml-ftp", "search_script": "toml-script"},
         "anilist": {"sync": True, "position_percent": 60.0},
     }

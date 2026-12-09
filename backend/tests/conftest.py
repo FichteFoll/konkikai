@@ -16,7 +16,7 @@ from konkikai.anilist import relations as anime_relations
 from konkikai.anilist import sessions as anilist_sessions
 from konkikai.anilist import sync as anilist_sync
 from konkikai.anilist import user_lists as anilist_user_lists
-from konkikai.media import library
+from konkikai.media import library, name_rules
 from konkikai.mpv.client import MpvClient, MpvEvent
 from konkikai.web import notifications
 
@@ -69,6 +69,18 @@ def _isolated_notification_log(monkeypatch):
 def _isolated_media_library(monkeypatch):
     """Start every test without a media index, so it walks the roots of its own config."""
     monkeypatch.setattr(library, "_snapshot", None)
+
+
+@pytest.fixture(autouse=True)
+def _isolated_name_rules(monkeypatch):
+    """Start every test without file name rules, loading them from its own config.
+
+    The revision is bumped, never reset, so caches keyed by it
+    cannot carry results from one test into another.
+    `_state` is assigned directly, as monkeypatch would restore an older revision.
+    """
+    monkeypatch.setattr(name_rules, "_loaded", False)
+    name_rules._state = (name_rules._state[0] + 1, ())
 
 
 @pytest.fixture(autouse=True)

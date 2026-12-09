@@ -20,6 +20,7 @@ from konkikai.config import (
     parse_server_address,
     read_app_settings,
     read_media_directories,
+    read_name_rules,
     read_saved_rooms,
     read_saved_servers,
     read_syncplay,
@@ -27,6 +28,7 @@ from konkikai.config import (
     read_watch_settings,
     write_app_settings,
     write_media_directories,
+    write_name_rules,
     write_name,
     write_room,
     write_saved_rooms,
@@ -326,6 +328,29 @@ def test_media_directories_explicit_empty_list(toml: Path):
     assert read_media_directories(toml) == []
 
 
+def test_name_rules_default_to_empty(toml: Path):
+    assert read_name_rules(toml) == []
+
+
+def test_name_rules_store_the_cleaned_list_under_media(toml: Path):
+    rule = r"s/^(Example Show [\dv]+) - .*\.mkv$/$1.mkv/"
+    assert write_name_rules([f" {rule} ", "", "s/a/b/"], toml) == [rule, "s/a/b/"]
+    assert tomlkit.parse(toml.read_text(encoding="utf-8"))["media"]["name_rules"] == [rule, "s/a/b/"]
+    assert read_name_rules(toml) == [rule, "s/a/b/"]
+
+
+def test_empty_name_rules_remove_the_key(toml: Path):
+    write_media_directories(["/m"], toml)
+    write_name_rules(["s/a/b/"], toml)
+    assert write_name_rules([" "], toml) == []
+    assert tomlkit.parse(toml.read_text(encoding="utf-8"))["media"] == {"directories": ["/m"]}
+
+
+def test_empty_name_rules_create_no_table(toml: Path):
+    write_name_rules([], toml)
+    assert not toml.exists()
+
+
 # --- app settings ---
 
 
@@ -461,6 +486,7 @@ def test_boolean_percent_is_rejected(toml: Path):
         ('[syncplay]\nsaved_rooms = ["a", 1]\n', "syncplay.saved_rooms", read_saved_rooms),
         ('[syncplay]\nsaved_servers = "a:1"\n', "syncplay.saved_servers", read_saved_servers),
         ('[media]\ndirectories = "/a"\n', "media.directories", read_media_directories),
+        ('[media]\nname_rules = "s/a/b/"\n', "media.name_rules", read_name_rules),
         ("syncplay = 1\n", "syncplay", read_syncplay),
     ],
 )

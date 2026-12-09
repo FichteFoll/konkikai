@@ -10,6 +10,9 @@ POST /api/parse_media  JSON { "names": ["a.mkv", "b.mkv", ...] }
   - If aniparse is missing → 501 { "available": false }.
   - Batch response: { available, results: { "<basename>": { name, parsed, confidence } } }
 
+The user's file name rules (`name_rules`) rewrite every name before aniparse sees it;
+results stay keyed by the original basename.
+
 Frontend owns display decisions (series title, EP label, sub fields).
 """
 
@@ -24,6 +27,7 @@ from urllib.parse import unquote
 from flask import Flask, jsonify, request
 
 from konkikai.logutil import rate_limit
+from konkikai.media import name_rules
 from konkikai.web.request_body import json_object
 
 logger = logging.getLogger(__name__)
@@ -74,8 +78,13 @@ def _confidence(parsed: dict[str, Any]) -> float | None:
     return None
 
 
-@lru_cache(maxsize=2048)
 def _parse_cached(name: str) -> dict[str, Any] | None:
+    """Parse `name` after the file name rules; cached by the rewritten name."""
+    return _parse_name(name_rules.apply(name))
+
+
+@lru_cache(maxsize=2048)
+def _parse_name(name: str) -> dict[str, Any] | None:
     if not ANIPARSE_AVAILABLE or not name:
         return None
     try:
