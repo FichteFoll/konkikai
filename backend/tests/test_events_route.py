@@ -151,6 +151,7 @@ def test_syncplay_topics_match_their_routes(monkeypatch):
     monkeypatch.setattr("konkikai.mpv.ipc.owns_mpv", lambda: False)
     registering = _RegisteringHub()
     monkeypatch.setattr(events, "get_hub", lambda: registering)
+    monkeypatch.setattr(mpv_client, "get_mpv_client", _FakeMpvClient)
     sp = SyncplayConnection("127.0.0.1:1", "room", "me")
     assert sp._owns_player is False
     sp._process_message({"Set": {"playlistChange": {"files": ["a.mkv", "b.mkv"]}}})
@@ -162,6 +163,7 @@ def test_syncplay_topics_match_their_routes(monkeypatch):
 
     assert list(registering.producers) == [
         "playlist", "anilist", "room", "sync", "downloads", "notifications",
+        "status", "tracks", "chapters",
     ]
     assert registering.options["room"] == {"local_only": True}
     assert registering.options["sync"] == {"local_only": True}
@@ -277,8 +279,8 @@ def test_mpv_topics_match_their_routes(monkeypatch, state):
     if available:
         assert registering.producers["status"]() == status.get_json()
     else:
-        assert status.status_code == 400
-        assert registering.producers["status"]() == {"available": False}
+        assert status.status_code == 200
+        assert registering.producers["status"]() == status.get_json() == {"available": False}
     assert registering.producers["tracks"]() == client.get("/api/mpv/tracks").get_json()
     assert registering.producers["chapters"]() == client.get("/api/mpv/chapters").get_json()
 

@@ -227,7 +227,7 @@ def test_snapshot_links_the_thumbnail_of_the_playing_file(fake, monkeypatch):
     link = server._mpv_snapshot()["thumbnail"]
     response = server.app.test_client().get(link)
 
-    assert link == f"/thumb/{server.generate_thumbnail_hash('/a.mkv')}.webp?player=mpv"
+    assert link == f"/thumb/{server.generate_thumbnail_hash('/a.mkv')}.webp"
     assert response.status_code == 200
     assert response.data == b"webp:/a.mkv"
 

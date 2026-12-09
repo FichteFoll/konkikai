@@ -5,7 +5,6 @@ import hashlib
 import logging
 import mimetypes
 import os
-import subprocess
 import threading
 import webbrowser
 from pathlib import Path
@@ -13,7 +12,6 @@ from konkikai.mpv import thumbnail
 from urllib.parse import unquote, urlparse
 from flask import Flask, Response, jsonify, request, redirect, make_response, url_for, abort, send_from_directory, stream_with_context
 import konkikai as _app
-from konkikai import winproc
 from konkikai.anilist import mapping as anilist_mapping
 from konkikai.anilist import overrides as anilist_overrides
 from konkikai.anilist import resolve as anilist_resolve
@@ -34,20 +32,17 @@ from konkikai.web import events, notifications
 def _sp():
     """Live SyncplayConnection (init_syncplay may run after this module loads)."""
     return _app.syncplay_connection
-from flask_caching import Cache
 from konkikai import config, logutil
 from konkikai.web.client_identity import client_key
 from konkikai.web.dual_server import DualServer, is_local_request
 from konkikai.web.request_body import json_object
-
-IGNORE_LIST = ["kdeconnect"]
 
 app = Flask(__name__)
 logutil.configure_logging()
 logger = logging.getLogger(__name__)
 
 def _mpv_snapshot() -> dict:
-    """Status payload for owned mpv (same shape as build_player_snapshot)."""
+    """Status payload of the owned mpv; raises ValueError while it is unavailable."""
     st = mpv_ipc.get_playback_state()
     if not st.get("available"):
         raise ValueError("mpv unavailable")
@@ -81,11 +76,9 @@ def _mpv_thumbnail_route(path: str | None) -> str | None:
         return None
     # Built from the URL map instead of url_for: the SSE status producer runs outside a request
     return app.url_map.bind("").build(
-        "get_thumbnail", {"hash_": generate_thumbnail_hash(path), "player": "mpv"}
+        "get_thumbnail", {"hash_": generate_thumbnail_hash(path)}
     )
 
-
-cache = Cache(app, config={'CACHE_TYPE': 'SimpleCache'})
 
 # Optional static frontend (PKGBUILD installs dist/ here).
 # Explicit types: on Windows, mimetypes.guess_type(".js") is often text/plain,
@@ -238,8 +231,6 @@ def _register_event_topics() -> None:
     hub.register("sync", _sync_payload, local_only=True)
     hub.register("downloads", ftp_search.downloads_snapshot)
     hub.register("notifications", lambda: {"seq": notifications.latest_seq()})
-    if not mpv_ipc.owns_mpv():
-        return
     hub.register("status", _status_event, dedupe=False)
     hub.register("tracks", _tracks_event)
     hub.register("chapters", _chapters_event)
@@ -297,75 +288,6 @@ def _track_client_session():
     logutil.sessions.touch(**_client_session_args())
 
 
-
-
-@cache.memoize(timeout=1)
-def run_playerctl_cached(command, args=[], player=None):
-    return run_playerctl(command, args, player)
-
-def run_playerctl(command, args=[], player=None):
-    # Owned mpv is not on MPRIS; never shell out to playerctl for it.
-    if mpv_ipc.owns_mpv() and (not player or str(player).startswith("mpv")):
-        logger.debug("playerctl %s skipped for owned mpv", command)
-        return None
-    ignore_args = [f"--ignore-player={player}" for player in IGNORE_LIST]
-    player_arg = [f"--player={player}"] if player else []
-    full_command = ["playerctl"] + ignore_args + player_arg + [command] + args
-    try:
-        proc = winproc.run(
-            full_command,
-            capture_output=True,
-            text=True,
-            timeout=8,
-        )
-    except FileNotFoundError:
-        logutil.rate_limit.warning(
-            "playerctl-missing",
-            "playerctl binary not found on PATH",
-            interval_s=300.0,
-        )
-        return None
-    except subprocess.TimeoutExpired:
-        logger.warning("playerctl timed out: %s", " ".join(full_command[1:6]))
-        return None
-
-    out = (proc.stdout or "").strip()
-    err = (proc.stderr or "").strip()
-    if proc.returncode != 0:
-        first = err.splitlines()[0] if err else f"exit {proc.returncode}"
-        # Routine when no MPRIS player matches — never interesting at INFO.
-        if "No player could handle this command" in err:
-            logutil.rate_limit.debug(
-                f"playerctl:noplayer:{command}:{player or '*'}",
-                "playerctl %s%s: %s",
-                command,
-                f" ({player})" if player else "",
-                first,
-                interval_s=60.0,
-            )
-        elif any(
-            s in err
-            for s in ("Connection refused", "No players found", "Player not found")
-        ):
-            logutil.rate_limit.warning(
-                f"playerctl:{first[:60]}:{command}:{player or '*'}",
-                "playerctl %s%s: %s",
-                command,
-                f" ({player})" if player else "",
-                first,
-                interval_s=30.0,
-            )
-        elif err and command not in ("status", "metadata", "position", "volume", "--list-all"):
-            logutil.rate_limit.warning(
-                f"playerctl-fail:{command}:{player or '*'}",
-                "playerctl %s failed: %s",
-                command,
-                first[:160],
-                interval_s=30.0,
-            )
-        return None
-    return out if out else ""
-
 @app.route('/api/syncplay_playlist')
 def get_syncplay_playlist():
     payload = {"playlist": _sp().get_playlist() if _sp() else []}
@@ -382,7 +304,7 @@ def fetch_syncplay_current():
 def update_syncplay_playlist():
     """Apply playlist changes.
 
-    Preferred body (delta — race-safe across concurrent playerctl clients)::
+    Preferred body (delta — race-safe across concurrent clients)::
 
         {"ops": [{"op": "add", "paths": ["…"]}, …]}
 
@@ -911,69 +833,18 @@ def room_sync_status():
     """Room playhead and our reply of the latest Syncplay ping."""
     return jsonify(_sync_payload())
 
-@app.route('/api/players')
-def get_players():
-    if mpv_ipc.owns_mpv():
-        from konkikai.mpv.manager import get_mpv_manager
-        mgr = get_mpv_manager()
-        if mgr.running:
-            return ["mpv"]
-        return []
-    players = run_playerctl_cached('--list-all')
-    return players.split('\n') if players else []
-
-def get_thumbnail_url(player):
-    if mpv_ipc.owns_mpv() and (not player or str(player).startswith("mpv")):
-        return mpv_ipc.get_playback_state().get("path")
-    for field in ["mpris:artUrl", "xesam:url"]:
-        if url := run_playerctl_cached("metadata", [field], player=player):
-            return url
+def get_thumbnail_url():
+    return mpv_ipc.get_playback_state().get("path")
 
 def generate_thumbnail_hash(url):
     if not url:
         return
     return base64.urlsafe_b64encode(hashlib.md5(url.encode("utf8")).digest()).decode("utf8")
 
-def build_player_snapshot(player):
-    """
-    Combined status + metadata + volume for one player.
-    Raises TypeError/ValueError when metadata is unusable — same failure mode as
-    the old /api/metadata 400 (used by the frontend to drop dormant MPRIS stubs).
-    """
-    status = run_playerctl_cached('status', player=player)
-    title = run_playerctl_cached("metadata", ["title"], player=player)
-    artist = run_playerctl_cached("metadata", ["artist"], player=player)
-    if artist is None:
-        artist = 'Unknown Artist'
-    if title is None:
-        title = 'Unknown Title'
-    length = run_playerctl_cached("metadata", ["mpris:length"], player=player)
-    position = run_playerctl_cached("position", player=player)
-    volume_raw = run_playerctl_cached("volume", player=player)
-    volume = float(volume_raw) if volume_raw is not None else None
-    thumb_hash = generate_thumbnail_hash(get_thumbnail_url(player))
-    return {
-        "result": status,
-        "title": title,
-        "artist": artist,
-        "length": int(length) // 1000000,
-        # Sub-second position so long-lived UI clocks can re-anchor smoothly.
-        "position": float(position),
-        "volume": volume,
-        "thumbnail": url_for("get_thumbnail", hash_=thumb_hash, player=player) if thumb_hash else None,
-    }
-
 @app.route('/api/status')
 def get_status():
     """Playback status plus metadata and volume in one round-trip."""
-    player = request.args.get('player')
-    try:
-        if mpv_ipc.owns_mpv() and (not player or player == "mpv" or str(player).startswith("mpv")):
-            return jsonify(_mpv_snapshot())
-        return jsonify(build_player_snapshot(player))
-    except (ValueError, TypeError, subprocess.CalledProcessError):
-        # Preserve 400 so clients can treat unreachable/dormant players as dead
-        return jsonify({"error": "Unable to get metadata", "result": None}), 400
+    return jsonify(_status_event())
 
 @app.route('/api/events')
 def event_stream():
@@ -1024,102 +895,61 @@ def _mpv_errors_as_503(view):
 @app.route('/api/<command>')
 @_mpv_errors_as_503
 def api(command):
-    player = request.args.get('player')
-    valid_commands = ['play', 'pause', 'play-pause', 'next', 'previous']
-    if command not in valid_commands:
-        return jsonify({"error": "Invalid command"}), 400
-    if mpv_ipc.owns_mpv():
-        if command == "play":
-            mpv_ipc.set_pause(False)
-            return jsonify({"result": "Playing"})
-        if command == "pause":
-            mpv_ipc.set_pause(True)
-            return jsonify({"result": "Paused"})
-        if command == "play-pause":
-            st = mpv_ipc.get_playback_state()
-            mpv_ipc.set_pause(not bool(st.get("paused", True)))
-            return jsonify({"result": "ok"})
-        # next/previous: no-op for single-file owned mpv (playlist is Syncplay)
+    if command == "play":
+        mpv_ipc.set_pause(False)
+        return jsonify({"result": "Playing"})
+    if command == "pause":
+        mpv_ipc.set_pause(True)
+        return jsonify({"result": "Paused"})
+    if command == "play-pause":
+        st = mpv_ipc.get_playback_state()
+        mpv_ipc.set_pause(not bool(st.get("paused", True)))
         return jsonify({"result": "ok"})
-    result = run_playerctl(command, player=player)
-    return jsonify({"result": result})
+    return jsonify({"error": "Invalid command"}), 400
 
 @app.route('/api/volume/<float:level>')
 @_mpv_errors_as_503
 def set_volume(level):
-    player = request.args.get('player')
-    if mpv_ipc.owns_mpv():
-        mpv_ipc.set_volume_fraction(level)
-        return jsonify({"result": "Volume set"})
-    # playerctl volume <N> prints nothing on success; None means the command failed
-    result = run_playerctl("volume", [f"{level:.2f}"], player=player)
-    return jsonify({"result": "Volume set" if result is not None else "Error setting volume"})
+    mpv_ipc.set_volume_fraction(level)
+    return jsonify({"result": "Volume set"})
 
 @app.route('/api/mute/<int:muted>')
 @_mpv_errors_as_503
 def set_mute(muted):
-    # MPRIS (and thus playerctl) has no mute; clients fall back to volume 0.
-    if not mpv_ipc.owns_mpv():
-        return jsonify({"error": "Mute not supported"}), 501
     mpv_ipc.set_mute(bool(muted))
     return jsonify({"result": "Mute set", "muted": bool(muted)})
 
 @app.route('/api/volume')
 def get_volume():
-    player = request.args.get('player')
-    if mpv_ipc.owns_mpv():
-        st = mpv_ipc.get_playback_state()
-        if not st.get("available"):
-            return jsonify({"error": "Unable to get volume"}), 400
-        return jsonify({"volume": st["volume"], "muted": st["muted"]})
-    result = run_playerctl_cached("volume", player=player)
-    if result:
-        return jsonify({"volume": float(result)})
-    return jsonify({"error": "Unable to get volume"}), 400
+    st = mpv_ipc.get_playback_state()
+    if not st.get("available"):
+        return jsonify({"error": "Unable to get volume"}), 400
+    return jsonify({"volume": st["volume"], "muted": st["muted"]})
 
 @app.route('/api/seek/<string:seconds>')
 @_mpv_errors_as_503
 def seek(seconds):
-    player = request.args.get('player')
     try:
         seconds = int(seconds)
-        if mpv_ipc.owns_mpv():
-            mpv_ipc.seek_relative(seconds)
-            return jsonify({"result": "Position changed"})
-        current_raw = run_playerctl("position", player=player)
-        if current_raw is None:
-            return jsonify({"error": "Unable to read position"}), 400
-        new_position = max(0, float(current_raw) + seconds)
-        # playerctl prints nothing on a successful position set → empty string, not an error
-        result = run_playerctl("position", [str(new_position)], player=player)
-        if result is None:
-            return jsonify({"error": "Error changing position"}), 400
-        return jsonify({"result": "Position changed", "position": new_position})
     except ValueError:
         return jsonify({"error": "Invalid seek value"}), 400
+    mpv_ipc.seek_relative(seconds)
+    return jsonify({"result": "Position changed"})
 
 @app.route('/api/seek_absolute/<int:position>')
 @_mpv_errors_as_503
 def seek_absolute(position):
-    player = request.args.get('player')
-    if mpv_ipc.owns_mpv():
-        mpv_ipc.seek_absolute(float(max(0, int(position))))
-        return jsonify({"result": "ok"})
-    # playerctl position <N> returns no stdout on success; None means the command failed
-    result = run_playerctl("position", [str(max(0, int(position)))], player=player)
-    if result is None:
-        return jsonify({"error": "Error changing position"}), 400
-    return jsonify({"result": "Position changed", "position": int(position)})
+    mpv_ipc.seek_absolute(float(max(0, int(position))))
+    return jsonify({"result": "ok"})
 
 @app.route('/thumb/<string:hash_>.webp')
 def get_thumbnail(hash_):
-    player = request.args.get('player')
-    url = get_thumbnail_url(player)
+    url = get_thumbnail_url()
     if not url:
         return ("", 204)
     urlhash = generate_thumbnail_hash(url)
     if urlhash and hash_ != urlhash:
-        return redirect(url_for("get_thumbnail", hash_=urlhash, player=player))
+        return redirect(url_for("get_thumbnail", hash_=urlhash))
     try:
         blob = thumbnail.generate(url)
         if not blob:
@@ -1130,25 +960,6 @@ def get_thumbnail(hash_):
     except Exception as e:
         logutil.rate_limit.warning("thumbnail", "thumbnail error: %s", e, logger=logger)
         return ("", 204)
-
-@app.route('/api/metadata')
-def get_metadata():
-    """Legacy endpoint — prefer /api/status which includes the same fields."""
-    player = request.args.get('player')
-    try:
-        if mpv_ipc.owns_mpv() and (not player or str(player).startswith("mpv")):
-            snap = _mpv_snapshot()
-        else:
-            snap = build_player_snapshot(player)
-        return jsonify({
-            "title": snap["title"],
-            "artist": snap["artist"],
-            "length": snap["length"],
-            "position": snap["position"],
-            "thumbnail": snap["thumbnail"],
-        })
-    except (ValueError, subprocess.CalledProcessError, TypeError):
-        return jsonify({"error": "Unable to get metadata"}), 400
 
 @app.route('/api/syncplay_set_index', methods=['POST'])
 def set_syncplay_index():

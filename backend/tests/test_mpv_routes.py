@@ -39,3 +39,24 @@ def test_failing_mpv_command_answers_503(monkeypatch, route, error, body):
 
     assert response.status_code == 503
     assert response.get_json() == body
+
+
+def test_player_routes_serve_only_the_owned_mpv(monkeypatch):
+    monkeypatch.setattr(
+        mpv_ipc,
+        "get_playback_state",
+        lambda: {"available": True, "paused": False, "media_title": "ep01.mkv", "duration": 60.0},
+    )
+    client = server.app.test_client()
+
+    rules = {rule.rule for rule in server.app.url_map.iter_rules()}
+    assert "/api/players" not in rules
+    assert "/api/metadata" not in rules
+    for command in ("next", "previous"):
+        response = client.get(f"/api/{command}")
+        assert response.status_code == 400
+        assert response.get_json() == {"error": "Invalid command"}
+    status = client.get("/api/status?player=vlc")
+    assert status.status_code == 200
+    assert status.get_json()["result"] == "Playing"
+    assert status.get_json()["title"] == "ep01.mkv"
