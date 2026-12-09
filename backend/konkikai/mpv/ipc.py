@@ -468,20 +468,14 @@ def get_playback_state(*, fresh: bool = True, timeout: float = 1.5) -> dict[str,
     if fresh:
         # pause is asked for, not cached: callers sample right after their own writes.
         out["paused"] = bool(client.get_fresh("pause", True))
-        try:
-            reply = client.command(["get_property", "time-pos"], timeout=timeout)
-            data = reply.get("data") if reply.get("error") == "success" else None
-            out["position"] = float(data) if isinstance(data, (int, float)) else 0.0
-        except Exception:
-            out["position"] = client.position() or 0.0
     else:
         out["paused"] = bool(client.get("pause", True))
-        try:
-            reply = client.command(["get_property", "time-pos"], timeout=timeout)
-            data = reply.get("data") if reply.get("error") == "success" else None
-            out["position"] = float(data) if isinstance(data, (int, float)) else 0.0
-        except Exception:
-            out["position"] = 0.0
+    try:
+        reply = client.command(["get_property", "time-pos"], timeout=timeout)
+        data = reply.get("data") if reply.get("error") == "success" else None
+        out["position"] = float(data) if isinstance(data, (int, float)) else 0.0
+    except Exception:
+        out["position"] = 0.0
     dur = client.get("duration")
     out["duration"] = float(dur) if dur is not None else None
     vol = client.get("volume")

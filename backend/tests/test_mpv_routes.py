@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import pytest
 
+from konkikai.mpv import client as mpv_client
 from konkikai.mpv import ipc as mpv_ipc
+from konkikai.mpv import thumbnail
 from konkikai.web import server
 
 CONTROL_ROUTES = [
@@ -59,3 +61,29 @@ def test_player_routes_serve_only_the_owned_mpv(monkeypatch):
     assert status.status_code == 200
     assert status.get_json()["result"] == "Playing"
     assert status.get_json()["title"] == "ep01.mkv"
+
+
+def test_thumbnail_route_reads_the_cached_path_and_allows_browser_caching(monkeypatch):
+    commands: list = []
+
+    class _CachedClient:
+        def get(self, name, default=None):
+            return "/media/ep01.mkv" if name == "path" else default
+
+        def command(self, command, timeout=1.5):
+            commands.append(command)
+            return {"error": "success"}
+
+    def forbidden_state(*args, **kwargs):
+        raise AssertionError("the thumbnail route must not sample mpv")
+
+    monkeypatch.setattr(mpv_client, "get_mpv_client", lambda: _CachedClient())
+    monkeypatch.setattr(mpv_ipc, "get_playback_state", forbidden_state)
+    monkeypatch.setattr(thumbnail, "generate", lambda path: b"webp:" + path.encode())
+
+    response = server.app.test_client().get(f"/thumb/{server.generate_thumbnail_hash('/media/ep01.mkv')}.webp")
+
+    assert response.status_code == 200
+    assert response.data == b"webp:/media/ep01.mkv"
+    assert response.headers["Cache-Control"] == "private, max-age=86400"
+    assert commands == []

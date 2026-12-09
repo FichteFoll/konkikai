@@ -829,7 +829,7 @@ def room_sync_status():
     return jsonify(_sync_payload())
 
 def get_thumbnail_url():
-    return mpv_ipc.get_playback_state().get("path")
+    return mpv_client.get_mpv_client().get("path")
 
 def generate_thumbnail_hash(url):
     if not url:
@@ -951,6 +951,8 @@ def get_thumbnail(hash_):
             return ("", 204)
         response = make_response(blob)
         response.headers.set('Content-Type', 'image/webp')
+        # The URL is content-addressed by the path hash.
+        response.headers.set('Cache-Control', 'private, max-age=86400')
         return response
     except Exception as e:
         logutil.rate_limit.warning("thumbnail", "thumbnail error: %s", e, logger=logger)

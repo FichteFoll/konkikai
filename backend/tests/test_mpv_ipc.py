@@ -252,3 +252,36 @@ def test_load_file_opens_at_start_paused_through_per_file_options(monkeypatch):
         {"name": "loadfile", "url": "/b.mkv", "flags": "append", "options": {"pause": "no", "start": "0.0"}},
         {"name": "loadfile", "url": "/c.mkv", "flags": "replace", "options": {"pause": "yes"}},
     ]
+
+
+def test_failed_time_pos_sample_reads_zero_without_a_second_round_trip(monkeypatch):
+    class _TimingOutClient:
+        connected = True
+        socket_path = "/tmp/mpv.sock"
+
+        def __init__(self) -> None:
+            self.commands: list[list] = []
+            self.position_calls = 0
+
+        def command(self, command: list, timeout: float = 1.5) -> dict:
+            self.commands.append(command)
+            raise TimeoutError("no reply")
+
+        def position(self):
+            self.position_calls += 1
+            self.command(["get_property", "time-pos"])
+
+        def get_fresh(self, name, default=None):
+            return default
+
+        def get(self, name, default=None):
+            return default
+
+    client = _TimingOutClient()
+    monkeypatch.setattr(mpv_client, "get_mpv_client", lambda: client)
+
+    state = mpv_ipc.get_playback_state(fresh=True)
+
+    assert state["position"] == 0.0
+    assert client.position_calls == 0
+    assert client.commands == [["get_property", "time-pos"]]
