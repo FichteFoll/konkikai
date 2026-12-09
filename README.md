@@ -23,7 +23,8 @@ Unpack it and run `konkikai.exe`,
 which opens the UI in Edge or Chrome in app mode.
 mpv is not bundled:
 put `mpv.exe` next to `konkikai.exe`, on `PATH`,
-or set its location under Settings, Library.
+or set its location under Settings, Library,
+or import it from Syncplay.
 System audio device control is not available on Windows.
 See `WINDOWS.md` for running from a checkout, building the package,
 and the remaining gaps.
@@ -128,28 +129,12 @@ and all other files in `%LOCALAPPDATA%\konkikai`,
 so that certificates and tokens do not roam.
 The cache may be deleted at any time.
 
-### Migrating from Syncplay and PlayerCTL-Web
+### Importing from Syncplay
 
-Earlier versions kept their settings in `~/.config/syncplay.ini`,
-including a `[simulplay]` section,
-and their data in `playerctl-web` directories.
-Run once:
-
-```bash
-konkikai import-syncplay [--syncplay-config PATH] [--force]
-```
-
-In a checkout, `mise run import-syncplay` runs the same command
-and passes these options through.
-
-It first moves konkikai's files
-from the `playerctl-web` directories under `$XDG_CONFIG_HOME` and `$XDG_DATA_HOME`
-to the locations listed under [Files](#files).
-An existing file is never overwritten:
-a file whose target already exists stays where it is and is reported.
-Then it seeds `config.toml` from the ini file
-(`~/.config/syncplay.ini`, or `%APPDATA%\syncplay.ini` on Windows,
-unless `--syncplay-config` is given).
-The files are moved even if the command then refuses
-to replace an existing `config.toml`, which requires `--force`.
-konkikai does not read `syncplay.ini` after that.
+On the first start without a `config.toml`,
+the host UI offers to import Syncplay's settings
+from `~/.config/syncplay.ini` (`%APPDATA%\syncplay.ini` on Windows):
+server, name, room, saved servers and rooms, trusted domains,
+media directories and the mpv path.
+Settings, Room, Import from Syncplay repeats it at any time
+and overwrites only these keys.
