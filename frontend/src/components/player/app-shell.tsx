@@ -7,6 +7,7 @@ import { ConfirmDialog } from "@/components/player/confirm-dialog";
 import { ConnectionOverlay } from "@/components/player/connection-overlay";
 import { DownloadsButton } from "@/components/player/downloads-button";
 import { LocalRoomPanel } from "@/components/player/local-room-panel";
+import { MediaSessionAudio } from "@/components/player/media-session-audio";
 import { APP_MAX_WIDTH } from "@/components/player/layout";
 import { NowPlaying } from "@/components/player/now-playing";
 import { Playlist } from "@/components/player/playlist/playlist";
@@ -16,16 +17,13 @@ import { SettingsSheet } from "@/components/player/settings/settings-sheet";
 import { SyncplayImportPrompt } from "@/components/player/syncplay-import-prompt";
 import { TransportBar } from "@/components/player/transport-bar";
 import { Button } from "@/components/ui/button";
-import { konkikaiApi } from "@/lib/player/api";
 import type { SettingsTabId } from "@/lib/player/settings-tabs";
 import { vibrate } from "@/lib/player/feedback";
 import { isQueueAction } from "@/lib/player/playlist-markers";
-import { getActiveTrack } from "@/lib/player/player-runtime";
 import { startPlayerBackendSync } from "@/lib/player/backend-sync";
 import { usePlayerStore } from "@/lib/player/store";
 import { useAnilistAccount } from "@/lib/player/use-anilist-account";
 import { useKeyboardShortcuts } from "@/lib/player/use-keyboard-shortcuts";
-import { useMediaSession } from "@/lib/player/use-media-session";
 import { useNotificationLog } from "@/lib/player/use-notification-log";
 import { readStoredTheme, useThemeEffect } from "@/lib/player/use-theme";
 import { useWakeLock } from "@/lib/player/use-wake-lock";
@@ -51,14 +49,14 @@ export function AppShell() {
   useNotificationLog({ onLogIn: openAnilistSettings });
 
   const playlist = usePlayerStore((s) => s.playlist);
-  const currentIndex = usePlayerStore((s) => s.currentIndex);
+  const currentId = usePlayerStore((s) => s.playlist[s.currentIndex]?.id ?? null);
   const skipSeconds = usePlayerStore((s) => s.skipSeconds);
   const theme = usePlayerStore((s) => s.theme);
   const keepAwake = usePlayerStore((s) => s.keepAwake);
   const mediaSessionReady = usePlayerStore((s) => s.mediaSessionReady);
   const mediaSessionEnabled = usePlayerStore((s) => s.mediaSessionEnabled);
   const showRemaining = usePlayerStore((s) => s.showRemaining);
-  const playback = usePlayerStore((s) => s.playback);
+  const playing = usePlayerStore((s) => s.playback.status === "Playing");
   const backendOnline = usePlayerStore((s) => s.backendOnline);
 
   const seekAbsolute = usePlayerStore((s) => s.seekAbsolute);
@@ -78,9 +76,6 @@ export function AppShell() {
   const setKeepAwake = usePlayerStore((s) => s.setKeepAwake);
   const setMediaSessionEnabled = usePlayerStore((s) => s.setMediaSessionEnabled);
   const toggleRemaining = usePlayerStore((s) => s.toggleRemaining);
-
-  const track = getActiveTrack({ playlist, currentIndex, playback });
-  const audioRef = useMediaSession();
 
   useThemeEffect(theme);
   useWakeLock(keepAwake);
@@ -123,12 +118,42 @@ export function AppShell() {
     setPendingDeleteIds(playlistSelectedIds);
   }, [playlistSelectedIds, removeItems]);
 
+  const onPlay = useCallback(
+    (index: number) => {
+      setPlaylistIndex(index);
+      vibrate(10);
+    },
+    [setPlaylistIndex],
+  );
+
+  const onPlayNext = useCallback(
+    (id: string) => {
+      const { playlist: items, currentIndex } = usePlayerStore.getState();
+      const paths = items.map((it) => it.source);
+      const idx = items.findIndex((it) => it.id === id);
+      const queue = isQueueAction([idx], paths, currentIndex);
+      playNext(id);
+      toast(queue ? "Queued" : "Play next");
+    },
+    [playNext],
+  );
+
+  const onUpdateItem = useCallback(
+    (id: string, next: string) => {
+      if (!next.trim()) {
+        removeItems([id]);
+        return;
+      }
+      updatePlaylistItem(id, next);
+      toast("Updated");
+    },
+    [removeItems, updatePlaylistItem],
+  );
+
   useKeyboardShortcuts({
     enabled: backendOnline,
     onDeleteSelection: playlistSelecting ? deleteSelected : undefined,
   });
-
-  const currentId = playlist[currentIndex]?.id ?? null;
 
   // Prevent Chromium/Edge from navigating when a video file is dropped on the page.
   // Capture phase so we still win if something lower stops propagation.
@@ -157,9 +182,7 @@ export function AppShell() {
             : `mx-auto grid min-h-dvh w-full min-w-0 ${APP_MAX_WIDTH} grid-cols-1 pb-[5.75rem] md:h-dvh md:max-h-dvh md:grid-cols-12 md:overflow-hidden md:pb-0`
         }
       >
-        {!isLocal ? (
-          <audio ref={audioRef} className="hidden" playsInline loop preload="auto" />
-        ) : null}
+        {!isLocal ? <MediaSessionAudio /> : null}
 
         <section
           className={
@@ -202,11 +225,6 @@ export function AppShell() {
             <LocalRoomPanel />
           ) : (
             <NowPlaying
-              track={track}
-              thumbnail={playback.thumbnail || konkikaiApi.pendingThumb()}
-              status={playback.status}
-              volume={playback.volume}
-              muted={playback.muted}
               showRemaining={showRemaining}
               onSeek={seekAbsolute}
               onVolume={setVolume}
@@ -243,31 +261,15 @@ export function AppShell() {
           <Playlist
             items={playlist}
             currentId={currentId}
-            playing={playback.status === "Playing"}
-            onPlay={(index) => {
-              setPlaylistIndex(index);
-              vibrate(10);
-            }}
-            onPlayNext={(id) => {
-              const paths = playlist.map((it) => it.source);
-              const idx = playlist.findIndex((it) => it.id === id);
-              const queue = isQueueAction([idx], paths, currentIndex);
-              playNext(id);
-              toast(queue ? "Queued" : "Play next");
-            }}
+            playing={playing}
+            onPlay={onPlay}
+            onPlayNext={onPlayNext}
             onPlayNextMany={playNextMany}
             onRemoveMany={removeItems}
             onReorderMany={reorderMany}
             selectionClearEpoch={selectionClearEpoch}
             onSelectionChange={onSelectionChange}
-            onUpdateItem={(id, next) => {
-              if (!next.trim()) {
-                removeItems([id]);
-                return;
-              }
-              updatePlaylistItem(id, next);
-              toast("Updated");
-            }}
+            onUpdateItem={onUpdateItem}
             anilistUsername={anilist.username}
             anilistLoggedIn={anilist.loggedIn}
             onAddAfterRow={addAfterRow}
@@ -305,7 +307,7 @@ export function AppShell() {
           onAnilistAuthChange={anilist.applyAuthChange}
         />
 
-        {!isLocal ? <TransportBar status={playback.status} disabled={!track} /> : null}
+        {!isLocal ? <TransportBar /> : null}
       </div>
       {!backendOnline ? <ConnectionOverlay /> : null}
       {isLocal ? <SyncplayImportPrompt /> : null}

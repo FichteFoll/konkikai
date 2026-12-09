@@ -1,32 +1,35 @@
+import { useMemo } from "react";
 import { Cover } from "@/components/player/cover";
 import { SeekBar } from "@/components/player/seek-bar";
 import { TrackSelects } from "@/components/player/track-selects";
 import { VolumeControl } from "@/components/player/volume-control";
-import type { MediaItem, PlaybackStatus } from "@/lib/player/types";
+import { konkikaiApi } from "@/lib/player/api";
+import { getActiveTrack } from "@/lib/player/player-runtime";
+import { usePlayerStore } from "@/lib/player/store";
+import type { MediaItem } from "@/lib/player/types";
 
 export function NowPlaying({
-  track,
-  thumbnail,
-  status,
-  volume,
-  muted,
   showRemaining,
   onSeek,
   onVolume,
   onToggleMute,
   onToggleRemaining,
 }: {
-  track: MediaItem | null;
-  thumbnail?: string | null;
-  status: PlaybackStatus;
-  volume: number;
-  muted: boolean;
   showRemaining: boolean;
   onSeek: (seconds: number) => void;
   onVolume: (value: number) => void;
   onToggleMute: () => void;
   onToggleRemaining: () => void;
 }) {
+  const playback = usePlayerStore((s) => s.playback);
+  const playlist = usePlayerStore((s) => s.playlist);
+  const currentIndex = usePlayerStore((s) => s.currentIndex);
+  const track = useMemo(
+    () => getActiveTrack({ playlist, currentIndex, playback }),
+    [playlist, currentIndex, playback],
+  );
+  const { status, volume, muted } = playback;
+  const thumbnail = playback.thumbnail || konkikaiApi.pendingThumb();
   const art = (thumbnail || track?.thumbnail || "").trim() || null;
 
   const displayTrack: MediaItem = track ?? {
@@ -79,9 +82,7 @@ export function NowPlaying({
         onChange={onVolume}
         onToggleMute={onToggleMute}
       />
-      <TrackSelects
-        refreshKey={`${track?.source ?? ""}|${track?.title ?? ""}|${status}`}
-      />
+      <TrackSelects refreshKey={`${track?.source ?? ""}|${track?.title ?? ""}|${status}`} />
     </div>
   );
 }
