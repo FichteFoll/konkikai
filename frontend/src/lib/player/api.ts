@@ -445,7 +445,6 @@ export const konkikaiApi = {
       local: boolean;
       /** True only on the loopback host; gates system-browser opens. */
       can_open_url?: boolean;
-      player?: string;
       lan?: { running: boolean; port: number };
       loopback_port?: number;
     }>("/api/capabilities"),

@@ -7,7 +7,12 @@ import { confirmsBackwardSample, type BackwardSample } from "./backward-sample";
 import { streamHasTopic } from "./event-stream";
 import { clamp } from "./format";
 import { playlistIndexToShow, trustsLocalPlayback, trustsLocalVolume } from "./local-trust";
-import { getDisplayPosition, normalizeStatus } from "./player-runtime";
+import {
+  emptyRuntime,
+  getDisplayPosition,
+  normalizeStatus,
+  type PlayerRuntime,
+} from "./player-runtime";
 import { playlistFromPaths } from "./playlist-items";
 import { enrichPlaylistTitles } from "./playlist-titles";
 import type { PlayerStoreApi } from "./store";
@@ -60,14 +65,22 @@ export function applyChapterPayload(
   store.setState({ chapters, chapterIndex, chaptersPath: path });
 }
 
-/** Show a stopped player while mpv is unavailable; the backend itself answered. */
+/**
+ * Show a stopped player without the last file's metadata while mpv is unavailable;
+ * the backend itself answered. Volume and mute stay as last known.
+ */
 function applyUnavailablePlayer(store: PlayerStoreApi): void {
   store.setState((s) => {
     const prev = s.playback;
-    if (prev.status === "Stopped" && prev.startedAt === null && s.backendOnline) return s;
-    return { backendOnline: true, playback: { ...prev, status: "Stopped", startedAt: null } };
+    const cleared = { ...emptyRuntime(), volume: prev.volume, muted: prev.muted };
+    if (s.backendOnline && sameRuntime(prev, cleared)) return s;
+    return { backendOnline: true, playback: cleared };
   });
   notePollSuccess();
+}
+
+function sameRuntime(a: PlayerRuntime, b: PlayerRuntime): boolean {
+  return (Object.keys(b) as (keyof PlayerRuntime)[]).every((key) => a[key] === b[key]);
 }
 
 /** Apply an `/api/status` sample, from a poll or the event stream. */

@@ -65,7 +65,7 @@ export function NowPlaying({
         <p className="mt-1 w-full text-sm text-muted-foreground [overflow-wrap:anywhere] [word-break:normal]">
           {track
             ? [track.artist, track.year].filter(Boolean).join(" · ") || " "
-            : "Select a player with an active session"}
+            : "Nothing in the playlist"}
         </p>
       </div>
       <SeekBar

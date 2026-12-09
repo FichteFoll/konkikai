@@ -168,7 +168,7 @@ export interface PlayerStoreState {
   setMediaSessionReady: (value: boolean) => void;
   setMediaSessionEnabled: (value: boolean) => void;
   refreshChapters: () => Promise<void>;
-  refreshSelected: () => Promise<void>;
+  refreshStatus: () => Promise<void>;
   refreshPlaylist: () => Promise<void>;
   /** Show the playlist filter input and focus it. */
   openPlaylistFilter: () => void;
@@ -195,8 +195,8 @@ function applyRowsMove(move: RowsMove | null): void {
   ]);
 }
 
-function refreshSelectedAfterTrust(): void {
-  window.setTimeout(() => void usePlayerStore.getState().refreshSelected(), LOCAL_TRUST_MS + 50);
+function refreshStatusAfterTrust(): void {
+  window.setTimeout(() => void usePlayerStore.getState().refreshStatus(), LOCAL_TRUST_MS + 50);
 }
 
 /** Runtime patch that moves the playback clock to `position`, playing on if it was. */
@@ -220,14 +220,14 @@ function sendPlaybackStatus(status: PlaybackStatus, command: () => Promise<unkno
       startedAt: status === "Playing" ? Date.now() : null,
     })),
   );
-  void command().finally(refreshSelectedAfterTrust);
+  void command().finally(refreshStatusAfterTrust);
 }
 
 /** Optimistically move playback to `position`, then send `command`. */
 function sendSeek(position: number, command: () => Promise<unknown>): void {
   grantLocalTrust();
   usePlayerStore.setState((s) => patchPlayback(s.playback, atPosition(position)));
-  void command().finally(refreshSelectedAfterTrust);
+  void command().finally(refreshStatusAfterTrust);
 }
 
 function seekToChapter(target: Chapter): void {
@@ -243,7 +243,7 @@ function seekToChapter(target: Chapter): void {
     (res) => {
       if (seq !== chapterSeekSeq) return;
       applyChapterPayload(usePlayerStore, res);
-      refreshSelectedAfterTrust();
+      refreshStatusAfterTrust();
     },
     () => {
       if (seq !== chapterSeekSeq) return;
@@ -266,7 +266,7 @@ function jumpToPlaylistIndex(index: number): void {
   });
   void konkikaiApi.setSyncplayIndex(index).finally(() => {
     const state = usePlayerStore.getState();
-    void state.refreshSelected();
+    void state.refreshStatus();
     void state.refreshPlaylist();
     void state.refreshChapters();
   });
@@ -381,7 +381,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     void konkikaiApi
       .setMute(muted)
       .catch(() => undefined)
-      .finally(() => void get().refreshSelected());
+      .finally(() => void get().refreshStatus());
   },
 
   setPlaylistIndex: (index) => {
@@ -591,7 +591,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     }
   },
 
-  refreshSelected: async () => {
+  refreshStatus: async () => {
     if (statusRequests.inFlight) {
       // Seek/play used to call refresh while a poll was in-flight → silent no-op
       // and multi-second visual lag until the next interval tick.
@@ -617,7 +617,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
       statusRequests.inFlight = false;
       if (statusRequests.pending) {
         statusRequests.pending = false;
-        void get().refreshSelected();
+        void get().refreshStatus();
       }
     }
   },

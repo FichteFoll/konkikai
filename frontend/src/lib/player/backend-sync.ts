@@ -94,12 +94,12 @@ function runPlayerBackendSync(): () => void {
     },
     () => {},
   );
-  void store.refreshSelected();
+  void store.refreshStatus();
   void store.refreshPlaylist();
   void store.refreshChapters();
 
   const getState = usePlayerStore.getState;
-  const statusPoll = newPoll(() => void getState().refreshSelected());
+  const statusPoll = newPoll(() => void getState().refreshStatus());
   const playlistPoll = newPoll(() => void getState().refreshPlaylist());
   const chaptersPoll = newPoll(() => void getState().refreshChapters());
 
@@ -158,13 +158,13 @@ function runPlayerBackendSync(): () => void {
             );
       grantLocalTrust(trustMs);
       const s = usePlayerStore.getState();
-      void s.refreshSelected();
+      void s.refreshStatus();
       void s.refreshPlaylist();
       void s.refreshChapters();
       openStream();
       retimePolls();
       resumeRefreshTimer = window.setTimeout(
-        () => void getState().refreshSelected(),
+        () => void getState().refreshStatus(),
         trustMs + 50,
       );
     } else {
