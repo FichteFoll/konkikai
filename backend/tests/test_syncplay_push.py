@@ -100,7 +100,6 @@ def osd(monkeypatch) -> list[str]:
 
 @pytest.fixture
 def conn(monkeypatch, stub, mpv_writes, osd) -> SyncplayConnection:
-    monkeypatch.setenv("KONKIKAI_OWN_MPV", "1")
     c = SyncplayConnection("127.0.0.1:1", "room", "me")
     c.connection = RecordingConnection()
     c._connected = True
@@ -111,6 +110,10 @@ def conn(monkeypatch, stub, mpv_writes, osd) -> SyncplayConnection:
     # Pause from the cache: a sample right after an own write may still see the old value.
     monkeypatch.setattr(c, "_sample_mpv", lambda: (stub.position(), bool(stub.get("pause"))))
     return c
+
+
+def test_client_joins_under_the_configured_name():
+    assert SyncplayConnection("127.0.0.1:1", "room", "me").name == "me"
 
 
 def test_local_pause_is_pushed_immediately(conn, stub):
@@ -421,42 +424,54 @@ def test_owned_mpv_keeps_its_file_meta_against_peers(conn, stub):
         "file": {"name": "Show - 01.mkv", "duration": 1500.0, "size": 2000},
     }}}})
     assert (conn._ps_duration, conn._ps_size) == (1420.0, 1000)
-    assert conn._peer_names_by_base["Show - 01.mkv"] == "Show - 01.mkv"
 
 
 def _peer_file(name: str, duration: float, size: int) -> dict:
     return {"room": {"name": "room"}, "file": {"name": name, "duration": duration, "size": size}}
 
 
-def test_pretend_mode_takes_the_room_majority_and_keeps_a_value_a_peer_still_has(conn):
-    conn._owns_player, conn.pretend_playing = False, True
+def test_peer_file_names_are_never_adopted(conn, stub, monkeypatch):
+    monkeypatch.setattr(conn, "_resolve_media_path", lambda item: "/media/" + item)
     conn.current_item = "Show - 01.mkv"
-    conn._process_message({"Set": {"user": {
-        "amy": _peer_file("Show - 01.mkv", 1420.0, 1000),
-        "bob": _peer_file("Show - 01.mkv", 1420.0, 1000),
-        "eve": _peer_file("Show - 02.mkv", 1500.0, 3000),
-    }}})
-    assert (conn._ps_duration, conn._ps_size) == (1420.0, 1000)
+    conn.playlist_index = 0
+    stub.set("path", "/media/Show - 01.mkv")
+    stub.set("duration", 1420.0)
+    stub.set("file-size", 1000)
 
-    # A single update of a minority peer neither replaces the majority value
-    # nor, once the majority switches, the value one peer still announces.
-    conn._process_message({"Set": {"user": {"zed": _peer_file("Show - 01.mkv", 1420.0, 2000)}}})
-    assert conn._ps_size == 1000
-    conn._process_message({"Set": {"user": {"amy": _peer_file("Show - 01.mkv", 1420.0, 2000)}}})
-    assert conn._ps_size == 1000
+    conn._process_message({"Set": {"user": {"bob": _peer_file("http://u:p@host/x/Show - 01.mkv", 1420.0, 1000)}}})
+    assert conn._syncplay_filename("Show - 01.mkv") == "Show - 01.mkv"
+    conn._advertise_file_and_ready("Show - 01.mkv", force=True)
+    assert _advertised_names(conn)[-1] == "Show - 01.mkv"
 
-    conn._process_message({"Set": {"user": {"bob": _peer_file("Show - 01.mkv", 1420.0, 1500)}}})
-    assert conn._ps_size == 2000
+    url = "http://host/y/Show - 02.mkv"
+    conn._clear_local_file_meta()
+    stub.set("path", url)
+    conn._advertise_file_and_ready(url, force=True)
+    assert _advertised_names(conn)[-1] == url
 
 
-def test_pretend_mode_breaks_ties_with_the_largest_value(conn):
-    conn._owns_player, conn.pretend_playing = False, True
-    conn.current_item = "Show - 01.mkv"
-    conn._process_message({"Set": {"user": {
-        "amy": _peer_file("Show - 01.mkv", 1420.0, 1000),
-        "bob": _peer_file("Show - 01.mkv", 1421.0, 2000),
-    }}})
-    assert (conn._ps_duration, conn._ps_size) == (1421.0, 2000)
+def _advertised_names(conn) -> list[str]:
+    return [m["Set"]["file"]["name"] for m in conn.connection.sent if "file" in m.get("Set", {})]
+
+
+def _advertised_ready(conn) -> list[bool]:
+    return [m["Set"]["ready"]["isReady"] for m in conn.connection.sent if "ready" in m.get("Set", {})]
+
+
+def test_owned_client_is_ready_from_the_first_play_and_stays_ready_on_pause(conn, stub):
+    conn._allow_autoplay_ready = False
+    conn._ready_sent_once = False
+    conn._ready_advertised = False
+
+    conn._advertise_ready(True)
+    assert _advertised_ready(conn) == [False]
+
+    conn._handle_ping_owned_player({"position": 100.0, "paused": False, "doSeek": False})
+    assert _advertised_ready(conn) == [False, True]
+
+    stub.set("pause", True)
+    conn._handle_ping_owned_player({"position": 100.0, "paused": True, "doSeek": False})
+    assert _advertised_ready(conn) == [False, True]
 
 
 def test_set_user_and_ready_update_only_our_room(conn):
@@ -598,7 +613,6 @@ class IdleThread:
 
 
 def test_switch_room_restarts_threads_and_subscribes(monkeypatch, stub):
-    monkeypatch.setenv("KONKIKAI_OWN_MPV", "1")
     monkeypatch.setattr(syncplay_client.threading, "Thread", IdleThread)
     monkeypatch.setattr(IdleThread, "started", [])
     subscriptions: list[object] = []
@@ -951,7 +965,6 @@ def test_realign_seeks_to_a_room_head_at_zero(conn, stub, mpv_writes, monkeypatc
         lambda **kwargs: {"available": True, "path": "/media/b.mkv", "position": stub.position()},
     )
     stub.fresh["time-pos"] = 1482.0
-    conn._owns_player = True
     conn._join_synced = conn._mpv_aligned = False
     conn._room_pos = 0.0
     conn._room_pos_mono = time.monotonic()

@@ -420,27 +420,18 @@ export type AppSettings = {
   anilistPlayedPercent?: string;
 };
 
-export type PlayerMetadata = {
-  title?: string;
-  artist?: string;
-  length?: number;
-  position?: number;
-  thumbnail?: string | null;
-  album?: string | null;
-};
-
 /** Combined /api/status payload (status + metadata + volume). */
 export type PlayerStatus = {
+  /** False while mpv is unavailable; the payload then carries nothing else. */
+  available?: boolean;
   result?: string | null;
   title?: string;
   artist?: string;
   length?: number;
   position?: number;
   volume?: number | null;
-  /** Only players with a native mute (the owned mpv) report it. */
-  muted?: boolean | null;
+  muted?: boolean;
   thumbnail?: string | null;
-  error?: string;
 };
 
 export const konkikaiApi = {
@@ -454,7 +445,6 @@ export const konkikaiApi = {
       local: boolean;
       /** True only on the loopback host; gates system-browser opens. */
       can_open_url?: boolean;
-      player?: string;
       lan?: { running: boolean; port: number };
       loopback_port?: number;
     }>("/api/capabilities"),
@@ -574,41 +564,28 @@ export const konkikaiApi = {
   /** Notification log entries after the cursor; without one, only the newest `seq`. */
   notifications: (after?: number) => getJson<NotificationLogPage>("/api/notifications", { after }),
 
-  players: () => getJson<string[]>("/api/players"),
+  status: () => getJson<PlayerStatus>("/api/status"),
 
-  status: (player: string) => getJson<PlayerStatus>("/api/status", { player }),
+  setVolume: (level: number) =>
+    getJson<{ result: string }>(`/api/volume/${Math.min(1, Math.max(0, level)).toFixed(2)}`),
 
-  metadata: (player: string) => getJson<PlayerMetadata>("/api/metadata", { player }),
+  setMute: (muted: boolean) =>
+    getJson<{ result: string; muted: boolean }>(`/api/mute/${muted ? 1 : 0}`),
 
-  volume: (player: string) => getJson<{ volume: number }>("/api/volume", { player }),
+  play: () => getJson<{ result: unknown }>("/api/play"),
+  pause: () => getJson<{ result: unknown }>("/api/pause"),
+  playPause: () => getJson<{ result: unknown }>("/api/play-pause"),
 
-  setVolume: (player: string, level: number) =>
-    getJson<{ result: string }>(`/api/volume/${Math.min(1, Math.max(0, level)).toFixed(2)}`, {
-      player,
-    }),
+  seek: (seconds: number) => getJson<{ result: string }>(`/api/seek/${Math.trunc(seconds)}`),
 
-  setMute: (player: string, muted: boolean) =>
-    getJson<{ result: string; muted: boolean }>(`/api/mute/${muted ? 1 : 0}`, { player }),
-
-  play: (player: string) => getJson<{ result: unknown }>("/api/play", { player }),
-  pause: (player: string) => getJson<{ result: unknown }>("/api/pause", { player }),
-  playPause: (player: string) => getJson<{ result: unknown }>("/api/play-pause", { player }),
-  next: (player: string) => getJson<{ result: unknown }>("/api/next", { player }),
-  previous: (player: string) => getJson<{ result: unknown }>("/api/previous", { player }),
-
-  seek: (player: string, seconds: number) =>
-    getJson<{ result: string }>(`/api/seek/${Math.trunc(seconds)}`, { player }),
-
-  seekAbsolute: (player: string, position: number) =>
-    getJson<{ result: string }>(`/api/seek_absolute/${Math.max(0, Math.floor(position))}`, {
-      player,
-    }),
+  seekAbsolute: (position: number) =>
+    getJson<{ result: string }>(`/api/seek_absolute/${Math.max(0, Math.floor(position))}`),
 
   syncplayPlaylist: () =>
-    getJson<{ playlist: string[]; autoplay?: boolean }>("/api/syncplay_playlist"),
+    getJson<{ playlist: string[] }>("/api/syncplay_playlist"),
 
   syncplayCurrent: () =>
-    getJson<{ current_item: string | null; autoplay?: boolean }>("/api/syncplay_current"),
+    getJson<{ current_item: string | null }>("/api/syncplay_current"),
 
   setSyncplayPlaylist: (playlist: string[]) =>
     postJson<{ message?: string; error?: string; playlist?: string[] }>("/api/syncplay_playlist", {
@@ -623,15 +600,6 @@ export const konkikaiApi = {
 
   setSyncplayIndex: (index: number) =>
     postJson<{ message?: string; error?: string }>("/api/syncplay_set_index", { index }),
-
-  /** Shared server setting — Syncplay room autoplay via virtual ready client. */
-  getSyncplayAutoplay: () => getJson<{ ok?: boolean; autoplay: boolean }>("/api/syncplay_autoplay"),
-
-  setSyncplayAutoplay: (autoplay: boolean) =>
-    postJson<{ ok?: boolean; autoplay: boolean; changed?: boolean; error?: string }>(
-      "/api/syncplay_autoplay",
-      { autoplay },
-    ),
 
   thumbUrl(path: string | undefined | null): string | undefined {
     if (path == null) return undefined;
@@ -662,9 +630,8 @@ export const konkikaiApi = {
     return `${resolveBase()}${withSlash}`;
   },
 
-  pendingThumb(player: string): string {
-    const q = encodeURIComponent(player);
-    return `${resolveBase()}/thumb/_pending.webp?player=${q}`;
+  pendingThumb(): string {
+    return `${resolveBase()}/thumb/_pending.webp`;
   },
 
   /** Absolute roots the server is allowed to list (Syncplay media dirs). */
@@ -1249,7 +1216,7 @@ export const konkikaiApi = {
     }>("/api/mpv/chapters"),
 
   /**
-   * mpv-native chapter seek only (no playerctl).
+   * mpv-native chapter seek.
    * Pass { index } for absolute, or { delta: ±1 } for mpv `add chapter`.
    */
   mpvSetChapter: (arg: number | { index?: number; delta?: number }) => {

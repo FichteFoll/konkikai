@@ -148,11 +148,10 @@ def test_syncplay_topics_match_their_routes(monkeypatch):
     import konkikai as app_module
     from konkikai.syncplay.client import SyncplayConnection
 
-    monkeypatch.setattr("konkikai.mpv.ipc.owns_mpv", lambda: False)
     registering = _RegisteringHub()
     monkeypatch.setattr(events, "get_hub", lambda: registering)
+    monkeypatch.setattr(mpv_client, "get_mpv_client", _FakeMpvClient)
     sp = SyncplayConnection("127.0.0.1:1", "room", "me")
-    assert sp._owns_player is False
     sp._process_message({"Set": {"playlistChange": {"files": ["a.mkv", "b.mkv"]}}})
     for i in range(100):
         sp._log_line(f"line {i}")
@@ -162,6 +161,7 @@ def test_syncplay_topics_match_their_routes(monkeypatch):
 
     assert list(registering.producers) == [
         "playlist", "anilist", "room", "sync", "downloads", "notifications",
+        "status", "tracks", "chapters",
     ]
     assert registering.options["room"] == {"local_only": True}
     assert registering.options["sync"] == {"local_only": True}
@@ -191,7 +191,6 @@ def test_setting_the_room_before_syncplay_is_initialized_notifies(monkeypatch):
     from konkikai.syncplay.client import SyncplayConnection
 
     config.write_server("127.0.0.1", 1)
-    monkeypatch.setattr("konkikai.mpv.ipc.owns_mpv", lambda: False)
     registering = _RegisteringHub()
     monkeypatch.setattr(events, "get_hub", lambda: registering)
     monkeypatch.setattr(app_module, "syncplay_connection", None)
@@ -250,7 +249,6 @@ def _patch_mpv_failing(monkeypatch) -> None:
 
 @pytest.mark.parametrize("state", ["available", "unavailable", "failing"])
 def test_mpv_topics_match_their_routes(monkeypatch, state):
-    monkeypatch.setenv("KONKIKAI_OWN_MPV", "1")
     registering = _RegisteringHub()
     monkeypatch.setattr(events, "get_hub", lambda: registering)
     fake_client = _FakeMpvClient()
@@ -277,8 +275,8 @@ def test_mpv_topics_match_their_routes(monkeypatch, state):
     if available:
         assert registering.producers["status"]() == status.get_json()
     else:
-        assert status.status_code == 400
-        assert registering.producers["status"]() == {"available": False}
+        assert status.status_code == 200
+        assert registering.producers["status"]() == status.get_json() == {"available": False}
     assert registering.producers["tracks"]() == client.get("/api/mpv/tracks").get_json()
     assert registering.producers["chapters"]() == client.get("/api/mpv/chapters").get_json()
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Settings } from "lucide-react";
 import { toast } from "sonner";
 import { AddSheet } from "@/components/player/add-sheet/add-sheet";
@@ -9,7 +9,6 @@ import { DownloadsButton } from "@/components/player/downloads-button";
 import { LocalRoomPanel } from "@/components/player/local-room-panel";
 import { APP_MAX_WIDTH } from "@/components/player/layout";
 import { NowPlaying } from "@/components/player/now-playing";
-import { PlayerSwitcher } from "@/components/player/player-switcher";
 import { Playlist } from "@/components/player/playlist/playlist";
 import { PlaylistHeader } from "@/components/player/playlist-header";
 import type { PlaylistSelectionChange } from "@/components/player/playlist/use-playlist-selection";
@@ -24,7 +23,6 @@ import { isQueueAction } from "@/lib/player/playlist-markers";
 import { getActiveTrack } from "@/lib/player/player-runtime";
 import { startPlayerBackendSync } from "@/lib/player/backend-sync";
 import { usePlayerStore } from "@/lib/player/store";
-import type { PlayerId } from "@/lib/player/types";
 import { useAnilistAccount } from "@/lib/player/use-anilist-account";
 import { useKeyboardShortcuts } from "@/lib/player/use-keyboard-shortcuts";
 import { useMediaSession } from "@/lib/player/use-media-session";
@@ -52,8 +50,6 @@ export function AppShell() {
   const anilist = useAnilistAccount({ isLocal, onLogInAgain: openAnilistSettings });
   useNotificationLog({ onLogIn: openAnilistSettings });
 
-  const selectedPlayer = usePlayerStore((s) => s.selectedPlayer);
-  const availablePlayers = usePlayerStore((s) => s.availablePlayers);
   const playlist = usePlayerStore((s) => s.playlist);
   const currentIndex = usePlayerStore((s) => s.currentIndex);
   const skipSeconds = usePlayerStore((s) => s.skipSeconds);
@@ -61,12 +57,10 @@ export function AppShell() {
   const keepAwake = usePlayerStore((s) => s.keepAwake);
   const mediaSessionReady = usePlayerStore((s) => s.mediaSessionReady);
   const mediaSessionEnabled = usePlayerStore((s) => s.mediaSessionEnabled);
-  const autoplay = usePlayerStore((s) => s.autoplay);
   const showRemaining = usePlayerStore((s) => s.showRemaining);
-  const players = usePlayerStore((s) => s.players);
+  const playback = usePlayerStore((s) => s.playback);
   const backendOnline = usePlayerStore((s) => s.backendOnline);
 
-  const selectPlayer = usePlayerStore((s) => s.selectPlayer);
   const seekAbsolute = usePlayerStore((s) => s.seekAbsolute);
   const setVolume = usePlayerStore((s) => s.setVolume);
   const toggleMute = usePlayerStore((s) => s.toggleMute);
@@ -83,17 +77,9 @@ export function AppShell() {
   const setTheme = usePlayerStore((s) => s.setTheme);
   const setKeepAwake = usePlayerStore((s) => s.setKeepAwake);
   const setMediaSessionEnabled = usePlayerStore((s) => s.setMediaSessionEnabled);
-  const setAutoplay = usePlayerStore((s) => s.setAutoplay);
   const toggleRemaining = usePlayerStore((s) => s.toggleRemaining);
 
-  const liveRuntime = players[selectedPlayer] ?? {
-    status: "Stopped" as const,
-    position: 0,
-    volume: 0.7,
-    muted: false,
-    thumbnail: undefined as string | undefined,
-  };
-  const track = getActiveTrack({ selectedPlayer, playlist, currentIndex, players });
+  const track = getActiveTrack({ playlist, currentIndex, playback });
   const audioRef = useMediaSession();
 
   useThemeEffect(theme);
@@ -142,17 +128,6 @@ export function AppShell() {
     onDeleteSelection: playlistSelecting ? deleteSelected : undefined,
   });
 
-  const statuses = useMemo(() => {
-    const out: Record<string, string> = {};
-    for (const id of availablePlayers) {
-      out[id] = players[id]?.status ?? "Stopped";
-    }
-    if (!out[selectedPlayer]) {
-      out[selectedPlayer] = players[selectedPlayer]?.status ?? "Stopped";
-    }
-    return out;
-  }, [availablePlayers, players, selectedPlayer]);
-
   const currentId = playlist[currentIndex]?.id ?? null;
 
   // Prevent Chromium/Edge from navigating when a video file is dropped on the page.
@@ -198,12 +173,6 @@ export function AppShell() {
               <h1 className="text-xl font-semibold tracking-tight">konkikai</h1>
             </div>
             <div className="flex min-w-0 items-center gap-2">
-              <PlayerSwitcher
-                value={selectedPlayer as PlayerId}
-                players={availablePlayers}
-                statuses={statuses}
-                onChange={selectPlayer}
-              />
               <AnilistMenu
                 loggedIn={anilist.loggedIn}
                 username={anilist.accountName}
@@ -234,12 +203,11 @@ export function AppShell() {
           ) : (
             <NowPlaying
               track={track}
-              thumbnail={liveRuntime.thumbnail || konkikaiApi.pendingThumb(selectedPlayer)}
-              status={liveRuntime.status}
-              volume={liveRuntime.volume}
-              muted={liveRuntime.muted}
+              thumbnail={playback.thumbnail || konkikaiApi.pendingThumb()}
+              status={playback.status}
+              volume={playback.volume}
+              muted={playback.muted}
               showRemaining={showRemaining}
-              selectedPlayer={selectedPlayer}
               onSeek={seekAbsolute}
               onVolume={setVolume}
               onToggleMute={toggleMute}
@@ -275,10 +243,7 @@ export function AppShell() {
           <Playlist
             items={playlist}
             currentId={currentId}
-            playing={
-              (selectedPlayer === "mpv" || selectedPlayer.startsWith("mpv")) &&
-              liveRuntime.status === "Playing"
-            }
+            playing={playback.status === "Playing"}
             onPlay={(index) => {
               setPlaylistIndex(index);
               vibrate(10);
@@ -329,12 +294,10 @@ export function AppShell() {
           keepAwake={keepAwake}
           mediaSessionEnabled={mediaSessionEnabled}
           mediaSessionReady={mediaSessionReady}
-          autoplay={autoplay}
           onTheme={setTheme}
           onSkip={setSkipSeconds}
           onKeepAwake={setKeepAwake}
           onMediaSessionEnabled={setMediaSessionEnabled}
-          onAutoplay={setAutoplay}
           anilistUsername={anilist.username}
           anilistLoggedIn={anilist.loggedIn}
           anilistNotice={anilist.notice}
@@ -342,7 +305,7 @@ export function AppShell() {
           onAnilistAuthChange={anilist.applyAuthChange}
         />
 
-        {!isLocal ? <TransportBar status={liveRuntime.status} disabled={!track} /> : null}
+        {!isLocal ? <TransportBar status={playback.status} disabled={!track} /> : null}
       </div>
       {!backendOnline ? <ConnectionOverlay /> : null}
       {isLocal ? <SyncplayImportPrompt /> : null}

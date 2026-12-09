@@ -1,9 +1,8 @@
 """
 mpv JSON IPC helper for playback control, track listing / selection.
 
-Playerctl (MPRIS) does not expose audio/subtitle track picks. Syncplay's mpv
-is usually started with --input-ipc-server=… — we discover that socket and
-talk JSON IPC over a Unix domain socket (no socat required).
+The backend starts its own mpv with ``--input-ipc-server`` pointing at a Unix
+domain socket (a named pipe on Windows) and talks JSON IPC over it directly.
 
 All reads and commands go through the persistent connection of
 ``mpv_client.get_mpv_client()``: observed properties come from its cache,
@@ -101,11 +100,6 @@ def _is_socket(path: str) -> bool:
         return stat.S_ISSOCK(os.stat(path).st_mode)
     except OSError:
         return False
-
-
-def owns_mpv() -> bool:
-    """Always true: the backend starts and owns its mpv process."""
-    return True
 
 
 def discover_mpv_socket(*, force: bool = False) -> str | None:
@@ -449,7 +443,7 @@ def register_mpv_ipc(app: Flask) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Playback control used by the managed-mpv path (replaces playerctl for us).
+# Playback control of the owned mpv.
 # ---------------------------------------------------------------------------
 
 def get_playback_state(*, fresh: bool = True, timeout: float = 1.5) -> dict[str, Any]:
@@ -541,7 +535,7 @@ def set_mute(muted: bool) -> dict[str, Any]:
 
 
 def set_volume_fraction(level: float) -> dict[str, Any]:
-    """level in 0.0–1.0 (playerctl-compatible)."""
+    """Set the volume from a fraction in 0.0 to 1.0."""
     pct = max(0.0, min(1.0, float(level))) * 100.0
     reply = _command(["set_property", "volume", pct])
     err = reply.get("error")

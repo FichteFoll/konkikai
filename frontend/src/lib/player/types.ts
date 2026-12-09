@@ -1,6 +1,3 @@
-/** Player instance name from playerctl (e.g. "mpv", "spotify", "chromium.instance123"). */
-export type PlayerId = string;
-
 export type PlaybackStatus = "Playing" | "Paused" | "Stopped";
 export type ThemePreference = "system" | "light" | "dark";
 export type SkipSeconds = 5 | 10 | 30;
@@ -20,10 +17,4 @@ export interface MediaItem {
   subtitle?: string;
   /** Absolute or same-origin URL from the konkikai backend /thumb/... */
   thumbnail?: string;
-}
-
-export interface PlayerInfo {
-  id: PlayerId;
-  label: string;
-  detail: string;
 }

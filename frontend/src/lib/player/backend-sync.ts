@@ -6,12 +6,10 @@ import { eventsUrl, konkikaiApi, refreshClientDeviceHint, type PlayerStatus } fr
 import { openEventStream, streamHasTopic, type StreamTopic } from "./event-stream";
 import { grantLocalTrust } from "./local-trust";
 import { noteCapabilities } from "./open-external";
-import { isMpvPlayer } from "./player-runtime";
 import {
   applyChapterListPayload,
   applyPlaylistPayload,
   applyStatusPayload,
-  notePollFailure,
   statusRequests,
   type MpvChaptersPayload,
   type PlaylistPayload,
@@ -19,17 +17,9 @@ import {
 import { usePlayerStore } from "./store";
 
 function applyStreamStatus(data: unknown): void {
-  const id = usePlayerStore.getState().selectedPlayer;
-  if (!isMpvPlayer(id)) return;
-  const snap = data as PlayerStatus & { available?: boolean };
-  // The status poll gets a 400 when mpv is unavailable; count it the same way.
-  if (snap.available === false) {
-    notePollFailure(usePlayerStore);
-    return;
-  }
   // A status poll still in flight carries an older sample than this event.
   statusRequests.seq += 1;
-  applyStatusPayload(usePlayerStore, id, snap);
+  applyStatusPayload(usePlayerStore, data as PlayerStatus);
 }
 
 function applyStreamTopic(topic: StreamTopic, data: unknown): void {
@@ -41,11 +31,9 @@ function applyStreamTopic(topic: StreamTopic, data: unknown): void {
     case "playlist":
       applyPlaylistPayload(usePlayerStore, data as PlaylistPayload);
       break;
-    case "chapters": {
-      const id = usePlayerStore.getState().selectedPlayer;
-      if (isMpvPlayer(id)) applyChapterListPayload(usePlayerStore, id, data as MpvChaptersPayload);
+    case "chapters":
+      applyChapterListPayload(usePlayerStore, data as MpvChaptersPayload);
       break;
-    }
   }
 }
 
@@ -106,15 +94,13 @@ function runPlayerBackendSync(): () => void {
     },
     () => {},
   );
-  void store.refreshPlayers();
-  void store.refreshSelected();
+  void store.refreshStatus();
   void store.refreshPlaylist();
   void store.refreshChapters();
 
   const getState = usePlayerStore.getState;
-  const statusPoll = newPoll(() => void getState().refreshSelected());
+  const statusPoll = newPoll(() => void getState().refreshStatus());
   const playlistPoll = newPoll(() => void getState().refreshPlaylist());
-  const playersPoll = newPoll(() => void getState().refreshPlayers());
   const chaptersPoll = newPoll(() => void getState().refreshChapters());
 
   const isHidden = () => typeof document !== "undefined" && document.visibilityState === "hidden";
@@ -125,10 +111,9 @@ function runPlayerBackendSync(): () => void {
     // Hidden tabs: no polling (saves CPU/battery; resume refreshes immediately)
     const visible = !isHidden();
     const polled = (topic: StreamTopic) => visible && !streamHasTopic(topic);
-    const statusStreamed = streamHasTopic("status") && isMpvPlayer(getState().selectedPlayer);
+    const statusStreamed = streamHasTopic("status");
     setPollInterval(statusPoll, !visible ? 0 : statusStreamed ? 30_000 : 3000);
     setPollInterval(playlistPoll, polled("playlist") ? 12_000 : 0);
-    setPollInterval(playersPoll, visible ? 60_000 : 0);
     setPollInterval(chaptersPoll, polled("chapters") ? 4000 : 0);
   };
 
@@ -152,22 +137,6 @@ function runPlayerBackendSync(): () => void {
   openStream();
   retimePolls();
 
-  const unsubscribeSelection = usePlayerStore.subscribe((state, prev) => {
-    if (state.selectedPlayer === prev.selectedPlayer) return;
-    retimePolls();
-    // The chapter poll that would pick up the new player is off while streamed.
-    if (streamHasTopic("chapters")) void state.refreshChapters();
-    // refreshPlayers() switches players without fetching a sample, and the
-    // slowed status poll would leave the new runtime stale for up to 30s.
-    // Deferred, so that a refreshSelected() started by selectPlayer() wins.
-    if (streamHasTopic("status") && isMpvPlayer(state.selectedPlayer)) {
-      const seqAtChange = statusRequests.seq;
-      queueMicrotask(() => {
-        if (statusRequests.seq === seqAtChange) void getState().refreshSelected();
-      });
-    }
-  });
-
   let resumeRefreshTimer = 0;
 
   const onVisibility = () => {
@@ -189,13 +158,13 @@ function runPlayerBackendSync(): () => void {
             );
       grantLocalTrust(trustMs);
       const s = usePlayerStore.getState();
-      void s.refreshSelected();
+      void s.refreshStatus();
       void s.refreshPlaylist();
       void s.refreshChapters();
       openStream();
       retimePolls();
       resumeRefreshTimer = window.setTimeout(
-        () => void getState().refreshSelected(),
+        () => void getState().refreshStatus(),
         trustMs + 50,
       );
     } else {
@@ -213,9 +182,8 @@ function runPlayerBackendSync(): () => void {
   return () => {
     document.removeEventListener("visibilitychange", onVisibility);
     window.clearTimeout(resumeRefreshTimer);
-    unsubscribeSelection();
     stopStream();
-    for (const poll of [statusPoll, playlistPoll, playersPoll, chaptersPoll]) {
+    for (const poll of [statusPoll, playlistPoll, chaptersPoll]) {
       window.clearInterval(poll.timer);
     }
   };

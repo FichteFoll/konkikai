@@ -106,6 +106,22 @@ def test_progress_threshold_met(position, played, duration, settings, expected):
     assert anilist_sync.progress_threshold_met(position, played, duration, settings) is expected
 
 
+def test_playback_snapshot_never_runs_playerctl(monkeypatch):
+    import shutil
+    import subprocess
+
+    from konkikai.mpv import client as mpv_client
+
+    runs: list[object] = []
+    monkeypatch.setattr(konkikai, "syncplay_connection", None)
+    monkeypatch.setattr(mpv_client, "get_mpv_client", lambda: SimpleNamespace(connected=False))
+    monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/playerctl")
+    monkeypatch.setattr(subprocess, "run", lambda *args, **kwargs: runs.append(args))
+
+    assert anilist_sync._playback_snapshot() == (None, False, 0.0, None)
+    assert runs == []
+
+
 @pytest.fixture
 def watch(monkeypatch):
     """Drive ``_watch_tick`` with a fake clock, playback snapshot and AniList."""

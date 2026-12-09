@@ -11,7 +11,6 @@ export function NowPlaying({
   volume,
   muted,
   showRemaining,
-  selectedPlayer,
   onSeek,
   onVolume,
   onToggleMute,
@@ -23,8 +22,6 @@ export function NowPlaying({
   volume: number;
   muted: boolean;
   showRemaining: boolean;
-  /** Used to decide whether mpv track IPC is relevant. */
-  selectedPlayer?: string;
   onSeek: (seconds: number) => void;
   onVolume: (value: number) => void;
   onToggleMute: () => void;
@@ -68,7 +65,7 @@ export function NowPlaying({
         <p className="mt-1 w-full text-sm text-muted-foreground [overflow-wrap:anywhere] [word-break:normal]">
           {track
             ? [track.artist, track.year].filter(Boolean).join(" · ") || " "
-            : "Select a player with an active session"}
+            : "Nothing in the playlist"}
         </p>
       </div>
       <SeekBar
@@ -83,7 +80,6 @@ export function NowPlaying({
         onToggleMute={onToggleMute}
       />
       <TrackSelects
-        enabled={!selectedPlayer || selectedPlayer === "mpv" || selectedPlayer.startsWith("mpv")}
         refreshKey={`${track?.source ?? ""}|${track?.title ?? ""}|${status}`}
       />
     </div>

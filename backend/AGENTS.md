@@ -38,5 +38,3 @@ konkikai/
                      episode candidates for the download picker
 tests/               pytest suite (`mise run test`)
 ```
-
-Some routes still fall back to `playerctl` (MPRIS) when mpv is not owned.

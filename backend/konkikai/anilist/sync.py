@@ -14,7 +14,7 @@ error handler and the watch tracker drop it, which logs its browsers out with a
 notice. Broad ``except Exception`` handlers on the way must re-raise it.
 
 A background watch tracker is the automatic reporter of watching progress: it follows
-host playerctl/mpv playback, independent of any connected client, and reports an
+the host's mpv playback, independent of any connected client, and reports an
 episode once the playback position and the accumulated playing time both reach
 their configured shares of the video length (``anilist.position_percent``/
 ``anilist.played_percent`` in ``config.toml``, default 50/25);
@@ -1122,16 +1122,13 @@ def _playback_snapshot() -> tuple[str | None, bool, float, float | None]:
     """Return (source_path, is_playing, duration_seconds, position_seconds).
 
     The position is ``None`` when no source reports it.
-
-    Prefer mpv IPC and Syncplay state — playerctl often cannot see this host's
-    mpv ("No player could handle this command") under Syncplay.
     """
     source: str | None = None
     paused: bool | None = None
     duration = 0.0
     position: float | None = None
 
-    # 1) Syncplay current item + playhead (works with pretend-playing)
+    # 1) Syncplay current item + playhead
     try:
         from konkikai import syncplay_connection as sc
 
@@ -1172,75 +1169,6 @@ def _playback_snapshot() -> tuple[str | None, bool, float, float | None]:
                 position = float(pos)
     except Exception:
         pass
-
-    # 3) playerctl fallback
-    if source is None or paused is None or position is None:
-        import shutil
-        import subprocess
-        from urllib.parse import unquote
-
-        pct = shutil.which("playerctl")
-        if pct:
-            if paused is None:
-                try:
-                    st = subprocess.run(
-                        [pct, "--player=mpv", "status"],
-                        capture_output=True,
-                        text=True,
-                        timeout=3,
-                        check=False,
-                    )
-                    out = (st.stdout or "").strip()
-                    if out == "Playing":
-                        paused = False
-                    elif out in ("Paused", "Stopped"):
-                        paused = True
-                except Exception:
-                    pass
-            if source is None:
-                for field in ("xesam:url", "url", "title"):
-                    try:
-                        r = subprocess.run(
-                            [pct, "--player=mpv", "metadata", field],
-                            capture_output=True,
-                            text=True,
-                            timeout=3,
-                            check=False,
-                        )
-                        val = (r.stdout or "").strip()
-                        if val:
-                            if val.startswith("file://"):
-                                val = unquote(val[7:])
-                            source = val
-                            break
-                    except Exception:
-                        continue
-            if duration <= 0:
-                try:
-                    ln = subprocess.run(
-                        [pct, "--player=mpv", "metadata", "mpris:length"],
-                        capture_output=True,
-                        text=True,
-                        timeout=3,
-                        check=False,
-                    )
-                    raw = (ln.stdout or "").strip()
-                    if raw.isdigit():
-                        duration = int(raw) / 1_000_000.0
-                except Exception:
-                    pass
-            if position is None:
-                try:
-                    ps = subprocess.run(
-                        [pct, "--player=mpv", "position"],
-                        capture_output=True,
-                        text=True,
-                        timeout=3,
-                        check=False,
-                    )
-                    position = float((ps.stdout or "").strip())
-                except Exception:
-                    pass
 
     is_playing = paused is False
     return source, is_playing, duration, position

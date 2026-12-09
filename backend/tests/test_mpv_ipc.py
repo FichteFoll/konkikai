@@ -205,7 +205,6 @@ def test_socket_lookup_before_mpv_start_does_not_hide_it(tmp_path, monkeypatch):
 
     from konkikai.mpv import manager as mpv_manager
 
-    monkeypatch.setenv("KONKIKAI_OWN_MPV", "1")
     monkeypatch.setattr(mpv_ipc, "_socket_cache", (None, 0.0))
     manager = mpv_manager.MpvManager(socket_path=tmp_path / "mpv.sock")
     monkeypatch.setattr(mpv_manager, "get_mpv_manager", lambda: manager)
@@ -221,13 +220,12 @@ def test_snapshot_links_the_thumbnail_of_the_playing_file(fake, monkeypatch):
     from konkikai.web import server
     from konkikai.mpv import thumbnail
 
-    monkeypatch.setenv("KONKIKAI_OWN_MPV", "1")
     monkeypatch.setattr(thumbnail, "generate", lambda url: b"webp:" + url.encode())
 
     link = server._mpv_snapshot()["thumbnail"]
     response = server.app.test_client().get(link)
 
-    assert link == f"/thumb/{server.generate_thumbnail_hash('/a.mkv')}.webp?player=mpv"
+    assert link == f"/thumb/{server.generate_thumbnail_hash('/a.mkv')}.webp"
     assert response.status_code == 200
     assert response.data == b"webp:/a.mkv"
 

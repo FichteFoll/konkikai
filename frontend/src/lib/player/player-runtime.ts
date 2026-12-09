@@ -6,10 +6,6 @@ export interface PlayerRuntime {
   position: number;
   volume: number;
   muted: boolean;
-  /** The player reports and sets mute itself; otherwise mute is emulated with volume 0. */
-  nativeMute: boolean;
-  /** Volume before an emulated mute, for unmute. */
-  volumeBeforeMute: number;
   title: string;
   artist: string;
   duration: number;
@@ -24,8 +20,6 @@ export function emptyRuntime(): PlayerRuntime {
     position: 0,
     volume: 0.7,
     muted: false,
-    nativeMute: false,
-    volumeBeforeMute: 0.7,
     title: "",
     artist: "",
     duration: 0,
@@ -40,35 +34,16 @@ export function normalizeStatus(raw: string | null | undefined): PlaybackStatus 
   return "Stopped";
 }
 
-export function ensureRuntime(
-  players: Record<string, PlayerRuntime>,
-  id: string,
-): Record<string, PlayerRuntime> {
-  if (players[id]) return players;
-  return { ...players, [id]: emptyRuntime() };
-}
-
-/** `players` with the runtime of `id` updated by `patch`, as a store update. */
-export function patchRuntime(
-  players: Record<string, PlayerRuntime>,
-  id: string,
+/** `playback` updated by `patch`, as a store update. */
+export function patchPlayback(
+  playback: PlayerRuntime,
   patch: (runtime: PlayerRuntime) => Partial<PlayerRuntime>,
-): { players: Record<string, PlayerRuntime> } {
-  const ensured = ensureRuntime(players, id);
-  const runtime = ensured[id]!;
-  return { players: { ...ensured, [id]: { ...runtime, ...patch(runtime) } } };
+): { playback: PlayerRuntime } {
+  return { playback: { ...playback, ...patch(playback) } };
 }
 
-export function isMpvPlayer(id: string): boolean {
-  return id === "mpv" || id.startsWith("mpv");
-}
-
-export function getDisplayPosition(
-  state: { players: Record<string, PlayerRuntime>; selectedPlayer: string },
-  now = Date.now(),
-): number {
-  const runtime = state.players[state.selectedPlayer];
-  if (!runtime) return 0;
+export function getDisplayPosition(state: { playback: PlayerRuntime }, now = Date.now()): number {
+  const runtime = state.playback;
   if (runtime.status !== "Playing") {
     return runtime.position;
   }
@@ -84,37 +59,32 @@ export function getDisplayPosition(
 }
 
 export function getActiveTrack(args: {
-  selectedPlayer: string;
   playlist: MediaItem[];
   currentIndex: number;
-  players: Record<string, PlayerRuntime>;
+  playback: PlayerRuntime;
 }): MediaItem | null {
-  const { selectedPlayer, playlist, currentIndex, players } = args;
-  const runtime = players[selectedPlayer];
+  const { playlist, currentIndex, playback: runtime } = args;
   // Always surface live metadata (incl. thumbnail) when the backend has any of it
-  if (runtime && (runtime.title || runtime.artist || runtime.thumbnail)) {
+  if (runtime.title || runtime.artist || runtime.thumbnail) {
     const fromPlaylist =
       playlist.length > 0
         ? playlist[clamp(currentIndex, 0, Math.max(0, playlist.length - 1))]
         : null;
     return {
-      id: fromPlaylist?.id ?? `live-${selectedPlayer}`,
+      id: fromPlaylist?.id ?? "live-mpv",
       title: runtime.title || fromPlaylist?.title || "Unknown Title",
       artist: runtime.artist || fromPlaylist?.artist || "Unknown Artist",
       duration: runtime.duration || fromPlaylist?.duration || 0,
-      source: fromPlaylist?.source || runtime.title || selectedPlayer,
-      kind: fromPlaylist?.kind ?? (selectedPlayer.startsWith("spotify") ? "audio" : "video"),
+      source: fromPlaylist?.source || runtime.title || "mpv",
+      kind: fromPlaylist?.kind ?? "video",
       year: fromPlaylist?.year,
       thumbnail: runtime.thumbnail || fromPlaylist?.thumbnail,
     };
   }
-  if (isMpvPlayer(selectedPlayer)) {
-    if (playlist.length === 0) return null;
-    const idx = clamp(currentIndex, 0, playlist.length - 1);
-    const item = playlist[idx] ?? null;
-    if (!item) return null;
-    if (runtime?.thumbnail) return { ...item, thumbnail: runtime.thumbnail };
-    return item;
-  }
-  return null;
+  if (playlist.length === 0) return null;
+  const idx = clamp(currentIndex, 0, playlist.length - 1);
+  const item = playlist[idx] ?? null;
+  if (!item) return null;
+  if (runtime.thumbnail) return { ...item, thumbnail: runtime.thumbnail };
+  return item;
 }

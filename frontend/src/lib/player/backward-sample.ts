@@ -1,6 +1,5 @@
 /** A status sample that lies well behind the local playing clock. */
 export type BackwardSample = {
-  playerId: string;
   /** Reported position in seconds. */
   position: number;
   /** Arrival time in ms since epoch. */
@@ -22,7 +21,7 @@ export function confirmsBackwardSample(
   previous: BackwardSample | null,
   next: BackwardSample,
 ): boolean {
-  if (!previous || previous.playerId !== next.playerId) return false;
+  if (!previous) return false;
   const serverAdvanceS = next.position - previous.position;
   const wallAdvanceS = (next.receivedAt - previous.receivedAt) / 1000;
   return Math.abs(serverAdvanceS - wallAdvanceS) < COHERENCE_TOLERANCE_S;

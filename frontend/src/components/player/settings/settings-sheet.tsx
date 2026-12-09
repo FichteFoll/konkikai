@@ -21,13 +21,10 @@ type SettingsSheetProps = {
   keepAwake: boolean;
   mediaSessionEnabled: boolean;
   mediaSessionReady: boolean;
-  /** Shared server setting: Syncplay room autoplay. */
-  autoplay: boolean;
   onTheme: (theme: ThemePreference) => void;
   onSkip: (value: SkipSeconds) => void;
   onKeepAwake: (value: boolean) => void;
   onMediaSessionEnabled: (value: boolean) => void;
-  onAutoplay: (value: boolean) => void;
   anilistUsername: string;
   anilistLoggedIn?: boolean;
   /** Why this browser's AniList login was dropped by the server. */
@@ -194,7 +191,6 @@ function ActiveTab({
   keepAwake,
   mediaSessionEnabled,
   mediaSessionReady,
-  autoplay,
   anilistUsername,
   anilistLoggedIn = false,
   anilistNotice = null,
@@ -202,7 +198,6 @@ function ActiveTab({
   onSkip,
   onKeepAwake,
   onMediaSessionEnabled,
-  onAutoplay,
   onAnilistUsername,
   onAnilistAuthChange,
 }: Omit<SettingsSheetProps, "onOpenChange" | "tab" | "onTabChange"> & { id: SettingsTabId }) {
@@ -222,7 +217,7 @@ function ActiveTab({
         />
       );
     case "room":
-      return <RoomTab autoplay={autoplay} onAutoplay={onAutoplay} />;
+      return <RoomTab />;
     case "library":
       return <LibraryTab />;
     case "anilist":
