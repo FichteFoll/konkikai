@@ -13,14 +13,8 @@ import { usePlayerStore } from "@/lib/player/store";
 import { importSyncplaySettings, SYNCPLAY_SETTINGS_IMPORTED } from "@/lib/player/syncplay-import";
 import { saveTrustedDomains, TRUSTED_DOMAINS_CHANGED } from "@/lib/player/trusted-domains";
 
-export type RoomTabProps = {
-  /** Shared server setting: Syncplay room autoplay. */
-  autoplay: boolean;
-  onAutoplay: (value: boolean) => void;
-};
-
 /** Settings of the Syncplay room, shared by everyone using this konkikai. */
-export function RoomTab({ autoplay, onAutoplay }: RoomTabProps) {
+export function RoomTab() {
   const isLocal = usePlayerStore((s) => s.isLocal);
   /** Bumped after a Syncplay import, from here or the first-run prompt, so mount-once fields refetch. */
   const [settingsEpoch, setSettingsEpoch] = useState(0);
@@ -31,28 +25,15 @@ export function RoomTab({ autoplay, onAutoplay }: RoomTabProps) {
     return () => window.removeEventListener(SYNCPLAY_SETTINGS_IMPORTED, bump);
   }, []);
 
-  const autoplayRow = (
-    <ToggleRow
-      label="Autoplay when ready"
-      hint="Starts playback once everyone in the room is ready, also when you watch alone."
-      checked={autoplay}
-      onChange={onAutoplay}
-    />
-  );
-
   if (!isLocal) {
     return (
-      <>
-        <div className="py-3">
-          <RoomJoinControl />
-        </div>
-        {autoplayRow}
-      </>
+      <div className="py-3">
+        <RoomJoinControl />
+      </div>
     );
   }
   return (
     <>
-      {autoplayRow}
       <SyncplayName key={`name-${settingsEpoch}`} />
       <ActiveServer key={`server-${settingsEpoch}`} />
       <SavedLists key={`lists-${settingsEpoch}`} />

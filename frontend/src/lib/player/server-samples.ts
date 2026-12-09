@@ -220,7 +220,6 @@ export function applyStatusPayload(store: PlayerStoreApi, id: string, snap: Play
 export type PlaylistPayload = {
   playlist?: unknown[];
   current_item?: string | null;
-  autoplay?: boolean;
 };
 
 /** Apply the Syncplay playlist and current item, from a poll or the event stream. */
@@ -238,18 +237,13 @@ export function applyPlaylistPayload(store: PlayerStoreApi, data: PlaylistPayloa
   const pathsEqual =
     prev.playlistPaths.length === paths.length &&
     prev.playlistPaths.every((p, i) => p === paths[i]);
-  // Shared server setting — always pick up from playlist poll when present.
-  const autoplayUpdate =
-    typeof data.autoplay === "boolean" && data.autoplay !== prev.autoplay
-      ? { autoplay: data.autoplay }
-      : {};
 
   if (pathsEqual) {
     // Index-only or no-op polls must not rebuild MediaItems.
     if (prev.currentIndex !== currentIndex) {
-      store.setState({ currentIndex, backendOnline: true, ...autoplayUpdate });
-    } else if (!prev.backendOnline || Object.keys(autoplayUpdate).length) {
-      store.setState({ backendOnline: true, ...autoplayUpdate });
+      store.setState({ currentIndex, backendOnline: true });
+    } else if (!prev.backendOnline) {
+      store.setState({ backendOnline: true });
     }
   } else {
     const playlist = playlistFromPaths(paths, prev.playlist);
@@ -258,7 +252,6 @@ export function applyPlaylistPayload(store: PlayerStoreApi, data: PlaylistPayloa
       playlist,
       currentIndex,
       backendOnline: true,
-      ...autoplayUpdate,
     });
     enrichPlaylistTitles(store);
   }

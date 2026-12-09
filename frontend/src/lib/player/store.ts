@@ -84,11 +84,6 @@ export interface PlayerStoreState {
    * Set once from /api/capabilities; LAN clients never get true.
    */
   isLocal: boolean;
-  /**
-   * Shared server setting: Syncplay autoplay (virtual ready client on the server).
-   * Not persisted in the browser — refreshed from playlist/status polls.
-   */
-  autoplay: boolean;
   /** mpv chapter markers for the current file (empty when unavailable). */
   chapters: Chapter[];
   /** Current mpv chapter index, or null if unknown / no chapters. */
@@ -184,8 +179,6 @@ export interface PlayerStoreState {
   tick: () => void;
   setMediaSessionReady: (value: boolean) => void;
   setMediaSessionEnabled: (value: boolean) => void;
-  /** Toggle shared Syncplay autoplay on the server (optimistic + confirm). */
-  setAutoplay: (value: boolean) => void;
   refreshChapters: () => Promise<void>;
   refreshSelected: () => Promise<void>;
   refreshPlayers: () => Promise<void>;
@@ -361,7 +354,6 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
   anilistTitleLanguage: parseAnilistTitleLanguage(persisted.anilistTitleLanguage),
   backendOnline: true,
   isLocal: false,
-  autoplay: false,
   chapters: [],
   chapterIndex: null,
   chaptersPath: null,
@@ -639,24 +631,6 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     persistSettings({ mediaSessionEnabled: value });
   },
 
-  setAutoplay: (value) => {
-    const next = Boolean(value);
-    const prev = get().autoplay;
-    if (next === prev) return;
-    // Optimistic — playlist polls will reconcile; revert on hard failure.
-    set({ autoplay: next });
-    void konkikaiApi.setSyncplayAutoplay(next).then(
-      (res) => {
-        if (res && typeof res.autoplay === "boolean") {
-          set({ autoplay: res.autoplay });
-        }
-      },
-      () => {
-        set({ autoplay: prev });
-      },
-    );
-  },
-
   refreshChapters: async () => {
     const id = get().selectedPlayer;
     if (!isMpvPlayer(id)) {
@@ -715,7 +689,6 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
       applyPlaylistPayload(usePlayerStore, {
         playlist: pl.playlist,
         current_item: cur.current_item,
-        autoplay: pl.autoplay,
       });
     } catch {
       notePollFailure(usePlayerStore);

@@ -93,14 +93,14 @@ describe("event stream", () => {
 
     latest().emit("open");
     latest().emit("status", '{"result":"Paused","position":30}');
-    latest().emit("playlist", '{"playlist":[],"current_item":null,"autoplay":false}');
+    latest().emit("playlist", '{"playlist":[],"current_item":null}');
 
     assert.deepEqual(recorded.topics, [
       ["status", { result: "Paused", position: 30 }],
-      ["playlist", { playlist: [], current_item: null, autoplay: false }],
+      ["playlist", { playlist: [], current_item: null }],
     ]);
     assert.deepEqual(statusEvents, [{ result: "Paused", position: 30 }]);
-    assert.deepEqual(playlistEvents, [{ playlist: [], current_item: null, autoplay: false }]);
+    assert.deepEqual(playlistEvents, [{ playlist: [], current_item: null }]);
   });
 
   it("stops calling a topic listener once it unsubscribed", () => {
