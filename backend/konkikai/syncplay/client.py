@@ -2239,17 +2239,16 @@ class SyncplayConnection:
 
         def _finish_meta() -> None:
             try:
-                deadline = time.monotonic() + 5.0
-                while time.monotonic() < deadline:
+                def meta_known() -> bool:
                     self._try_mpv_file_meta(expected_path=path)
-                    if (
+                    return bool(
                         self._ps_duration
                         and self._ps_duration > 1
                         and self._ps_size
                         and self._ps_size > 1
-                    ):
-                        break
-                    time.sleep(0.1)
+                    )
+
+                mpv_client.get_mpv_client().wait_until(meta_known, timeout=5.0)
                 # Only advertise if still on the same item
                 with self.lock:
                     still = self.current_item

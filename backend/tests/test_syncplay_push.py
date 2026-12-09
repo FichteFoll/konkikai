@@ -45,6 +45,9 @@ class StubMpvClient:
         value = self.fresh.get("time-pos")
         return None if value is None else float(value)
 
+    def wait_until(self, predicate, timeout: float) -> bool:
+        return predicate()
+
     def subscribe(self, callback):
         return lambda: None
 

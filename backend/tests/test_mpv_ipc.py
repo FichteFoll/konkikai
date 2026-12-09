@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import shutil
+import sys
 import time
 
 import pytest
@@ -252,6 +253,42 @@ def test_load_file_opens_at_start_paused_through_per_file_options(monkeypatch):
         {"name": "loadfile", "url": "/b.mkv", "flags": "append", "options": {"pause": "no", "start": "0.0"}},
         {"name": "loadfile", "url": "/c.mkv", "flags": "replace", "options": {"pause": "yes"}},
     ]
+
+
+def test_load_file_on_windows_waits_for_the_path_event(monkeypatch):
+    class _EventClient:
+        connected = True
+
+        def __init__(self) -> None:
+            self.sent: list = []
+            self.waits: list[float] = []
+            self.gets = 0
+
+        def ensure_connected(self, timeout: float = 1.0) -> bool:
+            return True
+
+        def send(self, command) -> None:
+            self.sent.append(command)
+
+        def get(self, name, default=None):
+            self.gets += 1
+            if self.gets > 20:
+                raise AssertionError("load_file polls the cache instead of waiting for events")
+            return "C:\\media\\a.mkv" if self.waits else "C:\\media\\old.mkv"
+
+        def wait_until(self, predicate, timeout: float) -> bool:
+            self.waits.append(timeout)
+            return predicate()
+
+    client = _EventClient()
+    monkeypatch.setattr(mpv_client, "get_mpv_client", lambda: client)
+    monkeypatch.setattr(sys, "platform", "win32")
+
+    result = mpv_ipc.load_file("C:/media/a.mkv")
+
+    assert result["ok"] is True
+    assert len(client.waits) == 1
+    assert client.waits[0] <= 5.0
 
 
 def test_failed_time_pos_sample_reads_zero_without_a_second_round_trip(monkeypatch):
