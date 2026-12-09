@@ -118,3 +118,14 @@ def test_rules_must_be_a_list_of_strings(client, body):
     assert response.status_code == 400
     assert response.get_json() == {"ok": False, "error": "rules must be a list of strings"}
     assert toml.read_bytes() == before
+
+
+def test_get_reports_an_invalid_hand_edited_rule(client):
+    http, toml, _ = client
+    toml.write_text('[media]\nname_rules = ["s/a/b/", " ", "s/(/x/"]\n', encoding="utf-8")
+
+    payload = http.get("/api/name_rules", environ_base=LOCAL).get_json()
+
+    assert payload["ok"] is True
+    assert payload["rules"] == ["s/a/b/", "s/(/x/"]
+    assert payload["error"].startswith("file name rule 2: invalid pattern")

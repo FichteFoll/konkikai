@@ -625,7 +625,11 @@ def set_media_directories():
 
 @app.get("/api/name_rules")
 def get_name_rules():
-    return jsonify({"ok": True, "rules": config.read_name_rules()})
+    """The stored rules, plus `error` for an invalid one, as a hand edit of the file can leave."""
+    rules, error = name_rules.stored()
+    if error:
+        return jsonify({"ok": True, "rules": rules, "error": f"{error} (skipped until fixed)"})
+    return jsonify({"ok": True, "rules": rules})
 
 
 @app.post("/api/name_rules")

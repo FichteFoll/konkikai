@@ -467,6 +467,7 @@ export function CommitTextarea({
   placeholder,
   rows = 4,
   className,
+  error,
 }: {
   /** The server list; `undefined` while loading. */
   value: string[] | undefined;
@@ -474,6 +475,8 @@ export function CommitTextarea({
   placeholder?: string;
   rows?: number;
   className?: string;
+  /** A problem with the server list itself, shown until a save reports its own. */
+  error?: string;
 }) {
   const { state, edit, commit } = useCommitField({
     initial: value?.join("\n"),
@@ -485,13 +488,14 @@ export function CommitTextarea({
   });
   const { labelledBy, wrapperClassName } = useFieldLayout(className);
   const errorId = useId();
+  const shownError = state.status === "error" ? state.error : error;
 
   return (
     <div className={wrapperClassName}>
       <div className="flex items-start gap-2">
         <textarea
           aria-labelledby={labelledBy}
-          aria-invalid={state.status === "error"}
+          aria-invalid={shownError !== undefined}
           aria-describedby={errorId}
           className="min-w-0 flex-1 resize-y rounded-md bg-secondary px-3 py-2 font-mono text-xs text-foreground shadow-[var(--shadow-border)] outline-none placeholder:text-fg-subtle focus-visible:ring-2 focus-visible:ring-ring/70"
           rows={rows}
@@ -503,7 +507,7 @@ export function CommitTextarea({
         />
         <FieldStatusIcon status={state.status} className="mt-2" />
       </div>
-      <FieldError id={errorId} error={state.status === "error" ? state.error : undefined} />
+      <FieldError id={errorId} error={shownError} />
     </div>
   );
 }

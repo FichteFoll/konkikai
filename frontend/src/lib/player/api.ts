@@ -456,7 +456,7 @@ export const konkikaiApi = {
       enabled,
     }),
 
-  nameRules: () => getJson<{ ok: boolean; rules: string[] }>("/api/name_rules"),
+  nameRules: () => getJson<{ ok: boolean; rules: string[]; error?: string }>("/api/name_rules"),
   setNameRules: (rules: string[]) =>
     postSave<{ rules: string[] }>("/api/name_rules", { rules }),
   mediaDirectories: () =>

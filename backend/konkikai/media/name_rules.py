@@ -244,6 +244,16 @@ def save(lines: list[str]) -> list[str]:
     return stored
 
 
+def stored() -> tuple[list[str], str | None]:
+    """The rules in `config.toml`, cleaned, and the error of the first invalid one."""
+    lines = _cleaned(config.read_name_rules())
+    try:
+        compile_rules(lines)
+    except ValueError as exc:
+        return lines, str(exc)
+    return lines, None
+
+
 def revision() -> int:
     """The revision of the active rules; loads them first, so it never changes unannounced."""
     if not _loaded:

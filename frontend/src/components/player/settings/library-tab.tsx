@@ -24,6 +24,7 @@ async function saveSetting(key: SearchKey, value: string) {
 export function LibraryTab() {
   const [directories, setDirectories] = useState<string[]>();
   const [nameRules, setNameRules] = useState<string[]>();
+  const [nameRulesError, setNameRulesError] = useState<string>();
   const [settings, setSettings] = useState<AppSettings>();
 
   useEffect(() => {
@@ -35,7 +36,9 @@ export function LibraryTab() {
     );
     void konkikaiApi.nameRules().then(
       (r) => {
-        if (r?.ok && Array.isArray(r.rules)) setNameRules(r.rules);
+        if (!r?.ok || !Array.isArray(r.rules)) return;
+        setNameRules(r.rules);
+        setNameRulesError(r.error);
       },
       () => {},
     );
@@ -77,10 +80,13 @@ export function LibraryTab() {
       >
         <CommitTextarea
           value={nameRules}
+          error={nameRulesError}
           placeholder={String.raw`s/^(Example Show [\dv]+) - .*\.mkv$/$1.mkv/`}
           save={async (values) => {
             const r = await konkikaiApi.setNameRules(values);
-            return r.ok ? { ok: true, value: r.rules } : r;
+            if (!r.ok) return r;
+            setNameRulesError(undefined);
+            return { ok: true, value: r.rules };
           }}
         />
       </SettingRow>
