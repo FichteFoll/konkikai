@@ -3,6 +3,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { konkikaiApi } from "@/lib/player/api";
 import { parseServerAddress } from "@/lib/player/server-address";
+import {
+  SYNCPLAY_SETTINGS_IMPORTED,
+  type SyncplaySettingsImported,
+} from "@/lib/player/syncplay-import";
 import { cn } from "@/lib/utils";
 
 type JoinStatus =
@@ -56,25 +60,41 @@ export function RoomJoinControl({ liveRoom, liveServer }: RoomJoinControlProps) 
       },
       () => {},
     );
-    void konkikaiApi.syncplayServers().then(
-      (r) => {
-        if (cancelled) return;
-        const list = Array.isArray(r?.servers) ? r.servers : [];
-        setServers(list);
-        if (hasFocusedField(formRef.current)) return;
-        if (r?.current && list.includes(r.current)) setServer(r.current);
-        else if (list.length && !list.includes(server)) setServer(list[0]);
-      },
-      () => {},
-    );
-    void konkikaiApi.syncplayRooms().then(
-      (r) => {
-        if (!cancelled) setRooms(Array.isArray(r?.rooms) ? r.rooms : []);
-      },
-      () => {},
-    );
+    // `preferred` is an imported server, which replaces the live one as the selection.
+    const loadLists = (preferred?: string) => {
+      void konkikaiApi.syncplayServers().then(
+        (r) => {
+          if (cancelled) return;
+          let list = Array.isArray(r?.servers) ? r.servers : [];
+          if (preferred && !list.includes(preferred)) list = [preferred, ...list];
+          setServers(list);
+          if (hasFocusedField(formRef.current)) return;
+          const current = preferred || r?.current;
+          if (current && list.includes(current)) setServer(current);
+          else if (list.length && !list.includes(server)) setServer(list[0]);
+        },
+        () => {},
+      );
+      void konkikaiApi.syncplayRooms().then(
+        (r) => {
+          if (!cancelled) setRooms(Array.isArray(r?.rooms) ? r.rooms : []);
+        },
+        () => {},
+      );
+    };
+    loadLists();
+
+    // The live room and server keep reporting the current connection,
+    // so the imported ones are taken from the import itself.
+    const onImported = (event: Event) => {
+      const imported = (event as CustomEvent<SyncplaySettingsImported>).detail;
+      if (imported.room && !hasFocusedField(formRef.current)) setRoom(imported.room);
+      loadLists(imported.server);
+    };
+    window.addEventListener(SYNCPLAY_SETTINGS_IMPORTED, onImported);
     return () => {
       cancelled = true;
+      window.removeEventListener(SYNCPLAY_SETTINGS_IMPORTED, onImported);
     };
   }, []);
 

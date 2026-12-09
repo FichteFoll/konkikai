@@ -10,7 +10,7 @@ import {
 import { RoomJoinControl } from "@/components/player/room-join-control";
 import { konkikaiApi, type TrustedDomains as TrustSettings } from "@/lib/player/api";
 import { usePlayerStore } from "@/lib/player/store";
-import { importSyncplaySettings } from "@/lib/player/syncplay-import";
+import { importSyncplaySettings, SYNCPLAY_SETTINGS_IMPORTED } from "@/lib/player/syncplay-import";
 import { saveTrustedDomains, TRUSTED_DOMAINS_CHANGED } from "@/lib/player/trusted-domains";
 
 export type RoomTabProps = {
@@ -22,8 +22,14 @@ export type RoomTabProps = {
 /** Settings of the Syncplay room, shared by everyone using this konkikai. */
 export function RoomTab({ autoplay, onAutoplay }: RoomTabProps) {
   const isLocal = usePlayerStore((s) => s.isLocal);
-  /** Bumped after a successful Syncplay import so mount-once fields refetch. */
+  /** Bumped after a Syncplay import, from here or the first-run prompt, so mount-once fields refetch. */
   const [settingsEpoch, setSettingsEpoch] = useState(0);
+
+  useEffect(() => {
+    const bump = () => setSettingsEpoch((n) => n + 1);
+    window.addEventListener(SYNCPLAY_SETTINGS_IMPORTED, bump);
+    return () => window.removeEventListener(SYNCPLAY_SETTINGS_IMPORTED, bump);
+  }, []);
 
   const autoplayRow = (
     <ToggleRow
@@ -51,7 +57,7 @@ export function RoomTab({ autoplay, onAutoplay }: RoomTabProps) {
       <ActiveServer key={`server-${settingsEpoch}`} />
       <SavedLists key={`lists-${settingsEpoch}`} />
       <TrustedDomains key={`trust-${settingsEpoch}`} />
-      <ImportFromSyncplay onImported={() => setSettingsEpoch((n) => n + 1)} />
+      <ImportFromSyncplay />
     </>
   );
 }
@@ -218,13 +224,13 @@ function TrustedDomains() {
 }
 
 /** Merges Syncplay's settings from syncplay.ini into konkikai's config.toml. */
-function ImportFromSyncplay({ onImported }: { onImported: () => void }) {
+function ImportFromSyncplay() {
   const [busy, setBusy] = useState(false);
 
   const run = async () => {
     setBusy(true);
     try {
-      if (await importSyncplaySettings()) onImported();
+      await importSyncplaySettings();
     } finally {
       setBusy(false);
     }
