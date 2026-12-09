@@ -22,6 +22,7 @@ from konkikai.media import browser as media_browser
 from konkikai.media import candidates as episode_candidates
 from konkikai.media import ftp as ftp_search
 from konkikai.media import imdb as imdb_resolve
+from konkikai.media import name_rules
 from konkikai.media import parse as parse_media
 from konkikai.media import resolve_title
 from konkikai.mpv import audio_devices
@@ -233,6 +234,7 @@ def _register_event_topics() -> None:
     hub.register("status", _status_event, dedupe=False)
     hub.register("tracks", _tracks_event)
     hub.register("chapters", _chapters_event)
+    hub.register("name_rules", lambda: {"rev": name_rules.revision()})
     mpv_client.get_mpv_client().subscribe(_on_mpv_event)
 
 
@@ -619,6 +621,29 @@ def set_media_directories():
     except OSError as e:
         return _save_failed(e)
     return jsonify(result)
+
+
+@app.get("/api/name_rules")
+def get_name_rules():
+    return jsonify({"ok": True, "rules": config.read_name_rules()})
+
+
+@app.post("/api/name_rules")
+def set_name_rules():
+    """Body: `{"rules": [str]}`, the file name rules applied before aniparse."""
+    if not is_local_request():
+        return _host_only("file name rules")
+    rules = json_object().get("rules")
+    if not isinstance(rules, list) or not all(isinstance(rule, str) for rule in rules):
+        return jsonify({"ok": False, "error": "rules must be a list of strings"}), 400
+    try:
+        stored = name_rules.save(rules)
+    except ValueError as e:
+        return _invalid_value(e)
+    except OSError as e:
+        return _save_failed(e)
+    events.get_hub().notify("name_rules")
+    return jsonify({"ok": True, "rules": stored})
 
 
 

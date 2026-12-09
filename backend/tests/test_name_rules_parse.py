@@ -1,0 +1,110 @@
+"""File name rules rewrite the name aniparse receives, and their HTTP route."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from konkikai.media import name_rules, parse
+from konkikai.web import events, server
+from konkikai.web.dual_server import ENV_KEY
+
+LOCAL = {ENV_KEY: "local"}
+EXAMPLE_RULE = r"s/^(Example Show [\dv]+) - .*\.mkv$/$1.mkv/"
+
+
+class _RecordingAniparse:
+    def __init__(self) -> None:
+        self.received: list[str] = []
+
+    def parse(self, name: str) -> dict:
+        self.received.append(name)
+        return {"series": [{"title": "Example Show", "episode": [{"number": 5}]}]}
+
+
+class _RecordingHub:
+    def __init__(self) -> None:
+        self.notified: list[str] = []
+
+    def notify(self, *topics: str) -> None:
+        self.notified.extend(topics)
+
+
+@pytest.fixture
+def aniparse(monkeypatch):
+    fake = _RecordingAniparse()
+    monkeypatch.setattr(parse, "_aniparse", fake)
+    monkeypatch.setattr(parse, "ANIPARSE_AVAILABLE", True)
+    parse._parse_name.cache_clear()
+    yield fake
+    parse._parse_name.cache_clear()
+
+
+@pytest.fixture
+def client(tmp_path: Path, monkeypatch):
+    path = tmp_path / "config.toml"
+    path.write_text('[media]\ndirectories = ["/x"]\n', encoding="utf-8")
+    monkeypatch.setenv("KONKIKAI_CONFIG", str(path))
+    hub = _RecordingHub()
+    monkeypatch.setattr(events, "get_hub", lambda: hub)
+    return server.app.test_client(), path, hub
+
+
+def test_aniparse_receives_the_original_name_without_rules(aniparse):
+    assert parse.episode_number("/x/Example Show 05 - Title.mkv") == 5
+    assert aniparse.received == ["Example Show 05 - Title.mkv"]
+
+
+def test_aniparse_receives_the_rewritten_name(aniparse):
+    name_rules.install([EXAMPLE_RULE])
+
+    assert parse.episode_number("/x/Example Show 05 - Title.mkv") == 5
+    assert aniparse.received == ["Example Show 05.mkv"]
+
+
+def test_saved_rules_apply_to_parse_media(aniparse, client):
+    http, _, hub = client
+    rev = name_rules.revision()
+
+    saved = http.post("/api/name_rules", json={"rules": [f"  {EXAMPLE_RULE} ", ""]}, environ_base=LOCAL)
+
+    assert saved.status_code == 200
+    assert saved.get_json() == {"ok": True, "rules": [EXAMPLE_RULE]}
+    assert http.get("/api/name_rules", environ_base=LOCAL).get_json() == {"ok": True, "rules": [EXAMPLE_RULE]}
+    assert "name_rules" in hub.notified
+    assert name_rules.revision() > rev
+
+    parsed = http.post(
+        "/api/parse_media", json={"names": ["Example Show 05 - Title.mkv"]}, environ_base=LOCAL
+    ).get_json()
+
+    assert list(parsed["results"]) == ["Example Show 05 - Title.mkv"]
+    assert parsed["results"]["Example Show 05 - Title.mkv"]["name"] == "Example Show 05 - Title.mkv"
+    assert aniparse.received == ["Example Show 05.mkv"]
+
+
+def test_an_invalid_rule_is_rejected_and_nothing_is_written(client):
+    http, toml, hub = client
+    before = toml.read_bytes()
+
+    response = http.post("/api/name_rules", json={"rules": ["s/(/x/"]}, environ_base=LOCAL)
+
+    assert response.status_code == 400
+    payload = response.get_json()
+    assert payload["ok"] is False
+    assert "file name rule 1" in payload["error"]
+    assert toml.read_bytes() == before
+    assert hub.notified == []
+
+
+@pytest.mark.parametrize("body", [{}, {"rules": "s/a/b/"}, {"rules": ["s/a/b/", 1]}])
+def test_rules_must_be_a_list_of_strings(client, body):
+    http, toml, _ = client
+    before = toml.read_bytes()
+
+    response = http.post("/api/name_rules", json=body, environ_base=LOCAL)
+
+    assert response.status_code == 400
+    assert response.get_json() == {"ok": False, "error": "rules must be a list of strings"}
+    assert toml.read_bytes() == before
