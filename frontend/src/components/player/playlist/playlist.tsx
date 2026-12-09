@@ -49,6 +49,7 @@ import {
   markerInsertIndex,
   parsePlaylistMarker,
   playlistSections,
+  queueActionsByRow,
   sectionEnds as findSectionEnds,
 } from "@/lib/player/playlist-markers";
 import { addEpisodeAfter, openAnilistPage } from "@/lib/player/row-lookups";
@@ -428,6 +429,23 @@ export const Playlist = memo(function Playlist({
     onDropFiles: insertFiles,
   });
 
+  const orderWarningIds = useMemo(() => episodeOrderWarningIds(items), [items]);
+  const lines = useMemo(() => items.map((it) => it.source), [items]);
+  const sections = useMemo(() => playlistSections(lines), [lines]);
+  const sectionEnds = useMemo(() => findSectionEnds(lines), [lines]);
+  const currentIndex = useMemo(
+    () => items.findIndex((it) => it.id === currentId),
+    [items, currentId],
+  );
+  const queueActions = useMemo(() => queueActionsByRow(lines, currentIndex), [lines, currentIndex]);
+  const epPositionsByMedia = useMemo(
+    () =>
+      anilistLoggedIn
+        ? episodePositionsByMedia(items, anilistInfo)
+        : new Map<number, EpisodePosition[]>(),
+    [items, anilistInfo, anilistLoggedIn],
+  );
+
   if (items.length === 0) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center rounded-2xl border border-dashed border-border px-6 py-16 text-center">
@@ -440,18 +458,9 @@ export const Playlist = memo(function Playlist({
     );
   }
 
-  const orderWarningIds = episodeOrderWarningIds(items);
   const downloadItem = downloadPrompt.prompt?.item ?? null;
   const editingMarker = editing ? parsePlaylistMarker(editing.source) : null;
   const editingSection = editingMarker?.kind === "section" ? editingMarker : null;
-  const lines = items.map((it) => it.source);
-  const sections = playlistSections(lines);
-  const sectionEnds = findSectionEnds(lines);
-
-  const currentIndex = items.findIndex((it) => it.id === currentId);
-  const epPositionsByMedia = anilistLoggedIn
-    ? episodePositionsByMedia(items, anilistInfo)
-    : new Map<number, EpisodePosition[]>();
 
   return (
     <>
@@ -502,7 +511,7 @@ export const Playlist = memo(function Playlist({
               onDownload={downloadPrompt.openFromMenu}
               swipeLeft={swipeLeft}
               swipeRight={swipeRight}
-              queueAction={isQueueAction([index], lines, currentIndex)}
+              queueAction={queueActions[index]}
               anilistUsername={anilistUsername}
               anilistMediaId={info?.mediaId ?? null}
               anilistNextFollows={anilistLoggedIn && anilistNextFollowsRow(info)}

@@ -9,6 +9,7 @@ import {
   parsePlaylistMarker,
   playlistRegion,
   playlistSections,
+  queueActionsByRow,
   renameSectionMarker,
   sectionBlock,
   sectionDropTargets,
@@ -282,5 +283,27 @@ describe("play next queueing", () => {
     assert.equal(isQueueActionForAppended(lines, 8), false);
     assert.equal(isQueueActionForAppended(["a"], 0), false);
     assert.equal(isQueueActionForAppended([], 0), false);
+  });
+
+  it("computes the queue flag of every row in one pass", () => {
+    const fixtures = [
+      lines,
+      ["a", "b", "c"],
+      [sep, "a", sep],
+      [start, "a", end, "b"],
+      [],
+      [sep],
+      [sep, sep, "a"],
+    ];
+    for (const paths of fixtures) {
+      for (let current = -1; current <= paths.length; current++) {
+        const expected = paths.map((_, i) => isQueueAction([i], paths, current));
+        assert.deepEqual(
+          queueActionsByRow(paths, current),
+          expected,
+          `${paths.join("|")} @ ${current}`,
+        );
+      }
+    }
   });
 });
