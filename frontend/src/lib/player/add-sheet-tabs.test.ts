@@ -25,8 +25,8 @@ describe("initialAddSheetTab", () => {
     assert.equal(initialAddSheetTab(addSheetTabs(true), "path"), "path");
   });
 
-  it("maps the legacy anilist id to Progress", () => {
-    assert.equal(initialAddSheetTab(addSheetTabs(true), "anilist"), "anilist-progress");
+  it("falls back to Browse for the old anilist id", () => {
+    assert.equal(initialAddSheetTab(addSheetTabs(true), "anilist"), "browse");
   });
 
   it("falls back to Browse when the remembered tab is not shown", () => {

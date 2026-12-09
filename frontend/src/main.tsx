@@ -1,8 +1,3 @@
-// Must stay the first import: it moves legacy localStorage keys before any
-// module (e.g. store.ts) reads storage at import time.
-// It is listed in `sideEffects` of package.json; without that entry the
-// production build drops this side-effect-only import.
-import "./migrate-legacy-storage";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { AppShell } from "@/components/player/app-shell";

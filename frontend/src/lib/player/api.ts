@@ -44,7 +44,6 @@ function resolveBase(): string {
 }
 
 const BROWSER_ID_KEY = "konkikai-browser-id";
-const LEGACY_CLIENT_ID_KEY = "pctl-client-id";
 const CLIENT_DEVICE_KEY = "konkikai-client-device";
 
 function generateId(): string {
@@ -60,10 +59,8 @@ function getOrCreateClientId(): string {
   try {
     let id = localStorage.getItem(BROWSER_ID_KEY);
     if (!id) {
-      // One-time adoption keeps the login of the tab that is open during the upgrade.
-      id = sessionStorage.getItem(LEGACY_CLIENT_ID_KEY) || generateId();
+      id = generateId();
       localStorage.setItem(BROWSER_ID_KEY, id);
-      sessionStorage.removeItem(LEGACY_CLIENT_ID_KEY);
     }
     return id;
   } catch {
@@ -514,19 +511,22 @@ export const konkikaiApi = {
   setSyncplayName: (name: string) =>
     postSave<{ name: string }>("/api/syncplay_name", { name }),
 
-  /** Seed config.toml from the official Syncplay ini (`konkikai import-syncplay`). */
-  importSyncplay: (opts?: { force?: boolean }) =>
+  syncplayImportStatus: () =>
+    getJson<{ ok: boolean; path?: string; available?: boolean; configured?: boolean }>(
+      "/api/import_syncplay",
+    ),
+  /** Merge Syncplay's settings from syncplay.ini into config.toml. */
+  importSyncplay: () =>
     postJsonResult<{
       ok: boolean;
       error?: string;
-      exists?: boolean;
       path?: string;
       from?: string;
+      imported?: string[];
       name?: string;
       room?: string;
       server?: string;
-      backup?: string | null;
-    }>("/api/import_syncplay", opts ?? {}),
+    }>("/api/import_syncplay", {}),
 
   room: (logLimit = 100) =>
     getJson<{

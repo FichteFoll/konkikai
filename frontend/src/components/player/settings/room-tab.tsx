@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { ConfirmDialog } from "@/components/player/confirm-dialog";
 import {
   CommitInput,
   CommitTextarea,
@@ -11,6 +10,7 @@ import {
 import { RoomJoinControl } from "@/components/player/room-join-control";
 import { konkikaiApi, type TrustedDomains as TrustSettings } from "@/lib/player/api";
 import { usePlayerStore } from "@/lib/player/store";
+import { importSyncplaySettings, SYNCPLAY_SETTINGS_IMPORTED } from "@/lib/player/syncplay-import";
 import { saveTrustedDomains, TRUSTED_DOMAINS_CHANGED } from "@/lib/player/trusted-domains";
 
 export type RoomTabProps = {
@@ -22,8 +22,14 @@ export type RoomTabProps = {
 /** Settings of the Syncplay room, shared by everyone using this konkikai. */
 export function RoomTab({ autoplay, onAutoplay }: RoomTabProps) {
   const isLocal = usePlayerStore((s) => s.isLocal);
-  /** Bumped after a successful Syncplay import so mount-once fields refetch. */
+  /** Bumped after a Syncplay import, from here or the first-run prompt, so mount-once fields refetch. */
   const [settingsEpoch, setSettingsEpoch] = useState(0);
+
+  useEffect(() => {
+    const bump = () => setSettingsEpoch((n) => n + 1);
+    window.addEventListener(SYNCPLAY_SETTINGS_IMPORTED, bump);
+    return () => window.removeEventListener(SYNCPLAY_SETTINGS_IMPORTED, bump);
+  }, []);
 
   const autoplayRow = (
     <ToggleRow
@@ -51,7 +57,7 @@ export function RoomTab({ autoplay, onAutoplay }: RoomTabProps) {
       <ActiveServer key={`server-${settingsEpoch}`} />
       <SavedLists key={`lists-${settingsEpoch}`} />
       <TrustedDomains key={`trust-${settingsEpoch}`} />
-      <ImportFromSyncplay onImported={() => setSettingsEpoch((n) => n + 1)} />
+      <ImportFromSyncplay />
     </>
   );
 }
@@ -217,63 +223,27 @@ function TrustedDomains() {
   );
 }
 
-/** One-shot import of Syncplay's ini into konkikai's config.toml. */
-function ImportFromSyncplay({ onImported }: { onImported: () => void }) {
+/** Merges Syncplay's settings from syncplay.ini into konkikai's config.toml. */
+function ImportFromSyncplay() {
   const [busy, setBusy] = useState(false);
-  const [confirmForce, setConfirmForce] = useState(false);
 
-  const run = async (force: boolean) => {
+  const run = async () => {
     setBusy(true);
     try {
-      const r = await konkikaiApi.importSyncplay({ force });
-      if (r.ok) {
-        onImported();
-        const who = r.name ? ` as ${r.name}` : "";
-        const bak = r.backup ? ` Previous config saved to ${r.backup}.` : "";
-        toast.success(
-          `Imported Syncplay settings${who}. Room and username apply on the next join or reconnect.${bak}`,
-        );
-        return;
-      }
-      if (r.exists && !force) {
-        setConfirmForce(true);
-        return;
-      }
-      toast.error(r.error || "Import failed");
-    } catch {
-      toast.error("Import failed");
+      await importSyncplaySettings();
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <>
-      <SettingRow
-        label="Import from Syncplay"
-        hint="Reads the official syncplay.ini (name, room, servers, media folders, trusted domains) into konkikai's config. Same mapping as konkikai import-syncplay."
-      >
-        <Button
-          type="button"
-          variant="secondary"
-          disabled={busy}
-          onClick={() => void run(false)}
-        >
-          {busy ? "Importing…" : "Import"}
-        </Button>
-      </SettingRow>
-      {confirmForce ? (
-        <ConfirmDialog
-          title="Replace existing config?"
-          message="konkikai already has a config.toml. Importing replaces the whole file with values from Syncplay (name, room, servers, media folders, trusted domains). Other settings such as mpv args are not in the ini and will be lost. A timestamped config.toml.*.bak copy is written first."
-          confirmLabel="Replace"
-          onConfirm={() => {
-            setConfirmForce(false);
-            void run(true);
-          }}
-          onClose={() => setConfirmForce(false)}
-        />
-      ) : null}
-    </>
+    <SettingRow
+      label="Import from Syncplay"
+      hint="Copies server, name, room, saved lists, trusted domains, media folders and the mpv path from syncplay.ini. Other settings stay."
+    >
+      <Button type="button" variant="secondary" disabled={busy} onClick={() => void run()}>
+        {busy ? "Importing…" : "Import"}
+      </Button>
+    </SettingRow>
   );
 }

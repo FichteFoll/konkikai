@@ -14,6 +14,7 @@ import { Playlist } from "@/components/player/playlist/playlist";
 import { PlaylistHeader } from "@/components/player/playlist-header";
 import type { PlaylistSelectionChange } from "@/components/player/playlist/use-playlist-selection";
 import { SettingsSheet } from "@/components/player/settings/settings-sheet";
+import { SyncplayImportPrompt } from "@/components/player/syncplay-import-prompt";
 import { TransportBar } from "@/components/player/transport-bar";
 import { Button } from "@/components/ui/button";
 import { konkikaiApi } from "@/lib/player/api";
@@ -344,6 +345,7 @@ export function AppShell() {
         {!isLocal ? <TransportBar status={liveRuntime.status} disabled={!track} /> : null}
       </div>
       {!backendOnline ? <ConnectionOverlay /> : null}
+      {isLocal ? <SyncplayImportPrompt /> : null}
     </>
   );
 }

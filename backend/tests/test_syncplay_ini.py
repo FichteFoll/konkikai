@@ -12,7 +12,6 @@ from konkikai.syncplay.ini import (
     read_media_directories,
     read_public_servers,
     read_room_list,
-    read_simulplay_settings,
     read_trusted_domains,
 )
 
@@ -37,10 +36,6 @@ trustedDomains = ['example.com', '*.cdn.net/v']
 
 [player_settings]
 fooBar = 1
-
-[simulplay]
-ftpHost = ftp.example
-anilistSync = 0
 """
 
 
@@ -57,10 +52,6 @@ def test_readers(tmp_path: Path):
     assert read_public_servers(ini) == ["syncplay.pl:8999", "other.example:9000"]
     assert read_room_list(ini) == ["saved", "anime"]
     assert read_trusted_domains(ini) == {"only_trusted": False, "domains": ["example.com", "*.cdn.net/v"]}
-    settings = read_simulplay_settings(ini)
-    assert settings["ftpHost"] == "ftp.example"
-    assert settings["anilistSync"] == "0"
-    assert settings["searchScript"] == ""
 
 
 def test_room_list_prepends_the_current_room(tmp_path: Path):

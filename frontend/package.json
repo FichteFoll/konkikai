@@ -1,7 +1,6 @@
 {
   "name": "konkikai-frontend",
   "private": true,
-  "sideEffects": ["./src/migrate-legacy-storage.ts"],
   "type": "module",
   "scripts": {
     "dev": "vite",

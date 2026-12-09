@@ -1,6 +1,6 @@
 import { useEscapeKey } from "@/lib/use-escape-key";
 
-/** Yes/no question before a destructive action. Layering matches EditPathDialog. */
+/** Yes/no question, by default before a destructive action. Layering matches EditPathDialog. */
 export function ConfirmDialog({
   title,
   message,
@@ -9,6 +9,7 @@ export function ConfirmDialog({
   alternativeLabel,
   onAlternative,
   onClose,
+  destructive = true,
 }: {
   title: string;
   message: string;
@@ -18,6 +19,8 @@ export function ConfirmDialog({
   alternativeLabel?: string;
   onAlternative?: () => void;
   onClose: () => void;
+  /** Styles the confirm button as destructive; `false` uses the primary style. */
+  destructive?: boolean;
 }) {
   useEscapeKey(onClose);
 
@@ -65,7 +68,7 @@ export function ConfirmDialog({
           ) : null}
           <button
             type="button"
-            className="rounded-lg bg-destructive px-3 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
+            className={`rounded-lg ${destructive ? "bg-destructive" : "bg-primary"} px-3 py-2 text-sm font-medium text-primary-foreground hover:opacity-90`}
             onClick={() => {
               onConfirm();
               onClose();

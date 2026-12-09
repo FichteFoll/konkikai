@@ -80,9 +80,3 @@ depends = ["install:backend", "build"]
 # mise pipes task output to prefix it, so colored logs must be forced.
 env = { KONKIKAI_WWW = "{{config_root}}/frontend/dist-spa", FORCE_COLOR = "1" }
 run = "konkikai"
-
-[tasks.import-syncplay]
-description = "Seed config.toml from ~/.config/syncplay.ini and move konkikai's files to their XDG directories (once; pass --force to replace an existing config)"
-dir = "backend"
-depends = ["install:backend"]
-run = "konkikai import-syncplay"

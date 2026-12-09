@@ -1,10 +1,9 @@
 """
-Read Syncplay's `syncplay.ini` for `konkikai import-syncplay`.
+Read Syncplay's `syncplay.ini` for the import from Syncplay.
 
 konkikai keeps its own settings in `config.toml` (`konkikai.config`)
 and never writes the ini.
-The readers parse it line by line like the official client writes it,
-including the `[simulplay]` section that older versions of konkikai wrote.
+The readers parse it line by line like the official client writes it.
 """
 
 from __future__ import annotations
@@ -31,7 +30,6 @@ def _default_syncplay_ini() -> Path:
 
 DEFAULT_SYNCPLAY_INI = _default_syncplay_ini()
 
-_SECTION_RE = re.compile(r"^\s*\[([^\]]+)\]\s*$")
 _MEDIA_KEY_RE = re.compile(
     r"^(\s*)mediaSearchDirectories(\s*)=(\s*)(.*)$",
     re.IGNORECASE,
@@ -110,6 +108,19 @@ def _client_settings_from(text: str) -> dict[str, str]:
 def read_client_settings(path: Path | None = None) -> dict[str, str]:
     """Read name and room of `[client_settings]`."""
     return _client_settings_from(read_ini_text(path))
+
+
+_PLAYER_PATH_RE = re.compile(r"^(\s*)playerPath(\s*)=(\s*)(.*)$", re.IGNORECASE)
+
+
+def read_player_path(path: Path | None = None) -> str:
+    """Read `playerPath` of `[client_settings]`, "" when absent."""
+    player_path = ""
+    for line in read_ini_text(path).splitlines():
+        m = _PLAYER_PATH_RE.match(line)
+        if m:
+            player_path = (m.group(4) or "").strip().strip("\"'")
+    return player_path
 
 
 # --- server list (publicServers) and room list (roomList) ---
@@ -247,40 +258,3 @@ def read_trusted_domains(path: Path | None = None) -> dict[str, Any]:
     if raw:
         domains = _parse_list_value(raw)
     return {"only_trusted": only_trusted, "domains": domains}
-
-
-# --- settings that older versions of konkikai kept in [simulplay] ---
-
-SIMULPLAY_KEYS = (
-    "ftpHost",
-    "ftpDownloadDir",
-    "rcloneRcAddr",
-    "searchScript",
-    "anilistSync",
-    "anilistPositionPercent",
-    "anilistPlayedPercent",
-)
-
-
-def _simulplay_settings_from(text: str) -> dict[str, str]:
-    out = {k: "" for k in SIMULPLAY_KEYS}
-    in_sec = False
-    for line in text.splitlines():
-        sm = _SECTION_RE.match(line)
-        if sm:
-            in_sec = sm.group(1).strip().lower() == "simulplay"
-            continue
-        if not in_sec:
-            continue
-        m = re.match(r"^\s*(\w+)\s*=\s*(.*)$", line)
-        if not m:
-            continue
-        key, val = m.group(1), m.group(2).strip().strip("\"'")
-        for want in SIMULPLAY_KEYS:
-            if key.lower() == want.lower():
-                out[want] = val
-    return out
-
-
-def read_simulplay_settings(path: Path | None = None) -> dict[str, str]:
-    return _simulplay_settings_from(read_ini_text(path))
