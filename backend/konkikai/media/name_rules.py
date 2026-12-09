@@ -30,6 +30,7 @@ from __future__ import annotations
 import logging
 import re
 import threading
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from functools import lru_cache
@@ -213,9 +214,11 @@ def _cleaned(lines: list[str]) -> list[str]:
 
 # The revision and the rules are one immutable value, swapped under `_lock`,
 # so a reader never pairs a revision with the rules of another one.
+# The revision starts at the clock in milliseconds, so a restart is a change
+# to every client, and stays below 2**53, so JavaScript numbers keep it exact.
 _lock = threading.Lock()
 _loaded = False
-_state: tuple[int, tuple[Rule, ...]] = (0, ())
+_state: tuple[int, tuple[Rule, ...]] = (time.time_ns() // 1_000_000, ())
 
 
 def _swap(rules: list[Rule]) -> None:
@@ -242,6 +245,9 @@ def save(lines: list[str]) -> list[str]:
 
 
 def revision() -> int:
+    """The revision of the active rules; loads them first, so it never changes unannounced."""
+    if not _loaded:
+        _load()
     return _state[0]
 
 

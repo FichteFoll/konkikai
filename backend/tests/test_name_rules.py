@@ -156,10 +156,16 @@ def test_apply_loads_rules_lazily_and_skips_invalid_ones(caplog):
     assert any("s/(/x/" in r.getMessage() for r in caplog.records)
 
 
-def test_lazy_load_bumps_the_revision():
-    before = name_rules.revision()
-    name_rules.apply("a")
-    assert name_rules.revision() > before
+def test_revision_loads_the_rules_so_applying_them_keeps_it():
+    _write_config('[media]\nname_rules = ["s/a/b/"]\n')
+    rev = name_rules.revision()
+    assert name_rules.apply("a") == "b"
+    assert name_rules.revision() == rev
+
+
+def test_revision_starts_at_the_clock_below_2_53():
+    # A restart is a change to clients that remember the old process's revision.
+    assert 1_700_000_000_000 < name_rules.revision() < 2**53
 
 
 @pytest.mark.parametrize(
