@@ -100,3 +100,40 @@ def test_catalog_fuzzy_reaches_a_season_named_only_in_another_title(catalog):
     )
 
     assert anilist_catalog.try_match("Boku no Hero Academia S4")["id"] == 104276
+
+
+def _count_fuzzy_builds(monkeypatch) -> list[int]:
+    """Counts catalog scans of `_fuzzy_choices`, which only a build does."""
+    builds = [0]
+    original = anilist_catalog._name_key
+
+    def counting(name):
+        builds[0] += 1
+        return original(name)
+
+    monkeypatch.setattr(anilist_catalog, "_name_key", counting)
+    return builds
+
+
+def _step3_builds(monkeypatch, query: str) -> int:
+    """`_name_key` calls of a `try_match` beyond step 1's, which reads every name once."""
+    builds = _count_fuzzy_builds(monkeypatch)
+    anilist_catalog.try_match(query)
+    return builds[0]
+
+
+def test_fuzzy_choices_are_reused_until_the_catalog_changes(franchise, monkeypatch):
+    names = sum(len(anilist_catalog._entry_names(e)) for e in anilist_catalog._catalog.values())
+
+    first = _step3_builds(monkeypatch, "Unrelated Show Without Match S2")
+    second = _step3_builds(monkeypatch, "Another Unrelated Show S2")
+
+    assert first > names  # step 1 plus the build
+    assert second <= names  # step 1 alone
+
+    anilist_catalog.remember_media(
+        {"id": 999001, "title": {"romaji": "Unrelated Show Without Matches S2"}}, save=False
+    )
+
+    assert "unrelated show without matches" in anilist_catalog._fuzzy_choices(2, None)
+    assert _step3_builds(monkeypatch, "Another Unrelated Show S2") > names

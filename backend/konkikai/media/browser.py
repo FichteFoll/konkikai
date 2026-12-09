@@ -24,6 +24,7 @@ from pathlib import Path
 from flask import Flask, jsonify, request
 
 from konkikai import config
+from konkikai.media import library
 from konkikai.web.request_body import json_object
 
 MAX_ENTRIES = 500
@@ -95,8 +96,6 @@ def _safe_join(root: Path, relative: str) -> Path | None:
     return resolved
 
 
-_BASENAME_INDEX: set[str] | None = None
-_BASENAME_INDEX_AT: float = 0.0
 _BASENAME_SCANNING: bool = False
 _BASENAME_SCAN_LOCK = threading.Lock()
 _BASENAME_RESCAN_MIN_INTERVAL = 600.0  # seconds between forced rescans
@@ -106,59 +105,21 @@ _BASENAME_LAST_RESCAN_AT = 0.0
 _LAST_MISSING_BASES: frozenset[str] = frozenset()
 
 
-
 def find_basename_paths(bases: set[str]) -> dict[str, str]:
-    """Live search under the media directories (same rules as mpv resolve).
+    """Find files by basename under the media directories (same rules as mpv resolve).
 
-    Walks the roots once for all names, since a walk of a large or
-    rclone-mounted library is expensive. Returns {lowercased basename: path}.
+    Answers from the shared index, see `library.lookup`. Returns {lowercased basename: path}.
     """
-    wanted = {
-        b.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1].lower() for b in bases
-    }
-    wanted.discard("")
-    found: dict[str, str] = {}
-    if not wanted:
-        return found
-    for root in _load_roots():
-        for dirpath, _dns, fnames in os.walk(root):
-            for fn in fnames:
-                key = fn.lower()
-                if key in wanted and key not in found:
-                    found[key] = str(Path(dirpath) / fn)
-                    if len(found) == len(wanted):
-                        return found
-    return found
+    return {key: str(f.path) for key, f in library.lookup(bases).items()}
 
 
 def find_basename_path(base: str) -> str | None:
-    """Live search for a single basename, see `find_basename_paths`."""
+    """Single-name variant of `find_basename_paths`."""
     return next(iter(find_basename_paths({base or ""}).values()), None)
 
 
-def mark_basename_present(name_or_path: str) -> None:
-    """Record a basename that resolve/load just found under media roots.
-
-    Only mutates an existing index — never replaces a full scan with a
-    one-entry set (that would mark everything else missing for the TTL).
-    """
-    global _BASENAME_INDEX
-    base = (name_or_path or "").replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
-    if not base or "://" in base:
-        return
-    if _BASENAME_INDEX is not None:
-        _BASENAME_INDEX.add(base.lower())
-
-
-def invalidate_basename_index() -> None:
-    """Drop cached basename index so the next lookup rebuilds."""
-    global _BASENAME_INDEX, _BASENAME_INDEX_AT
-    _BASENAME_INDEX = None
-    _BASENAME_INDEX_AT = 0.0
-
-
 def request_rescan(*, reason: str = "", force: bool = False) -> bool:
-    """Start a background basename rebuild if one is not already running.
+    """Start a background rebuild of the media index if one is not already running.
 
     At most one full rescan per 10 minutes unless force=True.
     """
@@ -189,14 +150,14 @@ def request_rescan(*, reason: str = "", force: bool = False) -> bool:
         global _BASENAME_SCANNING
         try:
             log.info("media rescan started (%s)", reason or "-")
-            # Keep serving the previous index while the walk runs.
-            index = _basename_index(max_age_s=0.0)
+            # Readers keep the previous index while the walk runs.
+            snap = library.snapshot(max_age_s=0.0)
             try:
                 from konkikai.media.warmup import on_rescan_finished
-                on_rescan_finished(index)
+                on_rescan_finished(set(snap.by_name))
             except Exception as e:
                 log.warning("post-rescan warmup failed: %s", e)
-            log.info("media rescan finished (%s names)", len(index))
+            log.info("media rescan finished (%s names)", len(snap.by_name))
         finally:
             _BASENAME_SCANNING = False
     threading.Thread(target=_run, name="media-rescan", daemon=True).start()
@@ -221,31 +182,6 @@ def _log_missing_change(missing: set[str], index_size: int) -> None:
         index_size,
         ", ".join(sorted(current, key=str.lower)),
     )
-
-
-def _basename_index(max_age_s: float = 600.0) -> set[str]:
-    """Lowercased basenames of video files under media roots (cached)."""
-    import time as _time
-    global _BASENAME_INDEX, _BASENAME_INDEX_AT
-    now = _time.monotonic()
-    if _BASENAME_INDEX is not None and now - _BASENAME_INDEX_AT < max_age_s:
-        return _BASENAME_INDEX
-    names: set[str] = set()
-    video_ext = {
-        ".mkv", ".mp4", ".avi", ".webm", ".mov", ".m4v", ".ts", ".m2ts",
-        ".wmv", ".flv", ".mpg", ".mpeg", ".ogv",
-    }
-    for root in _load_roots():
-        try:
-            for dirpath, _dns, fnames in os.walk(root):
-                for fn in fnames:
-                    if Path(fn).suffix.lower() in video_ext:
-                        names.add(fn.lower())
-        except OSError:
-            continue
-    _BASENAME_INDEX = names
-    _BASENAME_INDEX_AT = now
-    return names
 
 
 def register_media_browser(app: Flask) -> None:
@@ -347,65 +283,22 @@ def register_media_browser(app: Flask) -> None:
             )
 
         needle = q.casefold()
-        results: list[dict] = []
-        scanned_videos = 0
-        truncated = False
+        eligible = [
+            f
+            for f in library.snapshot(max_age_s=library.MISS_REFRESH_S).files
+            if f.video and not f.hidden and not f.symlink
+        ]
+        hits = sorted(
+            (f for f in eligible if needle in f.name.casefold() and f.path.is_file()),
+            key=lambda f: f.name.lower(),
+        )
+        results = [
+            {"name": f.name, "type": "file", "root": f.root, "rel": f.rel}
+            for f in hits[:MAX_SEARCH_RESULTS]
+        ]
+        truncated = len(hits) > MAX_SEARCH_RESULTS
+        scanned_videos = len(eligible)
 
-        for root_idx, root in enumerate(roots):
-            if len(results) >= MAX_SEARCH_RESULTS:
-                truncated = True
-                break
-            try:
-                root_resolved = root.resolve()
-            except OSError:
-                continue
-            # Full recursive walk — no per-scan file budget (rclone cache friendly).
-            for dirpath, dirnames, filenames in os.walk(root_resolved, followlinks=False):
-                if len(results) >= MAX_SEARCH_RESULTS:
-                    truncated = True
-                    break
-                # Prune hidden / symlink dirs but keep descending everywhere else.
-                kept = []
-                for d in dirnames:
-                    if d.startswith("."):
-                        continue
-                    full = Path(dirpath) / d
-                    try:
-                        if full.is_symlink():
-                            continue
-                    except OSError:
-                        continue
-                    kept.append(d)
-                dirnames[:] = kept
-
-                for name in filenames:
-                    if name.startswith("."):
-                        continue
-                    if not _is_video_filename(name):
-                        continue
-                    scanned_videos += 1
-                    if needle not in name.casefold():
-                        continue
-                    full = Path(dirpath) / name
-                    try:
-                        if full.is_symlink() or not full.is_file():
-                            continue
-                        rel = str(full.relative_to(root_resolved)).replace(chr(92), "/")
-                    except (OSError, ValueError):
-                        continue
-                    results.append(
-                        {
-                            "name": name,
-                            "type": "file",
-                            "root": root_idx,
-                            "rel": rel,
-                        }
-                    )
-                    if len(results) >= MAX_SEARCH_RESULTS:
-                        truncated = True
-                        break
-
-        results.sort(key=lambda x: x["name"].lower())
         return jsonify(
             {
                 "q": q,
@@ -418,7 +311,7 @@ def register_media_browser(app: Flask) -> None:
 
     @app.post("/api/media/rescan")
     def media_rescan():
-        """Force rebuild of the basename index (local UI after adding a missing file)."""
+        """Force a rebuild of the media index (local UI after adding a missing file)."""
         body = json_object()
         reason = body.get("reason") or "api"
         force = bool(body.get("force"))
@@ -437,12 +330,13 @@ def register_media_browser(app: Flask) -> None:
         or a basename found under the media roots.
         `partial` holds only the available names whose basename has an
         `.incomplete` marker in the download directory.
+        Basenames are answered from the shared media index (`library.lookup`);
+        a name it does not know refreshes it at most every `library.MISS_REFRESH_S` seconds.
         """
         body = json_object()
         names = body.get("names") or []
         if not isinstance(names, list):
             return jsonify({"error": "names must be a list"}), 400
-        index = _basename_index()
         from konkikai.media import ftp
 
         out: dict[str, bool] = {}
@@ -470,29 +364,28 @@ def register_media_browser(app: Flask) -> None:
                 out[base] = True
                 out[raw] = True
                 continue
-            if base.lower() in index or (os.path.isabs(raw) and os.path.isfile(raw)):
+            if os.path.isabs(raw) and os.path.isfile(raw):
                 out[base] = True
                 out[raw] = True
                 flag_if_partial(raw, base)
                 continue
             unresolved[raw] = base
-        # The cached index may predate a download; check the misses live.
-        hits = find_basename_paths(set(unresolved.values()))
+        hits = library.lookup(unresolved.values())
         missing: set[str] = set()
         for raw, base in unresolved.items():
             ok = base.lower() in hits
             if ok:
-                mark_basename_present(base)
                 flag_if_partial(raw, base)
             else:
                 missing.add(base)
             out[base] = ok
             out[raw] = ok
-        _log_missing_change(missing, len(index) if index else 0)
+        index_size = len(library.snapshot().by_name)
+        _log_missing_change(missing, index_size)
         return jsonify(
             {
                 "available": out,
                 "partial": partial,
-                "index_size": len(index) if index else 0,
+                "index_size": index_size,
             }
         )

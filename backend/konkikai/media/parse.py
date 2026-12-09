@@ -93,6 +93,23 @@ def _parse_cached(name: str) -> dict[str, Any] | None:
     return None
 
 
+def episode_number(name: str) -> int | None:
+    """The first episode number aniparse reads from the first series of a file name, if any."""
+    parsed = _parse_cached(_basename(name))
+    if not parsed:
+        return None
+    series = parsed.get("series")
+    if not isinstance(series, list) or not series or not isinstance(series[0], dict):
+        return None
+    episodes = series[0].get("episode")
+    if not isinstance(episodes, list) or not episodes or not isinstance(episodes[0], dict):
+        return None
+    number = episodes[0].get("number")
+    if not isinstance(number, int) or number < 1:
+        return None
+    return number
+
+
 def _entry_for(name: str) -> dict[str, Any]:
     parsed = _parse_cached(name)
     return {

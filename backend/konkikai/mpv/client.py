@@ -24,6 +24,10 @@ Design notes:
   successful ``set_property`` of an observed property is written through to
   the cache when its reply arrives; other reads that follow an own write
   should use ``get_fresh()``.
+- ``wait_until()`` waits on a condition notified on every cache change and on
+  disconnect, instead of re-reading the cache in a sleep loop. A change
+  counter read before the predicate is evaluated makes sure that a change
+  between that evaluation and the wait is not missed.
 """
 
 from __future__ import annotations
@@ -107,6 +111,9 @@ class MpvClient:
         # time.monotonic() before which no connect is attempted; guarded by _connect_lock.
         self._hold_off_until = 0.0
         self._cache: dict[str, Any] = {}
+        # Separate from _state_lock, so that a wait_until() predicate may call get().
+        self._changed = threading.Condition()
+        self._change_count = 0
         self._pending: dict[int, _PendingRequest] = {}
         self._request_ids = itertools.count(1)
         self._subscribers: list[Callable[[MpvEvent], None]] = []
@@ -213,6 +220,25 @@ class MpvClient:
         if reply.get("error") != "success" or reply.get("data") is None:
             return default
         return reply["data"]
+
+    def wait_until(self, predicate: Callable[[], bool], timeout: float) -> bool:
+        """Wait until ``predicate()`` holds, re-checking it on every cache change.
+
+        Returns False on timeout, and as soon as the connection is down.
+        """
+        deadline = time.monotonic() + timeout
+        while True:
+            with self._changed:
+                seen = self._change_count
+            if predicate():
+                return True
+            if self._sock is None:
+                return False
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return False
+            with self._changed:
+                self._changed.wait_for(lambda: self._change_count != seen, remaining)
 
     def position(self) -> float | None:
         value = self.get_fresh("time-pos")
@@ -326,6 +352,7 @@ class MpvClient:
             value = msg.get("data")
             with self._state_lock:
                 self._cache[name] = value
+            self._notify_change()
             self._events.put(MpvEvent("property", name, value))
         elif event is not None:
             self._events.put(MpvEvent("event", event, msg))
@@ -333,6 +360,7 @@ class MpvClient:
             self._complete_request(msg)
 
     def _complete_request(self, reply: dict[str, Any]) -> None:
+        wrote_through = False
         with self._state_lock:
             request = self._pending.get(reply["request_id"])
             if request is None:
@@ -348,6 +376,9 @@ class MpvClient:
                 and command[1] in OBSERVED_PROPERTIES
             ):
                 self._cache[command[1]] = command[2]
+                wrote_through = True
+        if wrote_through:
+            self._notify_change()
         request.reply = reply
         request.done.set()
 
@@ -361,6 +392,7 @@ class MpvClient:
             with self._state_lock:
                 self._cache.clear()
                 pending, self._pending = self._pending, {}
+        self._notify_change()
         # Replies are completed on this same thread, so a request that is not
         # done here is still unanswered; answered ones keep their reply.
         for request in pending.values():
@@ -370,6 +402,11 @@ class MpvClient:
         if not self._stop.is_set():
             logger.info("mpv IPC disconnected")
         self._events.put(MpvEvent("disconnected", None))
+
+    def _notify_change(self) -> None:
+        with self._changed:
+            self._change_count += 1
+            self._changed.notify_all()
 
     def _dispatch_loop(self) -> None:
         while True:

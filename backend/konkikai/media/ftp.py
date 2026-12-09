@@ -56,6 +56,7 @@ from flask import Flask, jsonify, request
 
 from konkikai import winproc
 from konkikai import config
+from konkikai.media import library
 from konkikai.web import events, notifications
 from konkikai.web.request_body import json_object
 
@@ -741,8 +742,9 @@ def _ftp_download(
     """Download over SFTP with curl, writing directly to the final filename.
 
     Syncplay (and mpv) can read the file as it grows — no .part staging.
-    As soon as the local file has data, request an rclone VFS refresh so the
-    path is visible on an rclone mount without waiting for the full transfer.
+    As soon as the local file has data, invalidate the media index and request
+    an rclone VFS refresh, so the path is found and visible on an rclone mount
+    without waiting for the full transfer.
     While curl runs, `on_progress` gets the local file size every `PROGRESS_INTERVAL_S`,
     and once more with the final size on success.
     A set `stop` kills curl and raises `DownloadStopped`, as does `shutdown_downloads`;
@@ -872,6 +874,9 @@ def _ftp_download(
                     if not refreshed:
                         _rclone_vfs_refresh_download(local_path)
                         refreshed = True
+                        # Availability checks and loadfile resolution find the growing file now,
+                        # not only after a miss refresh or once it is done.
+                        library.invalidate()
                     break
             except OSError:
                 pass
@@ -954,6 +959,7 @@ def _drop_stop(remote_path: str, stop: _StopRequest) -> None:
 def _delete_partial(local_path: Path) -> None:
     local_path.unlink(missing_ok=True)
     _incomplete_marker(local_path).unlink(missing_ok=True)
+    library.invalidate()
 
 
 def _leave_order(remote_path: str) -> None:
@@ -1077,6 +1083,7 @@ def _run_download(
                 entry["total"] = entry.get("bytes", 0)
             _leave_order(path)
             _drop_stop(path, stop)
+        library.invalidate()
         logger.debug("FTP download done: %s → %s", path, dest_path)
     except DownloadStopped:
         with _downloads_lock:
@@ -1195,11 +1202,7 @@ def start_download(remote_path: str, *, index: int | None = None) -> dict[str, A
 
     _notify_downloads()
     if already_done:
-        try:
-            from konkikai.media.browser import invalidate_basename_index
-            invalidate_basename_index()
-        except Exception:
-            pass
+        library.invalidate()
         return response | {"status": "done", "changed": False, "message": "Already downloaded"}
 
     _lookup_total_async(remote_path, entry)

@@ -70,6 +70,29 @@ export function subscribeOpen(cb: (open: boolean) => void): () => void {
   };
 }
 
+export function isPageHidden(): boolean {
+  return typeof document !== "undefined" && document.visibilityState === "hidden";
+}
+
+/**
+ * Whether a fallback poll of `topic` should run:
+ * not while the page is hidden, and not while the open stream delivers the topic.
+ */
+export function shouldPollTopic(topic: StreamTopic): boolean {
+  return !isPageHidden() && !streamHasTopic(topic);
+}
+
+/** Calls `cb` when `shouldPollTopic` may have changed: stream open/topics changes and page visibility. */
+export function subscribePollState(cb: () => void): () => void {
+  const unsubscribeOpen = subscribeOpen(cb);
+  if (typeof document === "undefined") return unsubscribeOpen;
+  document.addEventListener("visibilitychange", cb);
+  return () => {
+    unsubscribeOpen();
+    document.removeEventListener("visibilitychange", cb);
+  };
+}
+
 function isStreamTopic(value: unknown): value is StreamTopic {
   return STREAM_TOPICS.includes(value as StreamTopic);
 }

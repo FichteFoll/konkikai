@@ -42,6 +42,8 @@ export class DragLayout {
   private header: HTMLElement | null = null;
   private slots: DropSlot[] = [];
   private headerBands: HeaderBand[] = [];
+  /** The list root's client rect the slots were measured against. */
+  private measuredRoot = { top: 0, height: 0 };
   private readonly blockHeight: number;
   /** Rest rank per playlist index; -1 for dragged rows. */
   private readonly restRanks: number[];
@@ -134,9 +136,20 @@ export class DragLayout {
     this.applyRowShifts(header ? Infinity : next);
   }
 
-  /** Re-measures the slots after the list scrolled under the pointer. */
+  /**
+   * Follows the slots after the list scrolled under the pointer.
+   * Scrolling moves all rows with the list root, so the slots shift by the
+   * root's offset; only a changed list height (rows appeared or disappeared)
+   * needs a re-measure of every row.
+   */
   refresh(clientY: number) {
-    this.cacheDropSlots();
+    const { top, height } = this.root.getBoundingClientRect();
+    if (height === this.measuredRoot.height) {
+      this.shiftDropSlots(top - this.measuredRoot.top);
+      this.measuredRoot.top = top;
+    } else {
+      this.cacheDropSlots();
+    }
     this.update(clientY);
   }
 
@@ -231,16 +244,24 @@ export class DragLayout {
    * Measured with transforms cleared so the open gap does not skew targets.
    */
   private cacheDropSlots() {
+    const rows = [...playlistRows(this.root)].filter((el) => this.visibleRows.has(rowIndex(el)));
+    // Clear, read and restore in separate passes, so that the reads cost one
+    // layout in total instead of one per row.
+    const transforms = rows.map((el) => el.style.transform);
+    for (const el of rows) el.style.transform = "";
+    const rootRect = this.root.getBoundingClientRect();
+    const rects = rows.map((el) => el.getBoundingClientRect());
+    rows.forEach((el, n) => {
+      el.style.transform = transforms[n]!;
+    });
+    this.measuredRoot = { top: rootRect.top, height: rootRect.height };
+
     const slots: DropSlot[] = [];
     const bands: HeaderBand[] = [];
     let bottom: number | null = null;
-    playlistRows(this.root).forEach((el) => {
+    rows.forEach((el, n) => {
       const i = rowIndex(el);
-      if (!this.visibleRows.has(i)) return;
-      const prevT = el.style.transform;
-      el.style.transform = "";
-      const r = el.getBoundingClientRect();
-      el.style.transform = prevT;
+      const r = rects[n]!;
       // `hiddenBy` is fixed at drag start, but a row can still get hidden
       // mid-drag (e.g. the playing row changes inside a collapsed group);
       // its empty rect at y=0 must not become a target.
@@ -261,6 +282,15 @@ export class DragLayout {
     if (this.endRank != null && bottom != null) slots.push({ rank: this.endRank, y: bottom });
     this.slots = slots;
     this.headerBands = bands;
+  }
+
+  private shiftDropSlots(dy: number) {
+    if (dy === 0) return;
+    for (const slot of this.slots) slot.y += dy;
+    for (const band of this.headerBands) {
+      band.top += dy;
+      band.bottom += dy;
+    }
   }
 
   private headerBandAt(clientY: number) {

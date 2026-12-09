@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { konkikaiApi } from "@/lib/player/api";
 import { isNetworkMediaPath, isResolvableVideoUrl } from "@/lib/player/format";
+import { isPageHidden } from "@/lib/player/event-stream";
+import { keepIfEqual } from "@/lib/player/key-sets";
 import { isPlaylistSeparator } from "@/lib/player/playlist-markers";
 import type { MediaItem } from "@/lib/player/types";
 
@@ -56,8 +58,8 @@ export function useMissingLocalSources(items: MediaItem[], currentId: string | n
             if (av === false) addSourceKeys(miss, p, base);
             if (r.partial?.[p] || r.partial?.[base]) addSourceKeys(partial, p, base);
           }
-          setMissingLocalSources(miss);
-          setPartialLocalSources(partial);
+          setMissingLocalSources((prev) => keepIfEqual(prev, miss));
+          setPartialLocalSources((prev) => keepIfEqual(prev, partial));
         },
         () => {},
       );
@@ -69,10 +71,17 @@ export function useMissingLocalSources(items: MediaItem[], currentId: string | n
     // server-side and force-triggered on switch to a missing item.
     // currentId re-runs the check on every switch, so a row that mpv just
     // opened turns white right away.
-    const id = window.setInterval(check, 30000);
+    const id = window.setInterval(() => {
+      if (!isPageHidden()) check();
+    }, 30000);
+    const onVisible = () => {
+      if (!isPageHidden()) check();
+    };
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       cancelled = true;
       window.clearInterval(id);
+      document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("konkikai-media-available", onAvail);
     };
   }, [items, currentId]);

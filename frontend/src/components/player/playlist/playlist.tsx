@@ -49,6 +49,7 @@ import {
   markerInsertIndex,
   parsePlaylistMarker,
   playlistSections,
+  queueActionsByRow,
   sectionEnds as findSectionEnds,
 } from "@/lib/player/playlist-markers";
 import { addEpisodeAfter, openAnilistPage } from "@/lib/player/row-lookups";
@@ -120,28 +121,6 @@ export const Playlist = memo(function Playlist({
     names: string[];
     memberIds: string[];
   } | null>(null);
-  /** Remove `ids`, asking first when they include the start of a section with other rows. */
-  const removeRows = useCallback(
-    (ids: string[]) => {
-      const sections = playlistSections(items.map((it) => it.source));
-      const removing = new Set(ids);
-      const names: string[] = [];
-      const memberIds: string[] = [];
-      items.forEach((item, index) => {
-        if (!removing.has(item.id)) return;
-        const marker = parsePlaylistMarker(item.source);
-        if (marker?.kind !== "section") return;
-        const members = items.filter((it, i) => sections[i] === index && !removing.has(it.id));
-        if (members.length === 0) return;
-        names.push(marker.name);
-        memberIds.push(...members.map((it) => it.id));
-      });
-      if (memberIds.length > 0) setSectionRemoval({ ids, names, memberIds });
-      else onRemoveMany(ids);
-    },
-    [items, onRemoveMany],
-  );
-  const removeRow = useCallback((id: string) => removeRows([id]), [removeRows]);
   const anilistInfo = useAnilistRowInfo(items, anilistLoggedIn);
   /** Latest info for the mark-watched handler, which stays stable for the memoized rows. */
   const anilistInfoRef = useRef(anilistInfo);
@@ -212,6 +191,46 @@ export const Playlist = memo(function Playlist({
     isPartial: isPartialLocal,
     markPartial,
   } = useMissingLocalSources(items, currentId);
+  /**
+   * Latest props and state for the row callbacks, which read it when called,
+   * so that they keep their identity and do not re-render every memoized row
+   * when the list, the selection or the focused entry changes.
+   */
+  const latest = {
+    items,
+    currentId,
+    selecting,
+    selectedIds,
+    isMissingLocal,
+    isPartialLocal,
+    onPlay,
+    onPlayNext,
+    onPlayNextMany,
+    onRemoveMany,
+    onAddAfterRow,
+  };
+  const latestRef = useRef(latest);
+  latestRef.current = latest;
+  /** Remove `ids`, asking first when they include the start of a section with other rows. */
+  const removeRows = useCallback((ids: string[]) => {
+    const { items, onRemoveMany } = latestRef.current;
+    const sections = playlistSections(items.map((it) => it.source));
+    const removing = new Set(ids);
+    const names: string[] = [];
+    const memberIds: string[] = [];
+    items.forEach((item, index) => {
+      if (!removing.has(item.id)) return;
+      const marker = parsePlaylistMarker(item.source);
+      if (marker?.kind !== "section") return;
+      const members = items.filter((it, i) => sections[i] === index && !removing.has(it.id));
+      if (members.length === 0) return;
+      names.push(marker.name);
+      memberIds.push(...members.map((it) => it.id));
+    });
+    if (memberIds.length > 0) setSectionRemoval({ ids, names, memberIds });
+    else onRemoveMany(ids);
+  }, []);
+  const removeRow = useCallback((id: string) => removeRows([id]), [removeRows]);
   const isUntrusted = useUntrustedSources(items);
   const isLocal = usePlayerStore((s) => s.isLocal);
   const trustRowDomain = useCallback((domain: string) => {
@@ -230,13 +249,14 @@ export const Playlist = memo(function Playlist({
   /** Offer download only when the file is fully absent — not when a partial is already playing. */
   const playRow = useCallback(
     (index: number) => {
+      const { items, isMissingLocal, isPartialLocal, onPlay } = latestRef.current;
       const item = items[index];
       if (item && isMissingLocal(item.source) && !isPartialLocal(item.source)) {
         openDownloadForFocus(item);
       }
       onPlay(index);
     },
-    [items, isMissingLocal, isPartialLocal, openDownloadForFocus, onPlay],
+    [openDownloadForFocus],
   );
   const insertIntoPlaylist = usePlayerStore((s) => s.insertIntoPlaylist);
   const placeInPlaylist = usePlayerStore((s) => s.placeInPlaylist);
@@ -278,6 +298,8 @@ export const Playlist = memo(function Playlist({
     (id: string) => {
       // play-next reorders rows; without this the scrollport jumps under the finger.
       preserveScroll(() => {
+        const { items, currentId, selecting, selectedIds, onPlayNext, onPlayNextMany } =
+          latestRef.current;
         if (!selecting) {
           onPlayNext(id);
           return;
@@ -305,33 +327,24 @@ export const Playlist = memo(function Playlist({
         exitSelect();
       });
     },
-    [
-      items,
-      currentId,
-      selecting,
-      selectedIds,
-      onPlayNext,
-      onPlayNextMany,
-      preserveScroll,
-      onSharedSwipeOffset,
-      exitSelect,
-    ],
+    [preserveScroll, onSharedSwipeOffset, exitSelect],
   );
 
   /** Right swipe: select or deselect this row only, never the whole group. */
   const swipeToggleSelect = useCallback(
     (id: string) => {
-      if (!selecting) enterSelect(id);
+      if (!latestRef.current.selecting) enterSelect(id);
       else toggleSelect(id);
       onSharedSwipeOffset(0, false);
     },
-    [selecting, enterSelect, toggleSelect, onSharedSwipeOffset],
+    [enterSelect, toggleSelect, onSharedSwipeOffset],
   );
 
   /** Remove: the whole selection on a selected row, else the row (non-empty sections ask first). */
   const swipeRemove = useCallback(
     (id: string) => {
       preserveScroll(() => {
+        const { items, selecting, selectedIds } = latestRef.current;
         if (!selecting || !selectedIds.has(id)) {
           removeRow(id);
           return;
@@ -340,7 +353,7 @@ export const Playlist = memo(function Playlist({
         onSharedSwipeOffset(0, false);
       });
     },
-    [items, selecting, selectedIds, removeRow, removeRows, preserveScroll, onSharedSwipeOffset],
+    [removeRow, removeRows, preserveScroll, onSharedSwipeOffset],
   );
 
   /** Swipe lookups in flight, by action and row; a repeated swipe waits for the first. */
@@ -356,6 +369,7 @@ export const Playlist = memo(function Playlist({
   // within the pointer-up event and popup blockers allow it.
   const runSwipeAction = useCallback(
     (action: SwipeActionId, id: string) => {
+      const { items, onAddAfterRow } = latestRef.current;
       const index = items.findIndex((it) => it.id === id);
       const item = items[index];
       if (!item) return;
@@ -398,7 +412,7 @@ export const Playlist = memo(function Playlist({
           return;
       }
     },
-    [items, swipePlayNext, swipeToggleSelect, swipeRemove, playRow, runLookupOnce, onAddAfterRow],
+    [swipePlayNext, swipeToggleSelect, swipeRemove, playRow, runLookupOnce],
   );
 
   const { overlayRef, cancelZoneRef, onGripPointerDown } = usePlaylistDrag({
@@ -415,6 +429,23 @@ export const Playlist = memo(function Playlist({
     onDropFiles: insertFiles,
   });
 
+  const orderWarningIds = useMemo(() => episodeOrderWarningIds(items), [items]);
+  const lines = useMemo(() => items.map((it) => it.source), [items]);
+  const sections = useMemo(() => playlistSections(lines), [lines]);
+  const sectionEnds = useMemo(() => findSectionEnds(lines), [lines]);
+  const currentIndex = useMemo(
+    () => items.findIndex((it) => it.id === currentId),
+    [items, currentId],
+  );
+  const queueActions = useMemo(() => queueActionsByRow(lines, currentIndex), [lines, currentIndex]);
+  const epPositionsByMedia = useMemo(
+    () =>
+      anilistLoggedIn
+        ? episodePositionsByMedia(items, anilistInfo)
+        : new Map<number, EpisodePosition[]>(),
+    [items, anilistInfo, anilistLoggedIn],
+  );
+
   if (items.length === 0) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center rounded-2xl border border-dashed border-border px-6 py-16 text-center">
@@ -427,18 +458,9 @@ export const Playlist = memo(function Playlist({
     );
   }
 
-  const orderWarningIds = episodeOrderWarningIds(items);
   const downloadItem = downloadPrompt.prompt?.item ?? null;
   const editingMarker = editing ? parsePlaylistMarker(editing.source) : null;
   const editingSection = editingMarker?.kind === "section" ? editingMarker : null;
-  const lines = items.map((it) => it.source);
-  const sections = playlistSections(lines);
-  const sectionEnds = findSectionEnds(lines);
-
-  const currentIndex = items.findIndex((it) => it.id === currentId);
-  const epPositionsByMedia = anilistLoggedIn
-    ? episodePositionsByMedia(items, anilistInfo)
-    : new Map<number, EpisodePosition[]>();
 
   return (
     <>
@@ -470,15 +492,16 @@ export const Playlist = memo(function Playlist({
           const titleTone =
             info != null ? anilistTitleTone(info.inList, info.status, info.matched) : null;
           const markEpisode = anilistLoggedIn ? markWatchedTarget(info) : null;
+          const selected = selectedIds.has(item.id);
           return (
             <PlaylistRow
               key={item.id}
               item={item}
               index={index}
               active={item.id === currentId}
-              playing={playing}
+              playing={playing && item.id === currentId}
               selecting={selecting}
-              selected={selectedIds.has(item.id)}
+              selected={selected}
               onPlay={playRow}
               onRemove={removeRow}
               onEdit={setEditing}
@@ -488,7 +511,7 @@ export const Playlist = memo(function Playlist({
               onDownload={downloadPrompt.openFromMenu}
               swipeLeft={swipeLeft}
               swipeRight={swipeRight}
-              queueAction={isQueueAction([index], lines, currentIndex)}
+              queueAction={queueActions[index]}
               anilistUsername={anilistUsername}
               anilistMediaId={info?.mediaId ?? null}
               anilistNextFollows={anilistLoggedIn && anilistNextFollowsRow(info)}
@@ -517,8 +540,9 @@ export const Playlist = memo(function Playlist({
               onGripPointerDown={onGripPointerDown}
               onToggleSelect={toggleSelect}
               onShiftSelect={shiftSelect}
-              sharedSwipeOffset={bulkSwipeOffset}
-              sharedSwiping={bulkSwiping}
+              // Only selected rows follow the shared swipe (see `useRowGestures`)
+              sharedSwipeOffset={selected ? bulkSwipeOffset : 0}
+              sharedSwiping={selected && bulkSwiping}
               onSharedSwipeOffset={onSharedSwipeOffset}
               onSwipeAction={runSwipeAction}
             />

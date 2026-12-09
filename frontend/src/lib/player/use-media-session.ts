@@ -75,7 +75,6 @@ export function useMediaSession() {
   const status = usePlayerStore((s) => s.playback.status);
   const title = usePlayerStore((s) => getActiveTrack(s)?.title ?? "");
   const artist = usePlayerStore((s) => getActiveTrack(s)?.artist ?? "");
-  const duration = usePlayerStore((s) => s.playback.duration);
   const thumbnail = usePlayerStore((s) => s.playback.thumbnail);
   const ready = usePlayerStore((s) => s.mediaSessionReady);
   const enabled = usePlayerStore((s) => s.mediaSessionEnabled);
@@ -265,17 +264,21 @@ export function useMediaSession() {
     bindActionHandlers();
   }, [enabled, ready, title, artist, thumbnail, status]);
 
-  // Position state (low frequency)
+  // Position state: the browser extrapolates from (position, playbackRate),
+  // so it only needs a push when the clock anchor, status or duration change.
+  // Subscribing outside React keeps this component from re-rendering on each re-anchor.
   useEffect(() => {
-    if (!enabled || !ready || !("mediaSession" in navigator) || duration <= 0) return;
+    if (!enabled || !ready || !("mediaSession" in navigator)) return;
 
     const push = () => {
+      const state = usePlayerStore.getState();
+      const { duration } = state.playback;
+      if (duration <= 0) return;
       try {
-        const pos = getDisplayPosition(usePlayerStore.getState());
         navigator.mediaSession.setPositionState({
           duration,
           playbackRate: 1,
-          position: Math.min(duration, Math.max(0, pos)),
+          position: Math.min(duration, Math.max(0, getDisplayPosition(state))),
         });
       } catch {
         /* ignore */
@@ -283,10 +286,21 @@ export function useMediaSession() {
     };
 
     push();
-    if (status !== "Playing") return;
-    const id = window.setInterval(push, 2000);
-    return () => window.clearInterval(id);
-  }, [enabled, ready, status, duration, title]);
+    return usePlayerStore.subscribe((state, prev) => {
+      const a = state.playback;
+      const b = prev.playback;
+      if (
+        a.basePosition === b.basePosition &&
+        a.startedAt === b.startedAt &&
+        a.position === b.position &&
+        a.status === b.status &&
+        a.duration === b.duration
+      ) {
+        return;
+      }
+      push();
+    });
+  }, [enabled, ready]);
 
   return audioRef;
 }

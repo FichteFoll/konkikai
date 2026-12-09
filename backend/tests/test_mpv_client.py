@@ -166,3 +166,37 @@ def test_stop_is_final(client, fake_mpv):
     time.sleep(0.6)  # longer than the reconnect interval
     assert fake_mpv.connections == 1
 
+
+def _after(delay: float, action) -> None:
+    threading.Timer(delay, action).start()
+
+
+def test_wait_until_returns_on_the_property_event(client, fake_mpv):
+    emitted: list[float] = []
+
+    def emit() -> None:
+        emitted.append(time.monotonic())
+        fake_mpv.set_prop("path", "x.mkv")
+
+    _after(0.2, emit)
+
+    assert client.wait_until(lambda: client.get("path") == "x.mkv", timeout=2.0)
+    assert time.monotonic() - emitted[0] < 0.08
+
+
+def test_wait_until_times_out_without_a_change(client):
+    started = time.monotonic()
+
+    assert not client.wait_until(lambda: client.get("path") == "x.mkv", timeout=0.3)
+    assert time.monotonic() - started >= 0.3
+
+
+def test_wait_until_gives_up_when_the_connection_drops(client, fake_mpv):
+    client.reachable.clear()
+    _after(0.1, fake_mpv.close_clients)
+    started = time.monotonic()
+
+    assert not client.wait_until(lambda: client.get("path") == "x.mkv", timeout=5.0)
+    assert time.monotonic() - started < 1.0
+    assert not client.wait_until(lambda: False, timeout=5.0)
+    assert time.monotonic() - started < 1.0

@@ -2239,17 +2239,16 @@ class SyncplayConnection:
 
         def _finish_meta() -> None:
             try:
-                deadline = time.monotonic() + 5.0
-                while time.monotonic() < deadline:
+                def meta_known() -> bool:
                     self._try_mpv_file_meta(expected_path=path)
-                    if (
+                    return bool(
                         self._ps_duration
                         and self._ps_duration > 1
                         and self._ps_size
                         and self._ps_size > 1
-                    ):
-                        break
-                    time.sleep(0.1)
+                    )
+
+                mpv_client.get_mpv_client().wait_until(meta_known, timeout=5.0)
                 # Only advertise if still on the same item
                 with self.lock:
                     still = self.current_item
@@ -2300,7 +2299,7 @@ class SyncplayConnection:
     def _resolve_media_path(self, name_or_path: str) -> str | None:
         """Return a filesystem path or URL suitable for mpv loadfile.
 
-        Uses the same media-directory walk as availability checks.
+        Uses the same shared media index as availability checks.
         """
         s = (name_or_path or "").strip()
         if not s:
@@ -2311,10 +2310,9 @@ class SyncplayConnection:
         if os.path.isabs(s) and os.path.isfile(s):
             return s
         try:
-            from konkikai.media.browser import find_basename_path, mark_basename_present
+            from konkikai.media.browser import find_basename_path
             hit = find_basename_path(self._basename(s))
             if hit:
-                mark_basename_present(self._basename(s))
                 return hit
         except Exception as e:
             logger.warning("media resolve failed: %s", e)

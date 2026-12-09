@@ -62,6 +62,19 @@ export function isQueueAction(
 }
 
 /**
+ * `isQueueAction([i], paths, current)` for every row `i`, computed in one pass.
+ * The region of `current` is found once; row `i` queues unless it is `current`,
+ * lies inside the region, or is a marker directly bounding it
+ * (`isQueueAction` excludes the row itself from the bounds,
+ * which lets the region extend past that marker).
+ */
+export function queueActionsByRow(paths: readonly string[], current: number): boolean[] {
+  if (current < 0 || current >= paths.length) return paths.map(() => false);
+  const [start, end] = playlistRegion(paths, current);
+  return paths.map((_, i) => !(i === current || (i >= start - 1 && i <= end)));
+}
+
+/**
  * True when "play next" of rows appended to the playlist turns into "queue":
  * a marker follows the playing line `current`.
  */

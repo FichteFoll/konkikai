@@ -556,3 +556,81 @@ def test_writer_keeps_a_symlinked_file_and_its_mode(tmp_path: Path, write, expec
     assert link.is_symlink()
     assert expected in target.read_text(encoding="utf-8")
     assert stat.S_IMODE(target.stat().st_mode) == 0o600
+
+
+# --- parse cache ---
+
+
+def _rewrite_in_place(path: Path, text: str) -> None:
+    """Rewrite `path` without replacing it, as an editor saving in place does.
+
+    Filesystems with coarse timestamps can give two quick writes the same mtime;
+    the second second keeps the test about the cache key, not about the clock.
+    """
+    before = path.stat()
+    path.write_text(text, encoding="utf-8")
+    after = path.stat()
+    if (after.st_ino, after.st_mtime_ns, after.st_size) == (
+        before.st_ino, before.st_mtime_ns, before.st_size
+    ):
+        os.utime(path, ns=(after.st_atime_ns, after.st_mtime_ns + 1_000_000_000))
+
+
+@pytest.fixture
+def parses(monkeypatch) -> list[str]:
+    calls: list[str] = []
+    real_parse = tomlkit.parse
+
+    def counting_parse(text):
+        calls.append(text)
+        return real_parse(text)
+
+    monkeypatch.setattr(config.tomlkit, "parse", counting_parse)
+    return calls
+
+
+def test_unchanged_file_is_parsed_once(toml: Path, parses: list[str]):
+    toml.write_text(COMMENTED_TOML, encoding="utf-8")
+
+    for _ in range(3):
+        assert read_app_settings(toml)["ftpHost"] == "ftp.example"
+
+    assert len(parses) == 1
+
+
+def test_own_write_is_seen_by_the_next_read(toml: Path, parses: list[str]):
+    toml.write_text(COMMENTED_TOML, encoding="utf-8")
+    assert read_app_settings(toml)["ftpHost"] == "ftp.example"
+
+    write_app_settings({"ftpHost": "other.example"}, toml)
+
+    assert read_app_settings(toml)["ftpHost"] == "other.example"
+    assert read_app_settings(toml)["ftpHost"] == "other.example"
+
+
+@pytest.mark.parametrize("new_host", ["ftp.changed", "ftp.EXAMPLE"], ids=["other-size", "same-size"])
+def test_external_rewrite_is_seen_by_the_next_read(toml: Path, parses: list[str], new_host: str):
+    toml.write_text(COMMENTED_TOML, encoding="utf-8")
+    assert read_app_settings(toml)["ftpHost"] == "ftp.example"
+
+    _rewrite_in_place(toml, COMMENTED_TOML.replace("ftp.example", new_host))
+
+    assert read_app_settings(toml)["ftpHost"] == new_host
+    assert len(parses) == 2
+
+
+def test_returned_data_is_a_private_copy(toml: Path, parses: list[str]):
+    write_media_directories(["/a", "/b"], toml)
+
+    read_media_directories(toml).append("/c")
+
+    assert read_media_directories(toml) == ["/a", "/b"]
+    assert len(parses) == 1  # the written file, once; the write started from no file
+
+
+def test_invalid_toml_raises_on_every_read(toml: Path, parses: list[str]):
+    toml.write_text('[syncplay\nroom = "x"\n', encoding="utf-8")
+
+    for _ in range(2):
+        with pytest.raises(ConfigError):
+            read_syncplay(toml)

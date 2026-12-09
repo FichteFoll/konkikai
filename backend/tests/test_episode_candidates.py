@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+
 import pytest
 from flask import Flask
 
@@ -200,3 +202,27 @@ def test_entry_without_show_title_matches_exact_file_name(tmp_path, monkeypatch)
 
     assert payload["query"] == name
     assert _flags(payload) == [(name.upper(), True, False, False)]
+
+
+def test_repeated_requests_list_the_root_once(tmp_path, monkeypatch):
+    media = tmp_path / "media"
+    _media_setup(tmp_path, monkeypatch, [media])
+    (media / GERJAPDUB).touch()
+    root = str(media.resolve())
+    listings = []
+    real_scandir = os.scandir
+
+    def scandir(path="."):
+        if str(path) == root:
+            listings.append(path)
+        return real_scandir(path)
+
+    monkeypatch.setattr(os, "scandir", scandir)
+    app = Flask(__name__)
+    candidates.register_episode_candidates(app)
+    client = app.test_client()
+
+    for _ in range(2):
+        res = client.get("/api/media/episode-candidates", query_string={"name": JAPDUB})
+        assert [c["name"] for c in res.json["candidates"]] == [GERJAPDUB]
+    assert len(listings) == 1, listings

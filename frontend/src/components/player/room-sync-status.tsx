@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import { konkikaiApi } from "@/lib/player/api";
 import {
-  isStreamOpen,
-  streamHasTopic,
-  subscribeOpen,
+  isPageHidden,
+  shouldPollTopic,
+  subscribePollState,
   subscribeTopic,
 } from "@/lib/player/event-stream";
 import { formatTime } from "@/lib/player/format";
@@ -35,19 +35,23 @@ export function RoomSyncStatus() {
     const tick = () => {
       void konkikaiApi.roomSync().then(apply, () => {});
     };
+    let ready = false;
     const syncPolling = () => {
-      const streamed = isStreamOpen() && streamHasTopic("sync");
-      if (streamed && intervalId !== undefined) {
+      const poll = shouldPollTopic("sync");
+      if (!poll && intervalId !== undefined) {
         window.clearInterval(intervalId);
         intervalId = undefined;
-      } else if (!streamed && intervalId === undefined) {
+      } else if (poll && intervalId === undefined) {
         intervalId = window.setInterval(tick, 3000);
+        // Polling resumes after the page was hidden: catch up right away.
+        if (ready) tick();
       }
     };
     tick();
     syncPolling();
+    ready = true;
     const unsubscribeTopic = subscribeTopic("sync", (data) => apply(data as SyncPayload));
-    const unsubscribeOpen = subscribeOpen(syncPolling);
+    const unsubscribeOpen = subscribePollState(syncPolling);
     return () => {
       cancelled = true;
       unsubscribeTopic();
@@ -58,8 +62,20 @@ export function RoomSyncStatus() {
 
   // Keeps the ping age current between pings
   useEffect(() => {
-    const id = window.setInterval(() => setNow(performance.now()), 1000);
-    return () => window.clearInterval(id);
+    let id: number | undefined;
+    const sync = () => {
+      window.clearInterval(id);
+      id = undefined;
+      if (isPageHidden()) return;
+      setNow(performance.now());
+      id = window.setInterval(() => setNow(performance.now()), 1000);
+    };
+    sync();
+    document.addEventListener("visibilitychange", sync);
+    return () => {
+      document.removeEventListener("visibilitychange", sync);
+      window.clearInterval(id);
+    };
   }, []);
 
   if (!sync?.ok || sync.room_position == null || sync.position == null) {

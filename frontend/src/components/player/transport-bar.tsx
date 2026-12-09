@@ -1,9 +1,18 @@
 import { Transport } from "@/components/player/transport";
+import { getActiveTrack } from "@/lib/player/player-runtime";
 import { usePlayerStore } from "@/lib/player/store";
-import type { PlaybackStatus } from "@/lib/player/types";
 
 /** Transport fixed to the bottom of remote browser clients; desktop/local uses mpv. */
-export function TransportBar({ status, disabled }: { status: PlaybackStatus; disabled: boolean }) {
+export function TransportBar() {
+  const status = usePlayerStore((s) => s.playback.status);
+  const hasTrack = usePlayerStore(
+    (s) =>
+      getActiveTrack({
+        playlist: s.playlist,
+        currentIndex: s.currentIndex,
+        playback: s.playback,
+      }) !== null,
+  );
   const skipSeconds = usePlayerStore((s) => s.skipSeconds);
   const chapters = usePlayerStore((s) => s.chapters);
   const chapterIndex = usePlayerStore((s) => s.chapterIndex);
@@ -27,7 +36,7 @@ export function TransportBar({ status, disabled }: { status: PlaybackStatus; dis
         <Transport
           status={status}
           skipSeconds={skipSeconds}
-          disabled={disabled}
+          disabled={!hasTrack}
           previousLabel={hasPreviousChapter ? "Previous chapter" : "Previous playlist item"}
           nextLabel={hasNextChapter ? "Next chapter" : "Next playlist item"}
           onPlayPause={playPause}

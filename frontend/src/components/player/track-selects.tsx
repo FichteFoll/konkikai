@@ -2,9 +2,8 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { AudioLines, Captions } from "lucide-react";
 import { konkikaiApi, type MpvTrack } from "@/lib/player/api";
 import {
-  isStreamOpen,
-  streamHasTopic,
-  subscribeOpen,
+  shouldPollTopic,
+  subscribePollState,
   subscribeTopic,
 } from "@/lib/player/event-stream";
 import { cn } from "@/lib/utils";
@@ -108,20 +107,24 @@ export function TrackSelects({
   // file load) while the stream is open and lists the topic.
   useEffect(() => {
     let intervalId: number | undefined;
+    let ready = false;
     const syncPolling = () => {
-      const streamed = isStreamOpen() && streamHasTopic("tracks");
-      if (streamed && intervalId !== undefined) {
+      const poll = shouldPollTopic("tracks");
+      if (!poll && intervalId !== undefined) {
         window.clearInterval(intervalId);
         intervalId = undefined;
-      } else if (!streamed && intervalId === undefined) {
+      } else if (poll && intervalId === undefined) {
         intervalId = window.setInterval(() => void refresh(), 8000);
+        // Polling resumes after the page was hidden: catch up right away.
+        if (ready) void refresh();
       }
     };
     syncPolling();
+    ready = true;
     const unsubscribeTopic = subscribeTopic("tracks", (data) =>
       applyPayload(data as Parameters<typeof applyPayload>[0]),
     );
-    const unsubscribeOpen = subscribeOpen(syncPolling);
+    const unsubscribeOpen = subscribePollState(syncPolling);
     return () => {
       unsubscribeTopic();
       unsubscribeOpen();

@@ -249,14 +249,14 @@ def test_graphql_raises_token_rejected(monkeypatch):
     monkeypatch.setattr(anilist_resolve, "_wait_turn", lambda: True)
     answer = SimpleNamespace(code=401, body=b"")
 
-    def urlopen(req, timeout=None):
+    def urlopen(req, *, timeout):
         if answer.code == 200:
             response = io.BytesIO(answer.body)
             response.headers = {}
             return contextlib.nullcontext(response)
         raise urllib.error.HTTPError(req.full_url, answer.code, "error", {}, io.BytesIO(answer.body))
 
-    monkeypatch.setattr(anilist_sync.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(anilist_sync.http_keepalive, "urlopen", urlopen)
 
     with pytest.raises(anilist_sync.TokenRejected) as unauthorized:
         anilist_sync._graphql(anilist_sync.VIEWER_QUERY, token="tok")

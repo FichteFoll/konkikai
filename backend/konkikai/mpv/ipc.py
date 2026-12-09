@@ -468,20 +468,14 @@ def get_playback_state(*, fresh: bool = True, timeout: float = 1.5) -> dict[str,
     if fresh:
         # pause is asked for, not cached: callers sample right after their own writes.
         out["paused"] = bool(client.get_fresh("pause", True))
-        try:
-            reply = client.command(["get_property", "time-pos"], timeout=timeout)
-            data = reply.get("data") if reply.get("error") == "success" else None
-            out["position"] = float(data) if isinstance(data, (int, float)) else 0.0
-        except Exception:
-            out["position"] = client.position() or 0.0
     else:
         out["paused"] = bool(client.get("pause", True))
-        try:
-            reply = client.command(["get_property", "time-pos"], timeout=timeout)
-            data = reply.get("data") if reply.get("error") == "success" else None
-            out["position"] = float(data) if isinstance(data, (int, float)) else 0.0
-        except Exception:
-            out["position"] = 0.0
+    try:
+        reply = client.command(["get_property", "time-pos"], timeout=timeout)
+        data = reply.get("data") if reply.get("error") == "success" else None
+        out["position"] = float(data) if isinstance(data, (int, float)) else 0.0
+    except Exception:
+        out["position"] = 0.0
     dur = client.get("duration")
     out["duration"] = float(dur) if dur is not None else None
     vol = client.get("volume")
@@ -578,9 +572,9 @@ def load_file(
     would fail on an idle mpv or seek the outgoing file. The command uses named
     arguments, since mpv 0.38 inserted an index argument before the options.
 
-    On Windows, the command is sent without waiting for mpv's reply and we poll
-    the observe cache for ``path``: a blocking wait on a UNC open can stall the
-    IPC reader for tens of seconds. On other platforms the reply is checked as
+    On Windows, the command is sent without waiting for mpv's reply and we wait
+    for the observed ``path`` to change to it: a blocking wait on a UNC open can
+    stall the IPC reader for tens of seconds. On other platforms the reply is checked as
     usual so load errors surface immediately.
     """
     global _load_in_flight
@@ -607,46 +601,46 @@ def load_file(
     client.send(cmd)
     logger.debug("mpv loadfile sent (async) path=%s start=%s", path, start)
 
+    path_norm = path.replace("/", "\\").lower()
+
+    def path_visible() -> bool:
+        cur = client.get("path")
+        if not isinstance(cur, str) or not cur:
+            return False
+        cur_norm = cur.replace("/", "\\").lower()
+        # Basename match is enough — mpv may normalize UNC separators.
+        return (
+            cur_norm == path_norm
+            or cur_norm.endswith(path_norm.rsplit("\\", 1)[-1])
+            or path_norm.endswith(cur_norm.rsplit("\\", 1)[-1])
+        )
+
     _load_in_flight += 1
     try:
-        deadline = time.monotonic() + 60.0
-        path_norm = path.replace("/", "\\").lower()
-        last_log = 0.0
         t_wait0 = time.monotonic()
-        while time.monotonic() < deadline:
-            cur = client.get("path")
-            if isinstance(cur, str) and cur:
-                cur_norm = cur.replace("/", "\\").lower()
-                # Basename match is enough — mpv may normalize UNC separators.
-                if (
-                    cur_norm == path_norm
-                    or cur_norm.endswith(path_norm.rsplit("\\", 1)[-1])
-                    or path_norm.endswith(cur_norm.rsplit("\\", 1)[-1])
-                ):
-                    logger.debug(
-                        "mpv loadfile path visible after %.3fs: %s",
-                        time.monotonic() - t_wait0,
-                        cur,
-                    )
-                    return {
-                        "ok": True,
-                        "path": path,
-                        "mode": mode,
-                        "start": start,
-                        "pause": want_pause,
-                    }
-            now = time.monotonic()
-            if now - last_log > 5.0:
+        deadline = t_wait0 + 60.0
+        while (remaining := deadline - time.monotonic()) > 0:
+            # Slices of at most 5 s, for the progress log.
+            if client.wait_until(path_visible, timeout=min(5.0, remaining)):
                 logger.debug(
-                    "mpv loadfile waiting %.1fs have_path=%r connected=%s",
-                    now - t_wait0,
-                    cur,
-                    client.connected,
+                    "mpv loadfile path visible after %.3fs: %s",
+                    time.monotonic() - t_wait0,
+                    client.get("path"),
                 )
-                last_log = now
+                return {
+                    "ok": True,
+                    "path": path,
+                    "mode": mode,
+                    "start": start,
+                    "pause": want_pause,
+                }
             if not client.connected:
                 raise ConnectionError("mpv IPC disconnected while waiting for loadfile path")
-            time.sleep(0.1)
+            logger.debug(
+                "mpv loadfile waiting %.1fs have_path=%r",
+                time.monotonic() - t_wait0,
+                client.get("path"),
+            )
         raise TimeoutError(f"mpv did not expose path for {path!r} within 60s")
     finally:
         _load_in_flight = max(0, _load_in_flight - 1)

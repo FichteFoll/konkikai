@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { renameSectionMarker } from "@/lib/player/playlist-markers";
 import type { MediaItem } from "@/lib/player/types";
 
@@ -24,19 +24,19 @@ function saveCollapsedSections(lines: Set<string>) {
 /** Marker lines of collapsed sections, remembered across reloads. */
 export function useCollapsedSections(items: MediaItem[]) {
   const [collapsedSections, setCollapsedSections] = useState(loadCollapsedSections);
-  const toggleSection = useCallback(
-    (index: number) => {
-      const line = items[index]?.source;
-      if (!line) return;
-      setCollapsedSections((prev) => {
-        const next = new Set(prev);
-        if (!next.delete(line)) next.add(line);
-        saveCollapsedSections(next);
-        return next;
-      });
-    },
-    [items],
-  );
+  /** Latest items for `toggleSection`, which stays stable for the memoized rows. */
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
+  const toggleSection = useCallback((index: number) => {
+    const line = itemsRef.current[index]?.source;
+    if (!line) return;
+    setCollapsedSections((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(line)) next.add(line);
+      saveCollapsedSections(next);
+      return next;
+    });
+  }, []);
   /** Keeps a renamed section collapsed, as the state is keyed by its marker line. */
   const renameCollapsedSection = useCallback((line: string, name: string) => {
     setCollapsedSections((prev) => {

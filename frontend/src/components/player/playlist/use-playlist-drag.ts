@@ -31,6 +31,57 @@ const EDGE = 64;
 /** Auto-scroll speed at the very edge, px per frame. */
 const MAX_PX = 22;
 
+/** A section start marker drags its rows and closing marker along. */
+function sectionDragBlock(items: MediaItem[], index: number): DragBlock | null {
+  const marker = parsePlaylistMarker(items[index]?.source ?? "");
+  if (marker?.kind !== "section") return null;
+  const lines = items.map((it) => it.source);
+  const block = sectionBlock(lines, index);
+  const size = block.filter((i) => !parsePlaylistMarker(lines[i]!)).length;
+  return {
+    ids: new Set(block.map((i) => items[i]!.id)),
+    canDropBefore: sectionDropTargets(lines),
+    label: { title: marker.name, detail: String(size) },
+    keepsSections: true,
+  };
+}
+
+/** A single row; a separator drops only outside of sections, which it would split. */
+function rowDragBlock(items: MediaItem[], index: number): DragBlock {
+  const item = items[index]!;
+  return {
+    ids: new Set([item.id]),
+    canDropBefore: parsePlaylistMarker(item.source)
+      ? sectionDropTargets(items.map((it) => it.source))
+      : undefined,
+    label: { title: item.title, detail: item.episodeLabel ?? "" },
+  };
+}
+
+/**
+ * The selection, with the rows of its sections. With a section or a separator,
+ * it drops only outside of sections.
+ */
+function selectionDragBlock(items: MediaItem[], selected: Set<string>): DragBlock {
+  const lines = items.map((it) => it.source);
+  const indices = new Set<number>();
+  items.forEach((it, i) => {
+    if (selected.has(it.id)) indices.add(i);
+  });
+  const markers = [...indices].map((i) => parsePlaylistMarker(lines[i]!)?.kind);
+  if (!markers.includes("section")) {
+    return {
+      ids: selected,
+      canDropBefore: markers.includes("separator") ? sectionDropTargets(lines) : undefined,
+    };
+  }
+  return {
+    ids: new Set([...withSectionBlocks(lines, indices)].map((i) => items[i]!.id)),
+    canDropBefore: sectionDropTargets(lines),
+    keepsSections: true,
+  };
+}
+
 /**
  * Pointer-driven reorder (no dnd-kit).
  * Overlay position updates via DOM (no React per-frame); insert index only
@@ -54,6 +105,12 @@ export function usePlaylistDrag({
   onReorderMany: (ids: string[], to: number) => void;
 }) {
   const { selecting, selectedIdsRef, enterSelect, toggleSelect, shiftSelect } = selection;
+  /**
+   * Latest props for the grip handler, which stays stable for the memoized rows.
+   * A gesture uses the values of its pointer-down throughout.
+   */
+  const latestRef = useRef({ items, hiddenBy, selecting, onReorderMany });
+  latestRef.current = { items, hiddenBy, selecting, onReorderMany };
   const moveWithSections = usePlayerStore((s) => s.moveWithSections);
   const overlayRef = useRef<HTMLDivElement>(null);
   const cancelZoneRef = useRef<HTMLDivElement>(null);
@@ -152,13 +209,18 @@ export function usePlaylistDrag({
       if (!commit || ids.length === 0) return;
       // `insert` is an index among the rows that were not dragged
       if (layout.block.keepsSections) moveWithSections(ids, layout.insert);
-      else onReorderMany(ids, layout.insert);
+      else latestRef.current.onReorderMany(ids, layout.insert);
     },
-    [moveWithSections, onReorderMany, stopAutoScroll],
+    [moveWithSections, stopAutoScroll],
   );
 
   const beginDrag = useCallback(
-    (event: PointerEvent, block: DragBlock) => {
+    (
+      event: PointerEvent,
+      block: DragBlock,
+      items: MediaItem[],
+      hiddenBy: readonly RowHiddenBy[],
+    ) => {
       const root = listRef.current;
       if (!root) return false;
       const layout = new DragLayout(root, items, block, hiddenBy, event.clientY);
@@ -181,66 +243,8 @@ export function usePlaylistDrag({
       ensureAutoScroll(event.clientY);
       return true;
     },
-    [items, hiddenBy, listRef, ensureAutoScroll],
+    [listRef, ensureAutoScroll],
   );
-
-  /** A section start marker drags its rows and closing marker along. */
-  const sectionDragBlock = useCallback(
-    (index: number): DragBlock | null => {
-      const marker = parsePlaylistMarker(items[index]?.source ?? "");
-      if (marker?.kind !== "section") return null;
-      const lines = items.map((it) => it.source);
-      const block = sectionBlock(lines, index);
-      const size = block.filter((i) => !parsePlaylistMarker(lines[i]!)).length;
-      return {
-        ids: new Set(block.map((i) => items[i]!.id)),
-        canDropBefore: sectionDropTargets(lines),
-        label: { title: marker.name, detail: String(size) },
-        keepsSections: true,
-      };
-    },
-    [items],
-  );
-
-  /** A single row; a separator drops only outside of sections, which it would split. */
-  const rowDragBlock = useCallback(
-    (index: number): DragBlock => {
-      const item = items[index]!;
-      return {
-        ids: new Set([item.id]),
-        canDropBefore: parsePlaylistMarker(item.source)
-          ? sectionDropTargets(items.map((it) => it.source))
-          : undefined,
-        label: { title: item.title, detail: item.episodeLabel ?? "" },
-      };
-    },
-    [items],
-  );
-
-  /**
-   * The selection, with the rows of its sections. With a section or a separator,
-   * it drops only outside of sections.
-   */
-  const selectionDragBlock = useCallback((): DragBlock => {
-    const selected = selectedIdsRef.current;
-    const lines = items.map((it) => it.source);
-    const indices = new Set<number>();
-    items.forEach((it, i) => {
-      if (selected.has(it.id)) indices.add(i);
-    });
-    const markers = [...indices].map((i) => parsePlaylistMarker(lines[i]!)?.kind);
-    if (!markers.includes("section")) {
-      return {
-        ids: selected,
-        canDropBefore: markers.includes("separator") ? sectionDropTargets(lines) : undefined,
-      };
-    }
-    return {
-      ids: new Set([...withSectionBlocks(lines, indices)].map((i) => items[i]!.id)),
-      canDropBefore: sectionDropTargets(lines),
-      keepsSections: true,
-    };
-  }, [items, selectedIdsRef]);
 
   const onGripPointerDown = useCallback(
     (index: number, event: ReactPointerEvent<HTMLButtonElement>) => {
@@ -257,8 +261,8 @@ export function usePlaylistDrag({
       let finished = false;
       let cancelled = false;
       longPressFiredRef.current = false;
+      const { items, hiddenBy, selecting: inSelectMode } = latestRef.current;
       const item = items[index];
-      const inSelectMode = selecting;
       const rangeSelect = event.shiftKey;
       const grippedSelected = !!(item && selectedIdsRef.current.has(item.id));
 
@@ -325,10 +329,10 @@ export function usePlaylistDrag({
           // In select mode, only selected grips start a multi-drag; unselected
           // grips stay clickable for toggle (handled on pointerup).
           if (inSelectMode && !grippedSelected) return;
-          dragging = beginDrag(
-            e,
-            inSelectMode ? selectionDragBlock() : (sectionDragBlock(index) ?? rowDragBlock(index)),
-          );
+          const block = inSelectMode
+            ? selectionDragBlock(items, selectedIdsRef.current)
+            : (sectionDragBlock(items, index) ?? rowDragBlock(items, index));
+          dragging = beginDrag(e, block, items, hiddenBy);
         }
         if (!dragging) return;
 
@@ -381,8 +385,6 @@ export function usePlaylistDrag({
       target.addEventListener("lostpointercapture", onLostCapture);
     },
     [
-      items,
-      selecting,
       selectedIdsRef,
       enterSelect,
       clearLongPress,
@@ -393,9 +395,6 @@ export function usePlaylistDrag({
       ensureAutoScroll,
       stopAutoScroll,
       hoverCancelZone,
-      sectionDragBlock,
-      selectionDragBlock,
-      rowDragBlock,
     ],
   );
 

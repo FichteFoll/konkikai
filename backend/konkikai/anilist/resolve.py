@@ -32,7 +32,6 @@ from __future__ import annotations
 from konkikai.anilist import catalog as anilist_catalog
 from konkikai.anilist import overrides as anilist_overrides
 
-import os
 from pathlib import Path
 
 import itertools
@@ -49,6 +48,8 @@ from urllib.parse import urlencode
 
 from flask import Flask, jsonify, request
 
+from konkikai import http_keepalive
+from konkikai.media import library, parse
 from konkikai.web.request_body import json_object
 
 logger = logging.getLogger(__name__)
@@ -506,7 +507,7 @@ def _graphql_search(search: str) -> list[dict[str, Any]] | None:
         method="POST",
     )
     try:
-        with urllib.request.urlopen(req, timeout=8) as resp:
+        with http_keepalive.urlopen(req, timeout=8) as resp:
             payload = json.loads(resp.read().decode("utf-8"))
             _note_rate_headers(resp.headers)
     except (
@@ -637,7 +638,7 @@ def _graphql_search_batch(
             method="POST",
         )
         try:
-            with urllib.request.urlopen(req, timeout=20) as resp:
+            with http_keepalive.urlopen(req, timeout=20) as resp:
                 payload = json.loads(resp.read().decode("utf-8"))
                 _note_rate_headers(resp.headers)
         except (
@@ -1206,7 +1207,7 @@ def _graphql(query: str, variables: dict[str, Any]) -> dict[str, Any] | None:
         method="POST",
     )
     try:
-        with urllib.request.urlopen(req, timeout=8) as resp:
+        with http_keepalive.urlopen(req, timeout=8) as resp:
             payload = json.loads(resp.read().decode("utf-8"))
             _note_rate_headers(resp.headers)
     except (
@@ -1265,27 +1266,6 @@ def _media_search_titles(media: dict[str, Any]) -> list[str]:
     return out
 
 
-def _filename_matches_episode(name: str, ep: int) -> bool:
-    stem = Path(name).stem
-    # Strong markers first
-    strong = [
-        re.compile(rf"(?i)(?:^|[^A-Za-z0-9])(?:S\d{{1,2}}[\s._-]*)?(?:E|EP)[\s._-]*0*{ep}(?:[^0-9]|$)"),
-        re.compile(rf"(?i)(?:^|[^A-Za-z0-9])Episode[\s._-]*0*{ep}(?:[^0-9]|$)"),
-        re.compile(rf"(?i)[-–—]\s*0*{ep}\s*[-–—]"),
-        re.compile(rf"(?i)\[0*{ep}\]"),
-        # Fansub style: "Show - 05 (1080p)", "Show_-_05_[x264]", "Show - 05v2"
-        re.compile(rf"(?i)[\s_][-–—][\s_]*0*{ep}(?:v\d)?(?:$|[\s_\[(])"),
-    ]
-    if any(p.search(stem) for p in strong):
-        # reject if a different explicit episode marker exists with another number
-        return True
-    # S01E0N style already in strong
-    m = re.search(rf"(?i)\bS(\d{{1,2}})E0*{ep}\b", stem)
-    if m:
-        return True
-    return False
-
-
 _UNACCEPTED_FILE_MODES = frozenset({"search", "rate_limited", "unavailable", "unmatched", None})
 
 
@@ -1297,70 +1277,79 @@ def _file_resolves_to_media(name: str, media_id: int) -> bool:
     return resolved.get("id") == media_id and resolved.get("mode") not in _UNACCEPTED_FILE_MODES
 
 
-def _build_video_list() -> list[dict[str, Any]]:
-    """Scan media roots once: {name, rel, root, name_fold, stem_tokens}.
+# Derived data of video file names, keyed by name: (casefolded name, folded
+# stem tokens) and the aniparse episode number. Pruned to the names of the
+# current library snapshot whenever a new one is seen; `_episode_numbers` is
+# filled lazily because aniparse is slow and most files fail the title check.
+_file_cache_lock = threading.Lock()
+_file_cache_snapshot: library.Snapshot | None = None
+_name_keys: dict[str, tuple[str, frozenset[str]]] = {}
+_episode_numbers: dict[str, int | None] = {}
 
-    Built per watching_next / media_episodes batch and passed into
-    `_find_episode_file` — no process-wide TTL cache that can hide new files.
-    Uses scandir so type checks avoid extra stat calls on every name.
+
+def _video_rows() -> list[dict[str, Any]]:
+    """The videos of the media library: {name, rel, root, name_fold, stem_tokens}.
+
+    Hidden files, files in hidden directories and symlinked files are left out.
+    Pass the rows to `_find_episode_file` when looking up many episodes in one batch.
     """
-    from konkikai.media.browser import _is_video_filename, _load_roots
-
-    files: list[dict[str, Any]] = []
-    for root_idx, root in enumerate(_load_roots()):
-        try:
-            root_resolved = root.resolve()
-        except OSError:
-            continue
-        stack = [root_resolved]
-        while stack:
-            current = stack.pop()
-            try:
-                with os.scandir(current) as it:
-                    for entry in it:
-                        name = entry.name
-                        if name.startswith("."):
-                            continue
-                        try:
-                            is_dir = entry.is_dir(follow_symlinks=False)
-                            is_file = entry.is_file(follow_symlinks=False)
-                        except OSError:
-                            continue
-                        if is_dir:
-                            if not entry.is_symlink():
-                                stack.append(Path(entry.path))
-                            continue
-                        if not is_file or not _is_video_filename(name):
-                            continue
-                        full = Path(entry.path)
-                        try:
-                            rel = str(full.relative_to(root_resolved)).replace(chr(92), "/")
-                        except ValueError:
-                            continue
-                        files.append(
-                            {
-                                "name": name,
-                                "rel": rel,
-                                "root": root_idx,
-                                "name_fold": name.casefold(),
-                                "stem_tokens": set(_fold(Path(name).stem).split()),
-                            }
-                        )
-            except OSError:
-                continue
-    logger.debug("episode file: indexed %s video files under media roots", len(files))
-    return files
+    global _file_cache_snapshot
+    snap = library.snapshot(max_age_s=library.MISS_REFRESH_S)
+    videos = [f for f in snap.files if f.video and not f.hidden and not f.symlink]
+    rows: list[dict[str, Any]] = []
+    with _file_cache_lock:
+        if _file_cache_snapshot is not snap:
+            names = {f.name for f in videos}
+            for cache in (_name_keys, _episode_numbers):
+                for name in cache.keys() - names:
+                    del cache[name]
+            _file_cache_snapshot = snap
+        for f in videos:
+            keys = _name_keys.get(f.name)
+            if keys is None:
+                keys = (f.name.casefold(), frozenset(_fold(Path(f.name).stem).split()))
+                _name_keys[f.name] = keys
+            rows.append(
+                {
+                    "name": f.name,
+                    "rel": f.rel,
+                    "root": f.root,
+                    "name_fold": keys[0],
+                    "stem_tokens": keys[1],
+                }
+            )
+    return rows
 
 
-def _title_score(name_fold: str, stem_tokens: set[str], titles: list[str]) -> int:
-    title_folds = [t.casefold() for t in titles if t]
+def _episode_of(name: str) -> int | None:
+    with _file_cache_lock:
+        if name in _episode_numbers:
+            return _episode_numbers[name]
+    number = parse.episode_number(name)
+    with _file_cache_lock:
+        _episode_numbers[name] = number
+    return number
+
+
+def _title_keys(titles: list[str]) -> tuple[list[str], list[set[str]]]:
+    """Casefolded titles and their token sets, as `_title_score` compares them."""
+    folds = [t.casefold() for t in titles if t]
+    token_sets = [{w for w in _fold(t).split() if len(w) > 1} for t in titles if t]
+    return folds, token_sets
+
+
+def _title_score(
+    name_fold: str,
+    stem_tokens: frozenset[str],
+    title_folds: list[str],
+    title_token_sets: list[set[str]],
+) -> int:
     score = 0
     for tf in title_folds:
         if tf and tf in name_fold:
             score = max(score, 100 + len(tf))
     if score > 0:
         return score
-    title_token_sets = [{w for w in _fold(t).split() if len(w) > 1} for t in titles if t]
     for ts in title_token_sets:
         if not ts:
             continue
@@ -1381,22 +1370,22 @@ def _find_episode_file(
 ) -> dict[str, Any] | None:
     """Find episode `episode` under media roots for AniList media_id.
 
-    Pass `files` from `_build_video_list()` when looking up many episodes in one
-    batch. Acceptance still requires the same media id the rest of the app
-    would assign (`targets.match_source`).
+    A file matches when its name contains one of the titles and aniparse reads
+    `episode` from it. Pass `files` from `_video_rows()` when looking up many
+    episodes in one batch. Acceptance still requires the same media id the rest
+    of the app would assign (`targets.match_source`).
     """
     from konkikai.anilist import targets
 
-    file_rows = files if files is not None else _build_video_list()
+    file_rows = files if files is not None else _video_rows()
     if not file_rows or not titles:
         return None
 
+    title_folds, title_token_sets = _title_keys(titles)
     hits: list[dict[str, Any]] = []
     for f in file_rows:
-        if not _filename_matches_episode(f["name"], episode):
-            continue
-        score = _title_score(f["name_fold"], f["stem_tokens"], titles)
-        if score <= 0:
+        score = _title_score(f["name_fold"], f["stem_tokens"], title_folds, title_token_sets)
+        if score <= 0 or _episode_of(f["name"]) != episode:
             continue
         hits.append(
             {
@@ -1822,7 +1811,7 @@ def _watching_next_batch(
 
     added: list[dict[str, Any]] = []
     skipped: list[dict[str, Any]] = []
-    video_files = _build_video_list()
+    video_files = _video_rows()
     ftp_mod = None
     if include_ftp:
         try:
@@ -1917,7 +1906,7 @@ def _watching_next_batch(
             pick = None
             for r in results:
                 name = (r.get("name") or r.get("path") or "")
-                if _filename_matches_episode(name, next_ep):
+                if parse.episode_number(name) == next_ep:
                     pick = r
                     break
             if not pick:
@@ -2021,7 +2010,7 @@ def _media_episodes_batch(
 
     added: list[dict[str, Any]] = []
     skipped: list[dict[str, Any]] = []
-    video_files = _build_video_list()
+    video_files = _video_rows()
     for i in range(count):
         ep = start_episode + i
         if total_i is not None and ep > total_i:
@@ -2066,7 +2055,7 @@ def _media_episodes_batch(
         pick = None
         for r in results:
             name = r.get("name") or r.get("path") or ""
-            if _filename_matches_episode(name, ep):
+            if parse.episode_number(name) == ep:
                 pick = r
                 break
         if not pick:
