@@ -43,6 +43,7 @@ Session file version 2 (``anilist_sessions.json``)::
 from __future__ import annotations
 
 import base64
+import copy
 import json
 import os
 import tempfile
@@ -58,6 +59,12 @@ _lock = threading.Lock()
 # user_id -> tab_id -> browser_id
 _holds: dict[int, dict[str, str]] = {}
 _rev = 0
+# ((path, st_ino, st_mtime_ns, st_size), data) of the last parsed session file.
+# `_save` renames a new file over it, which changes the inode;
+# edits in place by other programs change the mtime or size,
+# except for a same-size edit within one filesystem timestamp tick of a previous
+# parse, which is not seen until the file changes again.
+_parsed: tuple[tuple[Path, int, int, int], dict[str, Any]] | None = None
 
 UNKNOWN_DEVICE = "unknown client"
 
@@ -73,9 +80,32 @@ def _empty() -> dict[str, Any]:
 
 
 def _load() -> dict[str, Any]:
+    """A private copy of the store, parsed once per change of the file.
+
+    The file is stat'ed before it is read, so that data read after a concurrent
+    replace is stored under the older key and parsed again on the next load.
+    """
+    global _parsed
+    path = _sessions_path()
+    # A failed stat or read (EMFILE, EACCES, EIO) is not cached:
+    # caching it would hand out an empty store that the next `_save` persists.
     try:
-        raw = json.loads(_sessions_path().read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError, TypeError):
+        st = path.stat()
+        key = (path, st.st_ino, st.st_mtime_ns, st.st_size)
+        cached = _parsed
+        if cached is None or cached[0] != key:
+            cached = (key, _parse(path))
+            _parsed = cached
+    except OSError:
+        return _empty()
+    return copy.deepcopy(cached[1])
+
+
+def _parse(path: Path) -> dict[str, Any]:
+    """The normalized store; an `OSError` of the read propagates, as it must not be cached."""
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError, TypeError):
         return _empty()
     if not isinstance(raw, dict):
         return _empty()
@@ -132,12 +162,14 @@ def _prune_expired_locked(data: dict[str, Any]) -> bool:
 def _save(data: dict[str, Any]) -> None:
     # Atomic and private from the start: the file holds access tokens, and a
     # torn write would make `_load` drop every login.
+    global _parsed
     path = _sessions_path()
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             json.dump(data, fh, indent=2)
         os.replace(tmp, path)
+        _parsed = None
     except BaseException:
         try:
             os.unlink(tmp)

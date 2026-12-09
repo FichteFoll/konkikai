@@ -14,6 +14,7 @@ so readers never see a partially written file and need no lock.
 from __future__ import annotations
 
 import contextlib
+import copy
 import os
 import stat
 import tempfile
@@ -56,6 +57,15 @@ _BOOL_SPELLINGS = {
 # Serializes this process's read-modify-write cycles of the file,
 # so that concurrent saves from the UI do not drop each other's change.
 _LOCK = threading.RLock()
+
+# The unwrapped data per resolved path, with the `(st_ino, st_mtime_ns, st_size)`
+# of the file it was parsed from (`None` for a missing file).
+# Writes rename a new file over the target, which changes the inode,
+# so konkikai's own writes always miss the cache.
+# In-place edits by other programs miss it through the mtime or size,
+# except for a same-size edit within one filesystem timestamp tick of a previous
+# parse, which is not seen until the file changes again.
+_PARSED: dict[Path, tuple[tuple[int, int, int] | None, dict[str, Any]]] = {}
 
 
 class ConfigError(ValueError):
@@ -128,6 +138,30 @@ def _load(path: Path) -> tomlkit.TOMLDocument:
         raise ConfigError(f"{path}: not valid TOML: {exc}") from exc
 
 
+def _file_key(path: Path) -> tuple[int, int, int] | None:
+    try:
+        st = path.stat()
+    except FileNotFoundError:
+        return None
+    return (st.st_ino, st.st_mtime_ns, st.st_size)
+
+
+def _parsed(path: Path) -> dict[str, Any]:
+    """A private copy of the file's unwrapped data, parsed once per change of the file.
+
+    The file is stat'ed before it is read, so that data read after a concurrent
+    replace is stored under the older key and parsed again on the next read.
+    Invalid TOML raises on every read, as failures are not cached.
+    """
+    resolved = path.resolve()
+    key = _file_key(resolved)
+    cached = _PARSED.get(resolved)
+    if cached is None or cached[0] != key:
+        cached = (key, _load(path).unwrap())
+        _PARSED[resolved] = cached
+    return copy.deepcopy(cached[1])
+
+
 def _replace_file(path: Path, text: str) -> None:
     """Write `text` to a temporary file next to `path` and rename it over `path`.
 
@@ -165,6 +199,7 @@ def _edit(path: Path | None, change: Callable[[tomlkit.TOMLDocument, Path], None
         after = doc.as_string()
         if after != before:
             _replace_file(path, after)
+            _PARSED.pop(path.resolve(), None)
 
 
 def _existing_table(doc: tomlkit.TOMLDocument, path: Path, name: str) -> MutableMapping | None:
@@ -228,7 +263,7 @@ class _Values:
 
     def __init__(self, path: Path | None) -> None:
         self.path = path or config_path()
-        self.data = _load(self.path).unwrap()
+        self.data = _parsed(self.path)
 
     def _raw(self, table: str, key: str) -> Any:
         section = self.data.get(table)

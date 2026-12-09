@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 import time
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -371,3 +373,88 @@ def test_adopt_local_browser_rebinds_host_session(notified):
     assert sessions.get_browser("phone") is not None
     assert sessions.adopt_local_browser("new-host")["username"] == "amy"
 
+
+
+# --- parse cache ---
+
+
+@pytest.fixture
+def session_reads(monkeypatch) -> list[Path]:
+    """Count reads of the session file, not of other files."""
+    calls: list[Path] = []
+    real_read_text = Path.read_text
+
+    def counting_read_text(self, *args, **kwargs):
+        if self == sessions._sessions_path():
+            calls.append(self)
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", counting_read_text)
+    return calls
+
+
+def _rewrite_in_place(path: Path, text: str) -> None:
+    """Rewrite ``path`` without replacing it; see ``test_config._rewrite_in_place``."""
+    before = path.stat()
+    path.write_text(text, encoding="utf-8")
+    after = path.stat()
+    if (after.st_ino, after.st_mtime_ns, after.st_size) == (
+        before.st_ino, before.st_mtime_ns, before.st_size
+    ):
+        os.utime(path, ns=(after.st_atime_ns, after.st_mtime_ns + 1_000_000_000))
+
+
+def test_unchanged_store_is_read_once(notified, session_reads):
+    sessions.set_browser("b1", _entry(1, local=True))
+    session_reads.clear()
+
+    assert sessions.enabled_accounts() == [1]
+    assert sessions.enabled_accounts() == [1]
+    assert sessions.get_browser("b1")["username"] == "user1"
+
+    assert len(session_reads) == 1
+
+
+def test_write_through_the_module_is_seen(notified, session_reads):
+    sessions.set_browser("b1", _entry(1))
+    assert sessions.get_browser("b1")["score_format"] == "POINT_10"
+
+    sessions.update_browser("b1", score_format="POINT_100")
+
+    assert sessions.get_browser("b1")["score_format"] == "POINT_100"
+
+
+def test_external_rewrite_is_seen(notified, session_reads):
+    sessions.set_browser("b1", _entry(1))
+    assert sessions.get_browser("b1")["username"] == "user1"
+    path = sessions._sessions_path()
+
+    _rewrite_in_place(path, path.read_text(encoding="utf-8").replace('"user1"', '"USER1"'))
+
+    assert sessions.get_browser("b1")["username"] == "USER1"
+
+
+def test_mutating_loaded_data_does_not_leak(notified, session_reads):
+    sessions.set_browser("b1", _entry(1))
+
+    sessions._load()["browsers"]["b1"]["username"] = "changed"
+    sessions._load()["accounts"].clear()
+
+    assert sessions.get_browser("b1")["username"] == "user1"
+    assert "1" in sessions._load()["accounts"]
+
+
+def test_failed_read_is_not_cached(notified, monkeypatch):
+    sessions.set_browser("b1", _entry(1))
+    real_read_text = Path.read_text
+    failures = [OSError(24, "Too many open files")]
+
+    def flaky_read_text(self, *args, **kwargs):
+        if self == sessions._sessions_path() and failures:
+            raise failures.pop()
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", flaky_read_text)
+
+    assert sessions.get_browser("b1") is None
+    assert sessions.get_browser("b1")["username"] == "user1"
