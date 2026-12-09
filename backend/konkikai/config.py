@@ -18,7 +18,7 @@ import os
 import stat
 import tempfile
 import threading
-from collections.abc import Callable, MutableMapping
+from collections.abc import Callable, Mapping, MutableMapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -152,11 +152,6 @@ def _replace_file(path: Path, text: str) -> None:
         raise
 
 
-def write_document(doc: tomlkit.TOMLDocument, path: Path | None = None) -> None:
-    with _LOCK:
-        _replace_file(path or config_path(), doc.as_string())
-
-
 def _edit(path: Path | None, change: Callable[[tomlkit.TOMLDocument, Path], None]) -> None:
     """Apply `change` to the parsed file and write it back, all under `_LOCK`.
 
@@ -212,6 +207,17 @@ def _set(doc: tomlkit.TOMLDocument, path: Path, table: str, key: str, value: Any
             existing.pop(key, None)
         return
     _table_for_write(doc, path, table)[key] = value
+
+
+def merge_tables(tables: Mapping[str, Mapping[str, Any]], path: Path | None = None) -> None:
+    """Set every `table.key` of `tables` in one write, keeping all other keys and comments."""
+
+    def change(doc: tomlkit.TOMLDocument, p: Path) -> None:
+        for table, values in tables.items():
+            for key, value in values.items():
+                _set(doc, p, table, key, value)
+
+    _edit(path, change)
 
 
 # --- typed reads ---

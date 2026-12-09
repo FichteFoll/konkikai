@@ -110,6 +110,19 @@ def read_client_settings(path: Path | None = None) -> dict[str, str]:
     return _client_settings_from(read_ini_text(path))
 
 
+_PLAYER_PATH_RE = re.compile(r"^(\s*)playerPath(\s*)=(\s*)(.*)$", re.IGNORECASE)
+
+
+def read_player_path(path: Path | None = None) -> str:
+    """Read `playerPath` of `[client_settings]`, "" when absent."""
+    player_path = ""
+    for line in read_ini_text(path).splitlines():
+        m = _PLAYER_PATH_RE.match(line)
+        if m:
+            player_path = (m.group(4) or "").strip().strip("\"'")
+    return player_path
+
+
 # --- server list (publicServers) and room list (roomList) ---
 
 _PUBLIC_SERVERS_RE = re.compile(

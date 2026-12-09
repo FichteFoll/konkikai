@@ -1,16 +1,13 @@
 import base64
 import configparser
-import contextlib
 import functools
 import hashlib
 import logging
 import mimetypes
 import os
-import shutil
 import subprocess
 import threading
 import webbrowser
-from datetime import datetime
 from pathlib import Path
 from konkikai.mpv import thumbnail
 from urllib.parse import unquote, urlparse
@@ -836,123 +833,64 @@ def set_syncplay_name():
     return jsonify({"ok": True, "name": name})
 
 
-def _syncplay_from_doc(doc) -> config.SyncplaySettings:
-    """The SyncplaySettings a written `doc` would yield, without touching disk."""
-    from collections.abc import Mapping
+@app.route("/api/import_syncplay", methods=["GET"])
+def api_import_syncplay_status():
+    """Whether Syncplay's ini exists and config.toml does; the UI offers the import when only the ini does."""
+    if not is_local_request():
+        return _host_only("import from Syncplay")
+    from konkikai.syncplay import ini as syncplay_ini
 
-    table = doc.get("syncplay") if hasattr(doc, "get") else None
-    if not isinstance(table, Mapping):
-        return config.SyncplaySettings()
-    name = table.get("name")
-    room = table.get("room")
-    server = table.get("server")
-    return config.SyncplaySettings(
-        server=str(server).strip() if server else config.DEFAULT_SERVER,
-        name=str(name).strip() if name else config.DEFAULT_NAME,
-        room=str(room).strip() if room else config.DEFAULT_ROOM,
-    )
-
-
-def _backup_config(target: Path) -> Path:
-    """Copy `target` to a unique timestamped `.bak`; does not prune."""
-    stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
-    backup_path = target.with_name(f"{target.name}.{stamp}.bak")
-    n = 0
-    while backup_path.exists():
-        n += 1
-        backup_path = target.with_name(f"{target.name}.{stamp}-{n}.bak")
-    shutil.copy2(target, backup_path)
-    return backup_path
-
-
-def _prune_config_backups(target: Path, keep: Path | None = None, *, limit: int = 5) -> None:
-    """Keep the newest `limit` timestamped backups by name; always retain `keep`."""
-    # Names sort by the embedded timestamp; do not use mtime — copy2 preserves the
-    # source file's mtime, so a fresh backup of an old config would look old.
-    backups = sorted(
-        target.parent.glob(f"{target.name}.*.bak"),
-        key=lambda p: p.name,
-        reverse=True,
-    )
-    retained = 0
-    for path in backups:
-        if keep is not None and path.resolve() == keep.resolve():
-            retained += 1
-            continue
-        if retained < limit:
-            retained += 1
-            continue
-        with contextlib.suppress(OSError):
-            path.unlink()
+    ini_path = syncplay_ini.DEFAULT_SYNCPLAY_INI
+    return jsonify({
+        "ok": True,
+        "path": str(ini_path),
+        "available": ini_path.is_file(),
+        "configured": config.config_path().exists(),
+    })
 
 
 @app.route("/api/import_syncplay", methods=["POST"])
 def api_import_syncplay():
     """
-    Seed config.toml from the official Syncplay ini.
+    Merge the official Syncplay ini into config.toml.
 
-    Body: { "force"?: bool }.
-    Without force, refuses when config.toml already exists (HTTP 409).
-    With force, copies the existing file to a timestamped `.bak` first.
-    `write_document` replaces atomically once the ini has been parsed.
+    Overwrites only the keys the ini provides and keeps every other key and comment.
+    The request body is ignored.
     """
     if not is_local_request():
         return _host_only("import from Syncplay")
-    from konkikai.migrate import config_from_syncplay
+    # Looked up through the module, so that tests can replace the mapping.
+    from konkikai import syncplay_import
     from konkikai.syncplay import ini as syncplay_ini
 
-    body = request.json if request.is_json else None
-    if body is None:
-        body = {}
-    if not isinstance(body, dict):
-        return jsonify({"ok": False, "error": "JSON object required"}), 400
-    if "force" in body and not isinstance(body["force"], bool):
-        return jsonify({"ok": False, "error": "force must be a boolean"}), 400
-    force = body.get("force", False)
     ini_path = syncplay_ini.DEFAULT_SYNCPLAY_INI
     if not ini_path.is_file():
-        return jsonify({
-            "ok": False,
-            "error": f"{ini_path} does not exist",
-        }), 404
-    target = config.config_path()
-    if target.exists() and not force:
-        return jsonify({
-            "ok": False,
-            "error": f"{target} already exists; pass force to replace it",
-            "exists": True,
-        }), 409
+        return jsonify({"ok": False, "error": f"{ini_path} does not exist"}), 404
     try:
-        doc = config_from_syncplay(ini_path)
+        tables = syncplay_import.settings_from_syncplay(ini_path)
     except (configparser.Error, UnicodeDecodeError, ValueError, TypeError, OSError) as e:
         # OSError here is a failed ini read, not a config.toml write.
         return jsonify({"ok": False, "error": f"could not read Syncplay settings: {e}"}), 400
-
-    settings = _syncplay_from_doc(doc)
-    backup_path = None
     try:
-        if target.exists() and force:
-            backup_path = _backup_config(target)
-        # Atomic replace of a complete document (see config._replace_file).
-        config.write_document(doc, target)
+        config.merge_tables(tables)
+    except ValueError as e:
+        return _invalid_value(e)
     except OSError as e:
         return _save_failed(e)
 
-    if backup_path is not None:
-        _prune_config_backups(target, keep=backup_path)
-
+    settings = config.read_syncplay()
     sp = _sp()
     if sp is not None:
         # Preferred name for the next Hello; live room nick stays until reconnect.
         sp.original_name = settings.name
     return jsonify({
         "ok": True,
-        "path": str(target),
+        "path": str(config.config_path()),
         "from": str(ini_path),
+        "imported": [f"{table}.{key}" for table, values in tables.items() for key in values],
         "name": settings.name,
         "room": settings.room,
         "server": settings.server,
-        "backup": str(backup_path) if backup_path is not None else None,
     })
 
 

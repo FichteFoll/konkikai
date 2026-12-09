@@ -22,7 +22,7 @@ konkikai/
   logutil.py         logging helpers
   config.py          settings in `config.toml`, read and written with tomlkit
   paths.py           XDG config, cache, data and state directories
-  migrate.py         seed config.toml from Syncplay's syncplay.ini (the UI's import)
+  syncplay_import.py  map Syncplay's syncplay.ini to config.toml keys for the UI's import
   web/               Flask app and routes (server.py), dual listeners, SSE hub,
                      notification log
   mpv/               mpv process manager, JSON IPC client, audio devices, thumbnails

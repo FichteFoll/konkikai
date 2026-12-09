@@ -1,15 +1,12 @@
-"""Maps Syncplay's `syncplay.ini` to the `config.toml` schema for the UI's import."""
+"""Maps Syncplay's `syncplay.ini` to `config.toml` keys for the UI's import."""
 
 from __future__ import annotations
 
 import configparser
 import logging
 import re
-from datetime import date
 from pathlib import Path
 from typing import Any
-
-import tomlkit
 
 from konkikai import config
 from konkikai.syncplay import ini
@@ -79,25 +76,27 @@ def _syncplay_table(ini_path: Path, text: str) -> dict[str, Any]:
     return table
 
 
-def config_from_syncplay(ini_path: Path) -> tomlkit.TOMLDocument:
-    """Map the ini to the `config.toml` schema.
+_MPV_EXECUTABLES = {"mpv", "mpv.exe", "mpv.com"}
+
+
+def _is_mpv(path: str) -> bool:
+    """Whether `path` names mpv itself, the only player whose JSON IPC konkikai drives."""
+    # Split on both separators, since a Windows ini may be read on any platform.
+    return re.split(r"[/\\]", path)[-1].lower() in _MPV_EXECUTABLES
+
+
+def settings_from_syncplay(ini_path: Path) -> dict[str, dict[str, Any]]:
+    """Map the ini to `config.toml` tables, leaving out empty ones.
 
     Missing and empty keys, empty lists and invalid values are left out,
     so that konkikai applies its own defaults for them.
     """
     text = ini.read_ini_text(ini_path)
     media_directories = ini.read_media_directories(ini_path)
+    player_path = ini.read_player_path(ini_path)
     tables = {
         "syncplay": _syncplay_table(ini_path, text),
         "media": {"directories": media_directories} if media_directories else {},
+        "mpv": {"path": player_path} if _is_mpv(player_path) else {},
     }
-    doc = tomlkit.document()
-    doc.add(tomlkit.comment(f"Imported from {ini_path} on {date.today().isoformat()}."))
-    for name, values in tables.items():
-        if not values:
-            continue
-        table = tomlkit.table()
-        table.update(values)
-        doc.add(tomlkit.nl())
-        doc.add(name, table)
-    return doc
+    return {name: values for name, values in tables.items() if values}

@@ -26,7 +26,6 @@ from konkikai.config import (
     read_trusted_domains,
     read_watch_settings,
     write_app_settings,
-    write_document,
     write_media_directories,
     write_name,
     write_room,
@@ -167,16 +166,31 @@ def test_write_creates_file_and_parent(tmp_path: Path):
     assert toml.read_text(encoding="utf-8") == '[syncplay]\nroom = "lobby"\n'
 
 
-def test_write_document(toml: Path):
-    doc = tomlkit.document()
-    doc.add(tomlkit.comment("seeded"))
-    doc.add("syncplay", tomlkit.table())
-    doc["syncplay"]["room"] = "seeded"
+def test_merge_tables_overwrites_imported_keys_and_keeps_the_rest(toml: Path):
+    toml.write_text(
+        '# hand-written\n[syncplay]\nname = "old"\nserver = "a:1"\n\n[mpv]\nargs = "--x"\n',
+        encoding="utf-8",
+    )
 
-    write_document(doc, toml)
+    config.merge_tables(
+        {"syncplay": {"name": "new", "saved_rooms": ["r"]}, "media": {"directories": ["/m"]}},
+        toml,
+    )
 
-    assert toml.read_text(encoding="utf-8").startswith("# seeded\n")
-    assert read_syncplay(toml).room == "seeded"
+    text = toml.read_text(encoding="utf-8")
+    assert text.startswith("# hand-written\n")
+    assert tomlkit.parse(text).unwrap() == {
+        "syncplay": {"name": "new", "server": "a:1", "saved_rooms": ["r"]},
+        "mpv": {"args": "--x"},
+        "media": {"directories": ["/m"]},
+    }
+    assert text.rstrip().endswith('[media]\ndirectories = ["/m"]')
+
+
+def test_merge_tables_with_nothing_creates_no_file(toml: Path):
+    config.merge_tables({}, toml)
+
+    assert not toml.exists()
 
 
 # --- syncplay table ---
