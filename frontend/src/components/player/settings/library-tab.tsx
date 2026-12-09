@@ -23,12 +23,19 @@ async function saveSetting(key: SearchKey, value: string) {
 /** Where the host finds and downloads media. */
 export function LibraryTab() {
   const [directories, setDirectories] = useState<string[]>();
+  const [nameRules, setNameRules] = useState<string[]>();
   const [settings, setSettings] = useState<AppSettings>();
 
   useEffect(() => {
     void konkikaiApi.mediaDirectories().then(
       (r) => {
         if (r?.ok && Array.isArray(r.directories)) setDirectories(r.directories);
+      },
+      () => {},
+    );
+    void konkikaiApi.nameRules().then(
+      (r) => {
+        if (r?.ok && Array.isArray(r.rules)) setNameRules(r.rules);
       },
       () => {},
     );
@@ -53,6 +60,27 @@ export function LibraryTab() {
           save={async (values) => {
             const r = await konkikaiApi.setMediaDirectories(values);
             return r.ok ? { ok: true, value: r.directories } : r;
+          }}
+        />
+      </SettingRow>
+      <SettingRow
+        label="File name rules"
+        hint={
+          <>
+            Rewrite file names before they are parsed, one rule per line, applied in order:{" "}
+            <code>s/pattern/replacement/flags</code> with a Python regular expression,{" "}
+            <code>$1</code> or <code>${"{name}"}</code> for groups, and flags <code>g</code>{" "}
+            (every match) and <code>i</code> (ignore case).
+          </>
+        }
+        stacked
+      >
+        <CommitTextarea
+          value={nameRules}
+          placeholder={String.raw`s/^(Example Show [\dv]+) - .*\.mkv$/$1.mkv/`}
+          save={async (values) => {
+            const r = await konkikaiApi.setNameRules(values);
+            return r.ok ? { ok: true, value: r.rules } : r;
           }}
         />
       </SettingRow>
