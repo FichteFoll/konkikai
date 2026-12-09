@@ -889,8 +889,7 @@ def _prune_config_backups(target: Path, keep: Path | None = None, *, limit: int 
 @app.route("/api/import_syncplay", methods=["POST"])
 def api_import_syncplay():
     """
-    Seed config.toml from the official Syncplay ini (same settings mapping as
-    `konkikai import-syncplay`, without the one-time legacy file moves).
+    Seed config.toml from the official Syncplay ini.
 
     Body: { "force"?: bool }.
     Without force, refuses when config.toml already exists (HTTP 409).
