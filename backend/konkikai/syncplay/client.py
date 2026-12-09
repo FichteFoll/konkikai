@@ -9,7 +9,7 @@ from konkikai.mpv import ipc as mpv_ipc
 from konkikai.syncplay.file_match import same_duration, same_filename, same_filesize
 from konkikai.syncplay.playlist_diff import diff_playlists
 from konkikai.syncplay.playlist_markers import close_sections, name_section_ends
-from konkikai.syncplay.local_leases import LocalChangeGate, POSITION, PAUSE, SPEED
+from konkikai.syncplay.local_leases import LocalChangeGate, POSITION, PAUSE
 from konkikai.syncplay import trusted_domains
 from konkikai.config import read_trusted_domains
 from konkikai.mpv.client import MpvEvent
@@ -18,7 +18,6 @@ import queue
 import socket
 import threading
 import time
-from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
@@ -1171,9 +1170,7 @@ class SyncplayConnection:
             except Exception as e:
                 logger.warning("mpv set rate failed: %s", e)
 
-    def _can_send_modifications(
-        self, pos: float | None, paused: bool
-    ) -> bool:
+    def _can_send_modifications(self, pos: float | None) -> bool:
         """True only after first room State and mpv has accepted the room head."""
         if not self._room_state_seen:
             return False
@@ -1459,7 +1456,7 @@ class SyncplayConnection:
             if paused is None or pos is None:
                 return
             paused = bool(paused)
-            if not self._can_send_modifications(pos, paused):
+            if not self._can_send_modifications(pos):
                 return
             if time.monotonic() < float(self._suppress_local_seek_until or 0):
                 return
@@ -1537,14 +1534,13 @@ class SyncplayConnection:
             pos, paused = 0.0, True
 
         local_seek = False
-        local_pause = False
         # Suppress local-intent until room State seen, join seek applied, and
         # mpv has accepted the room head (cold HD seek can take a long time).
-        can_send = self._can_send_modifications(pos if sampled is not None else None, paused)
+        can_send = self._can_send_modifications(pos if sampled is not None else None)
         if can_send and time.monotonic() >= float(
             getattr(self, "_suppress_local_seek_until", 0) or 0
         ):
-            local_pause, local_seek = self._detect_local_intent(
+            _, local_seek = self._detect_local_intent(
                 pos, paused, other_name=other_name, do_seek=do_seek
             )
 
