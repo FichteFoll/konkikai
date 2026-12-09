@@ -70,11 +70,6 @@ def normalize_playlist(files: list) -> list:
     return name_section_ends(close_sections(unique_playlist_first_wins(files)))
 
 
-def _env_flag(name: str) -> bool:
-    v = (os.environ.get(name) or "").strip().lower()
-    return v in ("1", "true", "yes", "on")
-
-
 def _meta_number(value, kind):
     """Positive duration or size from a peer's file, or None (sizes may be hashed)."""
     try:
@@ -192,11 +187,8 @@ class SyncplayConnection:
         self._ps_mono = time.monotonic()
         self._ps_initialized = False
         self._ps_rate = 1.0
-        # Room global tracked from server State (messageAge-adjusted), extrapolated
-        # with wall clock while unpaused — same idea as SyncplayClient.getGlobalPosition.
-        self._global_pos = 0.0
+        # The room's paused state, as last reported by the server's State.
         self._global_paused = True
-        self._global_mono = time.monotonic()
         self._global_initialized = False
         # Duration and size of our file, learned from mpv.
         self._ps_duration: float | None = None
@@ -468,9 +460,7 @@ class SyncplayConnection:
         self._ps_paused = True
         self._ps_mono = time.monotonic()
         self._ps_rate = 1.0
-        self._global_pos = 0.0
         self._global_paused = True
-        self._global_mono = time.monotonic()
         self._global_initialized = False
         self._ps_duration = None
         self._ps_duration_source = None
@@ -890,10 +880,8 @@ class SyncplayConnection:
         """
         Name for Set.file — must match other clients in the room.
 
-        Official Syncplay (client.updateFile): for URLs, file.name is the full path.
-        We used to strip to basename only ('file.mkv') while peers sent
-        'http://user:pass@host/…/file.mkv' or 'user:pass@host/…/file.mkv'.
-        Network paths stay intact; local files go by their basename.
+        As in the official client (client.updateFile), network paths stay intact
+        and local files go by their basename.
         """
         s = (path_or_name or "").strip()
         if not s:
@@ -901,10 +889,6 @@ class SyncplayConnection:
         if self._is_network_path(s):
             return s
         return self._basename(s)
-
-    # Last-resort only — prefer mpv values. 12h+1GB caused wrong "12:00:00 / 953MB".
-    _FALLBACK_DURATION = 0.0
-    _FALLBACK_SIZE = 0
 
 
     def _clear_local_file_meta(self) -> None:
@@ -994,13 +978,12 @@ class SyncplayConnection:
             return int(self._ps_size)
         return 0
 
-    def _merge_user_updates(self, users: dict) -> dict:
-        """Apply Set.user updates to `room_users`; return those for our room.
+    def _merge_user_updates(self, users: dict) -> None:
+        """Apply Set.user updates to `room_users`.
 
         Without `isolateRooms` the server broadcasts joins, leaves and file
         changes of every room to every client.
         """
-        ours = {}
         for uname, entry in users.items():
             if not isinstance(entry, dict):
                 continue
@@ -1015,13 +998,9 @@ class SyncplayConnection:
             if uname not in self.room_users and uname != self.name:
                 self._log_line(f"{uname} is in the room")
             self.room_users[uname] = {**(self.room_users.get(uname) or {}), **entry}
-            ours[uname] = entry
-        return ours
 
-    def _snap_global(self, position: float, paused: bool) -> None:
-        self._global_pos = max(0.0, float(position))
+    def _note_global_paused(self, paused: bool) -> None:
         self._global_paused = bool(paused)
-        self._global_mono = time.monotonic()
         self._global_initialized = True
 
     def _current_playhead(self) -> tuple[float, bool]:
@@ -1120,7 +1099,7 @@ class SyncplayConnection:
                 name,
                 duration,
                 size,
-                self._ps_duration_source or "fallback",
+                self._ps_duration_source,
             )
         except (OSError, ConnectionError) as e:
             logger.warning("failed to Set file: %s", e)
@@ -1279,7 +1258,7 @@ class SyncplayConnection:
                     self._room_paused = bool(srv_paused)
                 return
         if aged is not None:
-            self._snap_global(aged, srv_paused)
+            self._note_global_paused(srv_paused)
         if aged is not None or playstate.get("paused") is not None:
             self._room_state_seen = True
         with self._load_lock:

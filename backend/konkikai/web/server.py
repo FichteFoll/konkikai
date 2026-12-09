@@ -9,7 +9,7 @@ import threading
 import webbrowser
 from pathlib import Path
 from konkikai.mpv import thumbnail
-from urllib.parse import unquote, urlparse
+from urllib.parse import urlparse
 from flask import Flask, Response, jsonify, request, redirect, make_response, url_for, abort, send_from_directory, stream_with_context
 import konkikai as _app
 from konkikai.anilist import mapping as anilist_mapping
@@ -420,7 +420,6 @@ def capabilities():
         "ok": True,
         "local": local,
         "can_open_url": local,
-        "player": "mpv",
         "lan": {
             "running": bool(ds and ds.lan_running),
             "port": ds.lan_port if ds else 8080,
