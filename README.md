@@ -8,12 +8,25 @@
 A standalone Syncplay client with a web UI:
 a Flask backend that owns an mpv process,
 and a React frontend to control it from a browser.
+It runs on Linux and Windows.
 
 The name 今期会 (*konkikai*) joins 今期 (*konki*), this anime season,
 with 会 (*kai*), a gathering,
 as a pun on 同期会 (*dōkikai*), where 同期 means synchronization.
 The logo's wheel holds the four seasons, one quarter per anime cour,
 and the favicon highlights the current one.
+
+## Windows
+
+Each GitHub Release carries a portable package, `konkikai-windows-<tag>.zip`.
+Unpack it and run `konkikai.exe`,
+which opens the UI in Edge or Chrome in app mode.
+mpv is not bundled:
+put `mpv.exe` next to `konkikai.exe`, on `PATH`,
+or set its location under Settings, Library.
+System audio device control is not available on Windows.
+See `WINDOWS.md` for running from a checkout, building the package,
+and the remaining gaps.
 
 ## Development
 
@@ -32,7 +45,7 @@ mise run lint
 
 Both tasks open the host UI on loopback.
 The LAN button in the UI starts the client UI on `https://<lan-ip>:8080`,
-with a self-signed certificate stored under `$XDG_DATA_HOME/konkikai/certs`.
+with a self-signed certificate stored in `certs/` (see [Files](#files)).
 Set `KONKIKAI_LAN=1` (or pass `--lan`) to start it right away,
 for example in `mise.local.toml` under `[env]`.
 In `dev`, LAN clients get the last SPA build (`mise run build`) without live reload.
@@ -44,7 +57,8 @@ See `frontend/SETUP.md` for LAN client setup.
 ## Configuration
 
 konkikai reads and writes `$XDG_CONFIG_HOME/konkikai/config.toml`
-(`XDG_CONFIG_HOME` defaults to `~/.config`).
+(`XDG_CONFIG_HOME` defaults to `~/.config`),
+or `%APPDATA%\konkikai\config.toml` on Windows.
 Set `KONKIKAI_CONFIG` to use another path.
 Saving settings from the UI edits the file in place and keeps your comments.
 Missing keys mean the default, and defaults are never written.
@@ -68,6 +82,10 @@ ftp_host = ""
 download_dir = "~/Downloads/konkikai"
 rclone_rc_addr = "127.0.0.1:5572"
 search_script = ""
+
+[mpv]
+path = ""                          # empty: next to konkikai.exe, then PATH
+args = ""                          # extra command-line arguments
 
 [anilist]
 sync = true
@@ -105,6 +123,9 @@ default to `~/.cache`, `~/.local/share` and `~/.local/state`):
 | `notifications.json` | AniList notification log | `$XDG_STATE_HOME/konkikai` |
 | `loopback_port` | last loopback port | `$XDG_STATE_HOME/konkikai` |
 
+On Windows, `config.toml` lives in `%APPDATA%\konkikai`
+and all other files in `%LOCALAPPDATA%\konkikai`,
+so that certificates and tokens do not roam.
 The cache may be deleted at any time.
 
 ### Migrating from Syncplay and PlayerCTL-Web
@@ -127,7 +148,8 @@ to the locations listed under [Files](#files).
 An existing file is never overwritten:
 a file whose target already exists stays where it is and is reported.
 Then it seeds `config.toml` from the ini file
-(`~/.config/syncplay.ini` unless `--syncplay-config` is given).
+(`~/.config/syncplay.ini`, or `%APPDATA%\syncplay.ini` on Windows,
+unless `--syncplay-config` is given).
 The files are moved even if the command then refuses
 to replace an existing `config.toml`, which requires `--force`.
 konkikai does not read `syncplay.ini` after that.
