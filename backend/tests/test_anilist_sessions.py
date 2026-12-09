@@ -202,38 +202,22 @@ def test_remove_account_leaves_notices(notified):
     assert sessions.notice("b2") == {"reason": "removed", "username": "user1"}
 
 
-def test_migrates_version_1_file(notified, tmp_path):
+@pytest.mark.parametrize(
+    "content",
+    [
+        {"clients": {"host-tab": {**_entry(1, device=None, local=True), "last_seen": 5.0}}},
+        _entry(1, device=None),
+    ],
+    ids=["version-1", "single-token"],
+)
+def test_unversioned_file_reads_as_empty(notified, tmp_path, content):
     path = tmp_path / "data" / "konkikai" / "anilist_sessions.json"
     path.parent.mkdir(parents=True)
-    host = _entry(1, device=None, local=True, last_seen=5.0)
-    remote = _entry(2, device=None, last_seen=6.0)
-    del remote["local"]
-    path.write_text(json.dumps({"clients": {"host-tab": host, "remote-tab": remote}}))
+    path.write_text(json.dumps(content))
 
-    assert sessions.sync_state(1)["enabled"] is True
-    assert sessions.sync_state(1)["forced"] is True
-    assert sessions.sync_state(2)["enabled"] is False
-    assert sessions.enabled_accounts() == [1]
-    assert sessions.get_browser("host-tab")["access_token"] == host["access_token"]
-    assert sessions.get_browser("remote-tab")["local"] is False
-    assert "last_seen" not in sessions.get_browser("remote-tab")
-
-    sessions.set_enabled(2, True)
-
-    data = json.loads(path.read_text())
-    assert data["version"] == 2
-    assert set(data["browsers"]) == {"host-tab", "remote-tab"}
-    assert data["accounts"]["1"]["forced"] is True
-    assert data["accounts"]["2"]["forced"] is True
-
-
-def test_migrates_legacy_single_token_file(notified, tmp_path):
-    path = tmp_path / "data" / "konkikai" / "anilist_sessions.json"
-    path.parent.mkdir(parents=True)
-    path.write_text(json.dumps(_entry(1, device=None)))
-
-    assert sessions.get_browser("_legacy")["local"] is False
-    assert sessions.sync_state(1)["enabled"] is False
+    assert sessions.get_browser("host-tab") is None
+    assert sessions.get_browser("_legacy") is None
+    assert sessions.enabled_accounts() == []
 
 
 def test_changes_notify_and_bump_revision(notified):

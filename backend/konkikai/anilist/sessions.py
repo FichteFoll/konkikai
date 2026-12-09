@@ -38,10 +38,6 @@ Session file version 2 (``anilist_sessions.json``)::
                                score_format, saved_at, local, device}},
      "accounts": {"<user_id>": {"forced": bool, "off_epoch": int}},
      "notices": {browser_id: {reason, username, at}}}
-
-Version 1 files (``{"clients": {...}}``, keyed by tab IDs) and the older single
-token shape are migrated on read and written as version 2 on the next save;
-accounts with a loopback browser start forced, the others off.
 """
 
 from __future__ import annotations
@@ -85,10 +81,6 @@ def _load() -> dict[str, Any]:
         return _empty()
     if raw.get("version") == 2:
         return _from_version_2(raw)
-    if isinstance(raw.get("clients"), dict):
-        return _migrate_clients(raw["clients"])
-    if raw.get("access_token"):
-        return _migrate_clients({"_legacy": {**raw, "local": False}})
     return _empty()
 
 
@@ -100,21 +92,6 @@ def _from_version_2(raw: dict[str, Any]) -> dict[str, Any]:
         section = raw.get(key)
         if isinstance(section, dict):
             data[key] = {str(k): v for k, v in section.items() if isinstance(v, dict)}
-    return data
-
-
-def _migrate_clients(clients: dict[str, Any]) -> dict[str, Any]:
-    data = _empty()
-    for key, client in clients.items():
-        if not isinstance(client, dict) or not client.get("access_token"):
-            continue
-        entry = {k: v for k, v in client.items() if k != "last_seen"}
-        entry["local"] = bool(client.get("local"))
-        data["browsers"][str(key)] = entry
-    for entry in data["browsers"].values():
-        account = _ensure_account_locked(data, entry.get("user_id"))
-        if account is not None and entry["local"]:
-            account["forced"] = True
     return data
 
 
