@@ -175,7 +175,14 @@ async function enrichPlaylistWithAniparse(
 
         if (!batch.available) {
           aniparseDone.add("__unavailable__");
-          return;
+          // Keep the results of earlier chunks, and send forced rows not parsed yet
+          // back to their path, rather than leave titles an old rule produced.
+          for (const { key, forced } of pending.slice(i)) {
+            if (!forced) continue;
+            forcedSources.delete(key);
+            allUpdates.set(key, { forced, display: null });
+          }
+          break;
         }
 
         const results = batch.results ?? {};
