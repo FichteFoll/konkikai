@@ -3,8 +3,10 @@ import assert from "node:assert/strict";
 import {
   isStreamOpen,
   openEventStream,
+  shouldPollTopic,
   streamHasTopic,
   subscribeOpen,
+  subscribePollState,
   subscribeTopic,
   type StreamTopic,
 } from "./event-stream.ts";
@@ -235,5 +237,104 @@ describe("event stream", () => {
     mock.timers.tick(60_000);
 
     assert.equal(FakeEventSource.instances.length, 1);
+  });
+});
+
+describe("poll state", () => {
+  let cleanups: (() => void)[] = [];
+  const realDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
+
+  class FakeDocument {
+    visibilityState = "visible";
+    private readonly listeners = new Set<() => void>();
+    addEventListener(type: string, cb: () => void) {
+      if (type === "visibilitychange") this.listeners.add(cb);
+    }
+    removeEventListener(type: string, cb: () => void) {
+      if (type === "visibilitychange") this.listeners.delete(cb);
+    }
+    setVisibility(state: string) {
+      this.visibilityState = state;
+      for (const cb of this.listeners) cb();
+    }
+    get listenerCount() {
+      return this.listeners.size;
+    }
+  }
+
+  function stubDocument(): FakeDocument {
+    const doc = new FakeDocument();
+    Object.defineProperty(globalThis, "document", { value: doc, configurable: true });
+    return doc;
+  }
+
+  afterEach(() => {
+    for (const cleanup of cleanups) cleanup();
+    cleanups = [];
+    FakeEventSource.instances = [];
+    if (realDocument) Object.defineProperty(globalThis, "document", realDocument);
+    else delete (globalThis as { document?: unknown }).document;
+  });
+
+  function openStream(): void {
+    cleanups.push(
+      openEventStream({
+        url: "http://backend.test/api/events",
+        onTopic: () => {},
+        onOpenChange: () => {},
+        EventSourceImpl: FakeEventSource as unknown as typeof EventSource,
+      }),
+    );
+  }
+
+  it("polls a topic the stream does not cover while the page is visible", () => {
+    stubDocument();
+    assert.equal(shouldPollTopic("downloads"), true);
+    openStream();
+    latest().emit("open");
+    latest().emit("topics", '{"topics":["status"]}');
+    assert.equal(shouldPollTopic("downloads"), true);
+  });
+
+  it("does not poll a topic the open stream lists", () => {
+    stubDocument();
+    openStream();
+    latest().emit("open");
+    latest().emit("topics", '{"topics":["downloads"]}');
+    assert.equal(shouldPollTopic("downloads"), false);
+  });
+
+  it("does not poll while the page is hidden", () => {
+    const doc = stubDocument();
+    doc.setVisibility("hidden");
+    assert.equal(shouldPollTopic("downloads"), false);
+    doc.setVisibility("visible");
+    assert.equal(shouldPollTopic("downloads"), true);
+  });
+
+  it("notifies subscribePollState on visibility and stream changes until unsubscribed", () => {
+    const doc = stubDocument();
+    let calls = 0;
+    const unsubscribe = subscribePollState(() => calls++);
+    cleanups.push(unsubscribe);
+
+    doc.setVisibility("hidden");
+    assert.equal(calls, 1);
+    openStream();
+    latest().emit("open");
+    assert.equal(calls, 2);
+
+    unsubscribe();
+    assert.equal(doc.listenerCount, 0);
+    doc.setVisibility("visible");
+    latest().emit("topics", '{"topics":["status"]}');
+    assert.equal(calls, 2);
+  });
+
+  it("works without a document", () => {
+    delete (globalThis as { document?: unknown }).document;
+    assert.equal(shouldPollTopic("downloads"), true);
+    const unsubscribe = subscribePollState(() => {});
+    unsubscribe();
   });
 });

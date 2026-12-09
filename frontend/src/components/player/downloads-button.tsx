@@ -17,9 +17,8 @@ import {
   type DownloadsPayload,
 } from "@/lib/player/downloads";
 import {
-  isStreamOpen,
-  streamHasTopic,
-  subscribeOpen,
+  shouldPollTopic,
+  subscribePollState,
   subscribeTopic,
 } from "@/lib/player/event-stream";
 import { formatFileSize } from "@/lib/player/format";
@@ -69,24 +68,28 @@ export function DownloadsButton() {
         () => {},
       );
     };
+    let ready = false;
     const syncPolling = () => {
-      const streamed = isStreamOpen() && streamHasTopic("downloads");
-      if (streamed && intervalId !== undefined) {
+      const poll = shouldPollTopic("downloads");
+      if (!poll && intervalId !== undefined) {
         window.clearInterval(intervalId);
         intervalId = undefined;
-      } else if (!streamed && intervalId === undefined) {
+      } else if (poll && intervalId === undefined) {
         intervalId = window.setInterval(tick, 2000);
+        // Polling resumes after the page was hidden: catch up right away.
+        if (ready) tick();
       }
     };
     // Unconditional: a snapshot streamed before this effect subscribed is lost,
     // and the backend does not resend an unchanged list.
     tick();
     syncPolling();
+    ready = true;
     const unsubscribeTopic = subscribeTopic("downloads", (data) => {
       lastStaleFetch = fetchesIssued;
       apply(data as DownloadsPayload);
     });
-    const unsubscribeOpen = subscribeOpen(syncPolling);
+    const unsubscribeOpen = subscribePollState(syncPolling);
     return () => {
       cancelled = true;
       unsubscribeTopic();

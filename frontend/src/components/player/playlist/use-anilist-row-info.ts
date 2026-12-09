@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { subscribeTopic } from "@/lib/player/event-stream";
+import { isPageHidden, subscribeTopic } from "@/lib/player/event-stream";
 import { konkikaiApi } from "@/lib/player/api";
 import type { AnilistTitleNames } from "@/lib/player/anilist-title-language";
 import type { MediaItem } from "@/lib/player/types";
@@ -185,8 +185,24 @@ export function useAnilistRowInfo(items: MediaItem[], anilistLoggedIn: boolean) 
 
   useEffect(() => {
     if (!anilistLoggedIn) return;
-    const id = window.setInterval(() => setListStatusTick((n) => n + 1), LIST_STATUS_REFRESH_MS);
-    return () => window.clearInterval(id);
+    let skipped = false;
+    const id = window.setInterval(() => {
+      if (isPageHidden()) {
+        skipped = true;
+        return;
+      }
+      setListStatusTick((n) => n + 1);
+    }, LIST_STATUS_REFRESH_MS);
+    const onVisible = () => {
+      if (isPageHidden() || !skipped) return;
+      skipped = false;
+      setListStatusTick((n) => n + 1);
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, [anilistLoggedIn]);
 
   // Drop rows that left the playlist; keep the rest so reshuffles do not flash.

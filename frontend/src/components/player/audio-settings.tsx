@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2, Volume2, VolumeX } from "lucide-react";
 import { toast } from "sonner";
 import { konkikaiApi } from "@/lib/player/api";
+import { isPageHidden } from "@/lib/player/event-stream";
 import { cn } from "@/lib/utils";
 
 type Sink = {
@@ -42,8 +43,17 @@ export function AudioSettingsPanel({ active }: { active: boolean }) {
   useEffect(() => {
     if (!active) return;
     void load();
-    const id = window.setInterval(() => void load(), 8000);
-    return () => window.clearInterval(id);
+    const id = window.setInterval(() => {
+      if (!isPageHidden()) void load();
+    }, 8000);
+    const onVisible = () => {
+      if (!isPageHidden()) void load();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, [active, load]);
 
   useEffect(() => {

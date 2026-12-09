@@ -6,9 +6,8 @@ import { RoomUsers, type LastPause, type RoomUser } from "@/components/player/ro
 import { Button } from "@/components/ui/button";
 import { konkikaiApi } from "@/lib/player/api";
 import {
-  isStreamOpen,
-  streamHasTopic,
-  subscribeOpen,
+  shouldPollTopic,
+  subscribePollState,
   subscribeTopic,
 } from "@/lib/player/event-stream";
 import { useStickToBottom } from "@/lib/player/use-stick-to-bottom";
@@ -48,21 +47,25 @@ export function LocalRoomPanel() {
     const tick = () => {
       void konkikaiApi.room(80).then(apply, () => {});
     };
+    let ready = false;
     const syncPolling = () => {
-      const streamed = isStreamOpen() && streamHasTopic("room");
-      if (streamed && intervalId !== undefined) {
+      const poll = shouldPollTopic("room");
+      if (!poll && intervalId !== undefined) {
         window.clearInterval(intervalId);
         intervalId = undefined;
-      } else if (!streamed && intervalId === undefined) {
+      } else if (poll && intervalId === undefined) {
         intervalId = window.setInterval(tick, 3000);
+        // Polling resumes after the page was hidden: catch up right away.
+        if (ready) tick();
       }
     };
     // Unconditional: a snapshot streamed before this effect subscribed is lost,
     // and the backend does not resend an unchanged room.
     tick();
     syncPolling();
+    ready = true;
     const unsubscribeTopic = subscribeTopic("room", (data) => apply(data as RoomPayload));
-    const unsubscribeOpen = subscribeOpen(syncPolling);
+    const unsubscribeOpen = subscribePollState(syncPolling);
     return () => {
       cancelled = true;
       unsubscribeTopic();
