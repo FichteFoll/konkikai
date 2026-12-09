@@ -100,7 +100,6 @@ def osd(monkeypatch) -> list[str]:
 
 @pytest.fixture
 def conn(monkeypatch, stub, mpv_writes, osd) -> SyncplayConnection:
-    monkeypatch.setenv("KONKIKAI_OWN_MPV", "1")
     c = SyncplayConnection("127.0.0.1:1", "room", "me")
     c.connection = RecordingConnection()
     c._connected = True
@@ -111,6 +110,10 @@ def conn(monkeypatch, stub, mpv_writes, osd) -> SyncplayConnection:
     # Pause from the cache: a sample right after an own write may still see the old value.
     monkeypatch.setattr(c, "_sample_mpv", lambda: (stub.position(), bool(stub.get("pause"))))
     return c
+
+
+def test_client_joins_under_the_configured_name():
+    assert SyncplayConnection("127.0.0.1:1", "room", "me").name == "me"
 
 
 def test_local_pause_is_pushed_immediately(conn, stub):
@@ -610,7 +613,6 @@ class IdleThread:
 
 
 def test_switch_room_restarts_threads_and_subscribes(monkeypatch, stub):
-    monkeypatch.setenv("KONKIKAI_OWN_MPV", "1")
     monkeypatch.setattr(syncplay_client.threading, "Thread", IdleThread)
     monkeypatch.setattr(IdleThread, "started", [])
     subscriptions: list[object] = []
@@ -963,7 +965,6 @@ def test_realign_seeks_to_a_room_head_at_zero(conn, stub, mpv_writes, monkeypatc
         lambda **kwargs: {"available": True, "path": "/media/b.mkv", "position": stub.position()},
     )
     stub.fresh["time-pos"] = 1482.0
-    conn._owns_player = True
     conn._join_synced = conn._mpv_aligned = False
     conn._room_pos = 0.0
     conn._room_pos_mono = time.monotonic()

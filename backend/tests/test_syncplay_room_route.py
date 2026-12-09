@@ -58,7 +58,6 @@ def _syncplay_table(path: Path) -> dict:
 
 
 def test_switch_room_changes_server(monkeypatch):
-    monkeypatch.setenv("KONKIKAI_OWN_MPV", "1")
     connection = SyncplayConnection("127.0.0.1:1", "a", "me")
     monkeypatch.setattr(connection, "_teardown_connection", lambda: None)
     monkeypatch.setattr(connection, "start", lambda: None)

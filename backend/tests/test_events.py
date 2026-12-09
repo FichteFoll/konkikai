@@ -185,7 +185,6 @@ def ui_hub(monkeypatch) -> _RecordingHub:
 def syncplay(monkeypatch):
     from konkikai.syncplay.client import SyncplayConnection
 
-    monkeypatch.setattr("konkikai.mpv.ipc.owns_mpv", lambda: False)
     return SyncplayConnection("127.0.0.1:1", "room", "me")
 
 

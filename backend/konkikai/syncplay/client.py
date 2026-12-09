@@ -89,9 +89,7 @@ class SyncplayConnection:
         self.server = server
         self.room = room
         self.original_name = name
-        # Standalone (own mpv): real client name. Legacy attach: suffix to avoid collision.
-        self._owns_player = mpv_ipc.owns_mpv()
-        self.name = name if self._owns_player else (name + "_konkikai")
+        self.name = name
         self._pending_mpv_load = False
         self._owned_nudge_dir = 0  # -1 speedup, +1 slowdown, 0 none
         self._owned_nudge_hits = 0
@@ -318,12 +316,11 @@ class SyncplayConnection:
             self.running = False
             return
         self.running = True
-        if self._owns_player:
-            self._mpv_event_thread = self._ensure_thread(
-                self._mpv_event_thread, self._mpv_event_loop, "syncplay-mpv"
-            )
-            if self._mpv_unsubscribe is None:
-                self._mpv_unsubscribe = mpv_client.get_mpv_client().subscribe(self._mpv_events.put)
+        self._mpv_event_thread = self._ensure_thread(
+            self._mpv_event_thread, self._mpv_event_loop, "syncplay-mpv"
+        )
+        if self._mpv_unsubscribe is None:
+            self._mpv_unsubscribe = mpv_client.get_mpv_client().subscribe(self._mpv_events.put)
         self._list_refresh_stop.clear()
         self._recv_thread = self._ensure_thread(
             self._recv_thread, self._receive_loop, "syncplay-recv"
@@ -487,12 +484,11 @@ class SyncplayConnection:
         self._room_state_seen = False
         self._mpv_aligned = False
         self._room_pos = None
-        if getattr(self, "_owns_player", False):
-            with self.lock:
-                item = self.current_item
-            if item:
-                # Load first (will seek to room pos once State arrives); advertise after meta.
-                self._request_mpv_load()
+        with self.lock:
+            item = self.current_item
+        if item:
+            # Load first (will seek to room pos once State arrives); advertise after meta.
+            self._request_mpv_load()
 
     def _reconnect_delay(self, attempt):
         # Exponential backoff, capped.
@@ -554,8 +550,7 @@ class SyncplayConnection:
                     self.room,
                 )
                 logger.debug(
-                    "connection error detail owns_player=%s join_synced=%s room_pos=%s current=%r",
-                    getattr(self, "_owns_player", False),
+                    "connection error detail join_synced=%s room_pos=%s current=%r",
                     getattr(self, "_join_synced", False),
                     self._room_pos,
                     self.current_item,
@@ -715,15 +710,14 @@ class SyncplayConnection:
             self._pending_mpv_load = False
             self._request_mpv_load()
 
-        if getattr(self, "_owns_player", False):
-            with self.lock:
-                item = self.current_item
-                meta_dirty = self._meta_dirty
-                if meta_dirty:
-                    self._meta_dirty = False
-                adv = self._advertised_file
-            if item and (meta_dirty or item != adv):
-                self._advertise_file_and_ready(item, force=False)
+        with self.lock:
+            item = self.current_item
+            meta_dirty = self._meta_dirty
+            if meta_dirty:
+                self._meta_dirty = False
+            adv = self._advertised_file
+        if item and (meta_dirty or item != adv):
+            self._advertise_file_and_ready(item, force=False)
 
     def _is_stale(self, generation: int | None) -> bool:
         return generation is not None and generation != self._conn_generation
@@ -1057,19 +1051,13 @@ class SyncplayConnection:
         Tell the room we have this file loaded. Does not send State/seek.
         Duration and size are mpv's own.
         """
-        if not getattr(self, "_owns_player", False):
-            return
         # Wait for a real playlistIndex (or local explicit switch) so we never
         # announce playlist[0] for a few hundred ms after join.
-        if (
-            getattr(self, "_owns_player", False)
-            and self.playlist_index is None
-            and not getattr(self, "_start_at_zero", False)
-        ):
+        if self.playlist_index is None and not getattr(self, "_start_at_zero", False):
             logger.debug("advertise deferred — no playlistIndex yet")
             return
         # Never claim a file we cannot open locally (still "red" / not downloaded)
-        if getattr(self, "_owns_player", False) and path_or_name:
+        if path_or_name:
             if self._is_separator_line(path_or_name):
                 return
             if path_or_name == self._untrusted_blocked:
@@ -1090,7 +1078,7 @@ class SyncplayConnection:
             return
         # Learn mpv's metadata before advertising so the room does not see 12h/1GB.
         # Bind the probe to this file so a slow load cannot leak the previous episode.
-        if getattr(self, "_owns_player", False) and path_or_name and "://" not in path_or_name:
+        if path_or_name and "://" not in path_or_name:
             resolved = self._resolve_media_path(path_or_name) or path_or_name
         else:
             resolved = path_or_name
@@ -1105,12 +1093,11 @@ class SyncplayConnection:
             self._ps_duration_source = None
             self._ps_size = None
             self._ps_meta_path = None
-        # When we own mpv, do not spam the room with fallback duration=60 — wait for
+        # Do not spam the room with fallback duration=60; wait for
         # demuxer meta (async post-load) unless force + we still have nothing.
-        if getattr(self, "_owns_player", False):
-            if not (self._ps_duration and self._ps_duration > 1):
-                logger.debug("advertise deferred — no real duration yet for %r", name)
-                return
+        if not (self._ps_duration and self._ps_duration > 1):
+            logger.debug("advertise deferred — no real duration yet for %r", name)
+            return
         duration = int(round(self._effective_duration()))
         duration = max(duration, 1)
         size = int(self._effective_size())
@@ -1129,12 +1116,11 @@ class SyncplayConnection:
             self._advertised_file = path_or_name
             self._meta_dirty = False
             logger.info(
-                "advertised file name=%r duration=%s size=%s (dur_src=%s owns=%s)",
+                "advertised file name=%r duration=%s size=%s (dur_src=%s)",
                 name,
                 duration,
                 size,
                 self._ps_duration_source or "fallback",
-                getattr(self, "_owns_player", False),
             )
         except (OSError, ConnectionError) as e:
             logger.warning("failed to Set file: %s", e)
@@ -1142,13 +1128,7 @@ class SyncplayConnection:
         self._advertise_ready(True)
 
     def _advertise_ready(self, is_ready: bool = True) -> None:
-        if not getattr(self, "_owns_player", False):
-            return
-        if (
-            getattr(self, "_owns_player", False)
-            and is_ready
-            and not getattr(self, "_allow_autoplay_ready", False)
-        ):
+        if is_ready and not getattr(self, "_allow_autoplay_ready", False):
             is_ready = False
         if getattr(self, "_ready_sent_once", False) and bool(is_ready) == bool(self._ready_advertised):
             return
@@ -1312,7 +1292,7 @@ class SyncplayConnection:
             if not (self._awaiting_room_head and self._room_pos is not None):
                 return
             self._awaiting_room_head = False
-            want_load = self._pending_mpv_load or (self._owns_player and self.current_item)
+            want_load = self._pending_mpv_load or self.current_item
             self._pending_mpv_load = False
             if want_load:
                 self._load_requested += 1
@@ -1368,8 +1348,6 @@ class SyncplayConnection:
 
     def _on_mpv_event(self, ev: MpvEvent) -> None:
         """Handle an mpv event on the syncplay-mpv thread, so nothing slow inline."""
-        if not self._owns_player:
-            return
         key = (ev.kind, ev.name)
         if key in self._LOCAL_INTENT_TRIGGERS:
             self._push_local_change()
@@ -1398,7 +1376,7 @@ class SyncplayConnection:
         """
         # The lock makes check-and-set atomic between the ping and mpv event threads.
         with self._mpv_state_lock:
-            if not (self._owns_player and self._mpv_aligned) or self._eof_handled:
+            if not self._mpv_aligned or self._eof_handled:
                 return
             if not mpv_client.get_mpv_client().get("eof-reached"):
                 return
@@ -1838,9 +1816,8 @@ class SyncplayConnection:
         except (TypeError, ValueError):
             client_rtt = 0.05
         client_rtt = max(0.0, min(client_rtt, 2.0))
-        if getattr(self, "_owns_player", False):
-            self._update_fwd_delay(server_rtt)
-            self._ingest_room_playstate(playstate)
+        self._update_fwd_delay(server_rtt)
+        self._ingest_room_playstate(playstate)
 
         # Build under the state lock; send outside so concurrent loadfile/seek
         # cannot delay the TCP write (late State replies get us kicked).
@@ -2079,8 +2056,6 @@ class SyncplayConnection:
         mpv IPC (UNC load, cold seek) can take seconds. Doing it under the ping
         reply stalls State and the server aborts the TCP session (WinError 10053).
         """
-        if not getattr(self, "_owns_player", False):
-            return
         if self._join_synced and not force and reason != "realign":
             return
         try:
@@ -2118,8 +2093,6 @@ class SyncplayConnection:
         Must not be called from the State/ping reply path — use
         ``_request_join_seek`` instead so IPC latency cannot delay pings.
         """
-        if not getattr(self, "_owns_player", False):
-            return False
         if self._join_synced and not force and reason != "realign":
             return False
         pos = self._room_head_now()
@@ -2194,8 +2167,6 @@ class SyncplayConnection:
         got us kicked by the server. loadfile is quick; meta + re-advertise runs
         on a daemon thread.
         """
-        if not getattr(self, "_owns_player", False):
-            return
         with self._load_lock:
             if self._load_served == self._load_requested:
                 return
@@ -2383,8 +2354,6 @@ class SyncplayConnection:
         loadfile is in flight, skip live IPC entirely and return None so the
         ping path echoes the room head without touching the pipe.
         """
-        if not getattr(self, "_owns_player", False):
-            return None
         try:
             from konkikai.mpv import ipc as mpv_ipc
 
@@ -2636,7 +2605,7 @@ class SyncplayConnection:
             self._last_local_playlist_index_change = time.monotonic()
         self._notify_ui("playlist", "room")
         self._send({"Set": {"playlistIndex": {"index": index}}})
-        if item and getattr(self, "_owns_player", False):
+        if item:
             self._request_mpv_load()
 
 

@@ -19,7 +19,6 @@ from konkikai.media import ftp
 from konkikai.web import server as server_mod
 from konkikai.web.dual_server import DualServer
 from konkikai.mpv.client import get_mpv_client
-from konkikai.mpv.ipc import owns_mpv
 from konkikai.mpv.manager import MpvStartError, get_mpv_manager
 
 logger = logging.getLogger(__name__)
@@ -92,18 +91,17 @@ class Backend:
         signal.signal(signal.SIGINT, self._on_signal)
         signal.signal(signal.SIGTERM, self._on_signal)
 
-        if owns_mpv():
-            self._mpv.on_exit = self._on_mpv_exit
-            try:
-                self._mpv.start()
-            except MpvStartError as e:
-                # Allow Settings → Library to set a custom path, then restart.
-                logger.error("mpv did not start: %s — UI is up; fix the path and restart", e)
+        self._mpv.on_exit = self._on_mpv_exit
+        try:
+            self._mpv.start()
+        except MpvStartError as e:
+            # Allow Settings → Library to set a custom path, then restart.
+            logger.error("mpv did not start: %s — UI is up; fix the path and restart", e)
 
         # A thread, since the download directory may be on an rclone mount whose stat can block.
         threading.Thread(target=ftp.discover_partials, name="ftp-discover", daemon=True).start()
 
-        # Syncplay after mpv so we are a real client (no suffix).
+        # Syncplay after mpv, whose real state it reports.
         self._syncplay = init_syncplay()
 
         server_mod.dual_server = self._dual
