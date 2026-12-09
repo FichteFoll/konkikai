@@ -71,7 +71,7 @@ export function RoomJoinControl({ liveRoom, liveServer }: RoomJoinControlProps) 
           if (hasFocusedField(formRef.current)) return;
           const current = preferred || r?.current;
           if (current && list.includes(current)) setServer(current);
-          else if (list.length && !list.includes(server)) setServer(list[0]);
+          else if (list.length) setServer((prev) => (list.includes(prev) ? prev : list[0]));
         },
         () => {},
       );

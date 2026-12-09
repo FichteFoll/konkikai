@@ -501,7 +501,7 @@ export const konkikaiApi = {
   untrustedUrls: (urls: string[]) =>
     postJson<{ ok?: boolean; untrusted?: string[] }>("/api/trusted_domains/check", { urls }),
   setSyncplayRoom: (room: string, server?: string) =>
-    postSave<{ room: string; connected: boolean; server?: string }>(
+    postSave<{ room: string; connected: boolean; server?: string; rooms?: string[] }>(
       "/api/syncplay_room",
       server === undefined ? { room } : { room, server },
     ),

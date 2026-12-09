@@ -27,7 +27,7 @@ export function parseAnilistRef(input: string): AnilistRef {
 }
 
 /** Human-readable label for AniList's `Media.format` enum. */
-export function anilistFormatLabel(format: string | null): string {
+export function anilistFormatLabel(format: string | null | undefined): string {
   if (format == null) return "";
   return FORMAT_LABELS[format] ?? format;
 }

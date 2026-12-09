@@ -121,7 +121,7 @@ export function SearchTab({
         count: n,
         startEpisode: start,
         includeFtp: sftpConfigured && includeFtp,
-        title: picked.title,
+        title: picked.title ?? undefined,
         episodes: picked.episodes ?? undefined,
         format: picked.format ?? undefined,
         seasonYear: picked.seasonYear ?? undefined,
@@ -250,7 +250,7 @@ export function SearchTab({
           <AnilistMediaCard
             card={{
               id: picked.id,
-              title: picked.title,
+              title: picked.title || "Untitled",
               coverImage: picked.coverImage,
               format: picked.format,
               seasonYear: picked.seasonYear,

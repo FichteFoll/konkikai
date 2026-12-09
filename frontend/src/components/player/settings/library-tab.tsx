@@ -68,8 +68,10 @@ export function LibraryTab() {
           <CommitInput
             label="Host"
             value={value("ftpHost")}
-            save={(v) => {
-              void saveSetting("ftpHost", v).then(() => refreshFtpConfigured());
+            save={async (v) => {
+              const r = await saveSetting("ftpHost", v);
+              refreshFtpConfigured();
+              return r;
             }}
           />
           <CommitInput

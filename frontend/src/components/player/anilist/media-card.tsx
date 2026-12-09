@@ -12,7 +12,7 @@ export type AnilistMediaCardModel = {
   synopsis?: string | null;
 };
 
-export function mediaCardMeta(card: AnilistMediaCardModel): string {
+function mediaCardMeta(card: AnilistMediaCardModel): string {
   return [
     anilistFormatLabel(card.format),
     card.seasonYear ?? "",
