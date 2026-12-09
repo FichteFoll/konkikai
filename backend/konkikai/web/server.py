@@ -179,11 +179,10 @@ def _chapters_event() -> dict:
 def _playlist_event() -> dict:
     sp = _sp()
     if not sp:
-        return {"playlist": [], "current_item": None, "autoplay": False}
+        return {"playlist": [], "current_item": None}
     return {
         "playlist": sp.get_playlist(),
         "current_item": sp.get_current_item(),
-        "autoplay": bool(sp.get_autoplay()),
     }
 
 
@@ -290,15 +289,12 @@ def _track_client_session():
 
 @app.route('/api/syncplay_playlist')
 def get_syncplay_playlist():
-    payload = {"playlist": _sp().get_playlist() if _sp() else []}
-    payload["autoplay"] = bool(_sp().get_autoplay()) if _sp() else False
-    return jsonify(payload)
+    return jsonify({"playlist": _sp().get_playlist() if _sp() else []})
 
 @app.route('/api/syncplay_current')
 def fetch_syncplay_current():
     item = _sp().get_current_item() if _sp() else None
-    autoplay = bool(_sp().get_autoplay()) if _sp() else False
-    return jsonify({"current_item": item, "autoplay": autoplay})
+    return jsonify({"current_item": item})
 
 @app.route('/api/syncplay_playlist', methods=['POST'])
 def update_syncplay_playlist():
@@ -986,66 +982,6 @@ def set_syncplay_index():
 
     except Exception as e:
         return jsonify({"error": str(e)}), 500
-
-
-@app.route('/api/syncplay_ready_hold', methods=['POST'])
-def syncplay_ready_hold():
-    """
-    One-shot: mark the Syncplay pseudo-client not-ready for N seconds, then
-    auto-restore ready. Used by display modeset scripts so Syncplay autoplay
-    cannot unpause the room during hardware resync.
-
-    Body JSON: { "seconds": 5.8 }  (optional; default 6.0)
-    Works only when Syncplay autoplay is enabled (UI toggle or env).
-    """
-    if not _sp():
-        return jsonify({"ok": False, "error": "syncplay_not_connected"}), 503
-    data = request.json if request.is_json else None
-    seconds = 6.0
-    if isinstance(data, dict) and data.get("seconds") is not None:
-        seconds = data.get("seconds")
-    result = _sp().hold_not_ready(seconds)
-    status = 200 if result.get("ok") else 400
-    if result.get("error") == "pretend_playing_disabled":
-        status = 409
-    return jsonify(result), status
-
-
-@app.route('/api/syncplay_ready_hold', methods=['GET'])
-def syncplay_ready_hold_status():
-    """Return current not-ready hold status (for debugging / scripts)."""
-    if not _sp():
-        return jsonify({"ok": False, "error": "syncplay_not_connected"}), 503
-    status = _sp().ready_hold_status()
-    status["ok"] = True
-    return jsonify(status)
-
-
-@app.route('/api/syncplay_autoplay', methods=['GET'])
-def get_syncplay_autoplay():
-    """Shared server setting: Syncplay autoplay via virtual ready client."""
-    if not _sp():
-        return jsonify({"ok": False, "autoplay": False, "error": "syncplay_not_connected"}), 503
-    return jsonify({"ok": True, "autoplay": _sp().get_autoplay()})
-
-
-@app.route('/api/syncplay_autoplay', methods=['POST'])
-def set_syncplay_autoplay():
-    """
-    Enable/disable Syncplay autoplay (shared for all web UI clients on this server).
-
-    Body: { "autoplay": true|false }
-    """
-    if not _sp():
-        return jsonify({"ok": False, "error": "syncplay_not_connected"}), 503
-    data = request.json if request.is_json else None
-    if not isinstance(data, dict) or "autoplay" not in data:
-        return jsonify({"ok": False, "error": "autoplay boolean required"}), 400
-    enabled = bool(data.get("autoplay"))
-    result = _sp().set_autoplay(enabled)
-    if result.get("changed"):
-        logger.debug("autoplay %s", "enabled" if enabled else "disabled")
-    return jsonify(result)
 
 
 @app.get("/api/syncplay_servers")

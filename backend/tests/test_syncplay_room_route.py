@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+import konkikai
 from konkikai.syncplay.client import SyncplayConnection
 from konkikai.web import server
 
@@ -122,3 +123,14 @@ def test_saved_lists_exclude_active_values(config_file: Path, fake: _FakeConnect
     assert "other.example:9000" in servers["servers"]
     assert servers["current"] == "other.example:9000"
     assert servers["saved"] == ["syncplay.pl:8999"]
+
+
+def test_autoplay_and_hold_routes_and_fields_are_gone(monkeypatch):
+    monkeypatch.setattr(konkikai, "syncplay_connection", None)
+    client = server.app.test_client()
+
+    rules = {rule.rule for rule in server.app.url_map.iter_rules()}
+    assert "/api/syncplay_autoplay" not in rules
+    assert "/api/syncplay_ready_hold" not in rules
+    assert client.get("/api/syncplay_playlist").get_json() == {"playlist": []}
+    assert client.get("/api/syncplay_current").get_json() == {"current_item": None}
