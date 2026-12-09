@@ -47,7 +47,7 @@ from typing import Any
 
 from flask import Flask, jsonify, request
 
-from konkikai import config, logutil
+from konkikai import config, http_keepalive, logutil
 from konkikai.anilist import resolve as anilist_resolve
 from konkikai.anilist import catalog as anilist_catalog
 from konkikai.anilist import list_update
@@ -372,7 +372,7 @@ def _graphql(
         headers["Authorization"] = f"Bearer {token}"
     req = urllib.request.Request(ANILIST_GRAPHQL, data=body, headers=headers, method="POST")
     try:
-        with urllib.request.urlopen(req, timeout=20) as resp:
+        with http_keepalive.urlopen(req, timeout=20) as resp:
             raw = resp.read().decode("utf-8", errors="replace")
             anilist_resolve._note_rate_headers(resp.headers)
         data = json.loads(raw)
@@ -471,8 +471,8 @@ def _graphql(
             f" body={body_snip!r}" if body_snip else "",
         )
         return None
-    # OSError/HTTPException: urlopen re-raises dropped connections unwrapped,
-    # and resp.read() can fail with IncompleteRead.
+    # OSError: dropped connections are re-raised unwrapped;
+    # http_keepalive wraps other HTTPExceptions (IncompleteRead) in URLError.
     except (
         urllib.error.URLError,
         TimeoutError,

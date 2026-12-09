@@ -49,6 +49,7 @@ from urllib.parse import urlencode
 
 from flask import Flask, jsonify, request
 
+from konkikai import http_keepalive
 from konkikai.web.request_body import json_object
 
 logger = logging.getLogger(__name__)
@@ -506,7 +507,7 @@ def _graphql_search(search: str) -> list[dict[str, Any]] | None:
         method="POST",
     )
     try:
-        with urllib.request.urlopen(req, timeout=8) as resp:
+        with http_keepalive.urlopen(req, timeout=8) as resp:
             payload = json.loads(resp.read().decode("utf-8"))
             _note_rate_headers(resp.headers)
     except (
@@ -637,7 +638,7 @@ def _graphql_search_batch(
             method="POST",
         )
         try:
-            with urllib.request.urlopen(req, timeout=20) as resp:
+            with http_keepalive.urlopen(req, timeout=20) as resp:
                 payload = json.loads(resp.read().decode("utf-8"))
                 _note_rate_headers(resp.headers)
         except (
@@ -1206,7 +1207,7 @@ def _graphql(query: str, variables: dict[str, Any]) -> dict[str, Any] | None:
         method="POST",
     )
     try:
-        with urllib.request.urlopen(req, timeout=8) as resp:
+        with http_keepalive.urlopen(req, timeout=8) as resp:
             payload = json.loads(resp.read().decode("utf-8"))
             _note_rate_headers(resp.headers)
     except (
