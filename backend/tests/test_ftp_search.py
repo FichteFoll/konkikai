@@ -13,6 +13,7 @@ from types import SimpleNamespace
 import pytest
 
 from konkikai.media import ftp as ftp_search
+from konkikai.media import library
 from konkikai.mpv.client import MpvEvent
 from konkikai.web import notifications, server
 
@@ -677,6 +678,47 @@ def test_a_failing_failure_announcement_does_not_stall_the_queue(downloads, monk
     _wait_for(lambda: _status(b) == "done")
     assert started == [a, b]
     assert _status(a) == "error"
+
+
+def test_a_finished_download_invalidates_the_media_index(downloads, monkeypatch):
+    monkeypatch.setattr(ftp_search, "_pump_download_queue", downloads.originals.pump_download_queue)
+    path = "/dir/Show - 01.mkv"
+    invalidated: list[str | None] = []
+
+    def fake_download(_remote_path, local_path, **_kwargs):
+        local_path.write_bytes(b"complete")
+
+    monkeypatch.setattr(ftp_search, "_ftp_download", fake_download)
+    monkeypatch.setattr(library, "invalidate", lambda: invalidated.append(_status(path)))
+
+    ftp_search.start_download(path)
+    _wait_for(lambda: _status(path) == "done")
+    _join_threads("ftp-dl-")
+
+    assert invalidated == ["done"]
+
+
+def test_a_download_invalidates_the_media_index_once_its_file_has_data(downloads, monkeypatch):
+    monkeypatch.setattr(ftp_search, "_pump_download_queue", downloads.originals.pump_download_queue)
+    monkeypatch.setattr(subprocess, "Popen", _GrowingCurl(chunks=4))
+    path = "/dir/Show - 01.mkv"
+    dest = downloads.dir / "Show - 01.mkv"
+    invalidated: list[tuple[str, int]] = []
+
+    def record() -> None:
+        # Read without `_downloads_lock`: `_delete_partial` invalidates under it.
+        status = ftp_search._downloads[path]["status"]
+        invalidated.append((status, dest.stat().st_size if dest.exists() else 0))
+
+    monkeypatch.setattr(library, "invalidate", record)
+
+    ftp_search.start_download(path)
+    _wait_for(lambda: _status(path) == "done")
+    _join_threads("ftp-dl-")
+
+    [(status, size), *rest] = invalidated
+    assert status == "downloading" and size > 0, invalidated
+    assert [s for s, _size in rest] == ["done"], invalidated
 
 
 def test_queue_position_counts_only_waiting_downloads(downloads, scheduler, monkeypatch):

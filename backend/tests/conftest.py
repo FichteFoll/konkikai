@@ -16,6 +16,7 @@ from konkikai.anilist import relations as anime_relations
 from konkikai.anilist import sessions as anilist_sessions
 from konkikai.anilist import sync as anilist_sync
 from konkikai.anilist import user_lists as anilist_user_lists
+from konkikai.media import library
 from konkikai.mpv.client import MpvClient, MpvEvent
 from konkikai.web import notifications
 
@@ -62,6 +63,12 @@ def _isolated_notification_log(monkeypatch):
     monkeypatch.setattr(notifications, "_entries", [])
     monkeypatch.setattr(notifications, "_loaded", False)
     monkeypatch.setattr(notifications, "_last_seq", 0)
+
+
+@pytest.fixture(autouse=True)
+def _isolated_media_library(monkeypatch):
+    """Start every test without a media index, so it walks the roots of its own config."""
+    monkeypatch.setattr(library, "_snapshot", None)
 
 
 @pytest.fixture(autouse=True)

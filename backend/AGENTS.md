@@ -31,7 +31,9 @@ konkikai/
   anilist/           AniList OAuth, sessions, title resolution and manual title mappings,
                      the single path from a playlist source to its show and progress target
                      (targets.py), watch-progress sync, shared user list collections
-  media/             local media browser, SFTP/FTP search,
+  media/             local media browser,
+                     a shared index of the files under the media directories,
+                     SFTP/FTP search,
                      downloads with progress, pausing, a reorderable queue
                      and resumable partial files,
                      title parsing and resolving, next-item warmup,

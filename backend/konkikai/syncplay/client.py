@@ -2300,7 +2300,7 @@ class SyncplayConnection:
     def _resolve_media_path(self, name_or_path: str) -> str | None:
         """Return a filesystem path or URL suitable for mpv loadfile.
 
-        Uses the same media-directory walk as availability checks.
+        Uses the same shared media index as availability checks.
         """
         s = (name_or_path or "").strip()
         if not s:
@@ -2311,10 +2311,9 @@ class SyncplayConnection:
         if os.path.isabs(s) and os.path.isfile(s):
             return s
         try:
-            from konkikai.media.browser import find_basename_path, mark_basename_present
+            from konkikai.media.browser import find_basename_path
             hit = find_basename_path(self._basename(s))
             if hit:
-                mark_basename_present(self._basename(s))
                 return hit
         except Exception as e:
             logger.warning("media resolve failed: %s", e)
