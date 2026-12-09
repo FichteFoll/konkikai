@@ -18,8 +18,7 @@ function isHelpShortcut(event: KeyboardEvent): boolean {
 }
 
 function currentVolume() {
-  const { players, selectedPlayer } = usePlayerStore.getState();
-  return players[selectedPlayer]?.volume ?? 0.7;
+  return usePlayerStore.getState().playback.volume;
 }
 
 /**

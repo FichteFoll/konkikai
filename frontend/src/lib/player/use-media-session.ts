@@ -72,27 +72,11 @@ export function useMediaSession() {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const handlersBound = useRef(false);
 
-  const status = usePlayerStore((s) => s.players[s.selectedPlayer]?.status ?? "Stopped");
-  const title = usePlayerStore((s) => {
-    const t = getActiveTrack({
-      selectedPlayer: s.selectedPlayer,
-      playlist: s.playlist,
-      currentIndex: s.currentIndex,
-      players: s.players,
-    });
-    return t?.title ?? "";
-  });
-  const artist = usePlayerStore((s) => {
-    const t = getActiveTrack({
-      selectedPlayer: s.selectedPlayer,
-      playlist: s.playlist,
-      currentIndex: s.currentIndex,
-      players: s.players,
-    });
-    return t?.artist ?? "";
-  });
-  const duration = usePlayerStore((s) => s.players[s.selectedPlayer]?.duration ?? 0);
-  const thumbnail = usePlayerStore((s) => s.players[s.selectedPlayer]?.thumbnail);
+  const status = usePlayerStore((s) => s.playback.status);
+  const title = usePlayerStore((s) => getActiveTrack(s)?.title ?? "");
+  const artist = usePlayerStore((s) => getActiveTrack(s)?.artist ?? "");
+  const duration = usePlayerStore((s) => s.playback.duration);
+  const thumbnail = usePlayerStore((s) => s.playback.thumbnail);
   const ready = usePlayerStore((s) => s.mediaSessionReady);
   const enabled = usePlayerStore((s) => s.mediaSessionEnabled);
   const setReady = usePlayerStore((s) => s.setMediaSessionReady);

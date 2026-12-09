@@ -17,10 +17,10 @@ export function SeekBar({
   onSeek: (seconds: number) => void;
   onToggleRemaining: () => void;
 }) {
-  const status = usePlayerStore((s) => s.players[s.selectedPlayer]?.status ?? "Stopped");
-  const duration = usePlayerStore((s) => s.players[s.selectedPlayer]?.duration ?? 0);
-  const base = usePlayerStore((s) => s.players[s.selectedPlayer]?.basePosition);
-  const startedAt = usePlayerStore((s) => s.players[s.selectedPlayer]?.startedAt);
+  const status = usePlayerStore((s) => s.playback.status);
+  const duration = usePlayerStore((s) => s.playback.duration);
+  const base = usePlayerStore((s) => s.playback.basePosition);
+  const startedAt = usePlayerStore((s) => s.playback.startedAt);
   const chapters = usePlayerStore((s) => s.chapters);
 
   const [scrub, setScrub] = useState<number | null>(null);

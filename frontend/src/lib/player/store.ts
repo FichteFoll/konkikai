@@ -27,7 +27,7 @@ import { chapterIndexAt, type Chapter } from "./chapters";
 import {
   emptyRuntime,
   getDisplayPosition,
-  patchRuntime,
+  patchPlayback,
   type PlayerRuntime,
 } from "./player-runtime";
 import { enrichPlaylistTitles, forgetParsedTitle } from "./playlist-titles";
@@ -50,7 +50,6 @@ import { parseSwipeAction, type SwipeActionId, type SwipeDirection } from "./swi
 import type { MediaItem, PlaybackStatus, SkipSeconds, ThemePreference } from "./types";
 
 export interface PlayerStoreState {
-  selectedPlayer: string;
   playlist: MediaItem[];
   /** Raw Syncplay paths (same order as playlist). */
   playlistPaths: string[];
@@ -80,7 +79,7 @@ export interface PlayerStoreState {
   chapterIndex: number | null;
   /** mpv `path` the chapters list belongs to — drop markers when it changes. */
   chaptersPath: string | null;
-  players: Record<string, PlayerRuntime>;
+  playback: PlayerRuntime;
   /** Playlist filter query; not persisted. */
   playlistFilter: string;
   /** Whether the playlist filter input is shown. */
@@ -209,41 +208,35 @@ function atPosition(position: number) {
   });
 }
 
-/** Optimistically show `status` for the selected player, then send `command`. */
-function sendPlaybackStatus(
-  status: PlaybackStatus,
-  command: (id: string) => Promise<unknown>,
-): void {
-  const state = usePlayerStore.getState();
-  const id = state.selectedPlayer;
-  const position = getDisplayPosition(state);
+/** Optimistically show `status`, then send `command`. */
+function sendPlaybackStatus(status: PlaybackStatus, command: () => Promise<unknown>): void {
+  const position = getDisplayPosition(usePlayerStore.getState());
   grantLocalTrust();
   usePlayerStore.setState((s) =>
-    patchRuntime(s.players, id, () => ({
+    patchPlayback(s.playback, () => ({
       status,
       position,
       basePosition: position,
       startedAt: status === "Playing" ? Date.now() : null,
     })),
   );
-  void command(id).finally(refreshSelectedAfterTrust);
+  void command().finally(refreshSelectedAfterTrust);
 }
 
-/** Optimistically move the selected player to `position`, then send `command`. */
-function sendSeek(position: number, command: (id: string) => Promise<unknown>): void {
-  const id = usePlayerStore.getState().selectedPlayer;
+/** Optimistically move playback to `position`, then send `command`. */
+function sendSeek(position: number, command: () => Promise<unknown>): void {
   grantLocalTrust();
-  usePlayerStore.setState((s) => patchRuntime(s.players, id, atPosition(position)));
-  void command(id).finally(refreshSelectedAfterTrust);
+  usePlayerStore.setState((s) => patchPlayback(s.playback, atPosition(position)));
+  void command().finally(refreshSelectedAfterTrust);
 }
 
-function seekToChapter(id: string, target: Chapter): void {
+function seekToChapter(target: Chapter): void {
   // Optimistic UI first so double-taps can chain without waiting for poll.
   const seq = ++chapterSeekSeq;
   grantLocalTrust(LOCAL_TRUST_MS + 500);
   usePlayerStore.setState((s) => ({
     chapterIndex: target.index,
-    ...patchRuntime(s.players, id, atPosition(target.time)),
+    ...patchPlayback(s.playback, atPosition(target.time)),
   }));
   // Absolute chapter index (not delta) so concurrent taps do not race.
   void konkikaiApi.mpvSetChapter({ index: target.index }).then(
@@ -267,7 +260,6 @@ function jumpToPlaylistIndex(index: number): void {
   grantPlaylistIndexTrust(index);
   usePlayerStore.setState({
     currentIndex: index,
-    selectedPlayer: "mpv",
     chapters: [],
     chapterIndex: null,
     chaptersPath: null,
@@ -300,7 +292,6 @@ function stepPlaylist(delta: 1 | -1): void {
 /** Previous or next mpv chapter, past the first or last one the playlist item. */
 function stepTrack(delta: 1 | -1): void {
   const state = usePlayerStore.getState();
-  const id = state.selectedPlayer;
   const { chapters } = state;
   if (chapters.length > 0) {
     const idx =
@@ -309,7 +300,7 @@ function stepTrack(delta: 1 | -1): void {
         : chapterIndexAt(getDisplayPosition(state), chapters);
     const target = chapters[idx + delta];
     if (target) {
-      seekToChapter(id, target);
+      seekToChapter(target);
       return;
     }
   }
@@ -319,7 +310,6 @@ function stepTrack(delta: 1 | -1): void {
 export type PlayerStoreApi = StoreApi<PlayerStoreState>;
 
 export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
-  selectedPlayer: "mpv",
   playlist: [],
   playlistPaths: [],
   currentIndex: 0,
@@ -337,21 +327,20 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
   chapters: [],
   chapterIndex: null,
   chaptersPath: null,
-  players: { mpv: emptyRuntime() },
+  playback: emptyRuntime(),
   playlistFilter: "",
   playlistFilterOpen: false,
   playlistFilterFocusEpoch: 0,
   playlistHelpOpen: false,
 
   playPause: () => {
-    const state = get();
-    const playing = state.players[state.selectedPlayer]?.status === "Playing";
-    sendPlaybackStatus(playing ? "Paused" : "Playing", (id) => konkikaiApi.playPause(id));
+    const playing = get().playback.status === "Playing";
+    sendPlaybackStatus(playing ? "Paused" : "Playing", konkikaiApi.playPause);
   },
 
-  play: () => sendPlaybackStatus("Playing", (id) => konkikaiApi.play(id)),
+  play: () => sendPlaybackStatus("Playing", konkikaiApi.play),
 
-  pause: () => sendPlaybackStatus("Paused", (id) => konkikaiApi.pause(id)),
+  pause: () => sendPlaybackStatus("Paused", konkikaiApi.pause),
 
   previous: () => stepTrack(-1),
 
@@ -363,59 +352,36 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
 
   seekRelative: (delta) => {
     const state = get();
-    const dur = state.players[state.selectedPlayer]?.duration ?? 0;
+    const dur = state.playback.duration;
     const target = getDisplayPosition(state) + delta;
     const position = dur > 0 ? clamp(target, 0, dur) : Math.max(0, target);
-    sendSeek(position, (id) => konkikaiApi.seek(id, Math.trunc(delta)));
+    sendSeek(position, () => konkikaiApi.seek(Math.trunc(delta)));
   },
 
   seekAbsolute: (seconds) => {
-    const state = get();
-    const dur = state.players[state.selectedPlayer]?.duration ?? 0;
+    const dur = get().playback.duration;
     const position = dur > 0 ? clamp(seconds, 0, dur) : Math.max(0, seconds);
-    sendSeek(position, (id) => konkikaiApi.seekAbsolute(id, Math.max(0, Math.floor(position))));
+    sendSeek(position, () => konkikaiApi.seekAbsolute(Math.max(0, Math.floor(position))));
   },
 
   setVolume: (value) => {
-    const id = get().selectedPlayer;
     const level = clamp(value, 0, 1);
-    const before = get().players[id] ?? emptyRuntime();
-    // Moving the slider of a natively muted player unmutes it, as in mpv's own OSC.
-    const unmute = before.nativeMute && before.muted && level > 0;
+    // Moving the slider of a muted player unmutes it, as in mpv's own OSC.
+    const unmute = get().playback.muted && level > 0;
     grantVolumeTrust();
-    set((s) =>
-      patchRuntime(s.players, id, (r) => ({
-        volume: level,
-        muted: r.nativeMute ? r.muted && !unmute : level <= 0,
-        volumeBeforeMute: level > 0 ? level : r.volumeBeforeMute,
-      })),
-    );
-    void konkikaiApi.setVolume(id, level);
-    if (unmute) void konkikaiApi.setMute(id, false);
+    set((s) => patchPlayback(s.playback, (r) => ({ volume: level, muted: r.muted && !unmute })));
+    void konkikaiApi.setVolume(level);
+    if (unmute) void konkikaiApi.setMute(false);
   },
 
   toggleMute: () => {
-    const state = get();
-    const id = state.selectedPlayer;
-    const runtime = state.players[id] ?? emptyRuntime();
-    if (runtime.nativeMute) {
-      const muted = !runtime.muted;
-      grantVolumeTrust();
-      set((s) => patchRuntime(s.players, id, () => ({ muted })));
-      void konkikaiApi
-        .setMute(id, muted)
-        .catch(() => undefined)
-        .finally(() => void get().refreshSelected());
-      return;
-    }
-    if (runtime.muted || runtime.volume <= 0) {
-      const restore = runtime.volumeBeforeMute > 0 ? runtime.volumeBeforeMute : 0.7;
-      get().setVolume(restore);
-    } else {
-      grantVolumeTrust();
-      set((s) => patchRuntime(s.players, id, (r) => ({ muted: true, volumeBeforeMute: r.volume })));
-      void konkikaiApi.setVolume(id, 0);
-    }
+    const muted = !get().playback.muted;
+    grantVolumeTrust();
+    set((s) => patchPlayback(s.playback, () => ({ muted })));
+    void konkikaiApi
+      .setMute(muted)
+      .catch(() => undefined)
+      .finally(() => void get().refreshSelected());
   },
 
   setPlaylistIndex: (index) => {
@@ -598,10 +564,9 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
   },
 
   refreshChapters: async () => {
-    const id = get().selectedPlayer;
     try {
       const data = await konkikaiApi.mpvChapters();
-      applyChapterListPayload(usePlayerStore, id, data);
+      applyChapterListPayload(usePlayerStore, data);
     } catch {
       // Keep last good list on transient IPC blips — only clear when reported unavailable.
     }
@@ -634,15 +599,14 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
       return;
     }
     statusRequests.inFlight = true;
-    const id = get().selectedPlayer;
     const seq = ++statusRequests.seq;
     try {
-      const snap = await konkikaiApi.status(id);
+      const snap = await konkikaiApi.status();
       // Tab was backgrounded / a newer poll started — drop this sample.
       if (seq !== statusRequests.seq) {
         return;
       }
-      applyStatusPayload(usePlayerStore, id, snap);
+      applyStatusPayload(usePlayerStore, snap);
       // Keep chapter markers in lockstep with the playing file (title/path).
       if (!streamHasTopic("chapters")) {
         void get().refreshChapters();

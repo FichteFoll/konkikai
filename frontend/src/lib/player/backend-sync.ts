@@ -10,7 +10,6 @@ import {
   applyChapterListPayload,
   applyPlaylistPayload,
   applyStatusPayload,
-  notePollFailure,
   statusRequests,
   type MpvChaptersPayload,
   type PlaylistPayload,
@@ -18,16 +17,9 @@ import {
 import { usePlayerStore } from "./store";
 
 function applyStreamStatus(data: unknown): void {
-  const id = usePlayerStore.getState().selectedPlayer;
-  const snap = data as PlayerStatus & { available?: boolean };
-  // The status poll gets a 400 when mpv is unavailable; count it the same way.
-  if (snap.available === false) {
-    notePollFailure(usePlayerStore);
-    return;
-  }
   // A status poll still in flight carries an older sample than this event.
   statusRequests.seq += 1;
-  applyStatusPayload(usePlayerStore, id, snap);
+  applyStatusPayload(usePlayerStore, data as PlayerStatus);
 }
 
 function applyStreamTopic(topic: StreamTopic, data: unknown): void {
@@ -39,11 +31,9 @@ function applyStreamTopic(topic: StreamTopic, data: unknown): void {
     case "playlist":
       applyPlaylistPayload(usePlayerStore, data as PlaylistPayload);
       break;
-    case "chapters": {
-      const id = usePlayerStore.getState().selectedPlayer;
-      applyChapterListPayload(usePlayerStore, id, data as MpvChaptersPayload);
+    case "chapters":
+      applyChapterListPayload(usePlayerStore, data as MpvChaptersPayload);
       break;
-    }
   }
 }
 
@@ -147,22 +137,6 @@ function runPlayerBackendSync(): () => void {
   openStream();
   retimePolls();
 
-  const unsubscribeSelection = usePlayerStore.subscribe((state, prev) => {
-    if (state.selectedPlayer === prev.selectedPlayer) return;
-    retimePolls();
-    // The chapter poll that would pick up the new player is off while streamed.
-    if (streamHasTopic("chapters")) void state.refreshChapters();
-    // A player switch does not fetch a sample by itself, and the slowed
-    // status poll would leave the new runtime stale for up to 30s.
-    // Deferred, so that a refreshSelected() started by the switch wins.
-    if (streamHasTopic("status")) {
-      const seqAtChange = statusRequests.seq;
-      queueMicrotask(() => {
-        if (statusRequests.seq === seqAtChange) void getState().refreshSelected();
-      });
-    }
-  });
-
   let resumeRefreshTimer = 0;
 
   const onVisibility = () => {
@@ -208,7 +182,6 @@ function runPlayerBackendSync(): () => void {
   return () => {
     document.removeEventListener("visibilitychange", onVisibility);
     window.clearTimeout(resumeRefreshTimer);
-    unsubscribeSelection();
     stopStream();
     for (const poll of [statusPoll, playlistPoll, chaptersPoll]) {
       window.clearInterval(poll.timer);

@@ -1,6 +1,3 @@
-/** Player id in the store; always "mpv" for now. */
-export type PlayerId = string;
-
 export type PlaybackStatus = "Playing" | "Paused" | "Stopped";
 export type ThemePreference = "system" | "light" | "dark";
 export type SkipSeconds = 5 | 10 | 30;

@@ -7,7 +7,7 @@ import { confirmsBackwardSample, type BackwardSample } from "./backward-sample";
 import { streamHasTopic } from "./event-stream";
 import { clamp } from "./format";
 import { playlistIndexToShow, trustsLocalPlayback, trustsLocalVolume } from "./local-trust";
-import { getDisplayPosition, ensureRuntime, normalizeStatus } from "./player-runtime";
+import { getDisplayPosition, normalizeStatus } from "./player-runtime";
 import { playlistFromPaths } from "./playlist-items";
 import { enrichPlaylistTitles } from "./playlist-titles";
 import type { PlayerStoreApi } from "./store";
@@ -60,24 +60,36 @@ export function applyChapterPayload(
   store.setState({ chapters, chapterIndex, chaptersPath: path });
 }
 
+/** Show a stopped player while mpv is unavailable; the backend itself answered. */
+function applyUnavailablePlayer(store: PlayerStoreApi): void {
+  store.setState((s) => {
+    const prev = s.playback;
+    if (prev.status === "Stopped" && prev.startedAt === null && s.backendOnline) return s;
+    return { backendOnline: true, playback: { ...prev, status: "Stopped", startedAt: null } };
+  });
+  notePollSuccess();
+}
+
 /** Apply an `/api/status` sample, from a poll or the event stream. */
-export function applyStatusPayload(store: PlayerStoreApi, id: string, snap: PlayerStatus): void {
+export function applyStatusPayload(store: PlayerStoreApi, snap: PlayerStatus): void {
+  if (snap.available === false) {
+    applyUnavailablePlayer(store);
+    return;
+  }
   const status = normalizeStatus(snap.result);
   const serverPosition = Number(snap.position) || 0;
   const duration = Number(snap.length) || 0;
-  const nativeMute = typeof snap.muted === "boolean";
   const thumb = konkikaiApi.thumbUrl(snap.thumbnail) ?? undefined;
   const trusting = trustsLocalPlayback();
   const trustingVolume = trustsLocalVolume();
   let durationChanged = false;
 
   store.setState((s) => {
-    const players = ensureRuntime(s.players, id);
-    const prev = players[id]!;
-    const nextThumb = thumb ?? prev.thumbnail ?? konkikaiApi.pendingThumb(id);
+    const prev = s.playback;
+    const nextThumb = thumb ?? prev.thumbnail ?? konkikaiApi.pendingThumb();
     const volume =
       !trustingVolume && typeof snap.volume === "number" ? clamp(snap.volume, 0, 1) : prev.volume;
-    const muted = !trustingVolume && nativeMute ? snap.muted === true : prev.muted;
+    const muted = trustingVolume ? prev.muted : Boolean(snap.muted);
     const predicted =
       prev.status === "Playing" && prev.startedAt != null
         ? prev.basePosition + (Date.now() - prev.startedAt) / 1000
@@ -99,7 +111,6 @@ export function applyStatusPayload(store: PlayerStoreApi, id: string, snap: Play
     // sample confirms it (a backward seek in the player window), and not when
     // we have already hit the duration clamp (see pastReportedEnd above).
     const backwardSample: BackwardSample = {
-      playerId: id,
       position: serverPosition,
       receivedAt: Date.now(),
     };
@@ -178,7 +189,6 @@ export function applyStatusPayload(store: PlayerStoreApi, id: string, snap: Play
       posDrift < 1.25 &&
       Math.abs(prev.duration - nextDuration) < 0.5 &&
       Math.abs(prev.volume - volume) < 0.01 &&
-      prev.nativeMute === nativeMute &&
       prev.muted === muted &&
       prev.thumbnail === nextThumb &&
       prev.title === nextTitle &&
@@ -190,22 +200,18 @@ export function applyStatusPayload(store: PlayerStoreApi, id: string, snap: Play
     }
     return {
       backendOnline: true,
-      players: {
-        ...players,
-        [id]: {
-          ...prev,
-          status: statusOut,
-          position,
-          basePosition,
-          startedAt,
-          duration: nextDuration,
-          volume,
-          muted,
-          nativeMute,
-          title: nextTitle,
-          artist: nextArtist,
-          thumbnail: nextThumb,
-        },
+      playback: {
+        ...prev,
+        status: statusOut,
+        position,
+        basePosition,
+        startedAt,
+        duration: nextDuration,
+        volume,
+        muted,
+        title: nextTitle,
+        artist: nextArtist,
+        thumbnail: nextThumb,
       },
     };
   });
@@ -261,11 +267,7 @@ export function applyPlaylistPayload(store: PlayerStoreApi, data: PlaylistPayloa
 export type MpvChaptersPayload = Awaited<ReturnType<typeof konkikaiApi.mpvChapters>>;
 
 /** Apply an `/api/mpv/chapters` list, from a poll or the event stream. */
-export function applyChapterListPayload(
-  store: PlayerStoreApi,
-  id: string,
-  data: MpvChaptersPayload,
-): void {
+export function applyChapterListPayload(store: PlayerStoreApi, data: MpvChaptersPayload): void {
   if (!data.available || !Array.isArray(data.chapters)) {
     store.setState({ chapters: [], chapterIndex: null, chaptersPath: null });
     return;
@@ -279,7 +281,7 @@ export function applyChapterListPayload(
   const chapters = parseChapters(data.chapters);
   // Only drop out-of-range markers when duration is trustworthy and chapters
   // would clearly belong to a longer/other file (avoid wiping during load).
-  const dur = prev.players[id]?.duration ?? 0;
+  const dur = prev.playback.duration;
   const maxT = chapters.reduce((m, c) => Math.max(m, c.time), 0);
   const filtered =
     dur > 30 && maxT > dur + 5 ? chapters.filter((c) => c.time <= dur + 1.0) : chapters;

@@ -50,7 +50,6 @@ export function AppShell() {
   const anilist = useAnilistAccount({ isLocal, onLogInAgain: openAnilistSettings });
   useNotificationLog({ onLogIn: openAnilistSettings });
 
-  const selectedPlayer = usePlayerStore((s) => s.selectedPlayer);
   const playlist = usePlayerStore((s) => s.playlist);
   const currentIndex = usePlayerStore((s) => s.currentIndex);
   const skipSeconds = usePlayerStore((s) => s.skipSeconds);
@@ -59,7 +58,7 @@ export function AppShell() {
   const mediaSessionReady = usePlayerStore((s) => s.mediaSessionReady);
   const mediaSessionEnabled = usePlayerStore((s) => s.mediaSessionEnabled);
   const showRemaining = usePlayerStore((s) => s.showRemaining);
-  const players = usePlayerStore((s) => s.players);
+  const playback = usePlayerStore((s) => s.playback);
   const backendOnline = usePlayerStore((s) => s.backendOnline);
 
   const seekAbsolute = usePlayerStore((s) => s.seekAbsolute);
@@ -80,14 +79,7 @@ export function AppShell() {
   const setMediaSessionEnabled = usePlayerStore((s) => s.setMediaSessionEnabled);
   const toggleRemaining = usePlayerStore((s) => s.toggleRemaining);
 
-  const liveRuntime = players[selectedPlayer] ?? {
-    status: "Stopped" as const,
-    position: 0,
-    volume: 0.7,
-    muted: false,
-    thumbnail: undefined as string | undefined,
-  };
-  const track = getActiveTrack({ selectedPlayer, playlist, currentIndex, players });
+  const track = getActiveTrack({ playlist, currentIndex, playback });
   const audioRef = useMediaSession();
 
   useThemeEffect(theme);
@@ -211,10 +203,10 @@ export function AppShell() {
           ) : (
             <NowPlaying
               track={track}
-              thumbnail={liveRuntime.thumbnail || konkikaiApi.pendingThumb(selectedPlayer)}
-              status={liveRuntime.status}
-              volume={liveRuntime.volume}
-              muted={liveRuntime.muted}
+              thumbnail={playback.thumbnail || konkikaiApi.pendingThumb()}
+              status={playback.status}
+              volume={playback.volume}
+              muted={playback.muted}
               showRemaining={showRemaining}
               onSeek={seekAbsolute}
               onVolume={setVolume}
@@ -251,7 +243,7 @@ export function AppShell() {
           <Playlist
             items={playlist}
             currentId={currentId}
-            playing={liveRuntime.status === "Playing"}
+            playing={playback.status === "Playing"}
             onPlay={(index) => {
               setPlaylistIndex(index);
               vibrate(10);
@@ -313,7 +305,7 @@ export function AppShell() {
           onAnilistAuthChange={anilist.applyAuthChange}
         />
 
-        {!isLocal ? <TransportBar status={liveRuntime.status} disabled={!track} /> : null}
+        {!isLocal ? <TransportBar status={playback.status} disabled={!track} /> : null}
       </div>
       {!backendOnline ? <ConnectionOverlay /> : null}
       {isLocal ? <SyncplayImportPrompt /> : null}
