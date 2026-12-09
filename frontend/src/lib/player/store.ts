@@ -2,6 +2,7 @@ import { create, type StoreApi } from "zustand";
 import { konkikaiApi } from "./api";
 import { streamHasTopic } from "./event-stream";
 import { clamp } from "./format";
+import { createLatestSender } from "./latest-sender";
 import { isPlaylistSeparator, moveWithSections, wrapInSection } from "./playlist-markers";
 import {
   insertPath,
@@ -223,6 +224,12 @@ function sendPlaybackStatus(status: PlaybackStatus, command: () => Promise<unkno
   void command().finally(refreshStatusAfterTrust);
 }
 
+/** One volume request in flight while the slider is dragged; the latest value follows. */
+const pushVolume = createLatestSender(
+  (level: number) => konkikaiApi.setVolume(level),
+  (a, b) => a.toFixed(2) === b.toFixed(2),
+);
+
 /** Optimistically move playback to `position`, then send `command`. */
 function sendSeek(position: number, command: () => Promise<unknown>): void {
   grantLocalTrust();
@@ -370,7 +377,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     const unmute = get().playback.muted && level > 0;
     grantVolumeTrust();
     set((s) => patchPlayback(s.playback, (r) => ({ volume: level, muted: r.muted && !unmute })));
-    void konkikaiApi.setVolume(level);
+    pushVolume(level);
     if (unmute) void konkikaiApi.setMute(false);
   },
 
