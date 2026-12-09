@@ -13,7 +13,6 @@ export type PersistedSettings = {
   showRemaining?: boolean;
   swipeLeft?: SwipeActionId;
   swipeRight?: SwipeActionId;
-  selectedPlayer?: string;
   addSheetTab?: AddSheetTabId;
   anilistTitleLanguage?: AnilistTitleLanguage;
 };

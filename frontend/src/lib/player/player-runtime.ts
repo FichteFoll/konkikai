@@ -59,10 +59,6 @@ export function patchRuntime(
   return { players: { ...ensured, [id]: { ...runtime, ...patch(runtime) } } };
 }
 
-export function isMpvPlayer(id: string): boolean {
-  return id === "mpv" || id.startsWith("mpv");
-}
-
 export function getDisplayPosition(
   state: { players: Record<string, PlayerRuntime>; selectedPlayer: string },
   now = Date.now(),
@@ -103,18 +99,15 @@ export function getActiveTrack(args: {
       artist: runtime.artist || fromPlaylist?.artist || "Unknown Artist",
       duration: runtime.duration || fromPlaylist?.duration || 0,
       source: fromPlaylist?.source || runtime.title || selectedPlayer,
-      kind: fromPlaylist?.kind ?? (selectedPlayer.startsWith("spotify") ? "audio" : "video"),
+      kind: fromPlaylist?.kind ?? "video",
       year: fromPlaylist?.year,
       thumbnail: runtime.thumbnail || fromPlaylist?.thumbnail,
     };
   }
-  if (isMpvPlayer(selectedPlayer)) {
-    if (playlist.length === 0) return null;
-    const idx = clamp(currentIndex, 0, playlist.length - 1);
-    const item = playlist[idx] ?? null;
-    if (!item) return null;
-    if (runtime?.thumbnail) return { ...item, thumbnail: runtime.thumbnail };
-    return item;
-  }
-  return null;
+  if (playlist.length === 0) return null;
+  const idx = clamp(currentIndex, 0, playlist.length - 1);
+  const item = playlist[idx] ?? null;
+  if (!item) return null;
+  if (runtime?.thumbnail) return { ...item, thumbnail: runtime.thumbnail };
+  return item;
 }

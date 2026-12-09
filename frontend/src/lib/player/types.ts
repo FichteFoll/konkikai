@@ -1,4 +1,4 @@
-/** Player instance name from playerctl (e.g. "mpv", "spotify", "chromium.instance123"). */
+/** Player id in the store; always "mpv" for now. */
 export type PlayerId = string;
 
 export type PlaybackStatus = "Playing" | "Paused" | "Stopped";
@@ -20,10 +20,4 @@ export interface MediaItem {
   subtitle?: string;
   /** Absolute or same-origin URL from the konkikai backend /thumb/... */
   thumbnail?: string;
-}
-
-export interface PlayerInfo {
-  id: PlayerId;
-  label: string;
-  detail: string;
 }

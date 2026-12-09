@@ -420,15 +420,6 @@ export type AppSettings = {
   anilistPlayedPercent?: string;
 };
 
-export type PlayerMetadata = {
-  title?: string;
-  artist?: string;
-  length?: number;
-  position?: number;
-  thumbnail?: string | null;
-  album?: string | null;
-};
-
 /** Combined /api/status payload (status + metadata + volume). */
 export type PlayerStatus = {
   result?: string | null;
@@ -574,13 +565,7 @@ export const konkikaiApi = {
   /** Notification log entries after the cursor; without one, only the newest `seq`. */
   notifications: (after?: number) => getJson<NotificationLogPage>("/api/notifications", { after }),
 
-  players: () => getJson<string[]>("/api/players"),
-
   status: (player: string) => getJson<PlayerStatus>("/api/status", { player }),
-
-  metadata: (player: string) => getJson<PlayerMetadata>("/api/metadata", { player }),
-
-  volume: (player: string) => getJson<{ volume: number }>("/api/volume", { player }),
 
   setVolume: (player: string, level: number) =>
     getJson<{ result: string }>(`/api/volume/${Math.min(1, Math.max(0, level)).toFixed(2)}`, {
@@ -593,8 +578,6 @@ export const konkikaiApi = {
   play: (player: string) => getJson<{ result: unknown }>("/api/play", { player }),
   pause: (player: string) => getJson<{ result: unknown }>("/api/pause", { player }),
   playPause: (player: string) => getJson<{ result: unknown }>("/api/play-pause", { player }),
-  next: (player: string) => getJson<{ result: unknown }>("/api/next", { player }),
-  previous: (player: string) => getJson<{ result: unknown }>("/api/previous", { player }),
 
   seek: (player: string, seconds: number) =>
     getJson<{ result: string }>(`/api/seek/${Math.trunc(seconds)}`, { player }),

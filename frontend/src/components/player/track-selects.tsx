@@ -58,15 +58,12 @@ function TrackSelect({
 }
 
 /**
- * Audio / subtitle track pickers via mpv JSON IPC (not playerctl).
+ * Audio / subtitle track pickers via mpv JSON IPC.
  * Hidden when the backend reports no mpv socket.
  */
 export function TrackSelects({
-  enabled,
   refreshKey,
 }: {
-  /** Typically true when the selected player looks like mpv. */
-  enabled: boolean;
   /** Bump when the playing file may have changed (title / index). */
   refreshKey?: string | number;
 }) {
@@ -95,17 +92,13 @@ export function TrackSelects({
   );
 
   const refresh = useCallback(async () => {
-    if (!enabled) {
-      setAvailable(false);
-      return;
-    }
     try {
       const data = await konkikaiApi.mpvTracks();
       applyPayload(data);
     } catch {
       setAvailable(false);
     }
-  }, [enabled, applyPayload]);
+  }, [applyPayload]);
 
   useEffect(() => {
     void refresh();
@@ -114,7 +107,6 @@ export function TrackSelects({
   // Streamed `tracks` events replace the light polling (track lists change on
   // file load) while the stream is open and lists the topic.
   useEffect(() => {
-    if (!enabled) return;
     let intervalId: number | undefined;
     const syncPolling = () => {
       const streamed = isStreamOpen() && streamHasTopic("tracks");
@@ -135,7 +127,7 @@ export function TrackSelects({
       unsubscribeOpen();
       window.clearInterval(intervalId);
     };
-  }, [enabled, refresh, applyPayload]);
+  }, [refresh, applyPayload]);
 
   const setTrack = async (type: "audio" | "sub", id: number | null) => {
     // Optimistic
@@ -153,7 +145,7 @@ export function TrackSelects({
     }
   };
 
-  if (!enabled || !available) return null;
+  if (!available) return null;
 
   return (
     <div className="flex min-w-0 items-center gap-3">

@@ -7,7 +7,7 @@ import { confirmsBackwardSample, type BackwardSample } from "./backward-sample";
 import { streamHasTopic } from "./event-stream";
 import { clamp } from "./format";
 import { playlistIndexToShow, trustsLocalPlayback, trustsLocalVolume } from "./local-trust";
-import { getDisplayPosition, ensureRuntime, isMpvPlayer, normalizeStatus } from "./player-runtime";
+import { getDisplayPosition, ensureRuntime, normalizeStatus } from "./player-runtime";
 import { playlistFromPaths } from "./playlist-items";
 import { enrichPlaylistTitles } from "./playlist-titles";
 import type { PlayerStoreApi } from "./store";
@@ -212,7 +212,7 @@ export function applyStatusPayload(store: PlayerStoreApi, id: string, snap: Play
   notePollSuccess();
   // Streamed chapters are not refetched after every status sample, so a list
   // applied before the new file's duration arrived may have been cut short.
-  if (durationChanged && isMpvPlayer(id) && streamHasTopic("chapters")) {
+  if (durationChanged && streamHasTopic("chapters")) {
     void store.getState().refreshChapters();
   }
 }

@@ -21,19 +21,12 @@ import {
   type RemovedRow,
   type RowsMove,
 } from "./playlist-edits";
-import {
-  filterReachablePlayers,
-  looksLikeOurMediaSession,
-  pickSelectedPlayer,
-} from "./player-discovery";
 import { loadPersistedSettings, persistSettings } from "./persisted-settings";
 import { parseAnilistTitleLanguage, type AnilistTitleLanguage } from "./anilist-title-language";
 import { chapterIndexAt, type Chapter } from "./chapters";
 import {
   emptyRuntime,
-  ensureRuntime,
   getDisplayPosition,
-  isMpvPlayer,
   patchRuntime,
   type PlayerRuntime,
 } from "./player-runtime";
@@ -50,17 +43,14 @@ import {
   applyPlaylistPayload,
   applyStatusPayload,
   notePollFailure,
-  notePollSuccess,
   statusRequests,
 } from "./server-samples";
 
-import { PLAYERS, PREFERRED_PLAYERS } from "./library";
 import { parseSwipeAction, type SwipeActionId, type SwipeDirection } from "./swipe-actions";
 import type { MediaItem, PlaybackStatus, SkipSeconds, ThemePreference } from "./types";
 
 export interface PlayerStoreState {
   selectedPlayer: string;
-  availablePlayers: string[];
   playlist: MediaItem[];
   /** Raw Syncplay paths (same order as playlist). */
   playlistPaths: string[];
@@ -100,7 +90,6 @@ export interface PlayerStoreState {
   /** Whether the playlist help sheet is shown. */
   playlistHelpOpen: boolean;
 
-  selectPlayer: (id: string) => void;
   playPause: () => void;
   play: () => void;
   pause: () => void;
@@ -181,7 +170,6 @@ export interface PlayerStoreState {
   setMediaSessionEnabled: (value: boolean) => void;
   refreshChapters: () => Promise<void>;
   refreshSelected: () => Promise<void>;
-  refreshPlayers: () => Promise<void>;
   refreshPlaylist: () => Promise<void>;
   /** Show the playlist filter input and focus it. */
   openPlaylistFilter: () => void;
@@ -198,7 +186,6 @@ const persisted = loadPersistedSettings();
 /** Monotonic id so stale chapter-seek responses cannot rewind the UI. */
 let chapterSeekSeq = 0;
 let playlistInFlight = false;
-let playersInFlight = false;
 
 /** Apply a block move and send it to Syncplay. */
 function applyRowsMove(move: RowsMove | null): void {
@@ -293,15 +280,9 @@ function jumpToPlaylistIndex(index: number): void {
   });
 }
 
-/** Previous or next playlist item for mpv (wrapping around), else track of the player. */
+/** Previous or next playlist item (wrapping around). */
 function stepPlaylist(delta: 1 | -1): void {
   const state = usePlayerStore.getState();
-  const id = state.selectedPlayer;
-  if (!isMpvPlayer(id)) {
-    const command = delta < 0 ? konkikaiApi.previous : konkikaiApi.next;
-    void command(id).then(() => usePlayerStore.getState().refreshSelected());
-    return;
-  }
   const length = state.playlistPaths.length;
   if (length === 0) return;
   // Walk until a non-separator (or give up after a full loop).
@@ -321,7 +302,7 @@ function stepTrack(delta: 1 | -1): void {
   const state = usePlayerStore.getState();
   const id = state.selectedPlayer;
   const { chapters } = state;
-  if (isMpvPlayer(id) && chapters.length > 0) {
+  if (chapters.length > 0) {
     const idx =
       state.chapterIndex != null && state.chapterIndex >= 0
         ? state.chapterIndex
@@ -338,8 +319,7 @@ function stepTrack(delta: 1 | -1): void {
 export type PlayerStoreApi = StoreApi<PlayerStoreState>;
 
 export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
-  selectedPlayer: persisted.selectedPlayer ?? "mpv",
-  availablePlayers: PREFERRED_PLAYERS.slice(),
+  selectedPlayer: "mpv",
   playlist: [],
   playlistPaths: [],
   currentIndex: 0,
@@ -357,25 +337,11 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
   chapters: [],
   chapterIndex: null,
   chaptersPath: null,
-  players: Object.fromEntries(PLAYERS.map((p) => [p.id, emptyRuntime()])) as Record<
-    string,
-    PlayerRuntime
-  >,
+  players: { mpv: emptyRuntime() },
   playlistFilter: "",
   playlistFilterOpen: false,
   playlistFilterFocusEpoch: 0,
   playlistHelpOpen: false,
-
-  selectPlayer: (id) => {
-    set((s) => ({
-      selectedPlayer: id,
-      ...patchRuntime(s.players, id, (r) => ({
-        thumbnail: r.thumbnail ?? konkikaiApi.pendingThumb(id),
-      })),
-    }));
-    persistSettings({ selectedPlayer: id });
-    void get().refreshSelected();
-  },
 
   playPause: () => {
     const state = get();
@@ -633,48 +599,11 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
 
   refreshChapters: async () => {
     const id = get().selectedPlayer;
-    if (!isMpvPlayer(id)) {
-      if (get().chapters.length || get().chapterIndex != null || get().chaptersPath) {
-        set({ chapters: [], chapterIndex: null, chaptersPath: null });
-      }
-      return;
-    }
     try {
       const data = await konkikaiApi.mpvChapters();
       applyChapterListPayload(usePlayerStore, id, data);
     } catch {
       // Keep last good list on transient IPC blips — only clear when reported unavailable.
-    }
-  },
-
-  refreshPlayers: async () => {
-    if (playersInFlight) return;
-    playersInFlight = true;
-    try {
-      const list = await konkikaiApi.players();
-      const all = (Array.isArray(list) ? list : []).map((n) => String(n).trim()).filter(Boolean);
-      // Drop dormant MPRIS stubs ("No player could handle this command") and
-      // this page’s media-session instance (album "konkikai Remote").
-      const names = await filterReachablePlayers(all);
-      set((s) => {
-        let players = { ...s.players };
-        for (const name of names) players = ensureRuntime(players, name);
-        const selected = pickSelectedPlayer(names, s.selectedPlayer);
-        if (selected !== s.selectedPlayer) {
-          persistSettings({ selectedPlayer: selected });
-        }
-        return {
-          availablePlayers: names.length ? names : PREFERRED_PLAYERS.slice(),
-          selectedPlayer: selected,
-          players,
-          backendOnline: true,
-        };
-      });
-      notePollSuccess();
-    } catch {
-      notePollFailure(usePlayerStore);
-    } finally {
-      playersInFlight = false;
     }
   },
 
@@ -713,14 +642,9 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
       if (seq !== statusRequests.seq) {
         return;
       }
-      if (looksLikeOurMediaSession(snap)) {
-        statusRequests.inFlight = false;
-        void get().refreshPlayers();
-        return;
-      }
       applyStatusPayload(usePlayerStore, id, snap);
       // Keep chapter markers in lockstep with the playing file (title/path).
-      if (isMpvPlayer(id) && !streamHasTopic("chapters")) {
+      if (!streamHasTopic("chapters")) {
         void get().refreshChapters();
       }
     } catch {
