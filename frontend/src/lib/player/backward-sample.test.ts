@@ -2,9 +2,10 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { confirmsBackwardSample, type BackwardSample } from "./backward-sample.ts";
 
-const sample = (position: number, receivedAt: number): BackwardSample => ({
+const sample = (position: number, receivedAt: number, playing = true): BackwardSample => ({
   position,
   receivedAt,
+  playing,
 });
 
 describe("confirmsBackwardSample", () => {
@@ -27,5 +28,17 @@ describe("confirmsBackwardSample", () => {
 
   it("rejects samples queued during a freeze that arrive at once", () => {
     assert.equal(confirmsBackwardSample(sample(10, 0), sample(20, 50)), false);
+  });
+
+  it("confirms a paused server that stayed at the previous position", () => {
+    assert.equal(confirmsBackwardSample(sample(0, 0, false), sample(0, 30_000, false)), true);
+  });
+
+  it("rejects a paused sample that moved away from the previous one", () => {
+    assert.equal(confirmsBackwardSample(sample(0, 0, false), sample(5, 3000, false)), false);
+  });
+
+  it("rejects samples that disagree on whether the server plays", () => {
+    assert.equal(confirmsBackwardSample(sample(10, 0), sample(10, 30, false)), false);
   });
 });

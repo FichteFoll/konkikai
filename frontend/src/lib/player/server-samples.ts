@@ -21,6 +21,12 @@ import type { PlayerStoreApi } from "./store";
 const STALE_BACKWARD_S = 4;
 /** Last sample rejected as stale; a confirming successor is applied after all. */
 let refusedBackwardSample: BackwardSample | null = null;
+/**
+ * Delay of the poll that asks for a successor of a refused sample.
+ * The stream sends no further status while the server is paused.
+ */
+const CONFIRM_BACKWARD_MS = 1500;
+let confirmBackwardTimer: ReturnType<typeof setTimeout> | undefined;
 
 /**
  * Status poll bookkeeping, shared with the backend sync.
@@ -93,12 +99,17 @@ export function applyStatusPayload(store: PlayerStoreApi, snap: PlayerStatus): v
   const serverPosition = Number(snap.position) || 0;
   const duration = Number(snap.length) || 0;
   const thumb = konkikaiApi.thumbUrl(snap.thumbnail) ?? undefined;
-  const trusting = trustsLocalPlayback();
+  const trustingPlayback = trustsLocalPlayback();
   const trustingVolume = trustsLocalVolume();
   let durationChanged = false;
+  let refusedBackward = false;
 
   store.setState((s) => {
     const prev = s.playback;
+    // Another file makes the local position meaningless, e.g. when the room
+    // moved on while the tab slept, so the server sample applies as is.
+    const fileChanged = Boolean(snap.title) && Boolean(prev.title) && snap.title !== prev.title;
+    const trusting = trustingPlayback && !fileChanged;
     const nextThumb = thumb ?? prev.thumbnail ?? konkikaiApi.pendingThumb();
     const volume =
       !trustingVolume && typeof snap.volume === "number" ? clamp(snap.volume, 0, 1) : prev.volume;
@@ -126,6 +137,7 @@ export function applyStatusPayload(store: PlayerStoreApi, snap: PlayerStatus): v
     const backwardSample: BackwardSample = {
       position: serverPosition,
       receivedAt: Date.now(),
+      playing: status === "Playing",
     };
     // Local clock while playing; otherwise the last applied position. A long
     // mobile dormancy (or host restart mid-freeze) often delivers a single
@@ -134,11 +146,13 @@ export function applyStatusPayload(store: PlayerStoreApi, snap: PlayerStatus): v
       statusOut === "Playing" && prev.startedAt != null ? predicted : prev.position;
     const refuseBackward =
       !trusting &&
+      !fileChanged &&
       !pastReportedEnd &&
       localPos > STALE_BACKWARD_S &&
       serverPosition + STALE_BACKWARD_S < localPos &&
       !confirmsBackwardSample(refusedBackwardSample, backwardSample);
     refusedBackwardSample = refuseBackward ? backwardSample : null;
+    refusedBackward = refuseBackward;
 
     // Metadata-only changes must not reset the playback clock (that was
     // invalidating seek-bar deps and causing visible jumps every poll).
@@ -229,6 +243,13 @@ export function applyStatusPayload(store: PlayerStoreApi, snap: PlayerStatus): v
     };
   });
   notePollSuccess();
+  if (refusedBackward) {
+    clearTimeout(confirmBackwardTimer);
+    confirmBackwardTimer = setTimeout(
+      () => void store.getState().refreshStatus(),
+      CONFIRM_BACKWARD_MS,
+    );
+  }
   // Streamed chapters are not refetched after every status sample, so a list
   // applied before the new file's duration arrived may have been cut short.
   if (durationChanged && streamHasTopic("chapters")) {
