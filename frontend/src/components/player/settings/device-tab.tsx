@@ -54,7 +54,7 @@ export function DeviceTab({
   onKeepAwake,
   onMediaSessionEnabled,
 }: DeviceTabProps) {
-  // The host UI runs next to mpv without a transport bar; both power settings are for phones.
+  // The host UI runs next to mpv, so keeping the screen on is for phones only.
   const isLocal = usePlayerStore((s) => s.isLocal);
   const swipeLeft = usePlayerStore((s) => s.swipeLeft);
   const swipeRight = usePlayerStore((s) => s.swipeRight);
@@ -84,24 +84,28 @@ export function DeviceTab({
         options={SWIPE_ACTION_OPTIONS}
         onChange={(action) => setSwipeAction("right", action)}
       />
-      {!isLocal ? (
-        <>
-          <ToggleRow
-            label="Lock-screen controls"
-            hint="Plays a silent audio loop so the system shows media controls. Uses some battery."
-            badge={
-              mediaSessionEnabled ? (
-                <SettingBadge>
-                  {mediaSessionReady ? "Active" : "Tap anywhere to start"}
-                </SettingBadge>
-              ) : null
-            }
-            checked={mediaSessionEnabled}
-            onChange={onMediaSessionEnabled}
-          />
-          <KeepScreenOnRow keepAwake={keepAwake} onKeepAwake={onKeepAwake} />
-        </>
-      ) : null}
+      <ToggleRow
+        label={isLocal ? "System media controls" : "Lock-screen controls"}
+        hint={
+          isLocal
+            ? "Plays a silent audio loop so the browser offers media controls to the system, for example over MPRIS."
+            : "Plays a silent audio loop so the system shows media controls. Uses some battery."
+        }
+        badge={
+          mediaSessionEnabled ? (
+            <SettingBadge>
+              {mediaSessionReady
+                ? "Active"
+                : isLocal
+                  ? "Click anywhere to start"
+                  : "Tap anywhere to start"}
+            </SettingBadge>
+          ) : null
+        }
+        checked={mediaSessionEnabled}
+        onChange={onMediaSessionEnabled}
+      />
+      {!isLocal ? <KeepScreenOnRow keepAwake={keepAwake} onKeepAwake={onKeepAwake} /> : null}
       <NotifyRow />
     </>
   );

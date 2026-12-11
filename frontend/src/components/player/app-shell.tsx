@@ -183,7 +183,7 @@ export function AppShell() {
             : `mx-auto grid min-h-dvh w-full min-w-0 ${APP_MAX_WIDTH} grid-cols-1 pb-[5.75rem] md:h-dvh md:max-h-dvh md:grid-cols-12 md:overflow-hidden md:pb-0`
         }
       >
-        {!isLocal ? <MediaSessionAudio /> : null}
+        <MediaSessionAudio />
 
         <section
           className={
