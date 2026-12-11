@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import { getActiveTrack, getDisplayPosition } from "./player-runtime";
 import { usePlayerStore } from "./store";
 
-function isFirefox() {
+export function isFirefox() {
   return typeof navigator !== "undefined" && /firefox/i.test(navigator.userAgent);
 }
 

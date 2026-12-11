@@ -16,6 +16,7 @@ import {
 } from "@/lib/player/system-notifications";
 import { SWIPE_ACTION_OPTIONS } from "@/lib/player/swipe-actions";
 import type { SkipSeconds, ThemePreference } from "@/lib/player/types";
+import { isFirefox } from "@/lib/player/use-media-session";
 import { isWakeLockSupported } from "@/lib/player/use-wake-lock";
 
 const THEME_OPTIONS: readonly { value: ThemePreference; label: string }[] = [
@@ -89,7 +90,9 @@ export function DeviceTab({
         hint={
           isLocal
             ? "Plays a silent audio loop so the browser offers media controls to the system, for example over MPRIS."
-            : "Plays a silent audio loop so the system shows media controls. Uses some battery."
+            : `Plays a silent audio loop so the system shows media controls. Uses some battery.${
+                isFirefox() ? " Firefox keeps the screen on while it plays." : ""
+              }`
         }
         badge={
           mediaSessionEnabled ? (
