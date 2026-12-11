@@ -15,6 +15,10 @@ function pickAudioSrc(): string {
   return isFirefox() ? "/audio/quiet_tone.mp3" : "/audio/silent.mp3";
 }
 
+function absoluteUrl(path: string): string {
+  return new URL(path, window.location.origin).href;
+}
+
 function absoluteArtwork(src: string | undefined): { src: string; sizes: string; type: string }[] {
   if (!src) return [];
   try {
@@ -67,9 +71,18 @@ function safePause(audio: HTMLMediaElement | null | undefined) {
  *
  * Entirely optional: failures must never break the rest of the UI
  * (Firefox + strict content blockers often deny autoplay / media fetch).
+ *
+ * The audio element and the session live in a hidden same-origin iframe,
+ * whose ref this returns. Mount it only while the setting is on.
+ * Once a document has used the Media Session API, Firefox keeps offering its session
+ * (e.g. over MPRIS) until the document goes away, even after the media is removed
+ * and the metadata and action handlers are cleared;
+ * removing the iframe is what ends it without a reload.
  */
 export function useMediaSession() {
+  const frameRef = useRef<HTMLIFrameElement | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const sessionRef = useRef<MediaSession | null>(null);
   const handlersBound = useRef(false);
 
   const status = usePlayerStore((s) => s.playback.status);
@@ -77,15 +90,15 @@ export function useMediaSession() {
   const artist = usePlayerStore((s) => getActiveTrack(s)?.artist ?? "");
   const thumbnail = usePlayerStore((s) => s.playback.thumbnail);
   const ready = usePlayerStore((s) => s.mediaSessionReady);
-  const enabled = usePlayerStore((s) => s.mediaSessionEnabled);
   const setReady = usePlayerStore((s) => s.setMediaSessionReady);
 
   const bindActionHandlers = () => {
-    if (!("mediaSession" in navigator) || handlersBound.current) return;
+    const session = sessionRef.current;
+    if (!session || handlersBound.current) return;
     handlersBound.current = true;
 
     try {
-      navigator.mediaSession.setActionHandler("play", () => {
+      session.setActionHandler("play", () => {
         const audio = audioRef.current;
         void (async () => {
           if (audio) {
@@ -93,7 +106,7 @@ export function useMediaSession() {
             await safePlay(audio);
           }
           try {
-            navigator.mediaSession.playbackState = "playing";
+            session.playbackState = "playing";
           } catch {
             /* ignore */
           }
@@ -101,27 +114,27 @@ export function useMediaSession() {
         })();
       });
 
-      navigator.mediaSession.setActionHandler("pause", () => {
+      session.setActionHandler("pause", () => {
         safePause(audioRef.current);
         try {
-          navigator.mediaSession.playbackState = "paused";
+          session.playbackState = "paused";
         } catch {
           /* ignore */
         }
         usePlayerStore.getState().pause();
       });
 
-      navigator.mediaSession.setActionHandler("previoustrack", () => {
+      session.setActionHandler("previoustrack", () => {
         usePlayerStore.getState().previous();
       });
-      navigator.mediaSession.setActionHandler("nexttrack", () => {
+      session.setActionHandler("nexttrack", () => {
         usePlayerStore.getState().next();
       });
-      navigator.mediaSession.setActionHandler("seekbackward", () => {
+      session.setActionHandler("seekbackward", () => {
         const s = usePlayerStore.getState();
         s.seekRelative(-s.skipSeconds);
       });
-      navigator.mediaSession.setActionHandler("seekforward", () => {
+      session.setActionHandler("seekforward", () => {
         const s = usePlayerStore.getState();
         s.seekRelative(s.skipSeconds);
       });
@@ -131,7 +144,7 @@ export function useMediaSession() {
       // seeks are only allowed from the on-screen seek bar (and chapter
       // seeks go through mpv chapter IPC, not seekAbsolute).
       try {
-        navigator.mediaSession.setActionHandler("seekto", null);
+        session.setActionHandler("seekto", null);
       } catch {
         /* older engines may not allow clearing */
       }
@@ -140,31 +153,15 @@ export function useMediaSession() {
     }
   };
 
-  // Enable / disable local audio + session
+  // Start the local audio and session; unmounting removes the iframe and ends both
   useEffect(() => {
-    const audio = audioRef.current;
-    if (!audio) return;
-
-    if (!enabled) {
-      safePause(audio);
-      try {
-        audio.removeAttribute("src");
-        audio.load();
-      } catch {
-        /* ignore */
-      }
-      setReady(false);
-      handlersBound.current = false;
-      if ("mediaSession" in navigator) {
-        try {
-          navigator.mediaSession.metadata = null;
-          navigator.mediaSession.playbackState = "none";
-        } catch {
-          /* ignore */
-        }
-      }
-      return;
-    }
+    const frameWindow = frameRef.current?.contentWindow;
+    if (!frameWindow) return;
+    const audio = frameWindow.document.createElement("audio");
+    frameWindow.document.body.append(audio);
+    audioRef.current = audio;
+    sessionRef.current =
+      "mediaSession" in frameWindow.navigator ? frameWindow.navigator.mediaSession : null;
 
     audio.loop = true;
     // iOS reads the attribute; HTMLAudioElement has no typed property for it.
@@ -176,7 +173,7 @@ export function useMediaSession() {
     }
     const primary = pickAudioSrc();
     try {
-      audio.src = primary;
+      audio.src = absoluteUrl(primary);
     } catch {
       setReady(false);
       return;
@@ -197,7 +194,7 @@ export function useMediaSession() {
       // fall back to the quiet tone used for Firefox.
       if (!primary.includes("quiet_tone")) {
         try {
-          audio.src = "/audio/quiet_tone.mp3";
+          audio.src = absoluteUrl("/audio/quiet_tone.mp3");
         } catch {
           setReady(false);
           return false;
@@ -229,26 +226,39 @@ export function useMediaSession() {
       document.removeEventListener("pointerup", onInteract);
       document.removeEventListener("touchend", onInteract);
       document.removeEventListener("click", onInteract);
+      safePause(audio);
+      try {
+        audio.removeAttribute("src");
+        audio.load();
+      } catch {
+        /* ignore */
+      }
+      audio.remove();
+      setReady(false);
+      audioRef.current = null;
+      sessionRef.current = null;
+      handlersBound.current = false;
     };
-  }, [enabled, setReady]);
+  }, [setReady]);
 
   // Keep local audio in sync with remote player status
   useEffect(() => {
     const audio = audioRef.current;
-    if (!audio || !enabled || !ready) return;
+    if (!audio || !ready) return;
     if (status === "Playing") {
       if (audio.paused) void safePlay(audio);
     } else {
       safePause(audio);
     }
-  }, [enabled, ready, status]);
+  }, [ready, status]);
 
   // Metadata (sparse — identity changes only)
   useEffect(() => {
-    if (!enabled || !ready || !("mediaSession" in navigator)) return;
+    const session = sessionRef.current;
+    if (!ready || !session) return;
 
     try {
-      navigator.mediaSession.metadata = new MediaMetadata({
+      session.metadata = new MediaMetadata({
         title: title || "konkikai",
         artist: artist || "Web Interface",
         album: "konkikai Remote",
@@ -256,26 +266,27 @@ export function useMediaSession() {
       });
 
       // Prefer paused over none so the session stays on the lock screen while stopped
-      navigator.mediaSession.playbackState = status === "Playing" ? "playing" : "paused";
+      session.playbackState = status === "Playing" ? "playing" : "paused";
     } catch {
       /* privacy mode / unsupported */
     }
 
     bindActionHandlers();
-  }, [enabled, ready, title, artist, thumbnail, status]);
+  }, [ready, title, artist, thumbnail, status]);
 
   // Position state: the browser extrapolates from (position, playbackRate),
   // so it only needs a push when the clock anchor, status or duration change.
   // Subscribing outside React keeps this component from re-rendering on each re-anchor.
   useEffect(() => {
-    if (!enabled || !ready || !("mediaSession" in navigator)) return;
+    const session = sessionRef.current;
+    if (!ready || !session) return;
 
     const push = () => {
       const state = usePlayerStore.getState();
       const { duration } = state.playback;
       if (duration <= 0) return;
       try {
-        navigator.mediaSession.setPositionState({
+        session.setPositionState({
           duration,
           playbackRate: 1,
           position: Math.min(duration, Math.max(0, getDisplayPosition(state))),
@@ -300,7 +311,7 @@ export function useMediaSession() {
       }
       push();
     });
-  }, [enabled, ready]);
+  }, [ready]);
 
-  return audioRef;
+  return frameRef;
 }
