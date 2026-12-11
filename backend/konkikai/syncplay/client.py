@@ -104,6 +104,9 @@ class SyncplayConnection:
         # domain, and the untrusted URL the room switched to that was not opened.
         self._user_picked_item: str | None = None
         self._untrusted_blocked: str | None = None
+        # An item whose load found no file, until the next ping reply pauses a
+        # playing room for it (see _pause_room_for_unavailable_item).
+        self._unavailable_item: str | None = None
         # After a local episode switch we open at 0:00 and announce doSeek.
         # Until the server playstate drops near 0, ignore large room positions
         # left over from the previous file (especially alone-in-room).
@@ -1554,6 +1557,8 @@ class SyncplayConnection:
         # Seek is async — never block the State reply on mpv IPC.
         if not self._join_synced:
             if aged is not None:
+                if self._pause_room_for_unavailable_item(float(aged), bool(srv_paused)):
+                    return self._owned_state_out(float(aged), True, force_do_seek=False)
                 self._request_join_seek(reason="state")
                 self._last_reported_pos = float(aged)
                 self._last_reported_paused = bool(srv_paused)
@@ -1709,6 +1714,27 @@ class SyncplayConnection:
             paused,
             force_do_seek=local_seek,
         )
+
+    def _pause_room_for_unavailable_item(self, pos: float, room_paused: bool) -> bool:
+        """Whether to pause the room once because its current item has no file here.
+
+        Without the file nothing is loaded, so the reply would echo the room
+        head and the room would play on, as after an EOF advance, without us.
+        Only the first reply after the failed load pauses: a peer unpausing
+        afterwards is not overridden. Caller holds _mpv_state_lock.
+        """
+        item = self._unavailable_item
+        self._unavailable_item = None
+        if item is None or item != self.current_item or room_paused:
+            return False
+        self.client_ignoring_on_the_fly += 1
+        self._room_paused = True
+        self._record_pause(self.name, pos)
+        self._log_and_show(
+            f"{self.name} paused at {fmt_duration(pos)}:"
+            f" {self._playlist_entry_label(item)} is not available here"
+        )
+        return True
 
     def _log_and_show(self, text: str) -> None:
         self._log_line(text)
@@ -2168,6 +2194,8 @@ class SyncplayConnection:
             return
         self._untrusted_blocked = None
         path = self._resolve_media_path(item)
+        with self._mpv_state_lock:
+            self._unavailable_item = None if path else item
         if not path:
             logger.warning("mpv load: could not resolve path for %r", item)
             try:

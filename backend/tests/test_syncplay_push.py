@@ -903,6 +903,46 @@ def test_a_late_load_opens_at_the_room_head_as_of_the_load(conn, loads):
     assert start == pytest.approx(53.0 + conn._fwd_delay, abs=0.1)
 
 
+@pytest.fixture
+def missing_file(conn, loads, monkeypatch) -> None:
+    monkeypatch.setattr(conn, "_resolve_media_path", lambda item: None)
+    monkeypatch.setattr(media_warmup, "prepare_playlist_item", lambda item, **kw: None)
+
+
+def test_a_switch_to_a_missing_file_pauses_the_playing_room_once(conn, missing_file):
+    conn.playlist_index, conn.current_item = 0, "a.mkv"
+    conn._process_message({"Set": {"playlistIndex": {"user": "bob", "index": 1}}})
+    conn._mpv_load_current()
+
+    # bob opened b.mkv on EOF of a.mkv; the room still plays.
+    playing = {"position": 1419.0, "paused": False, "setBy": "bob", "doSeek": False}
+    conn._ingest_room_playstate(playing)
+    out_ps = conn._handle_ping_owned_player(playing)
+
+    assert out_ps == {"position": 0.0, "paused": True, "doSeek": False}
+    assert conn.client_ignoring_on_the_fly == 1
+    assert conn.get_last_pause()["by"] == "me"
+    assert any('"b.mkv" is not available here' in line for line in conn.get_log())
+
+    # bob unpauses anyway: follow the room instead of pausing it again.
+    unpaused = {"position": 0.0, "paused": False, "setBy": "bob", "doSeek": False}
+    conn._ingest_room_playstate(unpaused)
+    assert not conn._handle_ping_owned_player(unpaused)["paused"]
+
+
+def test_a_switch_to_a_missing_file_leaves_a_paused_room_alone(conn, missing_file):
+    conn.playlist_index, conn.current_item = 0, "a.mkv"
+    conn._process_message({"Set": {"playlistIndex": {"user": "bob", "index": 1}}})
+    conn._mpv_load_current()
+
+    paused = {"position": 0.0, "paused": True, "setBy": "bob", "doSeek": True}
+    conn._ingest_room_playstate(paused)
+    conn._handle_ping_owned_player(paused)
+
+    assert conn.client_ignoring_on_the_fly == 0
+    assert conn.get_last_pause() is None
+
+
 def _drift_ping(conn, stub, room_pos: float) -> None:
     stub.fresh["time-pos"] = 100.0
     conn._last_reported_pos = 100.0
