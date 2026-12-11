@@ -63,6 +63,7 @@ export function SectionEndRow({
   return (
     <li
       data-playlist-index={index}
+      data-section-end
       className={cn("relative h-2 select-none", hidden && "hidden")}
       title={title}
     >
