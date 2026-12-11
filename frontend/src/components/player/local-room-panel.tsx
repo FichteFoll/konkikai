@@ -2,27 +2,15 @@ import { useEffect, useState } from "react";
 import { AnilistAccounts } from "@/components/player/anilist-accounts";
 import { RoomJoinControl } from "@/components/player/room-join-control";
 import { RoomSyncStatus } from "@/components/player/room-sync-status";
-import { RoomUsers, type LastPause, type RoomUser } from "@/components/player/room-users";
+import { RoomUsers } from "@/components/player/room-users";
 import { Button } from "@/components/ui/button";
 import { konkikaiApi } from "@/lib/player/api";
-import {
-  shouldPollTopic,
-  subscribePollState,
-  subscribeTopic,
-} from "@/lib/player/event-stream";
+import type { RoomSnapshot } from "@/lib/player/use-room-snapshot";
 import { useStickToBottom } from "@/lib/player/use-stick-to-bottom";
 import { cn } from "@/lib/utils";
 
-type RoomPayload = Awaited<ReturnType<typeof konkikaiApi.room>>;
-
-/** Local UI in place of the player chrome: room choice, LAN listener, room users and log. */
-export function LocalRoomPanel() {
-  const [roomUsers, setRoomUsers] = useState<RoomUser[]>([]);
-  const [lastPause, setLastPause] = useState<LastPause | null>(null);
-  const [roomLog, setRoomLog] = useState<string[]>([]);
-  const roomLogRef = useStickToBottom<HTMLPreElement>(roomLog);
-  const [roomName, setRoomName] = useState("");
-  const [roomServer, setRoomServer] = useState<string | undefined>(undefined);
+/** Local UI in place of the player chrome: room choice, LAN listener and room users. */
+export function LocalRoomPanel({ room }: { room: RoomSnapshot }) {
   const [lanRunning, setLanRunning] = useState(false);
 
   useEffect(() => {
@@ -30,48 +18,6 @@ export function LocalRoomPanel() {
       (s) => setLanRunning(!!s?.running),
       () => {},
     );
-  }, []);
-
-  // Room users + log, streamed when possible, else polled
-  useEffect(() => {
-    let cancelled = false;
-    let intervalId: number | undefined;
-    const apply = (r: RoomPayload | undefined) => {
-      if (cancelled || !r?.ok) return;
-      setRoomUsers(Array.isArray(r.users) ? r.users : []);
-      setLastPause(r.last_pause ?? null);
-      setRoomLog(Array.isArray(r.log) ? r.log : []);
-      if (typeof r.room === "string") setRoomName(r.room);
-      if (r.server) setRoomServer(r.server);
-    };
-    const tick = () => {
-      void konkikaiApi.room(80).then(apply, () => {});
-    };
-    let ready = false;
-    const syncPolling = () => {
-      const poll = shouldPollTopic("room");
-      if (!poll && intervalId !== undefined) {
-        window.clearInterval(intervalId);
-        intervalId = undefined;
-      } else if (poll && intervalId === undefined) {
-        intervalId = window.setInterval(tick, 3000);
-        // Polling resumes after the page was hidden: catch up right away.
-        if (ready) tick();
-      }
-    };
-    // Unconditional: a snapshot streamed before this effect subscribed is lost,
-    // and the backend does not resend an unchanged room.
-    tick();
-    syncPolling();
-    ready = true;
-    const unsubscribeTopic = subscribeTopic("room", (data) => apply(data as RoomPayload));
-    const unsubscribeOpen = subscribePollState(syncPolling);
-    return () => {
-      cancelled = true;
-      unsubscribeTopic();
-      unsubscribeOpen();
-      window.clearInterval(intervalId);
-    };
   }, []);
 
   const toggleLan = () => {
@@ -82,11 +28,11 @@ export function LocalRoomPanel() {
   };
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4">
-      <div className="flex shrink-0 flex-col gap-2">
+    <div className="flex shrink-0 flex-col gap-4">
+      <div className="flex flex-col gap-2">
         <p className="text-xs text-muted-foreground">Local mode — control playback in mpv</p>
         <div className="flex flex-wrap items-end gap-2">
-          <RoomJoinControl liveRoom={roomName} liveServer={roomServer} />
+          <RoomJoinControl liveRoom={room.name} liveServer={room.server} />
           <Button
             type="button"
             size="sm"
@@ -102,7 +48,16 @@ export function LocalRoomPanel() {
           </Button>
         </div>
       </div>
-      <RoomUsers users={roomUsers} lastPause={lastPause} />
+      <RoomUsers users={room.users} lastPause={room.lastPause} />
+    </div>
+  );
+}
+
+/** Local UI below the room panel, or below the playlist in single-column mode: AniList accounts and log. */
+export function LocalRoomActivity({ log }: { log: string[] }) {
+  const roomLogRef = useStickToBottom<HTMLPreElement>(log);
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-4">
       <AnilistAccounts />
       <div className="flex min-h-0 flex-1 flex-col rounded-xl border border-border bg-secondary/40 p-4">
         <h3 className="mb-2 shrink-0 text-sm font-medium">Log</h3>
@@ -112,7 +67,7 @@ export function LocalRoomPanel() {
           data-room-log
           className="min-h-0 flex-1 overflow-y-auto focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring whitespace-pre-wrap font-mono text-[11px] leading-relaxed text-muted-foreground [contain:layout]"
         >
-          {roomLog.length ? roomLog.join("\n") : "—"}
+          {log.length ? log.join("\n") : "—"}
         </pre>
         <RoomSyncStatus />
       </div>

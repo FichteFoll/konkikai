@@ -6,7 +6,7 @@ import { AnilistMenu } from "@/components/player/anilist-menu";
 import { ConfirmDialog } from "@/components/player/confirm-dialog";
 import { ConnectionOverlay } from "@/components/player/connection-overlay";
 import { DownloadsButton } from "@/components/player/downloads-button";
-import { LocalRoomPanel } from "@/components/player/local-room-panel";
+import { LocalRoomActivity, LocalRoomPanel } from "@/components/player/local-room-panel";
 import { MediaSessionAudio } from "@/components/player/media-session-audio";
 import { APP_MAX_WIDTH } from "@/components/player/layout";
 import { NowPlaying } from "@/components/player/now-playing";
@@ -25,6 +25,7 @@ import { usePlayerStore } from "@/lib/player/store";
 import { useAnilistAccount } from "@/lib/player/use-anilist-account";
 import { useKeyboardShortcuts } from "@/lib/player/use-keyboard-shortcuts";
 import { useNotificationLog } from "@/lib/player/use-notification-log";
+import { useRoomSnapshot } from "@/lib/player/use-room-snapshot";
 import { readStoredTheme, useThemeEffect } from "@/lib/player/use-theme";
 import { useWakeLock } from "@/lib/player/use-wake-lock";
 
@@ -47,6 +48,7 @@ export function AppShell() {
   const openAnilistSettings = useCallback(() => openSettings("anilist"), [openSettings]);
   const anilist = useAnilistAccount({ isLocal, onLogInAgain: openAnilistSettings });
   useNotificationLog({ onLogIn: openAnilistSettings });
+  const room = useRoomSnapshot(isLocal);
 
   const playlist = usePlayerStore((s) => s.playlist);
   const currentId = usePlayerStore((s) => s.playlist[s.currentIndex]?.id ?? null);
@@ -179,7 +181,7 @@ export function AppShell() {
         inert={!backendOnline}
         className={
           isLocal
-            ? `mx-auto grid min-h-dvh w-full min-w-0 ${APP_MAX_WIDTH} grid-cols-1 md:h-dvh md:max-h-dvh md:grid-cols-12 md:overflow-hidden`
+            ? `mx-auto grid min-h-dvh w-full min-w-0 ${APP_MAX_WIDTH} grid-cols-1 md:h-dvh md:max-h-dvh md:grid-cols-12 md:grid-rows-[auto_minmax(0,1fr)] md:overflow-hidden`
             : `mx-auto grid min-h-dvh w-full min-w-0 ${APP_MAX_WIDTH} grid-cols-1 pb-[5.75rem] md:h-dvh md:max-h-dvh md:grid-cols-12 md:overflow-hidden md:pb-0`
         }
       >
@@ -188,7 +190,7 @@ export function AppShell() {
         <section
           className={
             isLocal
-              ? "flex min-w-0 flex-col gap-6 px-4 pb-6 pt-safe md:col-span-5 xl:col-span-6 md:min-h-0 md:max-h-dvh md:overflow-hidden md:px-6 md:pb-4"
+              ? "flex min-w-0 flex-col gap-6 px-4 pb-6 pt-safe md:col-span-5 xl:col-span-6 md:px-6 md:pb-4"
               : "flex min-w-0 flex-col gap-6 px-4 pb-6 pt-safe md:col-span-5 xl:col-span-6 md:min-h-0 md:max-h-[calc(100dvh-5.75rem)] md:overflow-hidden md:px-6 md:pb-4"
           }
         >
@@ -223,7 +225,7 @@ export function AppShell() {
           </header>
 
           {isLocal ? (
-            <LocalRoomPanel />
+            <LocalRoomPanel room={room} />
           ) : (
             <NowPlaying
               showRemaining={showRemaining}
@@ -239,7 +241,7 @@ export function AppShell() {
           data-playlist-root
           className={
             isLocal
-              ? "flex flex-col px-4 pb-4 pt-0 [overflow-anchor:none] md:col-span-7 xl:col-span-6 md:min-h-0 md:max-h-dvh md:overflow-y-auto md:overscroll-contain md:border-l md:border-border md:px-6 md:pb-4 md:pt-0"
+              ? "flex flex-col px-4 pb-4 pt-0 [overflow-anchor:none] md:col-span-7 xl:col-span-6 md:col-start-6 xl:col-start-7 md:row-span-2 md:row-start-1 md:min-h-0 md:max-h-dvh md:overflow-y-auto md:overscroll-contain md:border-l md:border-border md:px-6 md:pb-4 md:pt-0"
               : "flex flex-col px-4 pb-4 pt-0 [overflow-anchor:none] md:col-span-7 xl:col-span-6 md:min-h-0 md:max-h-[calc(100dvh-5.75rem)] md:overflow-y-auto md:overscroll-contain md:border-l md:border-border md:px-6 md:pb-4 md:pt-0"
           }
         >
@@ -276,6 +278,14 @@ export function AppShell() {
             onAddAfterRow={addAfterRow}
           />
         </section>
+
+        {isLocal ? (
+          // Last in single-column mode, where the playlist matters more;
+          // below the room panel in the left column otherwise.
+          <section className="flex min-w-0 flex-col px-4 pb-6 md:col-span-5 xl:col-span-6 md:col-start-1 md:row-start-2 md:min-h-0 md:overflow-hidden md:px-6 md:pb-4">
+            <LocalRoomActivity log={room.log} />
+          </section>
+        ) : null}
 
         <AddSheet
           open={addOpen}
