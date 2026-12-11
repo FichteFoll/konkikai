@@ -12,7 +12,7 @@ from konkikai.web import events, server
 from konkikai.web.dual_server import ENV_KEY
 
 LOCAL = {ENV_KEY: "local"}
-EXAMPLE_RULE = r"s/^(Example Show [\dv]+) - .*\.mkv$/$1.mkv/"
+EXAMPLE_RULE = r"s/^(Example Show) (\d+) - .*?(v\d+)?\.mkv$/$1 - $2$3.mkv/"
 
 
 class _RecordingAniparse:
@@ -68,7 +68,7 @@ def test_aniparse_receives_the_rewritten_name(aniparse):
     name_rules.install([EXAMPLE_RULE])
 
     assert parse.episode_number("/x/Example Show 05 - Title.mkv") == 5
-    assert aniparse.received == ["Example Show 05.mkv"]
+    assert aniparse.received == ["Example Show - 05.mkv"]
 
 
 def test_saved_rules_apply_to_parse_media(aniparse, client, forgotten):
@@ -90,7 +90,7 @@ def test_saved_rules_apply_to_parse_media(aniparse, client, forgotten):
 
     assert list(parsed["results"]) == ["Example Show 05 - Title.mkv"]
     assert parsed["results"]["Example Show 05 - Title.mkv"]["name"] == "Example Show 05 - Title.mkv"
-    assert aniparse.received == ["Example Show 05.mkv"]
+    assert aniparse.received == ["Example Show - 05.mkv"]
 
 
 def test_an_invalid_rule_is_rejected_and_nothing_is_written(client, forgotten):

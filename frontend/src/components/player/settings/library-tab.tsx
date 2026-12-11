@@ -81,7 +81,7 @@ export function LibraryTab() {
         <CommitTextarea
           value={nameRules}
           error={nameRulesError}
-          placeholder={String.raw`s/^(Example Show [\dv]+) - .*\.mkv$/$1.mkv/`}
+          placeholder={String.raw`s/^(Example Show) (\d+) - .*?(v\d+)?\.mkv$/$1 - $2$3.mkv/`}
           save={async (values) => {
             const r = await konkikaiApi.setNameRules(values);
             if (!r.ok) return r;

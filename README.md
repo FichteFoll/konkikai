@@ -77,7 +77,7 @@ trusted_domains = ["youtube.com", "youtu.be"]
 
 [media]
 directories = ["/path"]            # unset: the effective download directory
-name_rules = ['s/^(Example Show [\dv]+) - .*\.mkv$/$1.mkv/']  # rewrite file names before aniparse, see below
+name_rules = ['s/^(Example Show) (\d+) - .*?(v\d+)?\.mkv$/$1 - $2$3.mkv/']  # rewrite file names before aniparse, see below
 
 [downloads]
 ftp_host = ""
@@ -114,6 +114,12 @@ The flags are `g` (replace every match, not only the first)
 and `i` (ignore case).
 Use TOML literal strings (single quotes),
 so that backslashes need no escaping.
+The example in the configuration above drops the episode title
+from `Example Show 05 - The Long Night v2.mkv`,
+which becomes `Example Show - 05v2.mkv`.
+Keep a ` - ` or a version suffix between title and episode number:
+aniparse reads a bare trailing number such as `Example Show 05`
+as part of the title.
 Rules saved from the UI take effect at once,
 hand edits on the next start.
 

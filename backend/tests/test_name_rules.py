@@ -9,7 +9,7 @@ import pytest
 from konkikai import config
 from konkikai.media import name_rules
 
-EXAMPLE_RULE = r"s/^(Example Show [\dv]+) - .*\.mkv$/$1.mkv/"
+EXAMPLE_RULE = r"s/^(Example Show) (\d+) - .*?(v\d+)?\.mkv$/$1 - $2$3.mkv/"
 
 
 def _rewrite(rule: str, name: str) -> str:
@@ -19,8 +19,8 @@ def _rewrite(rule: str, name: str) -> str:
 @pytest.mark.parametrize(
     ("name", "expected"),
     [
-        ("Example Show 05 - The Long Night.mkv", "Example Show 05.mkv"),
-        ("Example Show 12v2 - Open Water.mkv", "Example Show 12v2.mkv"),
+        ("Example Show 05 - The Long Night.mkv", "Example Show - 05.mkv"),
+        ("Example Show 12 - Open Water v2.mkv", "Example Show - 12v2.mkv"),
         ("Other Show 05 - Title.mkv", "Other Show 05 - Title.mkv"),
     ],
 )

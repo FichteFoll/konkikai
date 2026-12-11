@@ -333,7 +333,7 @@ def test_name_rules_default_to_empty(toml: Path):
 
 
 def test_name_rules_store_the_cleaned_list_under_media(toml: Path):
-    rule = r"s/^(Example Show [\dv]+) - .*\.mkv$/$1.mkv/"
+    rule = r"s/^(Example Show) (\d+) - .*?(v\d+)?\.mkv$/$1 - $2$3.mkv/"
     assert write_name_rules([f" {rule} ", "", "s/a/b/"], toml) == [rule, "s/a/b/"]
     assert tomlkit.parse(toml.read_text(encoding="utf-8"))["media"]["name_rules"] == [rule, "s/a/b/"]
     assert read_name_rules(toml) == [rule, "s/a/b/"]
