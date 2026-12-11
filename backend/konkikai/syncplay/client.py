@@ -15,6 +15,7 @@ from konkikai.config import read_trusted_domains
 from konkikai.mpv.client import MpvEvent
 import os
 import queue
+from pathlib import Path
 import socket
 import threading
 import time
@@ -107,6 +108,8 @@ class SyncplayConnection:
         # An item whose load found no file, until the next ping reply pauses a
         # playing room for it (see _pause_room_for_unavailable_item).
         self._unavailable_item: str | None = None
+        # The item a thread waits to show up for, see _wait_for_unavailable_file.
+        self._file_wait_item: str | None = None
         # After a local episode switch we open at 0:00 and announce doSeek.
         # Until the server playstate drops near 0, ignore large room positions
         # left over from the previous file (especially alone-in-room).
@@ -2203,6 +2206,7 @@ class SyncplayConnection:
                 prepare_playlist_item(item, reason="load-miss")
             except Exception:
                 pass
+            self._start_file_wait(item)
             return
         try:
             from konkikai.mpv import ipc as mpv_ipc
@@ -2294,6 +2298,75 @@ class SyncplayConnection:
         threading.Thread(
             target=_finish_meta, name="mpv-load-meta", daemon=True
         ).start()
+
+    # Seconds between looks for a missing current item, e.g. one being downloaded.
+    _FILE_WAIT_POLL_S = 2.0
+    # A growing file opens once it has this much: mpv needs the container headers,
+    # and Matroska stores attachments such as subtitle fonts before the first cluster.
+    _FILE_WAIT_MIN_BYTES = 32 * 1024 * 1024
+    # A smaller file that is not a partial download of ours opens once its size
+    # has not changed for this long: an external download may still be writing it.
+    _FILE_WAIT_SETTLE_S = 10.0
+
+    def _start_file_wait(self, item: str) -> None:
+        with self._load_lock:
+            if self._file_wait_item == item:
+                return
+            self._file_wait_item = item
+        threading.Thread(
+            target=self._wait_for_unavailable_file,
+            args=(item,),
+            name="syncplay-file-wait",
+            daemon=True,
+        ).start()
+
+    def _wait_for_unavailable_file(self, item: str) -> None:
+        """Load the current item once its file shows up with enough data.
+
+        Our own downloads are found as soon as they have data (they invalidate
+        the media index), external ones within library.MISS_REFRESH_S.
+        Ends when the room selects another item or the client stops.
+        """
+        size_seen, size_since = -1, time.monotonic()
+        try:
+            while self.running and self.current_item == item:
+                time.sleep(self._FILE_WAIT_POLL_S)
+                path = self._resolve_media_path(item)
+                if not path:
+                    continue
+                size = self._file_size(path)
+                if size != size_seen:
+                    size_seen, size_since = size, time.monotonic()
+                if not self._file_ready_to_open(path, size, time.monotonic() - size_since):
+                    continue
+                if not (self.running and self.current_item == item):
+                    return
+                logger.info("file wait: %r is available now (%d bytes) — loading", item, size)
+                self._log_line(f"{self._playlist_entry_label(item)} is available now, opening it")
+                with self._load_lock:
+                    self._file_wait_item = None
+                self._request_mpv_load()
+                return
+        finally:
+            with self._load_lock:
+                if self._file_wait_item == item:
+                    self._file_wait_item = None
+
+    @staticmethod
+    def _file_size(path: str) -> int:
+        try:
+            return os.stat(path).st_size
+        except OSError:
+            return 0
+
+    def _file_ready_to_open(self, path: str, size: int, unchanged_s: float) -> bool:
+        if size >= self._FILE_WAIT_MIN_BYTES:
+            return True
+        from konkikai.media import ftp
+
+        if ftp._incomplete_marker(Path(path)).exists():
+            return False
+        return size > 0 and unchanged_s >= self._FILE_WAIT_SETTLE_S
 
     @staticmethod
     def _is_untrusted_url(item: str, trust: dict | None = None) -> bool:

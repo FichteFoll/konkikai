@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import re
 import threading
 import time
@@ -941,6 +942,70 @@ def test_a_switch_to_a_missing_file_leaves_a_paused_room_alone(conn, missing_fil
 
     assert conn.client_ignoring_on_the_fly == 0
     assert conn.get_last_pause() is None
+
+
+@pytest.fixture
+def file_wait(conn, monkeypatch, tmp_path) -> dict[str, Any]:
+    """Drive ``_wait_for_unavailable_file`` for b.mkv without sleeping.
+
+    ``grow`` holds the sizes b.mkv has at the successive looks, ``None`` while it
+    is missing; once they run out, the room selects another item.
+    """
+    state: dict[str, Any] = {"grow": [], "loads": 0, "path": tmp_path / "b.mkv"}
+
+    def resolve(item: str) -> str | None:
+        if not state["grow"]:
+            conn.current_item = "c.mkv"
+            return None
+        size = state["grow"].pop(0)
+        if size is None:
+            return None
+        state["path"].write_bytes(b"x" * size)
+        return str(state["path"])
+
+    def request_load() -> None:
+        state["loads"] += 1
+
+    monkeypatch.setattr(conn, "_resolve_media_path", resolve)
+    monkeypatch.setattr(conn, "_request_mpv_load", request_load)
+    monkeypatch.setattr(conn, "_FILE_WAIT_POLL_S", 0.0)
+    monkeypatch.setattr(conn, "_FILE_WAIT_MIN_BYTES", 10)
+    conn.running = True
+    conn.current_item = "b.mkv"
+    return state
+
+
+def test_an_own_download_of_the_missing_file_loads_once_it_has_enough_data(conn, file_wait):
+    (file_wait["path"].parent / ".b.mkv.incomplete").write_text("/remote/b.mkv\n")
+    file_wait["grow"] = [None, 1, 5, 12, 20]
+
+    conn._wait_for_unavailable_file("b.mkv")
+
+    assert file_wait["loads"] == 1
+    assert file_wait["grow"] == [20]
+    assert any('"b.mkv" is available now' in line for line in conn.get_log())
+
+
+def test_a_small_external_file_loads_once_its_size_settles(conn, file_wait, monkeypatch):
+    file_wait["grow"] = [3, 5, 5, 5]
+    # Every reading of the clock is 4s later, so 5 bytes settle at the fourth look.
+    clock = itertools.count(0.0, 4.0)
+    monkeypatch.setattr(syncplay_client.time, "monotonic", lambda: next(clock))
+
+    conn._wait_for_unavailable_file("b.mkv")
+
+    assert file_wait["loads"] == 1
+    assert file_wait["grow"] == []
+
+
+def test_the_file_wait_ends_when_the_room_selects_another_item(conn, file_wait):
+    (file_wait["path"].parent / ".b.mkv.incomplete").write_text("/remote/b.mkv\n")
+    file_wait["grow"] = [None, 2, 4]
+
+    conn._wait_for_unavailable_file("b.mkv")
+
+    assert file_wait["loads"] == 0
+    assert conn._file_wait_item is None
 
 
 def _drift_ping(conn, stub, room_pos: float) -> None:
