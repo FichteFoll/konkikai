@@ -31,8 +31,67 @@ function shownItemRows(list: HTMLElement) {
   ).filter((row) => row.getClientRects().length > 0);
 }
 
+/** The shown rows and the position of the current one among them, if it is shown. */
+function locateCurrentRow(list: HTMLElement) {
+  const rows = shownItemRows(list);
+  const index = rows.findIndex((row) => row.getAttribute("aria-current") === "true");
+  return index < 0 ? null : { rows, index };
+}
+
+/** Scrolls the current row to the middle of the visible area; false if it is not shown. */
+function centerCurrentRow(list: HTMLElement) {
+  const located = locateCurrentRow(list);
+  if (!located) return false;
+  const current = located.rows[located.index].getBoundingClientRect();
+  const scroller = findScroller(list);
+  const area = visibleArea(list, scroller);
+  const delta = (current.top + current.bottom) / 2 - (area.top + area.bottom) / 2;
+  if (Math.abs(delta) >= 1) scroller.scrollBy({ top: delta, behavior: "instant" });
+  return true;
+}
+
+/** Input that shows the user scrolling on their own. */
+const USER_SCROLL_EVENTS = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
+
 /**
- * Scrolls the current row to the top of the playlist when it first appears.
+ * Centers the current row again whenever the layout shifts it, until the user takes over.
+ * Right after loading, content above the playlist still changes size:
+ * the host UI drops the now-playing block once `/api/capabilities` answers,
+ * and room users and covers arrive later.
+ * Returns a function that stops it.
+ */
+function keepCurrentRowCentered(list: HTMLElement) {
+  const observer = new ResizeObserver(() => centerCurrentRow(list));
+  observer.observe(document.body);
+  observer.observe(list);
+  const stop = () => {
+    observer.disconnect();
+    for (const type of USER_SCROLL_EVENTS) window.removeEventListener(type, stop, true);
+  };
+  for (const type of USER_SCROLL_EVENTS) {
+    window.addEventListener(type, stop, { capture: true, passive: true });
+  }
+  return stop;
+}
+
+/** Scrolls just far enough to show the current row and the rows following it, if it is on-screen. */
+function followCurrentRow(list: HTMLElement) {
+  const located = locateCurrentRow(list);
+  if (!located) return;
+  const { rows, index } = located;
+  const current = rows[index].getBoundingClientRect();
+  const scroller = findScroller(list);
+  const area = visibleArea(list, scroller);
+  if (current.bottom <= area.top || current.top >= area.bottom) return;
+  const last = rows[Math.min(index + FOLLOWING_ROWS, rows.length - 1)].getBoundingClientRect();
+  // Never so far that the current row itself would scroll out at the top.
+  const delta = Math.min(Math.max(last.bottom - area.bottom, 0), current.top - area.top);
+  if (Math.abs(delta) < 1) return;
+  scroller.scrollBy({ top: delta, behavior: "smooth" });
+}
+
+/**
+ * Centers the current row when it first appears, and keeps it centered while the page settles.
  * When the current row changes while it is on-screen,
  * scrolls just far enough to keep it and the rows following it on-screen too.
  */
@@ -45,24 +104,13 @@ export function useFollowCurrentRow(
   useEffect(() => {
     const list = listRef.current;
     if (!list || currentId == null) return;
-    const rows = shownItemRows(list);
-    const index = rows.findIndex((row) => row.getAttribute("aria-current") === "true");
-    if (index < 0) return;
-    const current = rows[index].getBoundingClientRect();
-    const scroller = findScroller(list);
-    const area = visibleArea(list, scroller);
-
-    if (!revealed.current) {
-      revealed.current = true;
-      scroller.scrollBy({ top: current.top - area.top });
+    if (revealed.current) {
+      followCurrentRow(list);
       return;
     }
-
-    if (current.bottom <= area.top || current.top >= area.bottom) return;
-    const last = rows[Math.min(index + FOLLOWING_ROWS, rows.length - 1)].getBoundingClientRect();
-    // Never so far that the current row itself would scroll out at the top.
-    const delta = Math.min(Math.max(last.bottom - area.bottom, 0), current.top - area.top);
-    if (Math.abs(delta) < 1) return;
-    scroller.scrollBy({ top: delta, behavior: "smooth" });
+    if (!centerCurrentRow(list)) return;
+    revealed.current = true;
+    // Stops when the current row changes, too: following takes over from there.
+    return keepCurrentRowCentered(list);
   }, [listRef, currentId]);
 }
