@@ -129,6 +129,11 @@ function runPlayerBackendSync(): () => void {
     if (prev !== null && prev !== rev) reparsePlaylistTitles(usePlayerStore);
   });
 
+  // Every sample sets `backendOnline`, so clearing the stop here covers all of them.
+  const unsubscribeStopped = usePlayerStore.subscribe((s) => {
+    if (s.backendOnline && s.backendStopped) usePlayerStore.setState({ backendStopped: false });
+  });
+
   let closeStream: (() => void) | null = null;
 
   const openStream = () => {
@@ -137,6 +142,8 @@ function runPlayerBackendSync(): () => void {
       url: eventsUrl(),
       onTopic: applyStreamTopic,
       onOpenChange: retimePolls,
+      // Polls would only notice after several failures.
+      onShutdown: () => usePlayerStore.setState({ backendOnline: false, backendStopped: true }),
     });
   };
 
@@ -196,6 +203,7 @@ function runPlayerBackendSync(): () => void {
     window.clearTimeout(resumeRefreshTimer);
     stopStream();
     unsubscribeNameRules();
+    unsubscribeStopped();
     for (const poll of [statusPoll, playlistPoll, chaptersPoll]) {
       window.clearInterval(poll.timer);
     }

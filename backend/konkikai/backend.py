@@ -3,7 +3,8 @@ Lifecycle of the backend process, shared by `konkikai.__main__` and the launcher
 
 The managed mpv and the HTTP listeners share one lifetime:
 SIGINT, SIGTERM and the exit of mpv all end the backend.
-Stopping ends running downloads and keeps their partial files for a resume.
+Stopping first tells the open browser tabs, so they need not wait for failed polls,
+and ends running downloads, keeping their partial files for a resume.
 """
 
 from __future__ import annotations
@@ -16,12 +17,16 @@ from pathlib import Path
 
 from konkikai import init_syncplay, paths
 from konkikai.media import ftp
+from konkikai.web import events
 from konkikai.web import server as server_mod
 from konkikai.web.dual_server import DualServer
 from konkikai.mpv.client import get_mpv_client
 from konkikai.mpv.manager import MpvStartError, get_mpv_manager
 
 logger = logging.getLogger(__name__)
+
+# How long stopping waits for the browser tabs to receive the shutdown event.
+_EVENTS_SHUTDOWN_TIMEOUT_S = 1.0
 
 
 def _loopback_port_path() -> Path:
@@ -47,6 +52,7 @@ class Backend:
         self._shutdown_requested = threading.Event()
         self._mpv = get_mpv_manager()
         self._dual = DualServer(app=server_mod.app)
+        self._events = events.get_hub()
         self._syncplay = None
 
 
@@ -126,6 +132,7 @@ class Backend:
         self._shutdown_requested.wait()
 
     def stop(self) -> None:
+        self._events.shutdown(timeout=_EVENTS_SHUTDOWN_TIMEOUT_S)
         try:
             ftp.shutdown_downloads()
         except Exception:

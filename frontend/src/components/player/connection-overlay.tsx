@@ -5,7 +5,7 @@ import { Loader2 } from "lucide-react";
  * The page itself is made `inert` by the caller;
  * this overlay additionally sits above portalled popovers (z-[80]).
  */
-export function ConnectionOverlay() {
+export function ConnectionOverlay({ stopped, isLocal }: { stopped: boolean; isLocal: boolean }) {
   return (
     <div
       role="alertdialog"
@@ -16,13 +16,28 @@ export function ConnectionOverlay() {
       <div className="flex max-w-sm flex-col items-center gap-3 text-center">
         <Loader2 className="size-8 animate-spin text-white/80" aria-hidden />
         <p id="connection-overlay-title" className="text-sm font-medium text-white">
-          Reconnecting to backend...
+          {stopped ? "konkikai has stopped" : "Reconnecting to backend..."}
         </p>
         <p className="text-xs text-white/70">
-          Is konkikai running on port 5000? Set{" "}
-          <code className="font-mono">VITE_KONKIKAI_API</code> if needed.
+          {stopped ? <StoppedHint isLocal={isLocal} /> : <UnreachableHint />}
         </p>
       </div>
     </div>
+  );
+}
+
+function StoppedHint({ isLocal }: { isLocal: boolean }) {
+  if (isLocal) {
+    return "mpv or konkikai was closed. Start konkikai again to continue; this page reconnects by itself.";
+  }
+  return "The host stopped konkikai. This page reconnects when it runs again.";
+}
+
+function UnreachableHint() {
+  return (
+    <>
+      Is konkikai running on port 5000? Set{" "}
+      <code className="font-mono">VITE_KONKIKAI_API</code> if needed.
+    </>
   );
 }

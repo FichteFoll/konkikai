@@ -26,7 +26,15 @@ class _Recorder:
         setattr(self, method, lambda: calls.append(name))
 
 
-def test_stop_stops_mpv_client_before_mpv(monkeypatch):
+class _RecordingHub:
+    def __init__(self, calls: list[str]) -> None:
+        self._calls = calls
+
+    def shutdown(self, timeout: float) -> None:
+        self._calls.append("events")
+
+
+def test_stop_tells_the_tabs_first_and_stops_mpv_client_before_mpv(monkeypatch):
     calls: list[str] = []
     monkeypatch.setattr(
         "konkikai.backend.get_mpv_client",
@@ -37,13 +45,14 @@ def test_stop_stops_mpv_client_before_mpv(monkeypatch):
     monkeypatch.setattr(ftp, "shutdown_downloads", lambda: calls.append("downloads"), raising=False)
     monkeypatch.setattr(ftp, "close_sftp_session", lambda: calls.append("sftp"), raising=False)
     backend = Backend(lan=False)
+    backend._events = _RecordingHub(calls)
     backend._syncplay = _Recorder(calls, "syncplay", "stop")
     backend._dual = _Recorder(calls, "dual", "shutdown")
     backend._mpv = _Recorder(calls, "mpv", "stop")
 
     backend.stop()
 
-    assert calls == ["downloads", "sftp", "syncplay", "dual", "client", "mpv"]
+    assert calls == ["events", "downloads", "sftp", "syncplay", "dual", "client", "mpv"]
 
 
 def test_mpv_exit_stops_mpv_client(monkeypatch):

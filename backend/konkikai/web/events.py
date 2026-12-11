@@ -30,6 +30,8 @@ Design notes:
   remote address gets at most ``MAX_STREAMS_PER_REMOTE`` streams. A new one
   closes the oldest, which is most likely one whose tab is already gone.
   The address and not the client id is the key, since the client picks its id.
+- ``shutdown`` ends every stream with a ``shutdown`` event, so that tabs
+  show the backend as gone right away instead of after failed polls.
 """
 
 from __future__ import annotations
@@ -38,6 +40,7 @@ import json
 import logging
 import queue
 import threading
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -50,6 +53,7 @@ KEEPALIVE_S = 15.0
 # Above the about six HTTP/1.1 connections a browser opens per origin.
 MAX_STREAMS_PER_REMOTE = 8
 _QUEUE_SIZE = 64
+_SHUTDOWN_EVENT = ("shutdown", "{}")
 
 MPV_TOPICS = ("status", "tracks", "chapters")
 _STATUS_PROPERTIES = frozenset({
@@ -73,18 +77,29 @@ class Subscription:
         self.remote = remote
         self.closed = False
         self._queue: queue.Queue[tuple[str, str] | None] = queue.Queue(maxsize=_QUEUE_SIZE)
+        self._final: tuple[str, str] | None = None
+        self._ended = threading.Event()
 
     def get(self, timeout: float) -> tuple[str, str] | None:
-        """Next ``(topic, json)``, or ``None`` on timeout or once closed."""
-        if self.closed:
-            return None
-        try:
-            item = self._queue.get(timeout=timeout)
-        except queue.Empty:
-            return None
-        return None if self.closed else item
+        """Next ``(topic, json)``, or ``None`` on timeout.
 
-    def _close(self) -> None:
+        Once closed, only the final event passed to ``_close`` is returned, once.
+        """
+        if not self.closed:
+            try:
+                item = self._queue.get(timeout=timeout)
+            except queue.Empty:
+                return None
+            if not self.closed:
+                return item
+        final, self._final = self._final, None
+        return final
+
+    def _close(self, final: tuple[str, str] | None = None) -> None:
+        if self.closed:
+            return
+        # Set before `closed`, which tells the reader to look for it.
+        self._final = final
         self.closed = True
         try:
             # Wakes a blocked get(); a full queue does not block it anyway.
@@ -102,6 +117,7 @@ class EventHub:
         self._dirty: dict[str, None] = {}
         self._subscriptions: list[Subscription] = []
         self._thread: threading.Thread | None = None
+        self._shutting_down = False
 
     def register(
         self,
@@ -130,6 +146,9 @@ class EventHub:
         sub = Subscription(local=local, remote=remote)
         stale: list[str] = []
         with self._lock:
+            if self._shutting_down:
+                sub._close(_SHUTDOWN_EVENT)
+                return sub
             if remote is not None:
                 self._evict_streams_of_locked(remote)
             topics = self._topics_for_locked(local)
@@ -145,8 +164,23 @@ class EventHub:
         return sub
 
     def unsubscribe(self, sub: Subscription) -> None:
+        """Called by the stream once it ended, also after the hub closed it."""
         with self._lock:
             self._drop_locked(sub)
+        sub._ended.set()
+
+    def shutdown(self, timeout: float) -> None:
+        """End every stream with a ``shutdown`` event, waiting up to ``timeout`` for its delivery."""
+        with self._lock:
+            self._shutting_down = True
+            streams = list(self._subscriptions)
+            for sub in streams:
+                self._drop_locked(sub, _SHUTDOWN_EVENT)
+        deadline = time.monotonic() + timeout
+        for sub in streams:
+            if not sub._ended.wait(max(0.0, deadline - time.monotonic())):
+                logger.info("an event stream did not end before the shutdown")
+                return
 
     def close_subscriptions(self, *, local: bool) -> None:
         with self._lock:
@@ -170,10 +204,10 @@ class EventHub:
             logger.info("closing the oldest event stream of %s (limit %d)", remote, MAX_STREAMS_PER_REMOTE)
             self._drop_locked(sub)
 
-    def _drop_locked(self, sub: Subscription) -> None:
+    def _drop_locked(self, sub: Subscription, final: tuple[str, str] | None = None) -> None:
         if sub in self._subscriptions:
             self._subscriptions.remove(sub)
-        sub._close()
+        sub._close(final)
 
     def _run(self) -> None:
         while True:

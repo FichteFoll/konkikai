@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import threading
 import time
 from collections.abc import Callable
 from typing import Any
@@ -102,6 +103,24 @@ def test_a_new_stream_over_the_limit_ends_the_oldest_of_its_address(hub, monkeyp
             second.close()
     finally:
         first.close()
+
+
+
+def test_shutdown_ends_the_stream_with_a_shutdown_event_and_waits_for_it(hub):
+    client = server.app.test_client()
+    response = client.get("/api/events", buffered=False)
+    stopped = threading.Thread(target=hub.shutdown, kwargs={"timeout": 3.0})
+    try:
+        _read_stream(response, {"topics"})
+        stopped.start()
+        text = "".join(c.decode() if isinstance(c, bytes) else c for c in response.response)
+    finally:
+        response.close()
+    stopped.join(timeout=3.0)
+
+    assert not stopped.is_alive()
+    assert text.endswith("event: shutdown\ndata: {}\n\n")
+    assert hub._subscriptions == []
 
 
 class _RecordingSessions:

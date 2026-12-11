@@ -69,6 +69,8 @@ export interface PlayerStoreState {
   anilistTitleLanguage: AnilistTitleLanguage;
   /** Backend reachable; false after consecutive poll failures. */
   backendOnline: boolean;
+  /** The backend announced its shutdown; cleared once it is online again. */
+  backendStopped: boolean;
   /**
    * True only when the page was loaded via the loopback listener.
    * Set once from /api/capabilities; LAN clients never get true.
@@ -330,6 +332,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
   swipeRight: parseSwipeAction(persisted.swipeRight, "right"),
   anilistTitleLanguage: parseAnilistTitleLanguage(persisted.anilistTitleLanguage),
   backendOnline: true,
+  backendStopped: false,
   isLocal: false,
   chapters: [],
   chapterIndex: null,

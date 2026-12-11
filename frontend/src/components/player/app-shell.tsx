@@ -58,6 +58,7 @@ export function AppShell() {
   const showRemaining = usePlayerStore((s) => s.showRemaining);
   const playing = usePlayerStore((s) => s.playback.status === "Playing");
   const backendOnline = usePlayerStore((s) => s.backendOnline);
+  const backendStopped = usePlayerStore((s) => s.backendStopped);
 
   const seekAbsolute = usePlayerStore((s) => s.seekAbsolute);
   const setVolume = usePlayerStore((s) => s.setVolume);
@@ -309,7 +310,7 @@ export function AppShell() {
 
         {!isLocal ? <TransportBar /> : null}
       </div>
-      {!backendOnline ? <ConnectionOverlay /> : null}
+      {!backendOnline ? <ConnectionOverlay stopped={backendStopped} isLocal={isLocal} /> : null}
       {isLocal ? <SyncplayImportPrompt /> : null}
     </>
   );

@@ -211,3 +211,26 @@ def test_a_remote_over_its_stream_limit_loses_its_oldest_stream(hub, monkeypatch
 
     assert first.closed
     assert not any(s.closed for s in (other, second, third, *unkeyed))
+
+
+def test_shutdown_ends_streams_with_a_shutdown_event(hub):
+    sub = hub.subscribe(local=True)
+    _drain(sub)
+
+    hub.shutdown(timeout=0)
+
+    assert sub.closed
+    assert sub.get(timeout=0.1) == ("shutdown", "{}")
+    assert sub.get(timeout=0.1) is None
+    assert hub._subscriptions == []
+
+
+def test_a_stream_opened_during_shutdown_gets_only_the_shutdown_event(hub):
+    hub.register("tick", lambda: 1)
+    hub.shutdown(timeout=0)
+
+    sub = hub.subscribe(local=True)
+
+    assert sub.get(timeout=0.1) == ("shutdown", "{}")
+    assert sub.get(timeout=0.1) is None
+    assert hub._subscriptions == []

@@ -81,6 +81,24 @@ describe("event stream", () => {
     return recorded;
   }
 
+  it("reports a shutdown event to onShutdown", () => {
+    let shutdowns = 0;
+    cleanups.push(
+      openEventStream({
+        url: "http://backend.test/api/events",
+        onTopic: () => {},
+        onOpenChange: () => {},
+        onShutdown: () => (shutdowns += 1),
+        EventSourceImpl: FakeEventSource as unknown as typeof EventSource,
+      }),
+    );
+
+    latest().emit("open");
+    latest().emit("shutdown", "{}");
+
+    assert.equal(shutdowns, 1);
+  });
+
   it("connects to the given url", () => {
     track(open());
     assert.equal(latest().url, "http://backend.test/api/events?client_id=c1");

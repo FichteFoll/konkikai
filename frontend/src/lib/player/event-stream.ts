@@ -3,6 +3,7 @@
  *
  * The backend first sends a `topics` event listing the topics this client
  * receives, then the current value of each topic, then every change.
+ * A stopping backend ends the stream with a `shutdown` event.
  * Kept free of `@/` imports so that it runs under `node --experimental-strip-types`.
  */
 export type StreamTopic =
@@ -112,6 +113,7 @@ export function openEventStream(opts: {
   url: string;
   onTopic: (topic: StreamTopic, data: unknown) => void;
   onOpenChange: (open: boolean) => void;
+  onShutdown?: () => void;
   EventSourceImpl?: typeof EventSource;
 }): () => void {
   const EventSourceImpl = opts.EventSourceImpl ?? EventSource;
@@ -154,6 +156,7 @@ export function openEventStream(opts: {
       }
     });
     source.addEventListener("topics", onTopics);
+    source.addEventListener("shutdown", () => opts.onShutdown?.());
     for (const topic of STREAM_TOPICS) {
       source.addEventListener(topic, (event) => onTopicEvent(topic, event));
     }
