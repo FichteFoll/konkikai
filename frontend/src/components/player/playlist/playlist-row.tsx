@@ -351,6 +351,7 @@ export const PlaylistRow = memo(function PlaylistRow({
   return (
     <li
       data-playlist-index={index}
+      aria-current={active ? "true" : undefined}
       className={cn(
         "group relative overflow-hidden rounded-xl bg-background select-none",
         hidden && "hidden",

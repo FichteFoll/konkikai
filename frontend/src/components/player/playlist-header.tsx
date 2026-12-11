@@ -81,7 +81,10 @@ export function PlaylistHeader({
         Section pt-* left a gap above sticky top-0 so rows scrolled through
         and stayed visible above the title/Add chrome.
       */}
-      <div className="sticky top-0 z-20 -mx-4 mb-3 flex flex-col gap-2 border-b border-border/40 bg-background px-4 pt-4 pb-2.5 md:-mx-6 md:px-6 md:pt-4">
+      <div
+        data-playlist-sticky
+        className="sticky top-0 z-20 -mx-4 mb-3 flex flex-col gap-2 border-b border-border/40 bg-background px-4 pt-4 pb-2.5 md:-mx-6 md:px-6 md:pt-4"
+      >
         <div className="flex items-end justify-between gap-2">
           {selecting ? (
             <div className="flex min-w-0 flex-1 items-center gap-1.5">

@@ -15,6 +15,7 @@ import { PlaylistRow } from "@/components/player/playlist/playlist-row";
 import { useAnilistRowInfo } from "@/components/player/playlist/use-anilist-row-info";
 import { useCollapsedSections } from "@/components/player/playlist/use-collapsed-sections";
 import { useDownloadPrompt } from "@/components/player/playlist/use-download-prompt";
+import { useFollowCurrentRow } from "@/components/player/playlist/use-follow-current-row";
 import { useMissingLocalSources } from "@/components/player/playlist/use-missing-local-sources";
 import { useUntrustedSources } from "@/components/player/playlist/use-untrusted-sources";
 import { usePlaylistDrag } from "@/components/player/playlist/use-playlist-drag";
@@ -186,6 +187,7 @@ export const Playlist = memo(function Playlist({
   } = selection;
 
   const listRef = useRef<HTMLUListElement>(null);
+  useFollowCurrentRow(listRef, currentId);
   const {
     isMissing: isMissingLocal,
     isPartial: isPartialLocal,
