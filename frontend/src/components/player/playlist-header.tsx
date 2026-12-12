@@ -1,8 +1,20 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { CircleHelp, Group, ListPlus, Plus, Search, Trash2, X } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowUp,
+  CircleHelp,
+  Group,
+  ListPlus,
+  Plus,
+  Search,
+  Trash2,
+  X,
+} from "lucide-react";
 import { toast } from "sonner";
 import { MarkerDialog } from "@/components/player/marker-dialog";
 import { PlaylistHelpSheet } from "@/components/player/playlist/playlist-help-sheet";
+import { useCurrentRowDirection } from "@/components/player/playlist/use-current-row-direction";
+import { centerCurrentRow } from "@/components/player/playlist/use-follow-current-row";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { playlistFilterCounts } from "@/lib/player/playlist-filter";
@@ -40,6 +52,8 @@ export function PlaylistHeader({
   const openPlaylistHelp = usePlayerStore((s) => s.openPlaylistHelp);
   const [groupOpen, setGroupOpen] = useState(false);
   const filterInputRef = useRef<HTMLInputElement>(null);
+  const stickyRef = useRef<HTMLDivElement>(null);
+  const currentRowDirection = useCurrentRowDirection(stickyRef);
 
   // Runs after the commit that renders the input, so opening focuses it at once.
   useEffect(() => {
@@ -74,6 +88,11 @@ export function PlaylistHeader({
     onClearSelection();
   };
 
+  const jumpToCurrentRow = () => {
+    const root = stickyRef.current?.closest<HTMLElement>("[data-playlist-root]");
+    if (root) centerCurrentRow(root, "smooth");
+  };
+
   return (
     <>
       {/*
@@ -82,6 +101,7 @@ export function PlaylistHeader({
         and stayed visible above the title/Add chrome.
       */}
       <div
+        ref={stickyRef}
         data-playlist-sticky
         className="sticky top-0 z-20 -mx-4 mb-3 flex flex-col gap-2 border-b border-border/40 bg-background px-4 pt-4 pb-2.5 md:-mx-6 md:px-6 md:pt-4"
       >
@@ -105,7 +125,7 @@ export function PlaylistHeader({
             </div>
           ) : (
             <div className="min-w-0 flex-1">
-              <h2 className="text-base font-medium tracking-tight text-muted-foreground">
+              <h2 className="truncate text-base font-medium tracking-tight text-muted-foreground">
                 Syncplay Playlist
                 <span className="ml-2 font-mono text-sm font-normal tabular-nums opacity-80">
                   {filtering
@@ -115,6 +135,23 @@ export function PlaylistHeader({
               </h2>
             </div>
           )}
+          {!selecting && currentRowDirection ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              className="shrink-0"
+              onClick={jumpToCurrentRow}
+              aria-label="Jump to the current item"
+              title="Jump to the current item"
+            >
+              {currentRowDirection === "up" ? (
+                <ArrowUp className="size-4" />
+              ) : (
+                <ArrowDown className="size-4" />
+              )}
+            </Button>
+          ) : null}
           <Button
             type="button"
             variant="ghost"
