@@ -12,6 +12,7 @@ from konkikai.mpv import thumbnail
 from urllib.parse import urlparse
 from flask import Flask, Response, jsonify, request, redirect, make_response, url_for, abort, send_from_directory, stream_with_context
 import konkikai as _app
+from konkikai.anilist import details as anilist_details
 from konkikai.anilist import mapping as anilist_mapping
 from konkikai.anilist import overrides as anilist_overrides
 from konkikai.anilist import resolve as anilist_resolve
@@ -142,6 +143,7 @@ resolve_title.register_title_resolver(app)
 parse_media.register_parse_media(app)
 anilist_resolve.register_anilist_resolve(app)
 anilist_mapping.register_anilist_mapping(app)
+anilist_details.register_anilist_details(app)
 imdb_resolve.register_imdb_resolve(app)
 mpv_ipc.register_mpv_ipc(app)
 ftp_search.register_ftp_search(app)
