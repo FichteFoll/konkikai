@@ -2000,7 +2000,7 @@ class SyncplayConnection:
         return self._basename(name), size, duration
 
     def get_room_users(self) -> list[dict]:
-        """Snapshot of users in the room for the local UI.
+        """Snapshot of users in the room for the UI.
 
         ``file_matches`` compares a user's file with the current playlist item.
         ``size_matches`` compares the size with that of our own file

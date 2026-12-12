@@ -229,8 +229,8 @@ def _register_event_topics() -> None:
             "mappingRev": anilist_overrides.revision(),
         },
     )
-    hub.register("room", lambda: _room_payload(80), local_only=True)
-    hub.register("sync", _sync_payload, local_only=True)
+    hub.register("room", lambda: _room_payload(80))
+    hub.register("sync", _sync_payload)
     hub.register("downloads", ftp_search.downloads_snapshot)
     hub.register("notifications", lambda: {"seq": notifications.latest_seq()})
     hub.register("status", _status_event, dedupe=False)
@@ -846,7 +846,7 @@ def api_import_syncplay():
 
 @app.route("/api/room", methods=["GET"])
 def room_status():
-    """Users in the Syncplay room and recent log (for local UI panels)."""
+    """Users in the Syncplay room and recent log (for the room panels)."""
     limit = 100
     try:
         limit = int(request.args.get("log_limit") or 100)

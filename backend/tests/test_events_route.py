@@ -183,8 +183,8 @@ def test_syncplay_topics_match_their_routes(monkeypatch):
         "playlist", "anilist", "room", "sync", "downloads", "notifications",
         "status", "tracks", "chapters", "name_rules",
     ]
-    assert registering.options["room"] == {"local_only": True}
-    assert registering.options["sync"] == {"local_only": True}
+    assert registering.options["room"] == {}
+    assert registering.options["sync"] == {}
     assert registering.options["anilist"] == {}
     assert registering.options["downloads"] == {}
     assert registering.options["notifications"] == {}
