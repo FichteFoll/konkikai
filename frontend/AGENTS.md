@@ -19,6 +19,13 @@ and the client UI for phones and laptops on the LAN HTTPS listener.
 `/api/capabilities` reports which one is active,
 and the UI renders conditionally on it.
 
+On remote clients below the `md` breakpoint,
+the page shows the playlist with a fixed mini transport bar,
+whose cover opens now-playing in a full-screen sheet.
+At `md` and wider,
+the left column holds now-playing with all playback controls instead.
+The host UI has neither.
+
 See `SETUP.md` for setup and LAN details.
 
 ## File layout

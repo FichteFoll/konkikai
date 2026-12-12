@@ -7,9 +7,11 @@ import { VolumeControl } from "@/components/player/volume-control";
 import { konkikaiApi } from "@/lib/player/api";
 import { getActiveTrack } from "@/lib/player/player-runtime";
 import { usePlayerStore } from "@/lib/player/store";
+import { cn } from "@/lib/utils";
 import type { MediaItem } from "@/lib/player/types";
 
 export function NowPlaying({
+  className,
   onMenuSlot,
   showRemaining,
   onSeek,
@@ -17,6 +19,8 @@ export function NowPlaying({
   onToggleMute,
   onToggleRemaining,
 }: {
+  /** Classes for the root column. When it grows, e.g. with `flex-1`, the controls move to its bottom. */
+  className?: string;
   /** Receives the element the current item's menu is portaled into. */
   onMenuSlot?: (el: HTMLElement | null) => void;
   showRemaining: boolean;
@@ -46,7 +50,7 @@ export function NowPlaying({
   };
 
   return (
-    <div className="flex min-w-0 max-w-full flex-col gap-5">
+    <div className={cn("flex min-w-0 max-w-full flex-col gap-5", className)}>
       {/* From xl the column is wide enough for the cover to push the controls below the
           fold on short viewports, so the height caps its width. 28rem is the height of
           everything else in the column with a one-line title. */}
@@ -76,19 +80,21 @@ export function NowPlaying({
         </div>
         {onMenuSlot ? <div ref={onMenuSlot} className="shrink-0" /> : null}
       </div>
-      <SeekBar
-        onSeek={onSeek}
-        showRemaining={showRemaining}
-        onToggleRemaining={onToggleRemaining}
-      />
-      <PlaybackControls />
-      <VolumeControl
-        volume={volume}
-        muted={muted}
-        onChange={onVolume}
-        onToggleMute={onToggleMute}
-      />
-      <TrackSelects refreshKey={`${track?.source ?? ""}|${track?.title ?? ""}|${status}`} />
+      <div className="mt-auto flex flex-col gap-5">
+        <SeekBar
+          onSeek={onSeek}
+          showRemaining={showRemaining}
+          onToggleRemaining={onToggleRemaining}
+        />
+        <PlaybackControls />
+        <VolumeControl
+          volume={volume}
+          muted={muted}
+          onChange={onVolume}
+          onToggleMute={onToggleMute}
+        />
+        <TrackSelects refreshKey={`${track?.source ?? ""}|${track?.title ?? ""}|${status}`} />
+      </div>
     </div>
   );
 }

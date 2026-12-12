@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState, type PointerEvent } from "react";
 import { PlayerTransport } from "@/components/player/transport";
 import { VolumePopover } from "@/components/player/volume-popover";
 import { cn } from "@/lib/utils";
@@ -7,6 +7,7 @@ import { posterIndex } from "@/lib/player/poster";
 import { usePlayerStore } from "@/lib/player/store";
 import type { MediaItem } from "@/lib/player/types";
 import { useClock } from "@/lib/player/use-clock";
+import { SWIPE_MIN_PX, verticalSwipe } from "@/lib/player/vertical-swipe";
 
 /** Thumbnail URL, or null while the backend still renders it (same rule as `Cover`). */
 function readyThumbnail(url: string | undefined): string | null {
@@ -15,6 +16,11 @@ function readyThumbnail(url: string | undefined): string | null {
     return null;
   }
   return trimmed;
+}
+
+/** Whether a pointer gesture stayed within tap distance in both directions. */
+function isTap(dx: number, dy: number) {
+  return Math.abs(dx) < SWIPE_MIN_PX && Math.abs(dy) < SWIPE_MIN_PX;
 }
 
 /** Non-interactive playback progress along the bar's top edge. */
@@ -83,13 +89,22 @@ function CoverArt({
 export function TransportBar({
   item,
   coverUrl,
-  onCoverClick,
+  expanded,
+  onExpand,
+  onSwipeUp,
+  onPull,
 }: {
   /** The current playlist item. */
   item: MediaItem | null;
   /** AniList cover image of `item`. */
   coverUrl: string | null;
-  onCoverClick?: () => void;
+  /** Whether the now-playing view that the cover opens is shown. */
+  expanded: boolean;
+  /** Called on a tap on the cover or on the bar outside its other buttons. */
+  onExpand?: () => void;
+  onSwipeUp?: () => void;
+  /** Distance in px an upward drag on the bar has covered so far, and null when it ends. */
+  onPull?: (distance: number | null) => void;
 }) {
   const playbackThumbnail = usePlayerStore((s) => s.playback.thumbnail);
   const volume = usePlayerStore((s) => s.playback.volume);
@@ -100,19 +115,78 @@ export function TransportBar({
   const thumbnail = item ? readyThumbnail(playbackThumbnail || item.thumbnail) : null;
   const episodeLabel = item?.episodeLabel;
 
+  const coverRef = useRef<HTMLButtonElement>(null);
+  const gesture = useRef<{ x: number; y: number; time: number; onCover: boolean } | null>(null);
+  const suppressCoverClick = useRef(false);
+
+  const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
+    suppressCoverClick.current = false;
+    const target = e.target as Element;
+    // Content portaled out of the bar, such as the volume popover, handles its own gestures.
+    if (!e.isPrimary || !e.currentTarget.contains(target)) return;
+    const button = target.closest("button");
+    if (button && button !== coverRef.current) return;
+    // Capturing on the cover itself keeps it the target of the click that follows a tap.
+    (button ?? e.currentTarget).setPointerCapture(e.pointerId);
+    gesture.current = { x: e.clientX, y: e.clientY, time: e.timeStamp, onCover: button != null };
+  };
+
+  const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
+    const start = gesture.current;
+    if (!start) return;
+    const up = start.y - e.clientY;
+    if (up >= SWIPE_MIN_PX && up > Math.abs(e.clientX - start.x)) onPull?.(up);
+  };
+
+  const onPointerUp = (e: PointerEvent<HTMLDivElement>) => {
+    const start = gesture.current;
+    gesture.current = null;
+    if (!start) return;
+    onPull?.(null);
+    const dx = e.clientX - start.x;
+    const dy = e.clientY - start.y;
+    const swipe = verticalSwipe(dx, dy, e.timeStamp - start.time);
+    if (swipe !== null && start.onCover) suppressCoverClick.current = true;
+    if (swipe === "up") onSwipeUp?.();
+    // A tap on the cover reaches it as a click, which also works from the keyboard.
+    if (!start.onCover && isTap(dx, dy)) onExpand?.();
+  };
+
+  const onPointerCancel = () => {
+    gesture.current = null;
+    onPull?.(null);
+  };
+
+  const onCoverButtonClick = () => {
+    if (suppressCoverClick.current) {
+      suppressCoverClick.current = false;
+      return;
+    }
+    onExpand?.();
+  };
+
   return (
     <div
       data-transport-bar
-      className="fixed inset-x-0 bottom-0 z-50 h-[var(--transport-bar-h)] border-t border-border bg-background px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
+      className="fixed inset-x-0 bottom-0 z-50 h-[var(--transport-bar-h)] touch-none border-t border-border bg-background px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
+      // The open now-playing sheet covers it. Still painted, it shows behind the sheet
+      // while that is dragged down, and still bounds the playlist's visible area.
+      inert={expanded}
       style={{ transform: "translateZ(0)" }}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+      onPointerCancel={onPointerCancel}
     >
       <BarProgress />
       <div className="grid h-full grid-cols-[1fr_auto_1fr] items-center gap-2">
         <button
+          ref={coverRef}
           type="button"
           aria-label="Show now playing"
+          aria-expanded={expanded}
           className="relative size-14 shrink-0 justify-self-start overflow-hidden rounded-lg bg-subtle shadow-[var(--shadow-border)]"
-          onClick={onCoverClick}
+          onClick={onCoverButtonClick}
         >
           <CoverArt
             key={`${coverUrl ?? ""}|${thumbnail ?? ""}`}

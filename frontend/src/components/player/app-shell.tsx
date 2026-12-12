@@ -10,13 +10,13 @@ import { LocalRoomActivity, LocalRoomPanel } from "@/components/player/local-roo
 import { MediaSessionAudio } from "@/components/player/media-session-audio";
 import { APP_MAX_WIDTH, WIDE_LAYOUT_QUERY } from "@/components/player/layout";
 import { NowPlaying } from "@/components/player/now-playing";
+import { NowPlayingDock } from "@/components/player/now-playing-dock";
 import { Playlist } from "@/components/player/playlist/playlist";
 import { PlaylistHeader } from "@/components/player/playlist-header";
 import { useAnilistRowInfo } from "@/components/player/playlist/use-anilist-row-info";
 import type { PlaylistSelectionChange } from "@/components/player/playlist/use-playlist-selection";
 import { SettingsSheet } from "@/components/player/settings/settings-sheet";
 import { SyncplayImportPrompt } from "@/components/player/syncplay-import-prompt";
-import { TransportBar } from "@/components/player/transport-bar";
 import { Button } from "@/components/ui/button";
 import type { SettingsTabId } from "@/lib/player/settings-tabs";
 import { vibrate } from "@/lib/player/feedback";
@@ -232,7 +232,7 @@ export function AppShell() {
 
           {isLocal ? (
             <LocalRoomPanel room={room} />
-          ) : (
+          ) : wide ? (
             <NowPlaying
               onMenuSlot={setItemMenuSlot}
               showRemaining={showRemaining}
@@ -241,7 +241,7 @@ export function AppShell() {
               onToggleMute={toggleMute}
               onToggleRemaining={toggleRemaining}
             />
-          )}
+          ) : null}
         </section>
 
         <section
@@ -327,12 +327,23 @@ export function AppShell() {
           onAnilistAuthChange={anilist.applyAuthChange}
         />
 
-        {!isLocal && !wide ? (
-          <TransportBar
+        {isLocal ? null : (
+          <NowPlayingDock
+            wide={wide}
             item={currentItem}
             coverUrl={currentItem ? (anilistInfo[currentItem.source]?.coverImage ?? null) : null}
-          />
-        ) : null}
+            onMenuSlot={setItemMenuSlot}
+          >
+            <NowPlaying
+              className="flex-1"
+              showRemaining={showRemaining}
+              onSeek={seekAbsolute}
+              onVolume={setVolume}
+              onToggleMute={toggleMute}
+              onToggleRemaining={toggleRemaining}
+            />
+          </NowPlayingDock>
+        )}
       </div>
       {!backendOnline ? <ConnectionOverlay stopped={backendStopped} isLocal={isLocal} /> : null}
       {isLocal ? <SyncplayImportPrompt /> : null}
