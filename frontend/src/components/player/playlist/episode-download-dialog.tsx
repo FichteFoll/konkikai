@@ -154,7 +154,7 @@ export function EpisodeDownloadDialog({
         aria-modal="true"
         aria-labelledby="episode-download-title"
         aria-describedby="episode-download-entry"
-        className="relative z-10 flex max-h-[80vh] w-full max-w-lg flex-col rounded-t-2xl border border-border bg-background p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] shadow-xl max-sm:mb-[5.75rem] sm:mb-0 sm:rounded-2xl sm:pb-4"
+        className="relative z-10 flex max-h-[80vh] w-full max-w-lg flex-col rounded-t-2xl border border-border bg-background p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] shadow-xl max-sm:mb-[var(--transport-bar-h)] sm:mb-0 sm:rounded-2xl sm:pb-4"
       >
         <h2 id="episode-download-title" className="text-lg font-semibold tracking-tight">
           {addCandidate ? "Add to playlist?" : "Download episode"}

@@ -30,8 +30,8 @@ export function EditPathDialog({
         role="dialog"
         aria-modal="true"
         aria-labelledby="edit-path-title"
-        // Mobile: sit above the transport bar (~5.75rem) + home indicator
-        className="relative z-10 w-full max-w-lg rounded-t-2xl border border-border bg-background p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] shadow-xl max-sm:mb-[5.75rem] sm:mb-0 sm:rounded-2xl sm:pb-4"
+        // Mobile: sit above the transport bar (--transport-bar-h) + home indicator
+        className="relative z-10 w-full max-w-lg rounded-t-2xl border border-border bg-background p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] shadow-xl max-sm:mb-[var(--transport-bar-h)] sm:mb-0 sm:rounded-2xl sm:pb-4"
       >
         <h2 id="edit-path-title" className="text-lg font-semibold tracking-tight">
           Edit playlist entry

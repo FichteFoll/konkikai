@@ -56,7 +56,8 @@ export function AppShell() {
 
   const playlist = usePlayerStore((s) => s.playlist);
   const anilistInfo = useAnilistRowInfo(playlist, anilist.loggedIn);
-  const currentId = usePlayerStore((s) => s.playlist[s.currentIndex]?.id ?? null);
+  const currentItem = usePlayerStore((s) => s.playlist[s.currentIndex] ?? null);
+  const currentId = currentItem?.id ?? null;
   const skipSeconds = usePlayerStore((s) => s.skipSeconds);
   const theme = usePlayerStore((s) => s.theme);
   const keepAwake = usePlayerStore((s) => s.keepAwake);
@@ -187,7 +188,7 @@ export function AppShell() {
         className={
           isLocal
             ? `mx-auto grid min-h-dvh w-full min-w-0 ${APP_MAX_WIDTH} grid-cols-1 md:h-dvh md:max-h-dvh md:grid-cols-12 md:grid-rows-[auto_minmax(0,1fr)] md:overflow-hidden`
-            : `mx-auto grid min-h-dvh w-full min-w-0 ${APP_MAX_WIDTH} grid-cols-1 pb-[5.75rem] md:h-dvh md:max-h-dvh md:grid-cols-12 md:overflow-hidden md:pb-0`
+            : `mx-auto grid min-h-dvh w-full min-w-0 ${APP_MAX_WIDTH} grid-cols-1 pb-[var(--transport-bar-h)] md:h-dvh md:max-h-dvh md:grid-cols-12 md:overflow-hidden md:pb-0`
         }
       >
         <MediaSessionAudio />
@@ -326,7 +327,12 @@ export function AppShell() {
           onAnilistAuthChange={anilist.applyAuthChange}
         />
 
-        {!isLocal && !wide ? <TransportBar /> : null}
+        {!isLocal && !wide ? (
+          <TransportBar
+            item={currentItem}
+            coverUrl={currentItem ? (anilistInfo[currentItem.source]?.coverImage ?? null) : null}
+          />
+        ) : null}
       </div>
       {!backendOnline ? <ConnectionOverlay stopped={backendStopped} isLocal={isLocal} /> : null}
       {isLocal ? <SyncplayImportPrompt /> : null}
