@@ -1,13 +1,62 @@
-import { useMemo, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Thumbnail } from "@/components/player/thumbnail";
 import { SeekBar } from "@/components/player/seek-bar";
 import { PlaybackControls } from "@/components/player/transport";
 import { VolumeControl } from "@/components/player/volume-control";
 import { konkikaiApi } from "@/lib/player/api";
+import { fitNowPlaying, type FitInput } from "@/lib/player/now-playing-fit";
 import { getActiveTrack } from "@/lib/player/player-runtime";
 import { usePlayerStore } from "@/lib/player/store";
 import { cn } from "@/lib/utils";
 import type { MediaItem } from "@/lib/player/types";
+
+/** The audio placeholder's `max-w-md` in `Thumbnail`. */
+const AUDIO_THUMBNAIL_MAX_PX = 448;
+
+type ColumnMeasure = Pick<FitInput, "columnHeight" | "columnWidth" | "fixedHeight" | "gap">;
+
+function sameMeasure(a: ColumnMeasure, b: ColumnMeasure): boolean {
+  return (
+    a.columnHeight === b.columnHeight &&
+    a.columnWidth === b.columnWidth &&
+    a.fixedHeight === b.fixedHeight &&
+    a.gap === b.gap
+  );
+}
+
+/**
+ * Measures the root and its two fixed blocks for `fitNowPlaying`; null before the first
+ * measurement. The fit only changes the thumbnail and whether the panel is rendered,
+ * neither of which affects these sizes, since the root's height comes from its parent.
+ */
+function useColumnMeasure() {
+  const rootRef = useRef<HTMLDivElement>(null);
+  const titleRef = useRef<HTMLDivElement>(null);
+  const controlsRef = useRef<HTMLDivElement>(null);
+  const [measure, setMeasure] = useState<ColumnMeasure | null>(null);
+
+  useEffect(() => {
+    const root = rootRef.current;
+    const title = titleRef.current;
+    const controls = controlsRef.current;
+    if (!root || !title || !controls) return;
+    const update = () => {
+      // The root has no padding, so its client box is its content box.
+      const next: ColumnMeasure = {
+        columnHeight: root.clientHeight,
+        columnWidth: root.clientWidth,
+        fixedHeight: title.getBoundingClientRect().height + controls.getBoundingClientRect().height,
+        gap: parseFloat(getComputedStyle(root).rowGap) || 0,
+      };
+      setMeasure((prev) => (prev && sameMeasure(prev, next) ? prev : next));
+    };
+    const observer = new ResizeObserver(update);
+    for (const el of [root, title, controls]) observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  return { rootRef, titleRef, controlsRef, measure };
+}
 
 export function NowPlaying({
   layout,
@@ -60,19 +109,48 @@ export function NowPlaying({
     kind: "video",
   };
 
-  return (
-    <div className={cn("flex min-w-0 max-w-full flex-col gap-5", className)}>
-      {/* From xl the column is wide enough for the thumbnail to push the controls below the
-          fold on short viewports, so the height caps its width. 28rem is the height of
-          everything else in the column with a one-line title. */}
-      <Thumbnail
-        item={displayTrack}
-        thumbnail={art}
-        playing={status === "Playing"}
-        className="xl:max-w-[calc((100dvh_-_28rem)*16/9)]"
-      />
+  const title = track?.title ?? "No media";
+  const itemId = track?.id ?? null;
+  const [titleExpanded, setTitleExpanded] = useState(false);
+  const [titleItemId, setTitleItemId] = useState(itemId);
+  // Every item change starts collapsed, even when the next item has the same title.
+  if (titleItemId !== itemId) {
+    setTitleItemId(itemId);
+    setTitleExpanded(false);
+  }
 
-      <div className="flex w-full min-w-0 items-start gap-2">
+  const { rootRef, titleRef, controlsRef, measure } = useColumnMeasure();
+  const isAudio = displayTrack.kind === "audio";
+  const aspect = isAudio ? 1 : 16 / 9;
+  // Before the first measurement, everything is rendered at its natural size.
+  const fit = measure
+    ? fitNowPlaying({
+        ...measure,
+        fixedCount: 2,
+        thumbnailAspect: aspect,
+        thumbnailMaxWidth: isAudio ? AUDIO_THUMBNAIL_MAX_PX : measure.columnWidth,
+      })
+    : null;
+  const thumbnailHeight = fit ? fit.thumbnailHeight : undefined;
+  const panel = !fit || fit.showPanel ? infoPanel : null;
+
+  return (
+    <div ref={rootRef} className={cn("flex min-w-0 max-w-full flex-col gap-5", className)}>
+      {thumbnailHeight === null ? null : (
+        <Thumbnail
+          item={displayTrack}
+          thumbnail={art}
+          playing={status === "Playing"}
+          className={thumbnailHeight === undefined ? undefined : "mx-auto max-w-full shrink-0"}
+          style={
+            thumbnailHeight === undefined
+              ? undefined
+              : { width: Math.floor(thumbnailHeight * aspect) }
+          }
+        />
+      )}
+
+      <div ref={titleRef} className="flex w-full min-w-0 items-start gap-2">
         <div className="min-h-14 min-w-0 flex-1">
           {/*
             Prefer word boundaries; only break inside a token if it alone exceeds the line.
@@ -81,7 +159,17 @@ export function NowPlaying({
             for release-style names with no spaces.
           */}
           <h1 className="font-display w-full text-xl leading-tight tracking-tight [overflow-wrap:anywhere] [word-break:normal] sm:text-2xl">
-            {track?.title ?? "No media"}
+            <button
+              type="button"
+              aria-expanded={titleExpanded}
+              title={track?.title}
+              className="block w-full cursor-pointer text-left"
+              onClick={() => setTitleExpanded((expanded) => !expanded)}
+            >
+              {/* The clamp sits on a block inside the button, since line-clamp is unreliable
+                  on the button's own anonymous content box. */}
+              <span className={cn("block", !titleExpanded && "line-clamp-3")}>{title}</span>
+            </button>
           </h1>
           <p className="mt-1 w-full text-sm text-muted-foreground [overflow-wrap:anywhere] [word-break:normal]">
             {track
@@ -91,8 +179,8 @@ export function NowPlaying({
         </div>
         {onMenuSlot ? <div ref={onMenuSlot} className="shrink-0" /> : null}
       </div>
-      {layout === "sheet" ? infoPanel : null}
-      <div className={cn("flex flex-col gap-5", layout === "sheet" && "mt-auto")}>
+      {layout === "sheet" ? panel : null}
+      <div ref={controlsRef} className={cn("flex flex-col gap-5", layout === "sheet" && "mt-auto")}>
         <SeekBar
           onSeek={onSeek}
           showRemaining={showRemaining}
@@ -106,7 +194,7 @@ export function NowPlaying({
           onToggleMute={onToggleMute}
         />
       </div>
-      {layout === "column" ? infoPanel : null}
+      {layout === "column" ? panel : null}
     </div>
   );
 }

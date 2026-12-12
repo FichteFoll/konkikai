@@ -99,7 +99,7 @@ export function InfoPanel({
   };
 
   return (
-    <div className={cn("flex min-h-40 flex-1 flex-col", className)}>
+    <div className={cn("flex min-h-0 flex-1 flex-col", className)}>
       <div className="flex shrink-0 items-center gap-2 border-b border-border">
         <h3 id={labelId} className="min-w-0 flex-1 truncate text-sm font-medium">
           {tabs.find((t) => t.id === tab)?.label}

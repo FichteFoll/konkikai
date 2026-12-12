@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useMemo } from "react";
+import { useEffect, useRef, useState, useMemo, type CSSProperties } from "react";
 import { cn } from "@/lib/utils";
 import { posterIndex } from "@/lib/player/poster";
 import type { MediaItem } from "@/lib/player/types";
@@ -47,12 +47,14 @@ export function Thumbnail({
   thumbnail,
   playing,
   className,
+  style,
 }: {
   item: MediaItem | null;
   /** Absolute or relative art URL — must be set for a network request. */
   thumbnail?: string | null;
   playing?: boolean;
   className?: string;
+  style?: CSSProperties;
 }) {
   const rawSrc = (thumbnail || item?.thumbnail || "").trim();
   const candidate =
@@ -92,6 +94,7 @@ export function Thumbnail({
           "relative flex aspect-video items-center justify-center overflow-hidden rounded-xl bg-subtle shadow-[var(--shadow-border)]",
           className,
         )}
+        style={style}
       >
         <div className="text-center">
           <p className="text-sm font-medium text-muted-foreground">Nothing is playing</p>
@@ -112,6 +115,7 @@ export function Thumbnail({
         playing && "ring-2 ring-playing/70",
         className,
       )}
+      style={style}
     >
       <PlaceholderArt item={item} />
 
