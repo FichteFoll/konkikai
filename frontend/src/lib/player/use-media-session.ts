@@ -260,7 +260,7 @@ export function useMediaSession() {
     try {
       session.metadata = new MediaMetadata({
         title: title || "konkikai",
-        artist: artist || "Web Interface",
+        artist,
         album: "konkikai Remote",
         artwork: absoluteArtwork(thumbnail),
       });
