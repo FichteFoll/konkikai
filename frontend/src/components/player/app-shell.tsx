@@ -12,6 +12,7 @@ import { APP_MAX_WIDTH } from "@/components/player/layout";
 import { NowPlaying } from "@/components/player/now-playing";
 import { Playlist } from "@/components/player/playlist/playlist";
 import { PlaylistHeader } from "@/components/player/playlist-header";
+import { useAnilistRowInfo } from "@/components/player/playlist/use-anilist-row-info";
 import type { PlaylistSelectionChange } from "@/components/player/playlist/use-playlist-selection";
 import { SettingsSheet } from "@/components/player/settings/settings-sheet";
 import { SyncplayImportPrompt } from "@/components/player/syncplay-import-prompt";
@@ -51,6 +52,7 @@ export function AppShell() {
   const room = useRoomSnapshot(isLocal);
 
   const playlist = usePlayerStore((s) => s.playlist);
+  const anilistInfo = useAnilistRowInfo(playlist, anilist.loggedIn);
   const currentId = usePlayerStore((s) => s.playlist[s.currentIndex]?.id ?? null);
   const skipSeconds = usePlayerStore((s) => s.skipSeconds);
   const theme = usePlayerStore((s) => s.theme);
@@ -275,6 +277,7 @@ export function AppShell() {
             onUpdateItem={onUpdateItem}
             anilistUsername={anilist.username}
             anilistLoggedIn={anilist.loggedIn}
+            anilistInfo={anilistInfo}
             onAddAfterRow={addAfterRow}
           />
         </section>
