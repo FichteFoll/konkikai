@@ -310,6 +310,42 @@ export type AnilistSearchCard = {
   siteUrl: string;
 };
 
+export type AnilistMediaTitle = {
+  romaji: string | null;
+  english: string | null;
+  native: string | null;
+  userPreferred: string | null;
+};
+
+/** `/api/anilist/media/<id>`: AniList details of one media, cached by the backend for all clients. */
+export type AnilistMediaDetails = {
+  id: number;
+  siteUrl: string;
+  title: AnilistMediaTitle;
+  /** `coverImage.extraLarge`, else `large`, else `medium`. */
+  keyVisual: string | null;
+  color: string | null;
+  format: string | null;
+  status: string | null;
+  episodes: number | null;
+  duration: number | null;
+  season: string | null;
+  seasonYear: number | null;
+  averageScore: number | null;
+  genres: string[];
+  synonyms: string[];
+  studios: string[];
+  /** `airingAt` in epoch seconds. */
+  nextAiring: { episode: number; airingAt: number } | null;
+  /** Plain text with paragraph breaks; "" when there is none. */
+  synopsis: string;
+};
+
+/** Failures come with HTTP 200, so that `rateLimitedFor` reaches the caller. */
+export type AnilistMediaDetailsResult =
+  | { ok: true; media: AnilistMediaDetails }
+  | { ok: false; error: string; rateLimited?: boolean; rateLimitedFor?: number };
+
 export type AnilistMappingEntry = {
   id: number;
   mode: "manual";
@@ -918,6 +954,8 @@ export const konkikaiApi = {
       rateLimitedFor?: number;
       results: AnilistSearchCard[];
     }>("/api/anilist/search", params),
+  anilistMediaDetails: (id: number) =>
+    getJson<AnilistMediaDetailsResult>(`/api/anilist/media/${id}`),
   anilistMapping: (source: string) =>
     getJson<{
       ok: boolean;
