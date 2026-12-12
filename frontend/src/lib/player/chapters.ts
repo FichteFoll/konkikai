@@ -2,6 +2,11 @@ import type { MpvChapter } from "./api";
 
 export type Chapter = { index: number; time: number; title?: string | null };
 
+/** The chapter's title as is, or its one-based number when the title is blank. */
+export function chapterLabel(chapter: Chapter): string {
+  return chapter.title && chapter.title.trim() ? chapter.title : `Chapter ${chapter.index + 1}`;
+}
+
 /** Index of the chapter that contains `position` (last chapter with time <= pos). */
 export function chapterIndexAt(position: number, chapters: readonly Chapter[]): number {
   if (chapters.length === 0) return 0;

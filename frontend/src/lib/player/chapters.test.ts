@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   chapterIndexAt,
+  chapterLabel,
   chapterStepTarget,
   currentChapterIndex,
   parseChapters,
@@ -69,5 +70,17 @@ describe("chapterStepTarget", () => {
   it("uses the chapter containing the position when none is reported", () => {
     assert.equal(chapterStepTarget(chapters, null, 100, 1), chapters[2]);
     assert.equal(chapterStepTarget(chapters, null, 100, -1), chapters[0]);
+  });
+});
+
+describe("chapterLabel", () => {
+  it("uses the title as is", () => {
+    assert.equal(chapterLabel({ index: 1, time: 90, title: " Opening " }), " Opening ");
+  });
+
+  it("numbers chapters with a blank or missing title from one", () => {
+    assert.equal(chapterLabel({ index: 1, time: 90, title: "  " }), "Chapter 2");
+    assert.equal(chapterLabel({ index: 0, time: 0, title: null }), "Chapter 1");
+    assert.equal(chapterLabel({ index: 2, time: 5 }), "Chapter 3");
   });
 });

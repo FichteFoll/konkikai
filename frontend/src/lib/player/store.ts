@@ -105,6 +105,8 @@ export interface PlayerStoreState {
   chapterPrevious: () => void;
   /** Next mpv chapter; does nothing on the last one or without chapters. */
   chapterNext: () => void;
+  /** Seek to the chapter with mpv chapter index `index`; does nothing when absent. */
+  seekChapter: (index: number) => void;
   seekRelative: (delta: number) => void;
   seekAbsolute: (seconds: number) => void;
   setVolume: (value: number) => void;
@@ -369,6 +371,11 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
   chapterPrevious: () => stepChapter(-1),
 
   chapterNext: () => stepChapter(1),
+
+  seekChapter: (index) => {
+    const target = get().chapters.find((c) => c.index === index);
+    if (target) seekToChapter(target);
+  },
 
   seekRelative: (delta) => {
     const state = get();
