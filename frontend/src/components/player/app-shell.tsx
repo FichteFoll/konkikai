@@ -6,6 +6,7 @@ import { AnilistMenu } from "@/components/player/anilist-menu";
 import { ConfirmDialog } from "@/components/player/confirm-dialog";
 import { ConnectionOverlay } from "@/components/player/connection-overlay";
 import { DownloadsButton } from "@/components/player/downloads-button";
+import { InfoPanel } from "@/components/player/info-panel/info-panel";
 import { LocalRoomActivity, LocalRoomPanel } from "@/components/player/local-room-panel";
 import { MediaSessionAudio } from "@/components/player/media-session-audio";
 import { APP_MAX_WIDTH, WIDE_LAYOUT_QUERY } from "@/components/player/layout";
@@ -234,6 +235,15 @@ export function AppShell() {
             <LocalRoomPanel room={room} />
           ) : wide ? (
             <NowPlaying
+              layout="column"
+              className="md:min-h-0 md:flex-1"
+              infoPanel={
+                <InfoPanel
+                  layout="wide"
+                  anilistInfo={anilistInfo}
+                  anilistLoggedIn={anilist.loggedIn}
+                />
+              }
               onMenuSlot={setItemMenuSlot}
               showRemaining={showRemaining}
               onSeek={seekAbsolute}
@@ -335,7 +345,15 @@ export function AppShell() {
             onMenuSlot={setItemMenuSlot}
           >
             <NowPlaying
-              className="flex-1"
+              layout="sheet"
+              className="min-h-0 flex-1"
+              infoPanel={
+                <InfoPanel
+                  layout="narrow"
+                  anilistInfo={anilistInfo}
+                  anilistLoggedIn={anilist.loggedIn}
+                />
+              }
               showRemaining={showRemaining}
               onSeek={seekAbsolute}
               onVolume={setVolume}

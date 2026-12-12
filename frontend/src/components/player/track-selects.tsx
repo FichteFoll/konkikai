@@ -58,13 +58,19 @@ function TrackSelect({
 
 /**
  * Audio / subtitle track pickers via mpv JSON IPC.
- * Hidden when the backend reports no mpv socket.
+ * Hidden, or replaced by `fallback`, when the backend reports no mpv socket.
  */
 export function TrackSelects({
   refreshKey,
+  fallback = null,
+  stacked = false,
 }: {
   /** Bump when the playing file may have changed (title / index). */
   refreshKey?: string | number;
+  /** Rendered instead while no track list is available. */
+  fallback?: ReactNode;
+  /** One select per line instead of both side by side. */
+  stacked?: boolean;
 }) {
   const [available, setAvailable] = useState(false);
   const [audio, setAudio] = useState<MpvTrack[]>([]);
@@ -148,10 +154,10 @@ export function TrackSelects({
     }
   };
 
-  if (!available) return null;
+  if (!available) return fallback;
 
   return (
-    <div className="flex min-w-0 items-center gap-3">
+    <div className={cn("flex min-w-0 gap-3", stacked ? "flex-col" : "items-center")}>
       <TrackSelect
         label="Audio"
         icon={<AudioLines className="size-4" aria-hidden />}

@@ -1,7 +1,6 @@
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
 import { Thumbnail } from "@/components/player/thumbnail";
 import { SeekBar } from "@/components/player/seek-bar";
-import { TrackSelects } from "@/components/player/track-selects";
 import { PlaybackControls } from "@/components/player/transport";
 import { VolumeControl } from "@/components/player/volume-control";
 import { konkikaiApi } from "@/lib/player/api";
@@ -11,6 +10,8 @@ import { cn } from "@/lib/utils";
 import type { MediaItem } from "@/lib/player/types";
 
 export function NowPlaying({
+  layout,
+  infoPanel,
   className,
   onMenuSlot,
   showRemaining,
@@ -19,7 +20,17 @@ export function NowPlaying({
   onToggleMute,
   onToggleRemaining,
 }: {
-  /** Classes for the root column. When it grows, e.g. with `flex-1`, the controls move to its bottom. */
+  /**
+   * `sheet` puts the info panel between the title and the controls, so that the controls
+   * stay at the bottom within thumb reach; `column` puts it below the controls.
+   */
+  layout: "sheet" | "column";
+  /** Rendered as a direct child of the root, so that its own `flex-1` takes the free height. */
+  infoPanel: ReactNode;
+  /**
+   * Classes for the root column. Give it a fixed height, e.g. `min-h-0 flex-1`,
+   * so that the info panel scrolls instead of growing it.
+   */
   className?: string;
   /** Receives the element the current item's menu is portaled into. */
   onMenuSlot?: (el: HTMLElement | null) => void;
@@ -80,7 +91,8 @@ export function NowPlaying({
         </div>
         {onMenuSlot ? <div ref={onMenuSlot} className="shrink-0" /> : null}
       </div>
-      <div className="mt-auto flex flex-col gap-5">
+      {layout === "sheet" ? infoPanel : null}
+      <div className={cn("flex flex-col gap-5", layout === "sheet" && "mt-auto")}>
         <SeekBar
           onSeek={onSeek}
           showRemaining={showRemaining}
@@ -93,8 +105,8 @@ export function NowPlaying({
           onChange={onVolume}
           onToggleMute={onToggleMute}
         />
-        <TrackSelects refreshKey={`${track?.source ?? ""}|${track?.title ?? ""}|${status}`} />
       </div>
+      {layout === "column" ? infoPanel : null}
     </div>
   );
 }
