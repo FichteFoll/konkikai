@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { Cover } from "@/components/player/cover";
+import { Thumbnail } from "@/components/player/thumbnail";
 import { SeekBar } from "@/components/player/seek-bar";
 import { TrackSelects } from "@/components/player/track-selects";
 import { PlaybackControls } from "@/components/player/transport";
@@ -51,10 +51,10 @@ export function NowPlaying({
 
   return (
     <div className={cn("flex min-w-0 max-w-full flex-col gap-5", className)}>
-      {/* From xl the column is wide enough for the cover to push the controls below the
+      {/* From xl the column is wide enough for the thumbnail to push the controls below the
           fold on short viewports, so the height caps its width. 28rem is the height of
           everything else in the column with a one-line title. */}
-      <Cover
+      <Thumbnail
         item={displayTrack}
         thumbnail={art}
         playing={status === "Playing"}

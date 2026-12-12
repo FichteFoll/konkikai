@@ -331,7 +331,7 @@ export function AppShell() {
           <NowPlayingDock
             wide={wide}
             item={currentItem}
-            coverUrl={currentItem ? (anilistInfo[currentItem.source]?.coverImage ?? null) : null}
+            keyVisualUrl={currentItem ? (anilistInfo[currentItem.source]?.coverImage ?? null) : null}
             onMenuSlot={setItemMenuSlot}
           >
             <NowPlaying

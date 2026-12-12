@@ -9,7 +9,7 @@ import type { MediaItem } from "@/lib/player/types";
 import { useClock } from "@/lib/player/use-clock";
 import { SWIPE_MIN_PX, verticalSwipe } from "@/lib/player/vertical-swipe";
 
-/** Thumbnail URL, or null while the backend still renders it (same rule as `Cover`). */
+/** Thumbnail URL, or null while the backend still renders it (same rule as `Thumbnail`). */
 function readyThumbnail(url: string | undefined): string | null {
   const trimmed = (url ?? "").trim();
   if (!trimmed || trimmed.includes("/thumb/_pending") || trimmed.includes("_pending.webp")) {
@@ -39,21 +39,21 @@ function BarProgress() {
 }
 
 /**
- * AniList cover, else the video thumbnail, else letter art.
+ * AniList key visual, else the video thumbnail, else letter art.
  * Mounted with a key per URL pair, so the failure count starts over when they change.
  */
-function CoverArt({
+function ArtImage({
   item,
-  coverUrl,
+  keyVisualUrl,
   thumbnail,
 }: {
   item: MediaItem | null;
-  coverUrl: string | null;
+  keyVisualUrl: string | null;
   thumbnail: string | null;
 }) {
   const [failures, setFailures] = useState(0);
   const images = [
-    coverUrl ? { src: coverUrl, position: "object-[center_25%]" } : null,
+    keyVisualUrl ? { src: keyVisualUrl, position: "object-[center_25%]" } : null,
     thumbnail ? { src: thumbnail, position: "object-center" } : null,
   ].filter((image) => image !== null);
   const image = item ? images[failures] : undefined;
@@ -88,7 +88,7 @@ function CoverArt({
 /** Mini player fixed to the bottom of narrow remote clients; the host UI uses mpv itself. */
 export function TransportBar({
   item,
-  coverUrl,
+  keyVisualUrl,
   expanded,
   onExpand,
   onSwipeUp,
@@ -96,11 +96,11 @@ export function TransportBar({
 }: {
   /** The current playlist item. */
   item: MediaItem | null;
-  /** AniList cover image of `item`. */
-  coverUrl: string | null;
-  /** Whether the now-playing view that the cover opens is shown. */
+  /** AniList key visual image of `item`. */
+  keyVisualUrl: string | null;
+  /** Whether the now-playing view that the art opens is shown. */
   expanded: boolean;
-  /** Called on a tap on the cover or on the bar outside its other buttons. */
+  /** Called on a tap on the art or on the bar outside its other buttons. */
   onExpand?: () => void;
   onSwipeUp?: () => void;
   /** Distance in px an upward drag on the bar has covered so far, and null when it ends. */
@@ -115,20 +115,20 @@ export function TransportBar({
   const thumbnail = item ? readyThumbnail(playbackThumbnail || item.thumbnail) : null;
   const episodeLabel = item?.episodeLabel;
 
-  const coverRef = useRef<HTMLButtonElement>(null);
-  const gesture = useRef<{ x: number; y: number; time: number; onCover: boolean } | null>(null);
-  const suppressCoverClick = useRef(false);
+  const artRef = useRef<HTMLButtonElement>(null);
+  const gesture = useRef<{ x: number; y: number; time: number; onArt: boolean } | null>(null);
+  const suppressArtClick = useRef(false);
 
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
-    suppressCoverClick.current = false;
+    suppressArtClick.current = false;
     const target = e.target as Element;
     // Content portaled out of the bar, such as the volume popover, handles its own gestures.
     if (!e.isPrimary || !e.currentTarget.contains(target)) return;
     const button = target.closest("button");
-    if (button && button !== coverRef.current) return;
-    // Capturing on the cover itself keeps it the target of the click that follows a tap.
+    if (button && button !== artRef.current) return;
+    // Capturing on the art itself keeps it the target of the click that follows a tap.
     (button ?? e.currentTarget).setPointerCapture(e.pointerId);
-    gesture.current = { x: e.clientX, y: e.clientY, time: e.timeStamp, onCover: button != null };
+    gesture.current = { x: e.clientX, y: e.clientY, time: e.timeStamp, onArt: button != null };
   };
 
   const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
@@ -146,10 +146,10 @@ export function TransportBar({
     const dx = e.clientX - start.x;
     const dy = e.clientY - start.y;
     const swipe = verticalSwipe(dx, dy, e.timeStamp - start.time);
-    if (swipe !== null && start.onCover) suppressCoverClick.current = true;
+    if (swipe !== null && start.onArt) suppressArtClick.current = true;
     if (swipe === "up") onSwipeUp?.();
-    // A tap on the cover reaches it as a click, which also works from the keyboard.
-    if (!start.onCover && isTap(dx, dy)) onExpand?.();
+    // A tap on the art reaches it as a click, which also works from the keyboard.
+    if (!start.onArt && isTap(dx, dy)) onExpand?.();
   };
 
   const onPointerCancel = () => {
@@ -157,9 +157,9 @@ export function TransportBar({
     onPull?.(null);
   };
 
-  const onCoverButtonClick = () => {
-    if (suppressCoverClick.current) {
-      suppressCoverClick.current = false;
+  const onArtButtonClick = () => {
+    if (suppressArtClick.current) {
+      suppressArtClick.current = false;
       return;
     }
     onExpand?.();
@@ -181,17 +181,17 @@ export function TransportBar({
       <BarProgress />
       <div className="grid h-full grid-cols-[1fr_auto_1fr] items-center gap-2">
         <button
-          ref={coverRef}
+          ref={artRef}
           type="button"
           aria-label="Show now playing"
           aria-expanded={expanded}
           className="relative size-14 shrink-0 justify-self-start overflow-hidden rounded-lg bg-subtle shadow-[var(--shadow-border)]"
-          onClick={onCoverButtonClick}
+          onClick={onArtButtonClick}
         >
-          <CoverArt
-            key={`${coverUrl ?? ""}|${thumbnail ?? ""}`}
+          <ArtImage
+            key={`${keyVisualUrl ?? ""}|${thumbnail ?? ""}`}
             item={item}
-            coverUrl={coverUrl}
+            keyVisualUrl={keyVisualUrl}
             thumbnail={thumbnail}
           />
           {episodeLabel ? (

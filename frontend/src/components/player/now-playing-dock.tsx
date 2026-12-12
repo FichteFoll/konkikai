@@ -10,14 +10,14 @@ import type { MediaItem } from "@/lib/player/types";
 export function NowPlayingDock({
   wide,
   item,
-  coverUrl,
+  keyVisualUrl,
   onMenuSlot,
   children,
 }: {
   /** Whether the wide layout shows now-playing in its left column instead. */
   wide: boolean;
   item: MediaItem | null;
-  coverUrl: string | null;
+  keyVisualUrl: string | null;
   onMenuSlot: (el: HTMLElement | null) => void;
   /** The now-playing panel shown in the sheet. */
   children: ReactNode;
@@ -46,7 +46,7 @@ export function NowPlayingDock({
       {wide ? null : (
         <TransportBar
           item={item}
-          coverUrl={coverUrl}
+          keyVisualUrl={keyVisualUrl}
           expanded={open}
           onExpand={() => setOpen(true)}
           onSwipeUp={() => setOpen(true)}

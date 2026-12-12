@@ -38,10 +38,11 @@ function PlaceholderArt({ item, className }: { item: MediaItem; className?: stri
 }
 
 /**
- * Letter art by default. Thumbnail network request (and thus ffmpeg) only starts
- * once the cover is actually visible in the viewport.
+ * Shows the video thumbnail extracted by ffmpeg, or the letter placeholder by default.
+ * The thumbnail network request (and thus ffmpeg) only starts
+ * once the thumbnail is actually visible in the viewport.
  */
-export function Cover({
+export function Thumbnail({
   item,
   thumbnail,
   playing,
@@ -127,7 +128,7 @@ export function Cover({
           )}
           onLoad={() => setImgOk(true)}
           onError={() => {
-            console.warn("[Cover] thumb error:", src);
+            console.warn("[Thumbnail] thumb error:", src);
           }}
         />
       ) : null}
