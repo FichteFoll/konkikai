@@ -33,3 +33,15 @@ export function currentChapterIndex(
   if (typeof reported === "number" && reported >= 0) return reported;
   return chapters.length ? chapterIndexAt(position, chapters) : null;
 }
+
+/** The chapter `delta` steps away from the current one, or null past either end or without chapters. */
+export function chapterStepTarget(
+  chapters: readonly Chapter[],
+  reported: number | null | undefined,
+  position: number,
+  delta: 1 | -1,
+): Chapter | null {
+  const current = currentChapterIndex(reported, chapters, position);
+  if (current == null) return null;
+  return chapters[current + delta] ?? null;
+}

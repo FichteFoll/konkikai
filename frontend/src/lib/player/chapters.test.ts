@@ -1,6 +1,11 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { chapterIndexAt, currentChapterIndex, parseChapters } from "./chapters.ts";
+import {
+  chapterIndexAt,
+  chapterStepTarget,
+  currentChapterIndex,
+  parseChapters,
+} from "./chapters.ts";
 
 const chapters = [
   { index: 0, time: 0 },
@@ -42,5 +47,27 @@ describe("currentChapterIndex", () => {
   it("falls back to the position, or null without chapters", () => {
     assert.equal(currentChapterIndex(-1, chapters, 100), 1);
     assert.equal(currentChapterIndex(null, [], 100), null);
+  });
+});
+
+describe("chapterStepTarget", () => {
+  it("returns null without chapters", () => {
+    assert.equal(chapterStepTarget([], null, 100, 1), null);
+    assert.equal(chapterStepTarget([], 0, 100, -1), null);
+  });
+
+  it("returns the neighbors of the middle chapter", () => {
+    assert.equal(chapterStepTarget(chapters, 1, 500, -1), chapters[0]);
+    assert.equal(chapterStepTarget(chapters, 1, 500, 1), chapters[2]);
+  });
+
+  it("returns null before the first and after the last chapter", () => {
+    assert.equal(chapterStepTarget(chapters, 0, 10, -1), null);
+    assert.equal(chapterStepTarget(chapters, 2, 2000, 1), null);
+  });
+
+  it("uses the chapter containing the position when none is reported", () => {
+    assert.equal(chapterStepTarget(chapters, null, 100, 1), chapters[2]);
+    assert.equal(chapterStepTarget(chapters, null, 100, -1), chapters[0]);
   });
 });

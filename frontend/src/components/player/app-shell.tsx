@@ -8,7 +8,7 @@ import { ConnectionOverlay } from "@/components/player/connection-overlay";
 import { DownloadsButton } from "@/components/player/downloads-button";
 import { LocalRoomActivity, LocalRoomPanel } from "@/components/player/local-room-panel";
 import { MediaSessionAudio } from "@/components/player/media-session-audio";
-import { APP_MAX_WIDTH } from "@/components/player/layout";
+import { APP_MAX_WIDTH, WIDE_LAYOUT_QUERY } from "@/components/player/layout";
 import { NowPlaying } from "@/components/player/now-playing";
 import { Playlist } from "@/components/player/playlist/playlist";
 import { PlaylistHeader } from "@/components/player/playlist-header";
@@ -29,6 +29,7 @@ import { useNotificationLog } from "@/lib/player/use-notification-log";
 import { useRoomSnapshot } from "@/lib/player/use-room-snapshot";
 import { readStoredTheme, useThemeEffect } from "@/lib/player/use-theme";
 import { useWakeLock } from "@/lib/player/use-wake-lock";
+import { useMediaQuery } from "@/lib/use-media-query";
 
 export function AppShell() {
   const [addOpen, setAddOpen] = useState(false);
@@ -39,8 +40,10 @@ export function AppShell() {
   const [playlistSelecting, setPlaylistSelecting] = useState(false);
   const [playlistSelectedIds, setPlaylistSelectedIds] = useState<string[]>([]);
   const [selectionClearEpoch, setSelectionClearEpoch] = useState(0);
+  const [itemMenuSlot, setItemMenuSlot] = useState<HTMLElement | null>(null);
 
   const isLocal = usePlayerStore((s) => s.isLocal);
+  const wide = useMediaQuery(WIDE_LAYOUT_QUERY);
   // Also called while the sheet is open, e.g. by the "Log in" toast action, to switch tabs.
   const openSettings = useCallback((tab: SettingsTabId = "device") => {
     setSettingsTab(tab);
@@ -193,7 +196,7 @@ export function AppShell() {
           className={
             isLocal
               ? "flex min-w-0 flex-col gap-6 px-4 pb-6 pt-safe md:col-span-5 xl:col-span-6 md:px-6 md:pb-4"
-              : "flex min-w-0 flex-col gap-6 px-4 pb-6 pt-safe md:col-span-5 xl:col-span-6 md:min-h-0 md:max-h-[calc(100dvh-5.75rem)] md:overflow-hidden md:px-6 md:pb-4"
+              : "flex min-w-0 flex-col gap-6 px-4 pb-6 pt-safe md:col-span-5 xl:col-span-6 md:min-h-0 md:max-h-dvh md:overflow-y-auto md:px-6 md:pb-4"
           }
         >
           <header className="flex shrink-0 items-center justify-between gap-3">
@@ -230,6 +233,7 @@ export function AppShell() {
             <LocalRoomPanel room={room} />
           ) : (
             <NowPlaying
+              onMenuSlot={setItemMenuSlot}
               showRemaining={showRemaining}
               onSeek={seekAbsolute}
               onVolume={setVolume}
@@ -244,7 +248,7 @@ export function AppShell() {
           className={
             isLocal
               ? "flex flex-col px-4 pb-4 pt-0 [overflow-anchor:none] md:col-span-7 xl:col-span-6 md:col-start-6 xl:col-start-7 md:row-span-2 md:row-start-1 md:min-h-0 md:max-h-dvh md:overflow-y-auto md:overscroll-contain md:border-l md:border-border md:px-6 md:pb-4 md:pt-0"
-              : "flex flex-col px-4 pb-4 pt-0 [overflow-anchor:none] md:col-span-7 xl:col-span-6 md:min-h-0 md:max-h-[calc(100dvh-5.75rem)] md:overflow-y-auto md:overscroll-contain md:border-l md:border-border md:px-6 md:pb-4 md:pt-0"
+              : "flex flex-col px-4 pb-4 pt-0 [overflow-anchor:none] md:col-span-7 xl:col-span-6 md:min-h-0 md:max-h-dvh md:overflow-y-auto md:overscroll-contain md:border-l md:border-border md:px-6 md:pb-4 md:pt-0"
           }
         >
           <PlaylistHeader
@@ -278,6 +282,7 @@ export function AppShell() {
             anilistUsername={anilist.username}
             anilistLoggedIn={anilist.loggedIn}
             anilistInfo={anilistInfo}
+            currentItemMenuTarget={itemMenuSlot}
             onAddAfterRow={addAfterRow}
           />
         </section>
@@ -321,7 +326,7 @@ export function AppShell() {
           onAnilistAuthChange={anilist.applyAuthChange}
         />
 
-        {!isLocal ? <TransportBar /> : null}
+        {!isLocal && !wide ? <TransportBar /> : null}
       </div>
       {!backendOnline ? <ConnectionOverlay stopped={backendStopped} isLocal={isLocal} /> : null}
       {isLocal ? <SyncplayImportPrompt /> : null}

@@ -375,13 +375,3 @@
 [data-sonner-toast] {
   pointer-events: auto !important;
 }
-
-/* Circular progress around transport next/prev during long-press. */
-@keyframes transport-long-press-ring {
-  from {
-    stroke-dashoffset: 97.389; /* 2 * pi * 15.5 */
-  }
-  to {
-    stroke-dashoffset: 0;
-  }
-}
