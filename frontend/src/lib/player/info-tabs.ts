@@ -5,7 +5,7 @@
 
 export type InfoTabId = "up-next" | "series" | "chapters" | "room" | "tracks";
 
-/** Narrow: the now-playing sheet; wide: the left now-playing column. */
+/** Narrow: the now-playing page of narrow remotes; wide: the left now-playing column. */
 export type InfoPanelLayout = "narrow" | "wide";
 
 export type InfoTab = { id: InfoTabId; label: string };

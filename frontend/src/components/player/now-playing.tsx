@@ -68,12 +68,14 @@ export function NowPlaying({
   onVolume,
   onToggleMute,
   onToggleRemaining,
+  volumeAccessory,
 }: {
   /**
-   * `sheet` puts the info panel between the title and the controls, so that the controls
-   * stay at the bottom within thumb reach; `column` puts it below the controls.
+   * `narrow` (the page of narrow remotes) puts the info panel between the title and the
+   * controls, so that the controls stay at the bottom within thumb reach;
+   * `wide` (the left column) puts it below the controls.
    */
-  layout: "sheet" | "column";
+  layout: "narrow" | "wide";
   /** Rendered as a direct child of the root, so that its own `flex-1` takes the free height. */
   infoPanel: ReactNode;
   /**
@@ -88,6 +90,8 @@ export function NowPlaying({
   onVolume: (value: number) => void;
   onToggleMute: () => void;
   onToggleRemaining: () => void;
+  /** Shown at the right end of the volume row, taking width from the slider. */
+  volumeAccessory?: ReactNode;
 }) {
   const playback = usePlayerStore((s) => s.playback);
   const playlist = usePlayerStore((s) => s.playlist);
@@ -133,6 +137,9 @@ export function NowPlaying({
     : null;
   const thumbnailHeight = fit ? fit.thumbnailHeight : undefined;
   const panel = !fit || fit.showPanel ? infoPanel : null;
+  const volumeControl = (
+    <VolumeControl volume={volume} muted={muted} onChange={onVolume} onToggleMute={onToggleMute} />
+  );
 
   return (
     <div ref={rootRef} className={cn("flex min-w-0 max-w-full flex-col gap-5", className)}>
@@ -179,22 +186,27 @@ export function NowPlaying({
         </div>
         {onMenuSlot ? <div ref={onMenuSlot} className="shrink-0" /> : null}
       </div>
-      {layout === "sheet" ? panel : null}
-      <div ref={controlsRef} className={cn("flex flex-col gap-5", layout === "sheet" && "mt-auto")}>
+      {layout === "narrow" ? panel : null}
+      <div
+        ref={controlsRef}
+        className={cn("flex flex-col gap-5", layout === "narrow" && "mt-auto")}
+      >
         <SeekBar
           onSeek={onSeek}
           showRemaining={showRemaining}
           onToggleRemaining={onToggleRemaining}
         />
         <PlaybackControls />
-        <VolumeControl
-          volume={volume}
-          muted={muted}
-          onChange={onVolume}
-          onToggleMute={onToggleMute}
-        />
+        {volumeAccessory ? (
+          <div className="flex items-center gap-2">
+            <div className="min-w-0 flex-1">{volumeControl}</div>
+            {volumeAccessory}
+          </div>
+        ) : (
+          volumeControl
+        )}
       </div>
-      {layout === "column" ? panel : null}
+      {layout === "wide" ? panel : null}
     </div>
   );
 }

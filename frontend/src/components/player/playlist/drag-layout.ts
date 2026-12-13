@@ -390,18 +390,18 @@ export function moveDragGhost(overlay: HTMLElement, x: number, y: number) {
 }
 
 /**
- * The element that actually scrolls the list (column on md+, page on mobile).
- * Does not match Tailwind class names — "md:overflow-y-auto" ≠ "overflow-y-auto".
+ * The element that actually scrolls the list: the playlist root when it is a scroll container
+ * (the narrow sheet, the wide column), otherwise the nearest overflowing ancestor or the page.
+ * The playlist root counts even when it does not overflow, so that scrolling a short list
+ * is a no-op instead of scrolling the page behind the narrow sheet.
+ * Does not match Tailwind class names: "md:overflow-y-auto" is not "overflow-y-auto".
  */
 export function findScroller(start: HTMLElement | null): HTMLElement {
   for (let el = start; el; el = el.parentElement) {
     const oy = window.getComputedStyle(el).overflowY;
-    if (
-      (oy === "auto" || oy === "scroll" || oy === "overlay") &&
-      el.scrollHeight > el.clientHeight + 1
-    ) {
-      return el;
-    }
+    const scrolls = oy === "auto" || oy === "scroll" || oy === "overlay";
+    if (!scrolls) continue;
+    if (el.matches("[data-playlist-root]") || el.scrollHeight > el.clientHeight + 1) return el;
   }
   return (document.scrollingElement ?? document.documentElement) as HTMLElement;
 }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Settings } from "lucide-react";
+import { ListMusic, Settings } from "lucide-react";
 import { toast } from "sonner";
 import { AddSheet } from "@/components/player/add-sheet/add-sheet";
 import { AnilistMenu } from "@/components/player/anilist-menu";
@@ -11,9 +11,9 @@ import { LocalRoomActivity, LocalRoomPanel } from "@/components/player/local-roo
 import { MediaSessionAudio } from "@/components/player/media-session-audio";
 import { APP_MAX_WIDTH, WIDE_LAYOUT_QUERY } from "@/components/player/layout";
 import { NowPlaying } from "@/components/player/now-playing";
-import { NowPlayingDock } from "@/components/player/now-playing-dock";
 import { Playlist } from "@/components/player/playlist/playlist";
 import { PlaylistHeader } from "@/components/player/playlist-header";
+import { PlaylistSheet } from "@/components/player/playlist-sheet";
 import { useAnilistRowInfo } from "@/components/player/playlist/use-anilist-row-info";
 import type { PlaylistSelectionChange } from "@/components/player/playlist/use-playlist-selection";
 import { SettingsSheet } from "@/components/player/settings/settings-sheet";
@@ -30,6 +30,9 @@ import { useNotificationLog } from "@/lib/player/use-notification-log";
 import { useRoomSnapshot } from "@/lib/player/use-room-snapshot";
 import { readStoredTheme, useThemeEffect } from "@/lib/player/use-theme";
 import { useWakeLock } from "@/lib/player/use-wake-lock";
+import { useBodyScrollLock } from "@/lib/use-body-scroll-lock";
+import { useEscapeKey } from "@/lib/use-escape-key";
+import { useHistoryLayer } from "@/lib/use-history-layer";
 import { useMediaQuery } from "@/lib/use-media-query";
 
 export function AppShell() {
@@ -42,9 +45,12 @@ export function AppShell() {
   const [playlistSelectedIds, setPlaylistSelectedIds] = useState<string[]>([]);
   const [selectionClearEpoch, setSelectionClearEpoch] = useState(0);
   const [itemMenuSlot, setItemMenuSlot] = useState<HTMLElement | null>(null);
+  /** Whether the playlist sheet of narrow remotes is open. */
+  const [playlistOpen, setPlaylistOpen] = useState(false);
 
   const isLocal = usePlayerStore((s) => s.isLocal);
   const wide = useMediaQuery(WIDE_LAYOUT_QUERY);
+  const narrowRemote = !isLocal && !wide;
   // Also called while the sheet is open, e.g. by the "Log in" toast action, to switch tabs.
   const openSettings = useCallback((tab: SettingsTabId = "device") => {
     setSettingsTab(tab);
@@ -100,6 +106,30 @@ export function AppShell() {
   }, []);
 
   const clearSelection = useCallback(() => setSelectionClearEpoch((e) => e + 1), []);
+
+  const closePlaylist = useCallback(() => {
+    setPlaylistOpen(false);
+    clearSelection();
+  }, [clearSelection]);
+
+  useEffect(() => {
+    if (wide) setPlaylistOpen(false);
+  }, [wide]);
+
+  // Here rather than in `PlaylistSheet`, which unmounts when the layout widens:
+  // the history layer has to see the sheet close to remove its entry.
+  const sheetOpen = playlistOpen && narrowRemote;
+  useHistoryLayer(sheetOpen, closePlaylist);
+  useEscapeKey(closePlaylist, sheetOpen);
+  useBodyScrollLock(sheetOpen);
+
+  // The filter shortcut (Ctrl/Cmd+F) also opens the closed sheet.
+  const playlistFilterFocusEpoch = usePlayerStore((s) => s.playlistFilterFocusEpoch);
+  const [seenFilterFocusEpoch, setSeenFilterFocusEpoch] = useState(playlistFilterFocusEpoch);
+  if (seenFilterFocusEpoch !== playlistFilterFocusEpoch) {
+    setSeenFilterFocusEpoch(playlistFilterFocusEpoch);
+    if (narrowRemote) setPlaylistOpen(true);
+  }
 
   const onSelectionChange = useCallback(({ selecting, selectedIds }: PlaylistSelectionChange) => {
     setPlaylistSelecting(selecting);
@@ -182,6 +212,47 @@ export function AppShell() {
     };
   }, []);
 
+  const playlistContent = (
+    <>
+      <PlaylistHeader
+        selecting={playlistSelecting}
+        selectedIds={playlistSelectedIds}
+        onAdd={() => setAddOpen(true)}
+        onDeleteSelection={deleteSelected}
+        onClearSelection={clearSelection}
+        onCollapse={narrowRemote ? closePlaylist : undefined}
+        active={narrowRemote ? playlistOpen : true}
+      />
+      {pendingDeleteIds ? (
+        <ConfirmDialog
+          title={`Remove ${pendingDeleteIds.length} items?`}
+          message="The selected items are removed from the playlist."
+          confirmLabel="Remove"
+          onConfirm={() => removeItems(pendingDeleteIds)}
+          onClose={() => setPendingDeleteIds(null)}
+        />
+      ) : null}
+      <Playlist
+        items={playlist}
+        currentId={currentId}
+        playing={playing}
+        onPlay={onPlay}
+        onPlayNext={onPlayNext}
+        onPlayNextMany={playNextMany}
+        onRemoveMany={removeItems}
+        onReorderMany={reorderMany}
+        selectionClearEpoch={selectionClearEpoch}
+        onSelectionChange={onSelectionChange}
+        onUpdateItem={onUpdateItem}
+        anilistUsername={anilist.username}
+        anilistLoggedIn={anilist.loggedIn}
+        anilistInfo={anilistInfo}
+        currentItemMenuTarget={itemMenuSlot}
+        onAddAfterRow={addAfterRow}
+      />
+    </>
+  );
+
   return (
     <>
       <div
@@ -189,7 +260,7 @@ export function AppShell() {
         className={
           isLocal
             ? `mx-auto grid min-h-dvh w-full min-w-0 ${APP_MAX_WIDTH} grid-cols-1 md:h-dvh md:max-h-dvh md:grid-cols-12 md:grid-rows-[auto_minmax(0,1fr)] md:overflow-hidden`
-            : `mx-auto grid min-h-dvh w-full min-w-0 ${APP_MAX_WIDTH} grid-cols-1 pb-[var(--transport-bar-h)] md:h-dvh md:max-h-dvh md:grid-cols-12 md:overflow-hidden md:pb-0`
+            : `mx-auto grid min-h-dvh w-full min-w-0 ${APP_MAX_WIDTH} grid-cols-1 md:h-dvh md:max-h-dvh md:grid-cols-12 md:overflow-hidden`
         }
       >
         <MediaSessionAudio />
@@ -198,7 +269,9 @@ export function AppShell() {
           className={
             isLocal
               ? "flex min-w-0 flex-col gap-6 px-4 pb-6 pt-safe md:col-span-5 xl:col-span-6 md:px-6 md:pb-4"
-              : "flex min-w-0 flex-col gap-6 px-4 pb-6 pt-safe md:col-span-5 xl:col-span-6 md:min-h-0 md:max-h-dvh md:overflow-y-auto md:px-6 md:pb-4"
+              : wide
+                ? "flex min-w-0 flex-col gap-6 px-4 pb-6 pt-safe md:col-span-5 xl:col-span-6 md:min-h-0 md:max-h-dvh md:overflow-y-auto md:px-6 md:pb-4"
+                : "flex h-dvh min-w-0 flex-col gap-6 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-safe"
           }
         >
           <header className="flex shrink-0 items-center justify-between gap-3">
@@ -235,7 +308,7 @@ export function AppShell() {
             <LocalRoomPanel room={room} />
           ) : wide ? (
             <NowPlaying
-              layout="column"
+              layout="wide"
               className="md:min-h-0 md:flex-1"
               infoPanel={
                 <InfoPanel
@@ -251,52 +324,50 @@ export function AppShell() {
               onToggleMute={toggleMute}
               onToggleRemaining={toggleRemaining}
             />
-          ) : null}
+          ) : (
+            <NowPlaying
+              layout="narrow"
+              className="min-h-0 flex-1"
+              infoPanel={
+                <InfoPanel
+                  layout="narrow"
+                  anilistInfo={anilistInfo}
+                  anilistLoggedIn={anilist.loggedIn}
+                />
+              }
+              onMenuSlot={setItemMenuSlot}
+              showRemaining={showRemaining}
+              onSeek={seekAbsolute}
+              onVolume={setVolume}
+              onToggleMute={toggleMute}
+              onToggleRemaining={toggleRemaining}
+              volumeAccessory={
+                <PlaylistButton
+                  count={playlist.length}
+                  expanded={playlistOpen}
+                  onOpen={() => setPlaylistOpen(true)}
+                />
+              }
+            />
+          )}
         </section>
 
-        <section
-          data-playlist-root
-          className={
-            isLocal
-              ? "flex flex-col px-4 pb-4 pt-0 [overflow-anchor:none] md:col-span-7 xl:col-span-6 md:col-start-6 xl:col-start-7 md:row-span-2 md:row-start-1 md:min-h-0 md:max-h-dvh md:overflow-y-auto md:overscroll-contain md:border-l md:border-border md:px-6 md:pb-4 md:pt-0"
-              : "flex flex-col px-4 pb-4 pt-0 [overflow-anchor:none] md:col-span-7 xl:col-span-6 md:min-h-0 md:max-h-dvh md:overflow-y-auto md:overscroll-contain md:border-l md:border-border md:px-6 md:pb-4 md:pt-0"
-          }
-        >
-          <PlaylistHeader
-            selecting={playlistSelecting}
-            selectedIds={playlistSelectedIds}
-            onAdd={() => setAddOpen(true)}
-            onDeleteSelection={deleteSelected}
-            onClearSelection={clearSelection}
-          />
-          {pendingDeleteIds ? (
-            <ConfirmDialog
-              title={`Remove ${pendingDeleteIds.length} items?`}
-              message="The selected items are removed from the playlist."
-              confirmLabel="Remove"
-              onConfirm={() => removeItems(pendingDeleteIds)}
-              onClose={() => setPendingDeleteIds(null)}
-            />
-          ) : null}
-          <Playlist
-            items={playlist}
-            currentId={currentId}
-            playing={playing}
-            onPlay={onPlay}
-            onPlayNext={onPlayNext}
-            onPlayNextMany={playNextMany}
-            onRemoveMany={removeItems}
-            onReorderMany={reorderMany}
-            selectionClearEpoch={selectionClearEpoch}
-            onSelectionChange={onSelectionChange}
-            onUpdateItem={onUpdateItem}
-            anilistUsername={anilist.username}
-            anilistLoggedIn={anilist.loggedIn}
-            anilistInfo={anilistInfo}
-            currentItemMenuTarget={itemMenuSlot}
-            onAddAfterRow={addAfterRow}
-          />
-        </section>
+        {narrowRemote ? (
+          <PlaylistSheet open={playlistOpen} onClose={closePlaylist}>
+            {playlistContent}
+          </PlaylistSheet>
+        ) : (
+          <section
+            data-playlist-root
+            className={
+              isLocal
+                ? "flex flex-col px-4 pb-4 pt-0 [overflow-anchor:none] md:col-span-7 xl:col-span-6 md:col-start-6 xl:col-start-7 md:row-span-2 md:row-start-1 md:min-h-0 md:max-h-dvh md:overflow-y-auto md:overscroll-contain md:border-l md:border-border md:px-6 md:pb-4 md:pt-0"
+                : "flex flex-col px-4 pb-4 pt-0 [overflow-anchor:none] md:col-span-7 xl:col-span-6 md:min-h-0 md:max-h-dvh md:overflow-y-auto md:overscroll-contain md:border-l md:border-border md:px-6 md:pb-4 md:pt-0"
+            }
+          >
+            {playlistContent}
+          </section>
+        )}
 
         {isLocal ? (
           // Last in single-column mode, where the playlist matters more;
@@ -336,35 +407,37 @@ export function AppShell() {
           onAnilistUsername={anilist.changeUsername}
           onAnilistAuthChange={anilist.applyAuthChange}
         />
-
-        {isLocal ? null : (
-          <NowPlayingDock
-            wide={wide}
-            item={currentItem}
-            keyVisualUrl={currentItem ? (anilistInfo[currentItem.source]?.coverImage ?? null) : null}
-            onMenuSlot={setItemMenuSlot}
-          >
-            <NowPlaying
-              layout="sheet"
-              className="min-h-0 flex-1"
-              infoPanel={
-                <InfoPanel
-                  layout="narrow"
-                  anilistInfo={anilistInfo}
-                  anilistLoggedIn={anilist.loggedIn}
-                />
-              }
-              showRemaining={showRemaining}
-              onSeek={seekAbsolute}
-              onVolume={setVolume}
-              onToggleMute={toggleMute}
-              onToggleRemaining={toggleRemaining}
-            />
-          </NowPlayingDock>
-        )}
       </div>
       {!backendOnline ? <ConnectionOverlay stopped={backendStopped} isLocal={isLocal} /> : null}
       {isLocal ? <SyncplayImportPrompt /> : null}
     </>
+  );
+}
+
+/** Opens the playlist sheet of narrow remotes, from the end of the volume row. */
+function PlaylistButton({
+  count,
+  expanded,
+  onOpen,
+}: {
+  count: number;
+  expanded: boolean;
+  onOpen: () => void;
+}) {
+  return (
+    <Button
+      type="button"
+      variant="secondary"
+      size="sm"
+      className="shrink-0"
+      aria-label="Open playlist"
+      title="Playlist"
+      aria-haspopup="dialog"
+      aria-expanded={expanded}
+      onClick={onOpen}
+    >
+      <ListMusic className="size-4" />
+      <span className="font-mono text-xs tabular-nums opacity-70">{count}</span>
+    </Button>
   );
 }

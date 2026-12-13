@@ -20,14 +20,18 @@ and the client UI for phones and laptops on the LAN HTTPS listener.
 and the UI renders conditionally on it.
 
 On remote clients below the `md` breakpoint,
-the page shows the playlist with a fixed mini transport bar,
-whose key visual opens now-playing in a full-screen sheet.
+the page shows now-playing with all playback controls.
+A button at the right end of the volume row
+opens the playlist in a full-screen sheet,
+which closes with its chevron, by dragging its header down,
+with Escape or with the browser's back button.
 At `md` and wider,
-the left column holds now-playing with all playback controls instead.
+the left column holds now-playing
+and the playlist sits next to it.
 Both views have a tabbed info panel
-(Up next, Series, Chapters, Room, Tracks; Up next only in the sheet,
+(Up next, Series, Chapters, Room, Tracks; Up next only on narrow pages,
 since the wide layout shows the playlist next to it),
-between the title and the controls in the sheet
+between the title and the controls on narrow pages
 and below the controls in the column.
 The panel's tab content is the only part of now-playing that scrolls.
 The host UI has none of these.

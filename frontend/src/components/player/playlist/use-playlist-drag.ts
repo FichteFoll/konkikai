@@ -227,7 +227,7 @@ export function usePlaylistDrag({
       layoutRef.current = layout;
 
       // Prevent pull-to-refresh / swipe navigation, but do NOT lock body
-      // overflow — on mobile the document is the playlist scroller, and
+      // overflow — on a narrow host the document is the playlist scroller, and
       // overflow:hidden would make edge auto-scroll impossible.
       document.documentElement.style.overscrollBehavior = "none";
       document.body.style.overscrollBehavior = "none";

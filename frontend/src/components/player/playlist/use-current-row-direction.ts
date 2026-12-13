@@ -35,7 +35,7 @@ export function useCurrentRowDirection(anchor: RefObject<HTMLElement | null>): D
     };
 
     // Capturing on `document` sees the scrolls of whichever element scrolls the list:
-    // the page on narrow screens, the playlist root on wide ones.
+    // the page on a narrow host, the playlist root everywhere else (sheet, wide column).
     document.addEventListener("scroll", schedule, { capture: true, passive: true });
     window.addEventListener("resize", schedule);
     const resizes = new ResizeObserver(schedule);

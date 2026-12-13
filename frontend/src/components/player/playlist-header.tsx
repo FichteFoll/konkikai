@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   ArrowDown,
   ArrowUp,
+  ChevronDown,
   CircleHelp,
   Group,
   ListPlus,
@@ -20,6 +21,7 @@ import { Input } from "@/components/ui/input";
 import { playlistFilterCounts } from "@/lib/player/playlist-filter";
 import { isQueueAction } from "@/lib/player/playlist-markers";
 import { usePlayerStore } from "@/lib/player/store";
+import { cn } from "@/lib/utils";
 
 /**
  * Sticky playlist title with the filter toggle and the Add button, or the
@@ -32,12 +34,18 @@ export function PlaylistHeader({
   onAdd,
   onDeleteSelection,
   onClearSelection,
+  onCollapse,
+  active = true,
 }: {
   selecting: boolean;
   selectedIds: string[];
   onAdd: () => void;
   onDeleteSelection: () => void;
   onClearSelection: () => void;
+  /** Closes the playlist sheet; shows its drag handle and collapse button when given. */
+  onCollapse?: () => void;
+  /** Whether the playlist is visible; the filter input is only focused while it is. */
+  active?: boolean;
 }) {
   const playlist = usePlayerStore((s) => s.playlist);
   const currentIndex = usePlayerStore((s) => s.currentIndex);
@@ -54,12 +62,19 @@ export function PlaylistHeader({
   const filterInputRef = useRef<HTMLInputElement>(null);
   const stickyRef = useRef<HTMLDivElement>(null);
   const currentRowDirection = useCurrentRowDirection(stickyRef);
+  // Mounted inactive (the closed sheet), the current epoch counts as handled, so that
+  // opening the sheet later does not focus an already open filter and pop up the keyboard.
+  const focusedEpoch = useRef<number | undefined>(active ? undefined : playlistFilterFocusEpoch);
 
   // Runs after the commit that renders the input, so opening focuses it at once.
+  // Focusing inside the inert, hidden sheet would be ignored, hence the wait for `active`.
   useEffect(() => {
-    filterInputRef.current?.focus();
+    if (!active || focusedEpoch.current === playlistFilterFocusEpoch) return;
+    focusedEpoch.current = playlistFilterFocusEpoch;
+    // Without scrolling, which would undo the sheet's centering on the current row.
+    filterInputRef.current?.focus({ preventScroll: true });
     filterInputRef.current?.select();
-  }, [playlistFilterFocusEpoch]);
+  }, [playlistFilterFocusEpoch, active]);
 
   const filterCounts = useMemo(
     () => playlistFilterCounts(playlist, playlistFilter),
@@ -103,8 +118,18 @@ export function PlaylistHeader({
       <div
         ref={stickyRef}
         data-playlist-sticky
-        className="sticky top-0 z-20 -mx-4 mb-3 flex flex-col gap-2 border-b border-border/40 bg-background px-4 pt-4 pb-2.5 md:-mx-6 md:px-6 md:pt-4"
+        className={cn(
+          "sticky top-0 z-20 -mx-4 mb-3 flex flex-col gap-2 border-b border-border/40 bg-background px-4 pb-2.5 md:-mx-6 md:px-6 md:pt-4",
+          // The sheet covers the notch area (viewport-fit=cover) and drags by this header.
+          onCollapse ? "touch-none pt-safe" : "pt-4",
+        )}
       >
+        {onCollapse ? (
+          <span
+            aria-hidden="true"
+            className="absolute top-1.5 left-1/2 h-1 w-10 -translate-x-1/2 rounded-full bg-muted-foreground/30"
+          />
+        ) : null}
         <div className="flex items-end justify-between gap-2">
           {selecting ? (
             <div className="flex min-w-0 flex-1 items-center gap-1.5">
@@ -124,9 +149,24 @@ export function PlaylistHeader({
               </h2>
             </div>
           ) : (
-            <div className="min-w-0 flex-1">
+            <div
+              className={onCollapse ? "flex min-w-0 flex-1 items-center gap-1.5" : "min-w-0 flex-1"}
+            >
+              {onCollapse ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  className="shrink-0"
+                  onClick={onCollapse}
+                  aria-label="Close playlist"
+                  title="Close playlist"
+                >
+                  <ChevronDown className="size-4" />
+                </Button>
+              ) : null}
               <h2 className="truncate text-base font-medium tracking-tight text-muted-foreground">
-                Syncplay Playlist
+                Playlist
                 <span className="ml-2 font-mono text-sm font-normal tabular-nums opacity-80">
                   {filtering
                     ? `${filterCounts.matches} / ${filterCounts.total}`
