@@ -25,6 +25,9 @@ logger = logging.getLogger(__name__)
 # Official Syncplay drops quiet clients around PROTOCOL_TIMEOUT (12.5s).
 # Keep replies prompt and reconnect when the TCP session dies.
 _RECV_TIMEOUT_S = 1.0
+# The server sends State every second. After this much silence, as after a system
+# suspend, it has dropped us, but its FIN or RST may never have arrived: reconnect.
+_SERVER_SILENCE_S = 12.5
 _RECONNECT_MIN_S = 1.0
 _RECONNECT_MAX_S = 30.0
 
@@ -2702,6 +2705,15 @@ class SyncplayConnection:
             self._request_mpv_load()
 
 
+# Linux's CLOCK_MONOTONIC stops during a system suspend, so a silence spanning one
+# would only be noticed _SERVER_SILENCE_S after the resume; CLOCK_BOOTTIME keeps counting.
+if hasattr(time, "CLOCK_BOOTTIME"):
+    def _clock() -> float:
+        return time.clock_gettime(time.CLOCK_BOOTTIME)
+else:
+    _clock = time.monotonic
+
+
 class JsonProtocolConnection:
     """
     Line-delimited JSON over TCP (Syncplay JSONCommandProtocol).
@@ -2725,6 +2737,7 @@ class JsonProtocolConnection:
         self._send_lock = threading.Lock()
         self._recv_lock = threading.Lock()
         self._closed = False
+        self._last_rx = _clock()
 
     def close(self):
         self._closed = True
@@ -2756,7 +2769,8 @@ class JsonProtocolConnection:
     def recv(self):
         """
         Return one decoded message, or None on read timeout (no full line yet).
-        Raises OSError / ConnectionResetError when the peer drops us.
+        Raises OSError / ConnectionResetError when the peer drops us,
+        and TimeoutError when the server has been silent for _SERVER_SILENCE_S.
         """
         if self._closed:
             raise ConnectionError("socket closed")
@@ -2768,10 +2782,14 @@ class JsonProtocolConnection:
                 try:
                     chunk = self.sock.recv(4096)
                 except socket.timeout:
+                    silence = _clock() - self._last_rx
+                    if silence > _SERVER_SILENCE_S:
+                        raise TimeoutError(f"no data from the Syncplay server for {silence:.0f}s")
                     return None
                 if not chunk:
                     # Orderly shutdown
                     raise ConnectionResetError("Syncplay server closed the connection")
+                self._last_rx = _clock()
                 self.recvbuf += chunk
 
     def __del__(self):

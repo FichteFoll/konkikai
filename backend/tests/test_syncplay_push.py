@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import itertools
 import re
+import socket
 import threading
 import time
 from typing import Any
@@ -1159,3 +1160,24 @@ def test_eof_does_not_advance_to_an_untrusted_url(conn, monkeypatch, trusted_con
 
     assert conn.playlist_index == 0
     assert conn.connection.sent == []
+
+
+def test_a_silent_server_is_dropped_as_after_a_suspend(monkeypatch):
+    monkeypatch.setattr(syncplay_client, "_RECV_TIMEOUT_S", 0.01)
+    now = [1000.0]
+    monkeypatch.setattr(syncplay_client, "_clock", lambda: now[0])
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        conn = syncplay_client.JsonProtocolConnection(f"127.0.0.1:{server.getsockname()[1]}")
+        peer, _ = server.accept()
+        with peer:
+            try:
+                peer.sendall(b'{"State": {}}\r\n')
+                assert conn.recv() == {"State": {}}
+                now[0] += syncplay_client._SERVER_SILENCE_S
+                assert conn.recv() is None
+
+                now[0] += 1.0
+                with pytest.raises(TimeoutError):
+                    conn.recv()
+            finally:
+                conn.close()
