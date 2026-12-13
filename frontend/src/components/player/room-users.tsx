@@ -1,5 +1,6 @@
 import type { konkikaiApi } from "@/lib/player/api";
 import { formatFileSize, formatTime } from "@/lib/player/format";
+import { cn } from "@/lib/utils";
 
 type RoomPayload = Awaited<ReturnType<typeof konkikaiApi.room>>;
 export type RoomUser = RoomPayload["users"][number];
@@ -9,20 +10,29 @@ function hasLength(u: RoomUser): u is RoomUser & { file_duration: number } {
   return typeof u.file_duration === "number" && u.file_duration > 0;
 }
 
-/** The Syncplay room's users with their file, its length and size and their play state. */
+/**
+ * The Syncplay room's users with their file, its length and size and their play state.
+ * `card` frames them with a heading; `plain` lists them without either,
+ * for the now-playing info panel, whose tab label already names the room.
+ */
 export function RoomUsers({
   users,
   lastPause,
+  variant = "card",
 }: {
   users: RoomUser[];
   lastPause: LastPause | null;
+  variant?: "card" | "plain";
 }) {
+  const card = variant === "card";
   return (
-    <div className="shrink-0 rounded-xl border border-border bg-secondary/40 p-4">
-      <h3 className="mb-2 text-sm font-medium">
-        Users in room
-        <span className="ml-2 font-mono text-xs font-normal opacity-70">{users.length}</span>
-      </h3>
+    <div className={cn("shrink-0", card && "rounded-xl border border-border bg-secondary/40 p-4")}>
+      {card ? (
+        <h3 className="mb-2 text-sm font-medium">
+          Users in room
+          <span className="ml-2 font-mono text-xs font-normal opacity-70">{users.length}</span>
+        </h3>
+      ) : null}
       {users.length === 0 ? (
         <p className="text-xs text-muted-foreground">No peers yet (or still connecting).</p>
       ) : (
@@ -30,7 +40,10 @@ export function RoomUsers({
           {users.map((u) => (
             <li
               key={u.name}
-              className="flex flex-col gap-0.5 rounded-lg bg-background/60 px-2.5 py-1.5 text-sm"
+              className={cn(
+                "flex flex-col gap-0.5 text-sm",
+                card && "rounded-lg bg-background/60 px-2.5 py-1.5",
+              )}
             >
               <div className="flex items-center gap-2">
                 <span className="font-medium">

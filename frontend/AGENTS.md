@@ -19,6 +19,25 @@ and the client UI for phones and laptops on the LAN HTTPS listener.
 `/api/capabilities` reports which one is active,
 and the UI renders conditionally on it.
 
+On remote clients below the `md` breakpoint,
+the page shows now-playing with all playback controls.
+A button at the right end of the volume row
+opens the playlist in a full-screen sheet,
+which closes with its chevron, by dragging its header down,
+with Escape or with the browser's back button.
+At `md` and wider,
+the left column holds now-playing
+and the playlist sits next to it.
+Both views have a tabbed info panel
+(Up next, Series, Chapters, Room, Tracks; Up next only on narrow pages,
+since the wide layout shows the playlist next to it),
+between the title and the controls on narrow pages
+and below the controls in the column.
+On narrow remotes the page scrolls as a whole,
+with the controls (including the playlist button) pinned to the bottom of the viewport.
+In the wide column only the panel's tab content scrolls.
+The host UI has none of these.
+
 See `SETUP.md` for setup and LAN details.
 
 ## File layout
@@ -28,6 +47,7 @@ src/
   main.tsx                    entry point, mounts AppShell
   components/player/          application UI (app-shell.tsx is the root)
     add-sheet/                adding media from local directories, FTP and search
+    info-panel/               remote now-playing info panel and its tabs
     playlist/                 shared playlist with markers, drag and drop, selection
     settings/                 settings sheet: device, room, library, AniList and audio tabs
   components/ui/              shadcn-style primitives (Radix, Tailwind)

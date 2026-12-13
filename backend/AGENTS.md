@@ -30,7 +30,8 @@ konkikai/
                      file matching, shared playlist markers, local-intent leases
   anilist/           AniList OAuth, sessions, title resolution and manual title mappings,
                      the single path from a playlist source to its show and progress target
-                     (targets.py), watch-progress sync, shared user list collections
+                     (targets.py), watch-progress sync, shared user list collections,
+                     cached media details for the now-playing panel (details.py)
   media/             local media browser,
                      a shared index of the files under the media directories,
                      SFTP/FTP search,

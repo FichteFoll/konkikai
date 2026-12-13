@@ -23,9 +23,6 @@ const MENU_HELP: HelpEntry = {
     "Looks the row up on AniList or IMDb, fixes its AniList match, marks its episode as watched on AniList, adds the next episode, or the one after your AniList progress when that differs, picks a file of the same episode to download or add below, adds a marker below it, edits its path or removes it.",
 };
 
-const TRANSPORT_EFFECT =
-  "On the transport bar: jumps to the previous or next playlist item. A tap or click skips chapters when the file has them.";
-
 const TOUCH_HELP_BEFORE_SWIPES: HelpEntry[] = [
   {
     gesture: "Drag the grip",
@@ -121,16 +118,8 @@ function touchHelp(swipes: Record<SwipeDirection, SwipeActionId>): HelpEntry[] {
   return [...TOUCH_HELP_BEFORE_SWIPES, ...swipeEntries, ...TOUCH_HELP_AFTER_SWIPES];
 }
 
-/** The transport bar exists only on LAN clients, so its entry is left out on the host. */
-function helpEntries(
-  mode: InputMode,
-  isLocal: boolean,
-  swipes: Record<SwipeDirection, SwipeActionId>,
-): HelpEntry[] {
-  const entries = mode === "touch" ? touchHelp(swipes) : MOUSE_HELP;
-  if (isLocal) return entries;
-  const gesture = mode === "touch" ? "Long-press previous / next" : "Hold previous / next";
-  return [...entries, { gesture, effect: TRANSPORT_EFFECT }];
+function helpEntries(mode: InputMode, swipes: Record<SwipeDirection, SwipeActionId>): HelpEntry[] {
+  return mode === "touch" ? touchHelp(swipes) : MOUSE_HELP;
 }
 
 function prefersTouch() {
@@ -160,7 +149,6 @@ function PlaylistHelpContent() {
   // Mounted per opening, so the list follows the current pointer each time.
   const [mode, setMode] = useState<InputMode>(() => (prefersTouch() ? "touch" : "mouse"));
   const other: InputMode = mode === "touch" ? "mouse" : "touch";
-  const isLocal = usePlayerStore((s) => s.isLocal);
   const swipeLeft = usePlayerStore((s) => s.swipeLeft);
   const swipeRight = usePlayerStore((s) => s.swipeRight);
 
@@ -182,7 +170,7 @@ function PlaylistHelpContent() {
             {other === "touch" ? "Show touch" : "Show mouse and keyboard"}
           </button>
         </div>
-        <HelpList entries={helpEntries(mode, isLocal, { left: swipeLeft, right: swipeRight })} />
+        <HelpList entries={helpEntries(mode, { left: swipeLeft, right: swipeRight })} />
       </section>
       <AnilistLegend />
     </div>

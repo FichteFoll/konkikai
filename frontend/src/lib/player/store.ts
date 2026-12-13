@@ -24,7 +24,7 @@ import {
 } from "./playlist-edits";
 import { loadPersistedSettings, persistSettings } from "./persisted-settings";
 import { parseAnilistTitleLanguage, type AnilistTitleLanguage } from "./anilist-title-language";
-import { chapterIndexAt, type Chapter } from "./chapters";
+import { chapterStepTarget, type Chapter } from "./chapters";
 import {
   emptyRuntime,
   getDisplayPosition,
@@ -101,6 +101,12 @@ export interface PlayerStoreState {
   playlistPrevious: () => void;
   /** Always next playlist item (ignore chapters). */
   playlistNext: () => void;
+  /** Previous mpv chapter; does nothing on the first one or without chapters. */
+  chapterPrevious: () => void;
+  /** Next mpv chapter; does nothing on the last one or without chapters. */
+  chapterNext: () => void;
+  /** Seek to the chapter with mpv chapter index `index`; does nothing when absent. */
+  seekChapter: (index: number) => void;
   seekRelative: (delta: number) => void;
   seekAbsolute: (seconds: number) => void;
   setVolume: (value: number) => void;
@@ -300,20 +306,22 @@ function stepPlaylist(delta: 1 | -1): void {
 
 /** Previous or next mpv chapter, past the first or last one the playlist item. */
 function stepTrack(delta: 1 | -1): void {
-  const state = usePlayerStore.getState();
-  const { chapters } = state;
-  if (chapters.length > 0) {
-    const idx =
-      state.chapterIndex != null && state.chapterIndex >= 0
-        ? state.chapterIndex
-        : chapterIndexAt(getDisplayPosition(state), chapters);
-    const target = chapters[idx + delta];
-    if (target) {
-      seekToChapter(target);
-      return;
-    }
+  const target = chapterStepTargetOf(usePlayerStore.getState(), delta);
+  if (target) {
+    seekToChapter(target);
+    return;
   }
   stepPlaylist(delta);
+}
+
+/** Previous or next mpv chapter; nothing past the first or last one. */
+function stepChapter(delta: 1 | -1): void {
+  const target = chapterStepTargetOf(usePlayerStore.getState(), delta);
+  if (target) seekToChapter(target);
+}
+
+function chapterStepTargetOf(state: PlayerStoreState, delta: 1 | -1): Chapter | null {
+  return chapterStepTarget(state.chapters, state.chapterIndex, getDisplayPosition(state), delta);
 }
 
 export type PlayerStoreApi = StoreApi<PlayerStoreState>;
@@ -359,6 +367,15 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
   playlistPrevious: () => stepPlaylist(-1),
 
   playlistNext: () => stepPlaylist(1),
+
+  chapterPrevious: () => stepChapter(-1),
+
+  chapterNext: () => stepChapter(1),
+
+  seekChapter: (index) => {
+    const target = get().chapters.find((c) => c.index === index);
+    if (target) seekToChapter(target);
+  },
 
   seekRelative: (delta) => {
     const state = get();

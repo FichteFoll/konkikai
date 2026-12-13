@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { useEffect, useState } from "react";
 import type { MediaItem } from "@/lib/player/types";
 import { useEscapeKey } from "@/lib/use-escape-key";
@@ -17,9 +18,12 @@ export function EditPathDialog({
   }, [item]);
   useEscapeKey(onClose);
 
-  return (
-    // z-[70]: above fixed transport (z-50) and settings sheet (z-60)
-    <div className="fixed inset-0 z-[70] flex items-end justify-center sm:items-center">
+  // z-[70]: above the settings sheet (z-60) and the playlist sheet (z-55)
+  return createPortal(
+    <div
+      data-overlay
+      className="fixed inset-0 z-[70] flex items-end justify-center sm:items-center"
+    >
       <button
         type="button"
         className="absolute inset-0 bg-black/50"
@@ -30,8 +34,7 @@ export function EditPathDialog({
         role="dialog"
         aria-modal="true"
         aria-labelledby="edit-path-title"
-        // Mobile: sit above the transport bar (~5.75rem) + home indicator
-        className="relative z-10 w-full max-w-lg rounded-t-2xl border border-border bg-background p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] shadow-xl max-sm:mb-[5.75rem] sm:mb-0 sm:rounded-2xl sm:pb-4"
+        className="relative z-10 w-full max-w-lg rounded-t-2xl border border-border bg-background p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] shadow-xl sm:rounded-2xl sm:pb-4"
       >
         <h2 id="edit-path-title" className="text-lg font-semibold tracking-tight">
           Edit playlist entry
@@ -66,6 +69,7 @@ export function EditPathDialog({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

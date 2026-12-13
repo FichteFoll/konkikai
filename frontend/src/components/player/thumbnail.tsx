@@ -1,15 +1,7 @@
-import { useEffect, useRef, useState, useMemo } from "react";
+import { useEffect, useRef, useState, useMemo, type CSSProperties } from "react";
 import { cn } from "@/lib/utils";
+import { posterIndex } from "@/lib/player/poster";
 import type { MediaItem } from "@/lib/player/types";
-
-function posterIndex(title: string) {
-  let hash = 2166136261;
-  for (let i = 0; i < title.length; i += 1) {
-    hash ^= title.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  return Math.abs(hash) % 8;
-}
 
 function PlaceholderArt({ item, className }: { item: MediaItem; className?: string }) {
   const { idx, initial } = useMemo(() => {
@@ -46,20 +38,23 @@ function PlaceholderArt({ item, className }: { item: MediaItem; className?: stri
 }
 
 /**
- * Letter art by default. Thumbnail network request (and thus ffmpeg) only starts
- * once the cover is actually visible in the viewport.
+ * Shows the video thumbnail extracted by ffmpeg, or the letter placeholder by default.
+ * The thumbnail network request (and thus ffmpeg) only starts
+ * once the thumbnail is actually visible in the viewport.
  */
-export function Cover({
+export function Thumbnail({
   item,
   thumbnail,
   playing,
   className,
+  style,
 }: {
   item: MediaItem | null;
   /** Absolute or relative art URL — must be set for a network request. */
   thumbnail?: string | null;
   playing?: boolean;
   className?: string;
+  style?: CSSProperties;
 }) {
   const rawSrc = (thumbnail || item?.thumbnail || "").trim();
   const candidate =
@@ -99,6 +94,7 @@ export function Cover({
           "relative flex aspect-video items-center justify-center overflow-hidden rounded-xl bg-subtle shadow-[var(--shadow-border)]",
           className,
         )}
+        style={style}
       >
         <div className="text-center">
           <p className="text-sm font-medium text-muted-foreground">Nothing is playing</p>
@@ -119,6 +115,7 @@ export function Cover({
         playing && "ring-2 ring-playing/70",
         className,
       )}
+      style={style}
     >
       <PlaceholderArt item={item} />
 
@@ -135,7 +132,7 @@ export function Cover({
           )}
           onLoad={() => setImgOk(true)}
           onError={() => {
-            console.warn("[Cover] thumb error:", src);
+            console.warn("[Thumbnail] thumb error:", src);
           }}
         />
       ) : null}

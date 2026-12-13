@@ -12,6 +12,7 @@ from konkikai.mpv import thumbnail
 from urllib.parse import urlparse
 from flask import Flask, Response, jsonify, request, redirect, make_response, url_for, abort, send_from_directory, stream_with_context
 import konkikai as _app
+from konkikai.anilist import details as anilist_details
 from konkikai.anilist import mapping as anilist_mapping
 from konkikai.anilist import overrides as anilist_overrides
 from konkikai.anilist import resolve as anilist_resolve
@@ -142,6 +143,7 @@ resolve_title.register_title_resolver(app)
 parse_media.register_parse_media(app)
 anilist_resolve.register_anilist_resolve(app)
 anilist_mapping.register_anilist_mapping(app)
+anilist_details.register_anilist_details(app)
 imdb_resolve.register_imdb_resolve(app)
 mpv_ipc.register_mpv_ipc(app)
 ftp_search.register_ftp_search(app)
@@ -227,8 +229,8 @@ def _register_event_topics() -> None:
             "mappingRev": anilist_overrides.revision(),
         },
     )
-    hub.register("room", lambda: _room_payload(80), local_only=True)
-    hub.register("sync", _sync_payload, local_only=True)
+    hub.register("room", lambda: _room_payload(80))
+    hub.register("sync", _sync_payload)
     hub.register("downloads", ftp_search.downloads_snapshot)
     hub.register("notifications", lambda: {"seq": notifications.latest_seq()})
     hub.register("status", _status_event, dedupe=False)
@@ -844,7 +846,7 @@ def api_import_syncplay():
 
 @app.route("/api/room", methods=["GET"])
 def room_status():
-    """Users in the Syncplay room and recent log (for local UI panels)."""
+    """Users in the Syncplay room and recent log (for the room panels)."""
     limit = 100
     try:
         limit = int(request.args.get("log_limit") or 100)

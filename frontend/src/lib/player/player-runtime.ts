@@ -1,5 +1,5 @@
-import { clamp } from "./format";
-import type { MediaItem, PlaybackStatus } from "./types";
+import { clamp } from "./format.ts";
+import type { MediaItem, PlaybackStatus } from "./types.ts";
 
 export interface PlayerRuntime {
   status: PlaybackStatus;
@@ -73,7 +73,7 @@ export function getActiveTrack(args: {
     return {
       id: fromPlaylist?.id ?? "live-mpv",
       title: runtime.title || fromPlaylist?.title || "Unknown Title",
-      artist: runtime.artist || fromPlaylist?.artist || "Unknown Artist",
+      artist: runtime.artist || fromPlaylist?.artist || "",
       duration: runtime.duration || fromPlaylist?.duration || 0,
       source: fromPlaylist?.source || runtime.title || "mpv",
       kind: fromPlaylist?.kind ?? "video",

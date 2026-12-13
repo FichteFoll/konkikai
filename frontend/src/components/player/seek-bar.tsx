@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
+import { chapterLabel } from "@/lib/player/chapters";
 import { formatTime } from "@/lib/player/format";
 import { getDisplayPosition } from "@/lib/player/player-runtime";
 import { usePlayerStore } from "@/lib/player/store";
@@ -94,11 +95,10 @@ export function SeekBar({
           />
           {markers.map((c) => {
             const pct = Math.min(100, Math.max(0, (c.time / dur) * 100));
-            const label = c.title && c.title.trim() ? c.title : `Chapter ${c.index + 1}`;
             return (
               <span
                 key={`${c.index}-${c.time}`}
-                title={label}
+                title={chapterLabel(c)}
                 className="seek-chapter-tick"
                 style={{ left: `${pct}%` }}
               />

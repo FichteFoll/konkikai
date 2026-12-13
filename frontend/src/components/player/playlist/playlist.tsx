@@ -1,8 +1,10 @@
 import { memo, useCallback, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useFtpConfigured } from "@/lib/player/use-ftp-configured";
 import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/player/confirm-dialog";
 import { MarkerDialog } from "@/components/player/marker-dialog";
+import { MediaLinksMenu } from "@/components/player/media-links-menu";
 import { AnilistMappingDialog } from "@/components/player/playlist/anilist-mapping-dialog";
 import { DragCancelZone } from "@/components/player/playlist/drag-cancel-zone";
 import { DragGhost } from "@/components/player/playlist/drag-ghost";
@@ -12,7 +14,7 @@ import { FileDropZone } from "@/components/player/playlist/file-drop-zone";
 import { MarkWatchedDialog } from "@/components/player/playlist/mark-watched-dialog";
 import { SectionEndRow } from "@/components/player/playlist/marker-rows";
 import { PlaylistRow } from "@/components/player/playlist/playlist-row";
-import { useAnilistRowInfo } from "@/components/player/playlist/use-anilist-row-info";
+import type { AnilistRowInfo } from "@/components/player/playlist/use-anilist-row-info";
 import { useCollapsedSections } from "@/components/player/playlist/use-collapsed-sections";
 import { useDownloadPrompt } from "@/components/player/playlist/use-download-prompt";
 import { useFollowCurrentRow } from "@/components/player/playlist/use-follow-current-row";
@@ -56,10 +58,10 @@ import {
 import { addEpisodeAfter, openAnilistPage } from "@/lib/player/row-lookups";
 import type { PathAdd } from "@/lib/player/playlist-edits";
 import { usePlayerStore } from "@/lib/player/store";
-import { trustDomain } from "@/lib/player/trusted-domains";
+import { domainOf, trustDomain } from "@/lib/player/trusted-domains";
 import type { SwipeActionId } from "@/lib/player/swipe-actions";
 import type { MediaItem } from "@/lib/player/types";
-import { showAnilistToast } from "@/lib/player/use-anilist-sync";
+import { seriesTitleForAnilist, showAnilistToast } from "@/lib/player/use-anilist-sync";
 
 /**
  * The Syncplay playlist with sections, multi-select, configurable swipe actions,
@@ -79,7 +81,9 @@ export const Playlist = memo(function Playlist({
   selectionClearEpoch = 0,
   anilistUsername = "",
   anilistLoggedIn = false,
+  anilistInfo,
   onAddAfterRow,
+  currentItemMenuTarget,
 }: {
   items: MediaItem[];
   currentId: string | null;
@@ -95,7 +99,11 @@ export const Playlist = memo(function Playlist({
   selectionClearEpoch?: number;
   anilistUsername?: string;
   anilistLoggedIn?: boolean;
+  /** AniList match and list info by source, looked up by the caller. */
+  anilistInfo: Record<string, AnilistRowInfo>;
   onAddAfterRow?: (id: string, path: string) => PathAdd;
+  /** Element that receives the current item's menu through a portal, if any. */
+  currentItemMenuTarget?: HTMLElement | null;
 }) {
   const { configured: sftpConfigured } = useFtpConfigured();
 
@@ -122,7 +130,6 @@ export const Playlist = memo(function Playlist({
     names: string[];
     memberIds: string[];
   } | null>(null);
-  const anilistInfo = useAnilistRowInfo(items, anilistLoggedIn);
   /** Latest info for the mark-watched handler, which stays stable for the memoized rows. */
   const anilistInfoRef = useRef(anilistInfo);
   anilistInfoRef.current = anilistInfo;
@@ -463,6 +470,11 @@ export const Playlist = memo(function Playlist({
   const downloadItem = downloadPrompt.prompt?.item ?? null;
   const editingMarker = editing ? parsePlaylistMarker(editing.source) : null;
   const editingSection = editingMarker?.kind === "section" ? editingMarker : null;
+  const currentItem = currentIndex >= 0 ? items[currentIndex] : undefined;
+  const menuItem =
+    currentItem && parsePlaylistMarker(currentItem.source) == null ? currentItem : null;
+  const menuMissing = menuItem != null && isMissingLocal(menuItem.source);
+  const menuPartial = menuItem != null && isPartialLocal(menuItem.source);
 
   return (
     <>
@@ -639,9 +651,94 @@ export const Playlist = memo(function Playlist({
       {mappingItem ? (
         <AnilistMappingDialog source={mappingItem.source} onClose={() => setMappingItem(null)} />
       ) : null}
+
+      {currentItemMenuTarget && menuItem
+        ? createPortal(
+            <CurrentItemMenu
+              key={`cm-${menuItem.id}-${menuMissing ? "miss" : menuPartial ? "partial" : "ok"}`}
+              item={menuItem}
+              info={anilistInfo[menuItem.source]}
+              anilistUsername={anilistUsername}
+              anilistLoggedIn={anilistLoggedIn}
+              onAddAfterRow={onAddAfterRow}
+              onFixMatch={setMappingItem}
+              onMarkWatched={markRowWatched}
+              missingLocal={menuMissing}
+              partialLocal={menuPartial}
+              sftpConfigured={sftpConfigured}
+              onDownload={downloadPrompt.openFromMenu}
+              untrusted={isUntrusted(menuItem.source)}
+              onTrustDomain={isLocal ? trustRowDomain : undefined}
+            />,
+            currentItemMenuTarget,
+          )
+        : null}
     </>
   );
 });
+
+/**
+ * The current item's menu outside the list, with the row menu's entries about the item
+ * but none that edit the playlist (edit, remove, add marker).
+ * Its props are derived like `PlaylistRow` derives those of its `RowMenu`.
+ */
+function CurrentItemMenu({
+  item,
+  info,
+  anilistUsername,
+  anilistLoggedIn,
+  onAddAfterRow,
+  onFixMatch,
+  onMarkWatched,
+  missingLocal,
+  partialLocal,
+  sftpConfigured,
+  onDownload,
+  untrusted,
+  onTrustDomain,
+}: {
+  item: MediaItem;
+  info: AnilistRowInfo | undefined;
+  anilistUsername: string;
+  anilistLoggedIn: boolean;
+  onAddAfterRow?: (id: string, path: string) => PathAdd;
+  onFixMatch: (item: MediaItem) => void;
+  onMarkWatched: (item: MediaItem) => void;
+  missingLocal: boolean;
+  partialLocal: boolean;
+  sftpConfigured: boolean;
+  onDownload: (item: MediaItem) => void;
+  untrusted: boolean;
+  onTrustDomain?: (domain: string) => void;
+}) {
+  const markWatchedEpisode = anilistLoggedIn ? markWatchedTarget(info) : null;
+  const untrustedDomain = untrusted ? domainOf(item.source) : null;
+  return (
+    <MediaLinksMenu
+      label={item.title}
+      anilistSource={item.source}
+      imdbQuery={seriesTitleForAnilist(item)}
+      anilistMediaId={info?.mediaId ?? null}
+      anilistUsername={anilistUsername}
+      afterEpisode={episodeNumberFromLabel(item.episodeLabel)}
+      anilistNextFollows={anilistLoggedIn && anilistNextFollowsRow(info)}
+      anilistNextEpisode={anilistLoggedIn ? anilistNextEpisode(info) : null}
+      onAddPath={onAddAfterRow ? (path) => onAddAfterRow(item.id, path) : undefined}
+      onFixMatch={() => onFixMatch(item)}
+      markWatchedEpisode={markWatchedEpisode ?? undefined}
+      onMarkWatched={markWatchedEpisode == null ? undefined : () => onMarkWatched(item)}
+      missingLocal={missingLocal}
+      sftpConfigured={sftpConfigured}
+      partialLocal={partialLocal && !missingLocal}
+      sourceName={item.source}
+      onDownload={() => onDownload(item)}
+      untrustedDomain={untrustedDomain}
+      onTrustDomain={
+        onTrustDomain && untrustedDomain ? () => onTrustDomain(untrustedDomain) : undefined
+      }
+    />
+  );
+}
 
 /** Asks whether removing non-empty sections takes their rows along. */
 function SectionRemovalDialog({

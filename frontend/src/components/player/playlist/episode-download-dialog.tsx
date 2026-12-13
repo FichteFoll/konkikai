@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { useEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
@@ -107,15 +108,11 @@ export function EpisodeDownloadDialog({
     onActionChosen?.();
     if (action === "download" && candidate.remote_path) {
       setChoosing(candidate.name);
-      const started = await startDownload(
-        candidate,
-        candidate.remote_path,
-        (name) => {
-          // Mark the playlist row and the downloaded basename so either key matches.
-          onDownloadStarted?.(entryName);
-          if (name && name !== entryName) onDownloadStarted?.(name);
-        },
-      );
+      const started = await startDownload(candidate, candidate.remote_path, (name) => {
+        // Mark the playlist row and the downloaded basename so either key matches.
+        onDownloadStarted?.(entryName);
+        if (name && name !== entryName) onDownloadStarted?.(name);
+      });
       if (!mountedRef.current) return;
       setChoosing(null);
       // A failed download never offers a row that would stay red
@@ -140,9 +137,12 @@ export function EpisodeDownloadDialog({
     onClose();
   };
 
-  return (
-    // z-[70]: above fixed transport (z-50) and settings sheet (z-60)
-    <div className="fixed inset-0 z-[70] flex items-end justify-center sm:items-center">
+  // z-[70]: above the settings sheet (z-60) and the playlist sheet (z-55)
+  return createPortal(
+    <div
+      data-overlay
+      className="fixed inset-0 z-[70] flex items-end justify-center sm:items-center"
+    >
       <button
         type="button"
         className="absolute inset-0 bg-black/50"
@@ -154,7 +154,7 @@ export function EpisodeDownloadDialog({
         aria-modal="true"
         aria-labelledby="episode-download-title"
         aria-describedby="episode-download-entry"
-        className="relative z-10 flex max-h-[80vh] w-full max-w-lg flex-col rounded-t-2xl border border-border bg-background p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] shadow-xl max-sm:mb-[5.75rem] sm:mb-0 sm:rounded-2xl sm:pb-4"
+        className="relative z-10 flex max-h-[80vh] w-full max-w-lg flex-col rounded-t-2xl border border-border bg-background p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] shadow-xl sm:rounded-2xl sm:pb-4"
       >
         <h2 id="episode-download-title" className="text-lg font-semibold tracking-tight">
           {addCandidate ? "Add to playlist?" : "Download episode"}
@@ -218,7 +218,8 @@ export function EpisodeDownloadDialog({
           </>
         )}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

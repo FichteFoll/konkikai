@@ -111,7 +111,8 @@ export function usePlaylistSelection(
     });
   }, [items, hiddenBy, selecting]);
 
-  // Click outside the playlist exits multi-select.
+  // Click outside the playlist exits multi-select,
+  // except in portaled dialogs and sheets (`[data-overlay]`) opened from it.
   // Important: only clear on a tap (pointerup with almost no movement).
   // pointerdown-based clearing was wiping selection on touch-scroll gestures
   // (finger starts on chrome / moves off the <ul> while scrolling).
@@ -129,6 +130,7 @@ export function usePlaylistSelection(
       if (!(t instanceof Element)) return;
       if (t.closest("[data-playlist-root]")) return;
       if (t.closest("[data-playlist-selection-actions]")) return;
+      if (t.closest("[data-overlay]")) return;
       exitSelect();
     };
     document.addEventListener("pointerdown", onDown, true);

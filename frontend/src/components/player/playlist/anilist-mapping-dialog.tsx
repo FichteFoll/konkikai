@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
@@ -55,13 +56,7 @@ function cardMeta(card: AnilistSearchCard): string {
     .join(" · ");
 }
 
-export function AnilistMappingDialog({
-  source,
-  onClose,
-}: {
-  source: string;
-  onClose: () => void;
-}) {
+export function AnilistMappingDialog({ source, onClose }: { source: string; onClose: () => void }) {
   const [info, setInfo] = useState<MappingInfo | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [value, setValue] = useState("");
@@ -203,9 +198,12 @@ export function AnilistMappingDialog({
   const isUnmatched = current?.mode === "unmatched";
   const busy = (!info && !loadFailed) || searching;
 
-  return (
-    // z-[70]: above fixed transport (z-50) and settings sheet (z-60)
-    <div className="fixed inset-0 z-[70] flex items-end justify-center sm:items-center">
+  // z-[70]: above the settings sheet (z-60) and the playlist sheet (z-55)
+  return createPortal(
+    <div
+      data-overlay
+      className="fixed inset-0 z-[70] flex items-end justify-center sm:items-center"
+    >
       <button
         type="button"
         className="absolute inset-0 bg-black/50"
@@ -216,8 +214,7 @@ export function AnilistMappingDialog({
         role="dialog"
         aria-modal="true"
         aria-labelledby="anilist-mapping-title"
-        // Mobile: sit above the transport bar (~5.75rem) + home indicator
-        className="relative z-10 w-full max-w-3xl rounded-t-2xl border border-border bg-background p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] shadow-xl max-sm:mb-[5.75rem] sm:mb-0 sm:rounded-2xl sm:pb-4"
+        className="relative z-10 w-full max-w-3xl rounded-t-2xl border border-border bg-background p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] shadow-xl sm:rounded-2xl sm:pb-4"
       >
         <h2 id="anilist-mapping-title" className="text-lg font-semibold tracking-tight">
           Fix AniList match
@@ -353,6 +350,7 @@ export function AnilistMappingDialog({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

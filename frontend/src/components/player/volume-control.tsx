@@ -1,6 +1,6 @@
 import { useCallback, useRef, type PointerEvent, type KeyboardEvent } from "react";
-import { Volume2, VolumeX, Volume1 } from "lucide-react";
 import { clamp } from "@/lib/player/format";
+import { volumeIcon } from "@/lib/player/volume-icon";
 
 export function VolumeControl({
   volume,
@@ -17,27 +17,27 @@ export function VolumeControl({
   const dragging = useRef(false);
   const shown = muted ? 0 : volume;
 
-  const setFromClientX = useCallback(
-    (clientX: number) => {
+  const setFromPointer = useCallback(
+    (event: PointerEvent<HTMLDivElement>) => {
       const el = trackRef.current;
       if (!el) return;
       const rect = el.getBoundingClientRect();
-      onChange(clamp((clientX - rect.left) / rect.width, 0, 1));
+      onChange(clamp((event.clientX - rect.left) / rect.width, 0, 1));
     },
     [onChange],
   );
 
-  const Icon = shown === 0 ? VolumeX : shown < 0.4 ? Volume1 : Volume2;
+  const Icon = volumeIcon(shown);
 
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
     event.currentTarget.setPointerCapture(event.pointerId);
     dragging.current = true;
-    setFromClientX(event.clientX);
+    setFromPointer(event);
   };
 
   const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
     if (!dragging.current) return;
-    setFromClientX(event.clientX);
+    setFromPointer(event);
   };
 
   const onPointerUp = (event: PointerEvent<HTMLDivElement>) => {

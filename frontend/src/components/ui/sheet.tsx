@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import {
   createContext,
   useCallback,
@@ -8,6 +9,7 @@ import {
   type HTMLAttributes,
   type ReactNode,
 } from "react";
+import { useBodyScrollLock } from "@/lib/use-body-scroll-lock";
 import { useEscapeKey } from "@/lib/use-escape-key";
 import { cn } from "@/lib/utils";
 
@@ -38,14 +40,7 @@ export function Sheet({
   const titleId = useId();
   const descriptionId = useId();
 
-  useEffect(() => {
-    if (!open) return;
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = prev;
-    };
-  }, [open]);
+  useBodyScrollLock(open);
   useEscapeKey(() => onOpenChange(false), open);
 
   if (!open) return null;
@@ -75,9 +70,11 @@ export function SheetContent({
 
   const close = useCallback(() => onOpenChange(false), [onOpenChange]);
 
-  // z-[60]: above the fixed transport bar (z-50) so sheet content is not covered
-  return (
-    <div className="fixed inset-0 z-[60]" role="presentation">
+  // Portaled so that the overlay escapes ancestors that are transformed, hidden or inert,
+  // such as the narrow layout's playlist sheet.
+  // z-[60]: above the playlist sheet (z-55)
+  return createPortal(
+    <div data-overlay className="fixed inset-0 z-[60]" role="presentation">
       <button
         type="button"
         aria-label="Close"
@@ -105,7 +102,8 @@ export function SheetContent({
         <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-border" aria-hidden />
         {children}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
