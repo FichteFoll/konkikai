@@ -236,7 +236,7 @@ class SyncplayConnection:
             next_idx = from_idx + 1
             if next_idx >= len(files):
                 logger.debug("eof: end of playlist at index %s", from_idx)
-                self._log_line("End of playlist")
+                self._log_and_show("End of playlist")
                 return
             nxt = files[next_idx]
             # Barrier: separator ends the auto-advance run without selecting it.
@@ -245,11 +245,11 @@ class SyncplayConnection:
                     "eof: next item is separator at %s — stopping (not selected)",
                     next_idx,
                 )
-                self._log_line("End of section (separator)")
+                self._log_and_show("End of section (separator)")
                 return
             if self._is_untrusted_url(nxt, trust):
                 logger.info("eof: next item is on an untrusted domain at %s — stopping", next_idx)
-                self._log_line(f"Not advancing to {self._playlist_entry_label(nxt)}: untrusted domain")
+                self._log_and_show(f"Not advancing to {self._playlist_entry_label(nxt)}: untrusted domain")
                 return
             self.playlist_index = next_idx
             self.current_item = nxt

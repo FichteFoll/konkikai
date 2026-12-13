@@ -1194,7 +1194,7 @@ def test_a_refused_url_opens_once_its_domain_is_trusted(conn, loads, trusted_con
     assert requests == [1]
 
 
-def test_eof_does_not_advance_to_an_untrusted_url(conn, monkeypatch, trusted_config):
+def test_eof_does_not_advance_to_an_untrusted_url(conn, monkeypatch, trusted_config, osd):
     monkeypatch.setattr(conn, "_request_mpv_load", lambda: None)
     monkeypatch.setattr(conn, "_notify_ui", lambda *topics: None)
     conn.playlist = ["a.mkv", "https://evil.com/b.mkv"]
@@ -1204,6 +1204,25 @@ def test_eof_does_not_advance_to_an_untrusted_url(conn, monkeypatch, trusted_con
 
     assert conn.playlist_index == 0
     assert conn.connection.sent == []
+    assert osd == ['Not advancing to "b.mkv": untrusted domain']
+
+
+@pytest.mark.parametrize(
+    ("playlist", "message"),
+    [
+        (["a.mkv"], "End of playlist"),
+        (["a.mkv", f"{'-' * 25}[/Season 1]{'-' * 25}", "b.mkv"], "End of section (separator)"),
+    ],
+)
+def test_eof_stops_show_on_the_osd(conn, monkeypatch, osd, playlist, message):
+    monkeypatch.setattr(conn, "_notify_ui", lambda *topics: None)
+    conn.playlist = playlist
+    conn.playlist_index, conn.current_item = 0, "a.mkv"
+
+    conn._advance_after_eof()
+
+    assert conn.playlist_index == 0
+    assert osd == [message]
 
 
 def test_a_silent_server_is_dropped_as_after_a_suspend(monkeypatch):
