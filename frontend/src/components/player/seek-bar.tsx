@@ -31,6 +31,12 @@ export function SeekBar({
   /** Last value actually sent to the backend (floored seconds, matches API). */
   const lastSent = useRef<number | null>(null);
   const holdUntil = useRef(0);
+  /**
+   * Whether a pointer or key went down on the bar. Changes outside such an interaction
+   * are dropped: Firefox fires `input` events when it restores the saved value of a
+   * reloaded tab, which would seek to the position the tab was left at.
+   */
+  const interacting = useRef(false);
 
   // 4 Hz is enough for mm:ss + thumb; avoids a 10 Hz React setState loop.
   const now = useClock(status === "Playing" && !scrubbing, 250);
@@ -58,12 +64,15 @@ export function SeekBar({
   };
 
   const onScrub = (seconds: number) => {
+    if (!interacting.current) return;
     setScrub(seconds);
     if (seekTimer.current != null) window.clearTimeout(seekTimer.current);
     seekTimer.current = window.setTimeout(() => sendSeek(seconds), LIVE_SEEK_MS);
   };
 
   const onScrubEnd = (seconds: number) => {
+    if (!interacting.current) return;
+    interacting.current = false;
     if (seekTimer.current != null) {
       window.clearTimeout(seekTimer.current);
       seekTimer.current = null;
@@ -112,12 +121,22 @@ export function SeekBar({
           step={0.1}
           value={dur > 0 ? Math.min(display, dur) : 0}
           disabled={dur <= 0}
+          // Keeps Firefox from saving the value and restoring it on reload.
+          autoComplete="off"
           onPointerDown={() => {
+            interacting.current = true;
             lastSent.current = null;
             setScrub(display);
           }}
           onPointerUp={(e) => onScrubEnd(Number((e.target as HTMLInputElement).value))}
+          onKeyDown={() => {
+            interacting.current = true;
+          }}
+          onKeyUp={() => {
+            interacting.current = false;
+          }}
           onPointerCancel={() => {
+            interacting.current = false;
             if (seekTimer.current != null) {
               window.clearTimeout(seekTimer.current);
               seekTimer.current = null;
