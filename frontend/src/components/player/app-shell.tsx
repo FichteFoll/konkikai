@@ -271,7 +271,7 @@ export function AppShell() {
               ? "flex min-w-0 flex-col gap-6 px-4 pb-6 pt-safe md:col-span-5 xl:col-span-6 md:px-6 md:pb-4"
               : wide
                 ? "flex min-w-0 flex-col gap-6 px-4 pb-6 pt-safe md:col-span-5 xl:col-span-6 md:min-h-0 md:max-h-dvh md:overflow-y-auto md:px-6 md:pb-4"
-                : "flex h-dvh min-w-0 flex-col gap-6 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-safe"
+                : "flex min-h-dvh min-w-0 flex-col gap-6 px-4 pt-safe"
           }
         >
           <header className="flex shrink-0 items-center justify-between gap-3">
@@ -327,7 +327,7 @@ export function AppShell() {
           ) : (
             <NowPlaying
               layout="narrow"
-              className="min-h-0 flex-1"
+              className="flex-1"
               infoPanel={
                 <InfoPanel
                   layout="narrow"

@@ -36,8 +36,10 @@ const TAB_ICONS: Record<InfoTabId, ComponentType<{ className?: string }>> = {
 };
 
 /**
- * Tabbed details below or beside the playback controls of the remote now-playing views.
+ * Tabbed details next to the playback controls of the remote now-playing views.
  * Only the active tab's content is mounted, so inactive tabs make no requests.
+ * In the wide column, the panel takes the free height and its tab content scrolls;
+ * on the narrow page, the tab content grows the page, which scrolls as a whole.
  */
 export function InfoPanel({
   layout,
@@ -90,7 +92,7 @@ export function InfoPanel({
       case "series":
         return <SeriesTab anilistInfo={anilistInfo} anilistLoggedIn={anilistLoggedIn} />;
       case "chapters":
-        return <ChaptersTab />;
+        return <ChaptersTab scrollToCurrent={layout === "wide"} />;
       case "room":
         return <RoomTab />;
       case "tracks":
@@ -99,7 +101,7 @@ export function InfoPanel({
   };
 
   return (
-    <div className={cn("flex min-h-0 flex-1 flex-col", className)}>
+    <div className={cn("flex flex-col", layout === "wide" && "min-h-0 flex-1", className)}>
       <div className="flex shrink-0 items-center gap-2 border-b border-border">
         <h3 id={labelId} className="min-w-0 flex-1 truncate text-sm font-medium">
           {tabs.find((t) => t.id === tab)?.label}
@@ -143,7 +145,7 @@ export function InfoPanel({
         id={panelId}
         role="tabpanel"
         aria-labelledby={labelId}
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
+        className={cn(layout === "wide" && "min-h-0 flex-1 overflow-y-auto overscroll-contain")}
       >
         {renderTab()}
       </div>

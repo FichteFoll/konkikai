@@ -6,8 +6,11 @@ import { getDisplayPosition } from "@/lib/player/player-runtime";
 import { usePlayerStore } from "@/lib/player/store";
 import { useClock } from "@/lib/player/use-clock";
 
-/** The current file's chapters. */
-export function ChaptersTab() {
+/**
+ * The current file's chapters. With `scrollToCurrent`, the current chapter is scrolled
+ * into view once; the narrow page leaves it off, since there it would scroll the page.
+ */
+export function ChaptersTab({ scrollToCurrent }: { scrollToCurrent: boolean }) {
   const chapters = usePlayerStore((s) => s.chapters);
   const reported = usePlayerStore((s) => s.chapterIndex);
   const status = usePlayerStore((s) => s.playback.status);
@@ -23,10 +26,10 @@ export function ChaptersTab() {
   const currentRow = useRef<HTMLButtonElement | null>(null);
   const scrolled = useRef(false);
   useEffect(() => {
-    if (scrolled.current || chapters.length === 0) return;
+    if (!scrollToCurrent || scrolled.current || chapters.length === 0) return;
     scrolled.current = true;
     currentRow.current?.scrollIntoView({ block: "nearest" });
-  }, [chapters.length]);
+  }, [chapters.length, scrollToCurrent]);
 
   if (chapters.length === 0) {
     return <p className="p-3 text-sm text-muted-foreground">This file has no chapters</p>;

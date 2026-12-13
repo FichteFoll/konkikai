@@ -26,8 +26,9 @@ function sameMeasure(a: ColumnMeasure, b: ColumnMeasure): boolean {
 
 /**
  * Measures the root and its two fixed blocks for `fitNowPlaying`; null before the first
- * measurement. The fit only changes the thumbnail and whether the panel is rendered,
- * neither of which affects these sizes, since the root's height comes from its parent.
+ * measurement. Only the wide layout applies the fit; there, the root's height comes from
+ * its parent, and the fit only changes the thumbnail and whether the panel is rendered,
+ * neither of which affects these sizes. The narrow page grows with its content instead.
  */
 function useColumnMeasure() {
   const rootRef = useRef<HTMLDivElement>(null);
@@ -71,16 +72,23 @@ export function NowPlaying({
   volumeAccessory,
 }: {
   /**
-   * `narrow` (the page of narrow remotes) puts the info panel between the title and the
-   * controls, so that the controls stay at the bottom within thumb reach;
-   * `wide` (the left column) puts it below the controls.
+   * `narrow` (the page of narrow remotes) scrolls with the document as a whole:
+   * everything is shown at its natural size, the info panel sits between the title and
+   * the controls, and the controls are pinned to the bottom of the viewport within thumb
+   * reach. `wide` (the left column) fits a fixed height by shrinking or hiding the
+   * thumbnail and the panel, and puts the panel below the controls.
    */
   layout: "narrow" | "wide";
-  /** Rendered as a direct child of the root, so that its own `flex-1` takes the free height. */
+  /**
+   * Rendered as a direct child of the root. In the wide column, its own `flex-1` takes the
+   * free height; on the narrow page, its content grows the page.
+   */
   infoPanel: ReactNode;
   /**
-   * Classes for the root column. Give it a fixed height, e.g. `min-h-0 flex-1`,
-   * so that the info panel scrolls instead of growing it.
+   * Classes for the root column. In the wide column, give it a fixed height, e.g.
+   * `min-h-0 flex-1`, so that the info panel scrolls instead of growing it; on the narrow
+   * page, let it grow (e.g. `flex-1`), so that the controls sit at the viewport bottom
+   * when the content is short.
    */
   className?: string;
   /** Receives the element the current item's menu is portaled into. */
@@ -126,15 +134,17 @@ export function NowPlaying({
   const { rootRef, titleRef, controlsRef, measure } = useColumnMeasure();
   const isAudio = displayTrack.kind === "audio";
   const aspect = isAudio ? 1 : 16 / 9;
-  // Before the first measurement, everything is rendered at its natural size.
-  const fit = measure
-    ? fitNowPlaying({
-        ...measure,
-        fixedCount: 2,
-        thumbnailAspect: aspect,
-        thumbnailMaxWidth: isAudio ? AUDIO_THUMBNAIL_MAX_PX : measure.columnWidth,
-      })
-    : null;
+  // Before the first measurement, and always on the narrow page, which scrolls as a whole,
+  // everything is rendered at its natural size.
+  const fit =
+    measure && layout === "wide"
+      ? fitNowPlaying({
+          ...measure,
+          fixedCount: 2,
+          thumbnailAspect: aspect,
+          thumbnailMaxWidth: isAudio ? AUDIO_THUMBNAIL_MAX_PX : measure.columnWidth,
+        })
+      : null;
   const thumbnailHeight = fit ? fit.thumbnailHeight : undefined;
   const panel = !fit || fit.showPanel ? infoPanel : null;
   const volumeControl = (
@@ -189,7 +199,12 @@ export function NowPlaying({
       {layout === "narrow" ? panel : null}
       <div
         ref={controlsRef}
-        className={cn("flex flex-col gap-5", layout === "narrow" && "mt-auto")}
+        className={cn(
+          "flex flex-col gap-5",
+          // Pinned while the page scrolls underneath; -mx-4 spans the page padding.
+          layout === "narrow" &&
+            "sticky bottom-0 z-10 -mx-4 mt-auto border-t border-border bg-background px-4 pt-3 pb-[max(0.5rem,env(safe-area-inset-bottom))]",
+        )}
       >
         <SeekBar
           onSeek={onSeek}

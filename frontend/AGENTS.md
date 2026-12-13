@@ -33,7 +33,9 @@ Both views have a tabbed info panel
 since the wide layout shows the playlist next to it),
 between the title and the controls on narrow pages
 and below the controls in the column.
-The panel's tab content is the only part of now-playing that scrolls.
+On narrow remotes the page scrolls as a whole,
+with the controls (including the playlist button) pinned to the bottom of the viewport.
+In the wide column only the panel's tab content scrolls.
 The host UI has none of these.
 
 See `SETUP.md` for setup and LAN details.
