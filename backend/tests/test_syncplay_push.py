@@ -762,6 +762,28 @@ def test_hello_recv_failure_is_not_a_success(conn, scripted_sockets, monkeypatch
     assert conn.name == "me"
 
 
+def test_a_lost_connection_and_its_recovery_show_on_the_osd(conn, scripted_sockets, osd, monkeypatch):
+    monkeypatch.setattr(conn, "_notify_ui", lambda *topics: None)
+    conn.running = True
+
+    conn._note_connection_lost()
+    conn._teardown_connection()
+    conn._note_connection_lost()  # a failed reconnect attempt
+    scripted_sockets.replies = [{"Hello": {"username": "me"}}, {"Hello": {"username": "me"}}]
+    conn._connect_and_hello()
+    conn._connect_and_hello()  # a later connect is no recovery
+
+    assert osd == ["Lost the connection to the Syncplay server, reconnecting", "Reconnected to room room"]
+
+
+def test_server_errors_show_their_message_on_the_osd(conn, osd, monkeypatch):
+    monkeypatch.setattr(conn, "_notify_ui", lambda *topics: None)
+
+    conn._process_message({"Error": {"message": "Room is full"}})
+
+    assert osd == ["Server error: Room is full"]
+
+
 def test_sample_ignores_an_mpv_without_a_file(conn, monkeypatch):
     monkeypatch.setattr(
         mpv_ipc, "get_playback_state",

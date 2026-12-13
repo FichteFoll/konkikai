@@ -180,6 +180,8 @@ class SyncplayConnection:
         self._conn_generation = 0
         self.running = False
         self._connected = False
+        # Set when an established connection dropped, until the next one is up.
+        self._connection_lost = False
         self.lock = threading.RLock()
         self._conn_lock = threading.Lock()  # protects self.connection swap
         self._recv_thread = None
@@ -350,6 +352,7 @@ class SyncplayConnection:
         if self.running:
             logger.info("Disconnecting from Syncplay server")
         self.running = False
+        self._connection_lost = False
         unsubscribe, self._mpv_unsubscribe = self._mpv_unsubscribe, None
         if unsubscribe is not None:
             unsubscribe()
@@ -481,6 +484,9 @@ class SyncplayConnection:
         with self.lock:
             self._last_pause = None
         self._log_line(f"Connected to {self.server} room={room} as {self.name}")
+        if self._connection_lost:
+            self._connection_lost = False
+            self._show_osd(f"Reconnected to room {room}")
         self._join_synced = False
         self._room_state_seen = False
         self._mpv_aligned = False
@@ -557,6 +563,7 @@ class SyncplayConnection:
                     self.current_item,
                     exc_info=True,
                 )
+                self._note_connection_lost()
                 self._teardown_connection()
                 delay = self._reconnect_delay(attempt)
                 attempt += 1
@@ -564,12 +571,20 @@ class SyncplayConnection:
                 time.sleep(delay)
             except Exception as e:
                 logger.exception("Unexpected Syncplay receive error: %s", e)
+                self._note_connection_lost()
                 self._teardown_connection()
                 if not self.running:
                     break
                 delay = self._reconnect_delay(attempt)
                 attempt += 1
                 time.sleep(delay)
+
+    def _note_connection_lost(self) -> None:
+        """Announce the loss of an established connection; failed reconnects stay quiet."""
+        if self.connection is None or not self.running:
+            return
+        self._connection_lost = True
+        self._log_and_show("Lost the connection to the Syncplay server, reconnecting")
 
     def _process_loop(self):
         while self.running:
@@ -709,8 +724,10 @@ class SyncplayConnection:
 
         # --- Error ---
         if "Error" in msg:
-            logger.warning("Syncplay server error: %s", msg["Error"])
-            self._log_line(f"Server error: {msg['Error']}")
+            error = msg["Error"]
+            logger.warning("Syncplay server error: %s", error)
+            message = error.get("message") if isinstance(error, dict) else None
+            self._log_and_show(f"Server error: {message or error}")
 
         self.last_update = time.time()
         # Before the mpv load below, which can wait for the file's metadata.
@@ -2493,6 +2510,8 @@ class SyncplayConnection:
             if server:
                 self.server = server
             new_server = self.server
+        # A deliberate switch, not the recovery of a lost connection.
+        self._connection_lost = False
         if new_server != old_server:
             self._log_line(f"Switching server {old_server!r} → {new_server!r}")
         self._notify_ui("playlist", "room")
