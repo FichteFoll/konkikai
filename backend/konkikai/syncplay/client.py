@@ -2357,6 +2357,7 @@ class SyncplayConnection:
             if self._file_wait_item == item:
                 return
             self._file_wait_item = item
+        self._log_and_show(f"{self._playlist_entry_label(item)} was not found in the media directories")
         threading.Thread(
             target=self._wait_for_unavailable_file,
             args=(item,),
@@ -2425,10 +2426,12 @@ class SyncplayConnection:
         self._untrusted_blocked = item
         domain = trusted_domains.domain_of(item) or item
         logger.info("mpv load refused — untrusted domain %s for %r", domain, item)
+        label = self._playlist_entry_label(item)
         self._log_line(
-            f"Not opening {self._playlist_entry_label(item)}: {domain} is not a trusted domain."
+            f"Not opening {label}: {domain} is not a trusted domain."
             " Pick it in the playlist to open it anyway, or trust the domain in the settings."
         )
+        self._show_osd(f"Not opening {label}: {domain} is not a trusted domain")
 
     def retry_untrusted_load(self) -> None:
         """Open the URL refused for its domain if the trusted domains now cover it."""

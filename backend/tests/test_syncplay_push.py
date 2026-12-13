@@ -968,6 +968,16 @@ def missing_file(conn, loads, monkeypatch) -> None:
     monkeypatch.setattr(media_warmup, "prepare_playlist_item", lambda item, **kw: None)
 
 
+def test_a_missing_file_is_announced_once_per_wait(conn, missing_file, osd):
+    conn.playlist_index, conn.current_item = 0, "a.mkv"
+    conn._process_message({"Set": {"playlistIndex": {"user": "bob", "index": 1}}})
+    conn._mpv_load_current()
+    conn._load_requested += 1
+    conn._mpv_load_current()
+
+    assert osd == ['"b.mkv" was not found in the media directories']
+
+
 def test_a_switch_to_a_missing_file_pauses_the_playing_room_once(conn, missing_file):
     conn.playlist_index, conn.current_item = 0, "a.mkv"
     conn._process_message({"Set": {"playlistIndex": {"user": "bob", "index": 1}}})
@@ -1147,7 +1157,7 @@ def trusted_config() -> None:
     config.write_trusted_domains(True, ["good.com"])
 
 
-def test_a_peer_switch_to_an_untrusted_url_is_not_opened(conn, loads, trusted_config):
+def test_a_peer_switch_to_an_untrusted_url_is_not_opened(conn, loads, trusted_config, osd):
     conn.playlist = ["a.mkv", "https://evil.com/b.mkv"]
     conn.playlist_index, conn.current_item = 0, "a.mkv"
     conn._process_message({"Set": {"playlistIndex": {"user": "bob", "index": 1}}})
@@ -1156,6 +1166,7 @@ def test_a_peer_switch_to_an_untrusted_url_is_not_opened(conn, loads, trusted_co
 
     assert loads["loaded"] == []
     assert any("evil.com is not a trusted domain" in line for line in conn.get_log())
+    assert osd == ['Not opening "b.mkv": evil.com is not a trusted domain']
 
 
 def test_an_untrusted_url_picked_locally_is_opened(conn, loads, trusted_config):
