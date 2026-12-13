@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { X } from "lucide-react";
 import { AnilistAccounts } from "@/components/player/anilist-accounts";
 import { RoomJoinControl } from "@/components/player/room-join-control";
 import { RoomSyncStatus } from "@/components/player/room-sync-status";
@@ -54,10 +55,46 @@ export function LocalRoomPanel({ room }: { room: RoomSnapshot }) {
   );
 }
 
+const DISMISSED_MOTD_KEY = "konkikai-dismissed-motd";
+
+function loadDismissedMotd(): string | null {
+  try {
+    return localStorage.getItem(DISMISSED_MOTD_KEY);
+  } catch {
+    return null;
+  }
+}
+
+/** The server's MOTD until it is dismissed; a different MOTD shows again. */
 function RoomMotd({ motd }: { motd: string }) {
+  const [dismissed, setDismissed] = useState(loadDismissedMotd);
+  if (dismissed === motd) return null;
+
+  const dismiss = () => {
+    setDismissed(motd);
+    try {
+      localStorage.setItem(DISMISSED_MOTD_KEY, motd);
+    } catch {
+      /* private mode / quota: the dismissal just is not remembered */
+    }
+  };
+
   return (
     <div className="shrink-0 rounded-xl border border-border bg-secondary/40 p-4">
-      <h3 className="mb-2 text-sm font-medium">Message of the day</h3>
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <h3 className="text-sm font-medium">Message of the day</h3>
+        <Button
+          type="button"
+          size="icon"
+          variant="ghost"
+          className="-my-1 size-7 text-muted-foreground"
+          aria-label="Dismiss message of the day"
+          title="Dismiss"
+          onClick={dismiss}
+        >
+          <X className="size-4" />
+        </Button>
+      </div>
       <p className="max-h-32 overflow-y-auto whitespace-pre-wrap break-words text-xs text-muted-foreground">
         {motd}
       </p>
