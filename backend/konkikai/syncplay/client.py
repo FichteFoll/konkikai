@@ -614,6 +614,7 @@ class SyncplayConnection:
             self._log_line("Successfully connected to server")
 
         # --- Set ---
+        osd_texts: list[str] = []
         if "Set" in msg:
             set_data = msg["Set"] or {}
             logger.debug("Set keys=%s", list(set_data.keys()) if isinstance(set_data, dict) else set_data)
@@ -666,7 +667,10 @@ class SyncplayConnection:
                 if "user" in set_data:
                     users = set_data["user"]
                     if isinstance(users, dict):
-                        self._merge_user_updates(users)
+                        osd_texts = self._merge_user_updates(users)
+            # Outside the lock: the OSD is mpv IPC.
+            for text in osd_texts:
+                self._show_osd(text)
 
         # --- List ---
         if "List" in msg:
@@ -992,26 +996,32 @@ class SyncplayConnection:
             return int(self._ps_size)
         return 0
 
-    def _merge_user_updates(self, users: dict) -> None:
-        """Apply Set.user updates to `room_users`.
+    def _merge_user_updates(self, users: dict) -> list[str]:
+        """Apply Set.user updates to `room_users`, returning OSD texts for joins and leaves.
 
         Without `isolateRooms` the server broadcasts joins, leaves and file
         changes of every room to every client.
+        Only explicit join events go to the OSD:
+        a file change of a user not yet listed is no join.
         """
+        osd_texts = []
         for uname, entry in users.items():
             if not isinstance(entry, dict):
                 continue
             room = entry.get("room")
             room_name = room.get("name") if isinstance(room, dict) else None
-            event = entry.get("event")
-            left = isinstance(event, dict) and event.get("left")
-            if left or (room_name is not None and room_name != self.room):
+            event = entry.get("event") if isinstance(entry.get("event"), dict) else {}
+            if event.get("left") or (room_name is not None and room_name != self.room):
                 if self.room_users.pop(uname, None) is not None and uname != self.name:
                     self._log_line(f"{uname} left")
+                    osd_texts.append(f"{uname} left the room")
                 continue
             if uname not in self.room_users and uname != self.name:
                 self._log_line(f"{uname} is in the room")
+                if event.get("joined"):
+                    osd_texts.append(f"{uname} joined the room")
             self.room_users[uname] = {**(self.room_users.get(uname) or {}), **entry}
+        return osd_texts
 
     def _note_global_paused(self, paused: bool) -> None:
         self._global_paused = bool(paused)

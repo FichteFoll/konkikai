@@ -502,6 +502,19 @@ def test_hello_keeps_the_whole_motd_until_teardown(conn, monkeypatch):
     assert conn.motd is None
 
 
+def test_joins_and_leaves_of_our_room_show_on_the_osd(conn, osd):
+    conn.room_users = {"me": {}, "bob": {}, "cat": {}}
+    conn._process_message({"Set": {"user": {
+        "eve": {"room": {"name": "other"}, "event": {"joined": True}},
+        "amy": {"room": {"name": "room"}, "event": {"joined": True}},
+        "dan": {"room": {"name": "room"}, "file": {"name": "a.mkv"}},
+    }}})
+    conn._process_message({"Set": {"user": {"bob": {"room": {"name": "room"}, "event": {"left": True}}}}})
+    conn._process_message({"Set": {"user": {"cat": {"room": {"name": "other"}}}}})
+
+    assert osd == ["amy joined the room", "bob left the room", "cat left the room"]
+
+
 def test_room_users_compare_files_with_the_playlist_and_own_size(conn):
     conn.current_item = "https://host/media/Show%20-%2001.mkv"
     conn.room_users = {
