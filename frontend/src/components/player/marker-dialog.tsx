@@ -45,7 +45,7 @@ export function MarkerDialog({
         role="dialog"
         aria-modal="true"
         aria-labelledby="marker-dialog-title"
-        className="relative z-10 w-full max-w-lg rounded-t-2xl border border-border bg-background p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] shadow-xl max-sm:mb-[var(--transport-bar-h)] sm:mb-0 sm:rounded-2xl sm:pb-4"
+        className="relative z-10 w-full max-w-lg rounded-t-2xl border border-border bg-background p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] shadow-xl sm:rounded-2xl sm:pb-4"
         onSubmit={(e) => {
           e.preventDefault();
           if (blank && !allowSeparator) return;

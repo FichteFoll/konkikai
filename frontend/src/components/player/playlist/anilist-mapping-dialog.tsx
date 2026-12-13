@@ -198,7 +198,7 @@ export function AnilistMappingDialog({ source, onClose }: { source: string; onCl
   const isUnmatched = current?.mode === "unmatched";
   const busy = (!info && !loadFailed) || searching;
 
-  // z-[70]: above fixed transport (z-50) and settings sheet (z-60)
+  // z-[70]: above the settings sheet (z-60) and the playlist sheet (z-55)
   return createPortal(
     <div
       data-overlay
@@ -214,8 +214,7 @@ export function AnilistMappingDialog({ source, onClose }: { source: string; onCl
         role="dialog"
         aria-modal="true"
         aria-labelledby="anilist-mapping-title"
-        // Mobile: sit above the transport bar (--transport-bar-h) + home indicator
-        className="relative z-10 w-full max-w-3xl rounded-t-2xl border border-border bg-background p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] shadow-xl max-sm:mb-[var(--transport-bar-h)] sm:mb-0 sm:rounded-2xl sm:pb-4"
+        className="relative z-10 w-full max-w-3xl rounded-t-2xl border border-border bg-background p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] shadow-xl sm:rounded-2xl sm:pb-4"
       >
         <h2 id="anilist-mapping-title" className="text-lg font-semibold tracking-tight">
           Fix AniList match

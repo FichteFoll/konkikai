@@ -72,7 +72,7 @@ export function SheetContent({
 
   // Portaled so that the overlay escapes ancestors that are transformed, hidden or inert,
   // such as the narrow layout's playlist sheet.
-  // z-[60]: above the fixed transport bar (z-50) so sheet content is not covered
+  // z-[60]: above the playlist sheet (z-55)
   return createPortal(
     <div data-overlay className="fixed inset-0 z-[60]" role="presentation">
       <button

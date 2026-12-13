@@ -12,7 +12,6 @@ import {
 import { cn } from "@/lib/utils";
 import { getActiveTrack } from "@/lib/player/player-runtime";
 import { usePlayerStore } from "@/lib/player/store";
-import type { PlaybackStatus } from "@/lib/player/types";
 
 /** Sizes of the buttons in `PlaybackControls`, which scale with the row's width. */
 const FLUID_SIZE = "size-[clamp(2.25rem,12cqi,3rem)]";
@@ -87,52 +86,6 @@ function PlayPauseIcon({ playing }: { playing: boolean }) {
   );
 }
 
-export function Transport({
-  status,
-  skipSeconds,
-  disabled,
-  onPlayPause,
-  onSkipBack,
-  onSkipForward,
-}: {
-  status: PlaybackStatus;
-  skipSeconds: number;
-  disabled?: boolean;
-  onPlayPause: () => void;
-  onSkipBack: () => void;
-  onSkipForward: () => void;
-}) {
-  const playing = status === "Playing";
-
-  return (
-    <div className="flex items-center justify-center gap-2 sm:gap-3">
-      <TransportButton
-        label={`Skip back ${skipSeconds} seconds`}
-        onClick={onSkipBack}
-        disabled={disabled}
-      >
-        <SkipIcon seconds={skipSeconds} />
-      </TransportButton>
-      <TransportButton
-        label={playing ? "Pause" : "Play"}
-        onClick={onPlayPause}
-        disabled={disabled}
-        large
-        primary
-      >
-        <PlayPauseIcon playing={playing} />
-      </TransportButton>
-      <TransportButton
-        label={`Skip forward ${skipSeconds} seconds`}
-        onClick={onSkipForward}
-        disabled={disabled}
-      >
-        <SkipIcon forward seconds={skipSeconds} />
-      </TransportButton>
-    </div>
-  );
-}
-
 function useHasActiveTrack(): boolean {
   return usePlayerStore(
     (s) =>
@@ -159,22 +112,6 @@ function useTransportState() {
     skipBack: () => seekRelative(-skipSeconds),
     skipForward: () => seekRelative(skipSeconds),
   };
-}
-
-/** `Transport` wired to the player store. */
-export function PlayerTransport() {
-  const { status, hasTrack, skipSeconds, playPause, skipBack, skipForward } = useTransportState();
-
-  return (
-    <Transport
-      status={status}
-      skipSeconds={skipSeconds}
-      disabled={!hasTrack}
-      onPlayPause={playPause}
-      onSkipBack={skipBack}
-      onSkipForward={skipForward}
-    />
-  );
 }
 
 /**

@@ -8,8 +8,7 @@ const FOLLOWING_ROWS = 2;
 const MARGIN_PX = 8;
 
 /**
- * The vertical part of the viewport in which rows are not covered,
- * neither by the sticky playlist header nor by the fixed transport bar.
+ * The vertical part of the viewport in which rows are not covered by the sticky playlist header.
  * Uses the header's height rather than its position:
  * on a page that scrolls as a whole, the header only sticks once scrolled to.
  * `container` is the list or any element inside `[data-playlist-root]`, or the root itself.
@@ -19,10 +18,9 @@ export function visibleArea(container: HTMLElement, scroller: HTMLElement) {
   const header = container
     .closest("[data-playlist-root]")
     ?.querySelector<HTMLElement>("[data-playlist-sticky]");
-  const bar = document.querySelector("[data-transport-bar]");
   return {
     top: rect.top + (header?.offsetHeight ?? 0) + MARGIN_PX,
-    bottom: Math.min(rect.bottom, bar?.getBoundingClientRect().top ?? Infinity) - MARGIN_PX,
+    bottom: rect.bottom - MARGIN_PX,
   };
 }
 
