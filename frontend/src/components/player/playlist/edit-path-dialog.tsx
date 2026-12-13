@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { useEffect, useState } from "react";
 import type { MediaItem } from "@/lib/player/types";
 import { useEscapeKey } from "@/lib/use-escape-key";
@@ -17,9 +18,12 @@ export function EditPathDialog({
   }, [item]);
   useEscapeKey(onClose);
 
-  return (
-    // z-[70]: above fixed transport (z-50) and settings sheet (z-60)
-    <div className="fixed inset-0 z-[70] flex items-end justify-center sm:items-center">
+  // z-[70]: above fixed transport (z-50) and settings sheet (z-60)
+  return createPortal(
+    <div
+      data-overlay
+      className="fixed inset-0 z-[70] flex items-end justify-center sm:items-center"
+    >
       <button
         type="button"
         className="absolute inset-0 bg-black/50"
@@ -66,6 +70,7 @@ export function EditPathDialog({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

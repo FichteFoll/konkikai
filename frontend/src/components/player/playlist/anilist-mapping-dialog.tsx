@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
@@ -55,13 +56,7 @@ function cardMeta(card: AnilistSearchCard): string {
     .join(" · ");
 }
 
-export function AnilistMappingDialog({
-  source,
-  onClose,
-}: {
-  source: string;
-  onClose: () => void;
-}) {
+export function AnilistMappingDialog({ source, onClose }: { source: string; onClose: () => void }) {
   const [info, setInfo] = useState<MappingInfo | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [value, setValue] = useState("");
@@ -203,9 +198,12 @@ export function AnilistMappingDialog({
   const isUnmatched = current?.mode === "unmatched";
   const busy = (!info && !loadFailed) || searching;
 
-  return (
-    // z-[70]: above fixed transport (z-50) and settings sheet (z-60)
-    <div className="fixed inset-0 z-[70] flex items-end justify-center sm:items-center">
+  // z-[70]: above fixed transport (z-50) and settings sheet (z-60)
+  return createPortal(
+    <div
+      data-overlay
+      className="fixed inset-0 z-[70] flex items-end justify-center sm:items-center"
+    >
       <button
         type="button"
         className="absolute inset-0 bg-black/50"
@@ -353,6 +351,7 @@ export function AnilistMappingDialog({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

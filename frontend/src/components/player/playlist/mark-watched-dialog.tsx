@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import {
   MARK_WATCHED_CHOICE_LABEL,
   markWatchedQuestion,
@@ -30,8 +31,11 @@ export function MarkWatchedDialog({
 }) {
   useEscapeKey(onClose);
 
-  return (
-    <div className="fixed inset-0 z-[70] flex items-end justify-center sm:items-center">
+  return createPortal(
+    <div
+      data-overlay
+      className="fixed inset-0 z-[70] flex items-end justify-center sm:items-center"
+    >
       <button
         type="button"
         className="absolute inset-0 bg-black/50"
@@ -80,6 +84,7 @@ export function MarkWatchedDialog({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

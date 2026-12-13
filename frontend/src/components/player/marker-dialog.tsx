@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { useState } from "react";
 import { useEscapeKey } from "@/lib/use-escape-key";
 
@@ -29,8 +30,11 @@ export function MarkerDialog({
   const blank = !name.trim();
   useEscapeKey(onClose);
 
-  return (
-    <div className="fixed inset-0 z-[70] flex items-end justify-center sm:items-center">
+  return createPortal(
+    <div
+      data-overlay
+      className="fixed inset-0 z-[70] flex items-end justify-center sm:items-center"
+    >
       <button
         type="button"
         className="absolute inset-0 bg-black/50"
@@ -77,6 +81,7 @@ export function MarkerDialog({
           </button>
         </div>
       </form>
-    </div>
+    </div>,
+    document.body,
   );
 }
