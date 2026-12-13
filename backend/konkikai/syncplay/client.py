@@ -166,6 +166,8 @@ class SyncplayConnection:
         self.playlist_index = None
         # Last List/Set snapshot of room members: name -> {file, position, paused, ready, ...}
         self.room_users: dict[str, dict] = {}
+        # Message of the day from the server's Hello, None when there is none.
+        self.motd: str | None = None
         # Ring buffer of human-readable log lines for the local UI
         self._log_lines: list[str] = []
         self._log_max = 200
@@ -370,6 +372,7 @@ class SyncplayConnection:
             self._connected = False
         with self.lock:
             self.room_users = {}
+            self.motd = None
             self.playlist = []
             self._room_playlist = None
             self._room_selection = None
@@ -596,12 +599,18 @@ class SyncplayConnection:
         # --- Hello ---
         if "Hello" in msg:
             hello = msg.get("Hello") or {}
+            motd = hello.get("motd")
+            motd = motd.strip() if isinstance(motd, str) else ""
             logger.info(
                 "Server Hello username=%r room=%r motd=%r",
                 hello.get("username"),
                 (hello.get("room") or {}).get("name") if isinstance(hello.get("room"), dict) else hello.get("room"),
-                (hello.get("motd") or "")[:80],
+                motd,
             )
+            with self.lock:
+                if self._is_stale(generation):
+                    return
+                self.motd = motd or None
             self._log_line("Successfully connected to server")
 
         # --- Set ---

@@ -199,6 +199,7 @@ def _room_payload(limit: int) -> dict:
         "room": getattr(sp, "room", None),
         "server": getattr(sp, "server", None),
         "self_name": getattr(sp, "name", None),
+        "motd": getattr(sp, "motd", None),
         "users": sp.get_room_users(),
         "last_pause": sp.get_last_pause(),
         "log": sp.get_log(limit),

@@ -9,7 +9,7 @@ import type { RoomSnapshot } from "@/lib/player/use-room-snapshot";
 import { useStickToBottom } from "@/lib/player/use-stick-to-bottom";
 import { cn } from "@/lib/utils";
 
-/** Local UI in place of the player chrome: room choice, LAN listener and room users. */
+/** Local UI in place of the player chrome: room choice, LAN listener, the server's MOTD and room users. */
 export function LocalRoomPanel({ room }: { room: RoomSnapshot }) {
   const [lanRunning, setLanRunning] = useState(false);
 
@@ -48,7 +48,19 @@ export function LocalRoomPanel({ room }: { room: RoomSnapshot }) {
           </Button>
         </div>
       </div>
+      {room.motd ? <RoomMotd motd={room.motd} /> : null}
       <RoomUsers users={room.users} lastPause={room.lastPause} />
+    </div>
+  );
+}
+
+function RoomMotd({ motd }: { motd: string }) {
+  return (
+    <div className="shrink-0 rounded-xl border border-border bg-secondary/40 p-4">
+      <h3 className="mb-2 text-sm font-medium">Message of the day</h3>
+      <p className="max-h-32 overflow-y-auto whitespace-pre-wrap break-words text-xs text-muted-foreground">
+        {motd}
+      </p>
     </div>
   );
 }

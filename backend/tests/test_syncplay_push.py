@@ -491,6 +491,17 @@ def test_set_user_and_ready_update_only_our_room(conn):
     assert [u["name"] for u in conn.get_room_users()] == ["me", "amy"]
 
 
+def test_hello_keeps_the_whole_motd_until_teardown(conn, monkeypatch):
+    monkeypatch.setattr(conn, "_notify_ui", lambda *topics: None)
+    motd = "NOTICE: This server uses persistent rooms, " + "x" * 200
+
+    conn._process_message({"Hello": {"username": "me", "room": {"name": "room"}, "motd": f"{motd}\n"}})
+
+    assert conn.motd == motd
+    conn._teardown_connection()
+    assert conn.motd is None
+
+
 def test_room_users_compare_files_with_the_playlist_and_own_size(conn):
     conn.current_item = "https://host/media/Show%20-%2001.mkv"
     conn.room_users = {

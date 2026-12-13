@@ -8,6 +8,7 @@ type RoomPayload = Awaited<ReturnType<typeof konkikaiApi.room>>;
 export type RoomSnapshot = {
   users: RoomUser[];
   lastPause: LastPause | null;
+  motd: string | null;
   log: string[];
   name: string;
   server: string | undefined;
@@ -16,12 +17,13 @@ export type RoomSnapshot = {
 const EMPTY_ROOM: RoomSnapshot = {
   users: [],
   lastPause: null,
+  motd: null,
   log: [],
   name: "",
   server: undefined,
 };
 
-/** Room users, last pause and log, streamed when possible, else polled; idle while disabled. */
+/** Room users, last pause, MOTD and log, streamed when possible, else polled; idle while disabled. */
 export function useRoomSnapshot(enabled: boolean): RoomSnapshot {
   const [room, setRoom] = useState<RoomSnapshot>(EMPTY_ROOM);
 
@@ -34,6 +36,7 @@ export function useRoomSnapshot(enabled: boolean): RoomSnapshot {
       setRoom((prev) => ({
         users: Array.isArray(r.users) ? r.users : [],
         lastPause: r.last_pause ?? null,
+        motd: r.motd || null,
         log: Array.isArray(r.log) ? r.log : [],
         name: typeof r.room === "string" ? r.room : prev.name,
         server: r.server || prev.server,

@@ -579,6 +579,8 @@ export const konkikaiApi = {
         ready?: boolean | null;
         is_self?: boolean;
       }>;
+      /** Message of the day from the Syncplay server, absent when it sent none. */
+      motd?: string | null;
       /** Who paused playback last in this room; `at` is in epoch seconds. */
       last_pause?: { by: string; position: number; at: number } | null;
       log: string[];
