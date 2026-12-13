@@ -582,6 +582,17 @@ def test_playlist_updates_log_what_changed(conn, monkeypatch):
     assert change(["z.mkv", "y.mkv", "c.mkv"]) == []
 
 
+def test_peer_playlist_edits_show_on_the_osd_as_one_message(conn, osd, monkeypatch):
+    monkeypatch.setattr(syncplay_client.threading, "Thread", IdleThread)
+    monkeypatch.setattr(conn, "_notify_ui", lambda *topics: None)
+
+    conn._process_message({"Set": {"playlistChange": {"user": "bob", "files": ["a.mkv", "b.mkv"]}}})
+    conn._process_message({"Set": {"playlistChange": {"user": "me", "files": ["a.mkv", "b.mkv", "c.mkv"]}}})
+    conn._process_message({"Set": {"playlistChange": {"user": "bob", "files": ["b.mkv", "x.mkv"]}}})
+
+    assert osd == ["bob removed 2 items from the playlist\nbob added \"x.mkv\" to the playlist"]
+
+
 def test_selection_is_logged_only_when_the_item_changes(conn, monkeypatch):
     monkeypatch.setattr(syncplay_client.threading, "Thread", IdleThread)
     monkeypatch.setattr(conn, "_notify_ui", lambda *topics: None)

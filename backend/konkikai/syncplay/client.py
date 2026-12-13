@@ -628,7 +628,7 @@ class SyncplayConnection:
                     raw_files = list(set_data["playlistChange"].get("files") or [])
                     files = normalize_playlist(raw_files)
                     self.playlist = files
-                    self._log_playlist_change(set_data["playlistChange"].get("user"), files)
+                    osd_texts += self._log_playlist_change(set_data["playlistChange"].get("user"), files)
                     if files != raw_files:
                         logger.info(
                             "playlistChange: normalized %s to %s entries",
@@ -670,10 +670,10 @@ class SyncplayConnection:
                 if "user" in set_data:
                     users = set_data["user"]
                     if isinstance(users, dict):
-                        osd_texts = self._merge_user_updates(users)
-            # Outside the lock: the OSD is mpv IPC.
-            for text in osd_texts:
-                self._show_osd(text)
+                        osd_texts += self._merge_user_updates(users)
+            # Outside the lock: the OSD is mpv IPC. One message, as each replaces the last.
+            if osd_texts:
+                self._show_osd("\n".join(osd_texts))
 
         # --- List ---
         if "List" in msg:
@@ -805,35 +805,40 @@ class SyncplayConnection:
                     self._awaiting_room_head = True
                 self._room_state_seen = False
 
-    def _log_playlist_change(self, who: str | None, files: list[str]) -> None:
+    def _log_playlist_change(self, who: str | None, files: list[str]) -> list[str]:
         """Log what an inbound playlist changed against the last one the room confirmed.
 
+        Returns the logged lines for the OSD when a peer made the change.
         Diffing against ``self.playlist`` would miss our own edits, which update it
         before their echo arrives. Must run with self.lock held.
         """
-        if self._room_playlist is None:
+        previous, self._room_playlist = self._room_playlist, list(files)
+        if previous is None:
             # The join playlist names the room's last state setter, not an editor.
             self._log_line(f"playlist loaded ({len(files)} items)")
-        else:
-            who = who or "Someone"
-            diff = diff_playlists(self._room_playlist, files)
-            if len(diff.removed) == 1:
-                self._log_line(f"{who} removed {self._playlist_entry_label(diff.removed[0])} from the playlist")
-            elif diff.removed:
-                self._log_line(f"{who} removed {len(diff.removed)} items from the playlist")
-            if len(diff.added) == 1:
-                self._log_line(f"{who} added {self._playlist_entry_label(diff.added[0])} to the playlist")
-            elif diff.added:
-                self._log_line(f"{who} added {len(diff.added)} items to the playlist")
-            if len(diff.moved) == 1:
-                [move] = diff.moved
-                self._log_line(
-                    f"{who} moved {self._playlist_entry_label(move.entry)}"
-                    f" from position {move.old_index + 1} to {move.new_index + 1}"
-                )
-            elif diff.moved:
-                self._log_line(f"{who} moved {len(diff.moved)} items in the playlist")
-        self._room_playlist = list(files)
+            return []
+        editor = who or "Someone"
+        diff = diff_playlists(previous, files)
+        lines = []
+        if len(diff.removed) == 1:
+            lines.append(f"{editor} removed {self._playlist_entry_label(diff.removed[0])} from the playlist")
+        elif diff.removed:
+            lines.append(f"{editor} removed {len(diff.removed)} items from the playlist")
+        if len(diff.added) == 1:
+            lines.append(f"{editor} added {self._playlist_entry_label(diff.added[0])} to the playlist")
+        elif diff.added:
+            lines.append(f"{editor} added {len(diff.added)} items to the playlist")
+        if len(diff.moved) == 1:
+            [move] = diff.moved
+            lines.append(
+                f"{editor} moved {self._playlist_entry_label(move.entry)}"
+                f" from position {move.old_index + 1} to {move.new_index + 1}"
+            )
+        elif diff.moved:
+            lines.append(f"{editor} moved {len(diff.moved)} items in the playlist")
+        for line in lines:
+            self._log_line(line)
+        return [] if who == self.name else lines
 
     def _playlist_entry_label(self, entry: str) -> str:
         if self._is_separator_line(entry):
