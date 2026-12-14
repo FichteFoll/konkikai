@@ -368,6 +368,8 @@ def _sftp_close(sftp) -> None:
 
 # Long enough to keep the session open while clicking through folders.
 SFTP_IDLE_TIMEOUT_S = 60.0
+# Opening a session slower than this is logged at INFO.
+SFTP_SLOW_OPEN_S = 5.0
 # Keeps a half-open connection from blocking a read, and thereby holding `_session_lock`, forever.
 SFTP_OP_TIMEOUT_S = 30.0
 # Shutdown does not wait for an operation holding the session, e.g. a cold connect,
@@ -395,7 +397,12 @@ def _session_usable(endpoint: tuple[str, int]) -> bool:
 
 def _open_session(endpoint: tuple[str, int]) -> None:
     global _session, _session_endpoint
-    sftp = _sftp_connect()
+    started = time.monotonic()
+    try:
+        sftp = _sftp_connect()
+    except Exception as e:
+        logger.debug("SFTP session to %s:%d failed after %.1f s: %s", *endpoint, time.monotonic() - started, e)
+        raise
     try:
         sftp.get_channel().settimeout(SFTP_OP_TIMEOUT_S)
     except Exception:
@@ -403,7 +410,9 @@ def _open_session(endpoint: tuple[str, int]) -> None:
         raise
     _session = sftp
     _session_endpoint = endpoint
-    logger.debug("SFTP session opened %s:%d", *endpoint)
+    elapsed = time.monotonic() - started
+    level = logging.INFO if elapsed >= SFTP_SLOW_OPEN_S else logging.DEBUG
+    logger.log(level, "SFTP session opened %s:%d in %.1f s", *endpoint, elapsed)
 
 
 def _drop_session() -> None:
