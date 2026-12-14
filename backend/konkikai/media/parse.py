@@ -10,7 +10,8 @@ POST /api/parse_media  JSON { "names": ["a.mkv", "b.mkv", ...] }
   - If aniparse is missing → 501 { "available": false }.
   - Batch response: { available, results: { "<basename>": { name, parsed, confidence } } }
 
-The user's file name rules (`name_rules`) rewrite every name before aniparse sees it;
+The user's file name rules (`name_rules`) rewrite every name before aniparse sees it,
+and aniparse gets the configured series titles (`series_titles`) with the rewritten name;
 results stay keyed by the original basename.
 
 Frontend owns display decisions (series title, EP label, sub fields).
@@ -19,6 +20,7 @@ Frontend owns display decisions (series title, EP label, sub fields).
 from __future__ import annotations
 
 import logging
+import threading
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -27,7 +29,7 @@ from urllib.parse import unquote
 from flask import Flask, jsonify, request
 
 from konkikai.logutil import rate_limit
-from konkikai.media import name_rules
+from konkikai.media import name_rules, series_titles
 from konkikai.web.request_body import json_object
 
 logger = logging.getLogger(__name__)
@@ -78,17 +80,46 @@ def _confidence(parsed: dict[str, Any]) -> float | None:
     return None
 
 
+def revision() -> int:
+    """Changes whenever a parse result can change: with the file name rules or the series titles.
+
+    Each part only grows, so their sum changes whenever one of them does.
+    """
+    return name_rules.revision() + series_titles.revision()
+
+
+# One aniparse instance per revision of the configured titles, built on demand:
+# indexing the titles happens once per instance, not per parse.
+# aniparse's own `parse()` shares one instance across calls as well.
+_parser_lock = threading.Lock()
+_parser: tuple[int, Any] | None = None
+
+
+def _parser_for(rev: int) -> Any:
+    """The parser of the configured titles of `rev`, or of newer ones if they changed since."""
+    global _parser
+    with _parser_lock:
+        if _parser is None or _parser[0] != rev:
+            current_rev, titles = series_titles.configured()
+            _parser = (current_rev, _aniparse.Aniparse(titles=list(titles) or None))
+        return _parser[1]
+
+
 def _parse_cached(name: str) -> dict[str, Any] | None:
-    """Parse `name` after the file name rules; cached by the rewritten name."""
-    return _parse_name(name_rules.apply(name))
+    """Parse `name` after the file name rules with the configured series titles.
+
+    Cached by the rewritten name and the revision of the titles.
+    """
+    rev, _ = series_titles.configured()
+    return _parse_name(name_rules.apply(name), rev)
 
 
 @lru_cache(maxsize=2048)
-def _parse_name(name: str) -> dict[str, Any] | None:
+def _parse_name(name: str, rev: int) -> dict[str, Any] | None:
     if not ANIPARSE_AVAILABLE or not name:
         return None
     try:
-        result = _aniparse.parse(name)
+        result = _parser_for(rev).parse(name)
         if result is None:
             return None
         if hasattr(result, "to_dict"):
@@ -104,7 +135,11 @@ def _parse_name(name: str) -> dict[str, Any] | None:
 
 def episode_number(name: str) -> int | None:
     """The first episode number aniparse reads from the first series of a file name, if any."""
-    parsed = _parse_cached(_basename(name))
+    return _first_episode(_parse_cached(_basename(name)))
+
+
+def _first_episode(parsed: dict[str, Any] | None) -> int | None:
+    """The first episode number of the first series of a parse result, if any."""
     if not parsed:
         return None
     series = parsed.get("series")

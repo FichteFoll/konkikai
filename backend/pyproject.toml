@@ -5,7 +5,7 @@ description = "Web interface for mpv and Syncplay"
 readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
-    "aniparse>=2.0",
+    "aniparse>=2.1",
     "cryptography>=50.0",
     "flask>=3.1",
     "paramiko>=5.1",

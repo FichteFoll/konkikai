@@ -8,7 +8,7 @@ import pytest
 
 from konkikai.anilist import resolve as anilist_resolve
 from konkikai.media import name_rules
-from konkikai.media import parse
+from konkikai.media import parse, series_titles
 from konkikai.web import server
 from konkikai.web.dual_server import ENV_KEY
 
@@ -98,6 +98,23 @@ def test_find_episode_file_reparses_the_episode_when_the_rules_change(media_root
     hit = anilist_resolve._find_episode_file(["Show Title"], 6)
     assert hit is not None
     assert hit["name"] == "Show Title 05.mkv"
+
+
+def test_find_episode_file_reparses_the_episode_when_the_series_titles_change(media_root):
+    (media_root / "Beyblade X 55 - Advance Bey Time Shift v4.mkv").touch()
+    # Installed up front, so that no lazy load bumps a revision during the
+    # first lookup and makes it skip storing the episode number.
+    name_rules.install([])
+    series_titles.install([])
+
+    assert anilist_resolve._find_episode_file(["Beyblade X"], 55) is None
+    assert anilist_resolve._episode_numbers["Beyblade X 55 - Advance Bey Time Shift v4.mkv"] is None
+
+    series_titles.install(["Beyblade X"])
+
+    hit = anilist_resolve._find_episode_file(["Beyblade X"], 55)
+    assert hit is not None
+    assert hit["name"] == "Beyblade X 55 - Advance Bey Time Shift v4.mkv"
 
 
 def _post_media_episodes():

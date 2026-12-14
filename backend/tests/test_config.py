@@ -23,6 +23,7 @@ from konkikai.config import (
     read_name_rules,
     read_saved_rooms,
     read_saved_servers,
+    read_series_titles,
     read_syncplay,
     read_trusted_domains,
     read_watch_settings,
@@ -33,6 +34,7 @@ from konkikai.config import (
     write_room,
     write_saved_rooms,
     write_saved_servers,
+    write_series_titles,
     write_server,
     write_trusted_domains,
 )
@@ -349,6 +351,28 @@ def test_empty_name_rules_remove_the_key(toml: Path):
 def test_empty_name_rules_create_no_table(toml: Path):
     write_name_rules([], toml)
     assert not toml.exists()
+
+
+def test_series_titles_default_to_empty(toml: Path):
+    assert read_series_titles(toml) == []
+
+
+def test_series_titles_store_the_cleaned_list_without_duplicates_under_media(toml: Path):
+    stored = write_series_titles([" Beyblade X ", "", "beyblade x", "Mob Psycho 100"], toml)
+
+    assert stored == ["Beyblade X", "Mob Psycho 100"]
+    assert tomlkit.parse(toml.read_text(encoding="utf-8"))["media"]["series_titles"] == [
+        "Beyblade X",
+        "Mob Psycho 100",
+    ]
+    assert read_series_titles(toml) == ["Beyblade X", "Mob Psycho 100"]
+
+
+def test_empty_series_titles_remove_the_key(toml: Path):
+    write_media_directories(["/m"], toml)
+    write_series_titles(["Beyblade X"], toml)
+    assert write_series_titles([" "], toml) == []
+    assert tomlkit.parse(toml.read_text(encoding="utf-8"))["media"] == {"directories": ["/m"]}
 
 
 # --- app settings ---

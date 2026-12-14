@@ -1280,15 +1280,18 @@ def _file_resolves_to_media(name: str, media_id: int) -> bool:
 # Derived data of video file names, keyed by the raw name: (casefolded name,
 # folded stem tokens) of the name rewritten by the file name rules, and the
 # aniparse episode number. Pruned to the names of the current library snapshot
-# whenever a new one is seen, and cleared when the rules change;
+# whenever a new one is seen. `_name_keys` is cleared when the rules change,
+# `_episode_numbers` whenever a parse result can change (`parse.revision()`),
+# so a change of the series titles does not refold every file name.
 # `_episode_numbers` is filled lazily because aniparse is slow and most files
 # fail the title check.
-# `_file_cache_rules_rev` is the rules revision read before the entries were
-# computed: a change racing a computation leaves it older than the rules the
-# entry saw, which only causes one extra clear.
+# `_file_cache_rules_rev` and `_file_cache_parse_rev` are the revisions read
+# before the entries were computed: a change racing a computation leaves them
+# older than the state the entry saw, which only causes one extra clear.
 _file_cache_lock = threading.Lock()
 _file_cache_snapshot: library.Snapshot | None = None
 _file_cache_rules_rev: int | None = None
+_file_cache_parse_rev: int | None = None
 _name_keys: dict[str, tuple[str, frozenset[str]]] = {}
 _episode_numbers: dict[str, int | None] = {}
 
@@ -1299,16 +1302,19 @@ def _video_rows() -> list[dict[str, Any]]:
     Hidden files, files in hidden directories and symlinked files are left out.
     Pass the rows to `_find_episode_file` when looking up many episodes in one batch.
     """
-    global _file_cache_snapshot, _file_cache_rules_rev
+    global _file_cache_snapshot, _file_cache_rules_rev, _file_cache_parse_rev
     snap = library.snapshot(max_age_s=library.MISS_REFRESH_S)
     videos = [f for f in snap.files if f.video and not f.hidden and not f.symlink]
     rows: list[dict[str, Any]] = []
     rules_rev = name_rules.revision()
+    parse_rev = parse.revision()
     with _file_cache_lock:
         if _file_cache_rules_rev != rules_rev:
             _name_keys.clear()
-            _episode_numbers.clear()
             _file_cache_rules_rev = rules_rev
+        if _file_cache_parse_rev != parse_rev:
+            _episode_numbers.clear()
+            _file_cache_parse_rev = parse_rev
         if _file_cache_snapshot is not snap:
             names = {f.name for f in videos}
             for cache in (_name_keys, _episode_numbers):
@@ -1337,10 +1343,10 @@ def _episode_of(name: str) -> int | None:
     with _file_cache_lock:
         if name in _episode_numbers:
             return _episode_numbers[name]
-    rules_rev = name_rules.revision()
+    parse_rev = parse.revision()
     number = parse.episode_number(name)
     with _file_cache_lock:
-        if _file_cache_rules_rev == rules_rev:
+        if _file_cache_parse_rev == parse_rev:
             _episode_numbers[name] = number
     return number
 

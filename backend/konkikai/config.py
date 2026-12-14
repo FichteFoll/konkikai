@@ -439,6 +439,23 @@ def write_name_rules(rules: list[str], path: Path | None = None) -> list[str]:
     return read_name_rules(path)
 
 
+def read_series_titles(path: Path | None = None) -> list[str]:
+    return _Values(path).strings("media", "series_titles") or []
+
+
+def write_series_titles(titles: list[str], path: Path | None = None) -> list[str]:
+    """Store the cleaned titles without case-insensitive duplicates; an empty list removes the key.
+
+    The first spelling of a duplicate wins. The titles are not validated further.
+    """
+    unique: dict[str, str] = {}
+    for title in _clean(titles, "media.series_titles"):
+        unique.setdefault(title.casefold(), title)
+    cleaned = list(unique.values())
+    _edit(path, lambda doc, p: _set(doc, p, "media", "series_titles", cleaned or None))
+    return read_series_titles(path)
+
+
 # --- app settings ([downloads] and [anilist] as the strings of `/api/settings`) ---
 
 

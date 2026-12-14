@@ -16,7 +16,7 @@ from konkikai.anilist import relations as anime_relations
 from konkikai.anilist import sessions as anilist_sessions
 from konkikai.anilist import sync as anilist_sync
 from konkikai.anilist import user_lists as anilist_user_lists
-from konkikai.media import library, name_rules
+from konkikai.media import library, name_rules, series_titles
 from konkikai.mpv.client import MpvClient, MpvEvent
 from konkikai.web import notifications
 
@@ -81,6 +81,16 @@ def _isolated_name_rules(monkeypatch):
     """
     monkeypatch.setattr(name_rules, "_loaded", False)
     name_rules._state = (name_rules._state[0] + 1, ())
+
+
+@pytest.fixture(autouse=True)
+def _isolated_series_titles(monkeypatch):
+    """Start every test without series titles, loading them from its own config.
+
+    The revision is bumped, never reset, as in `_isolated_name_rules`.
+    """
+    monkeypatch.setattr(series_titles, "_loaded", False)
+    series_titles._state = (series_titles._state[0] + 1, ())
 
 
 @pytest.fixture(autouse=True)
