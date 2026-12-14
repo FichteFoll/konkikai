@@ -850,12 +850,20 @@ class SyncplayConnection:
             lines.append(
                 f"{editor} moved {self._playlist_entry_label(move.entry)}"
                 f" from position {move.old_index + 1} to {move.new_index + 1}"
+                f"{self._upcoming_offset_suffix(files, move.new_index)}"
             )
         elif diff.moved:
             lines.append(f"{editor} moved {len(diff.moved)} items in the playlist")
         for line in lines:
             self._log_line(line)
         return [] if who == self.name else lines
+
+    def _upcoming_offset_suffix(self, files: list[str], index: int) -> str:
+        """`` (+n)`` when ``index`` comes up within the next 9 entries after the current item."""
+        if self.current_item not in files:
+            return ""
+        offset = index - files.index(self.current_item)
+        return f" (+{offset})" if 1 <= offset <= 9 else ""
 
     def _playlist_entry_label(self, entry: str) -> str:
         if self._is_separator_line(entry):

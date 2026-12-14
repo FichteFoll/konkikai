@@ -582,6 +582,28 @@ def test_playlist_updates_log_what_changed(conn, monkeypatch):
     assert change(["z.mkv", "y.mkv", "c.mkv"]) == []
 
 
+def test_moves_after_the_current_item_show_how_soon_it_comes_up(conn, monkeypatch):
+    monkeypatch.setattr(syncplay_client.threading, "Thread", IdleThread)
+    monkeypatch.setattr(conn, "_notify_ui", lambda *topics: None)
+    monkeypatch.setattr(conn, "_advertise_file_and_ready", lambda *a, **k: None)
+    files = [f"{n:02}.mkv" for n in range(1, 21)]
+    conn._process_message({"Set": {"playlistChange": {"user": "bob", "files": files}}})
+    conn.current_item, conn.playlist_index = "04.mkv", 3
+
+    def move(entry: str, to: int) -> str:
+        files.remove(entry)
+        files.insert(to - 1, entry)
+        before = len(conn.get_log())
+        conn._process_message({"Set": {"playlistChange": {"user": "bob", "files": list(files)}}})
+        [line] = conn.get_log()[before:]
+        return line.split("] ", 1)[1]
+
+    assert move("20.mkv", 5) == 'bob moved "20.mkv" from position 20 to 5 (+1)'
+    assert move("19.mkv", 13) == 'bob moved "19.mkv" from position 20 to 13 (+9)'
+    assert move("18.mkv", 15) == 'bob moved "18.mkv" from position 20 to 15'
+    assert move("10.mkv", 2) == 'bob moved "10.mkv" from position 11 to 2'
+
+
 def test_peer_playlist_edits_show_on_the_osd_as_one_message(conn, osd, monkeypatch):
     monkeypatch.setattr(syncplay_client.threading, "Thread", IdleThread)
     monkeypatch.setattr(conn, "_notify_ui", lambda *topics: None)
