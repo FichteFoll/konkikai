@@ -11,12 +11,13 @@ from typing import Any
 
 import pytest
 
+from konkikai.anilist import catalog as anilist_catalog
 from konkikai.anilist import overrides as anilist_overrides
 from konkikai.anilist import relations as anime_relations
 from konkikai.anilist import sessions as anilist_sessions
 from konkikai.anilist import sync as anilist_sync
 from konkikai.anilist import user_lists as anilist_user_lists
-from konkikai.media import library, name_rules
+from konkikai.media import library, name_rules, series_titles
 from konkikai.mpv.client import MpvClient, MpvEvent
 from konkikai.web import notifications
 
@@ -81,6 +82,32 @@ def _isolated_name_rules(monkeypatch):
     """
     monkeypatch.setattr(name_rules, "_loaded", False)
     name_rules._state = (name_rules._state[0] + 1, ())
+
+
+@pytest.fixture(autouse=True)
+def _isolated_series_titles(monkeypatch):
+    """Start every test without series titles, loading them from its own config.
+
+    The revision is bumped, never reset, as in `_isolated_name_rules`.
+    """
+    monkeypatch.setattr(series_titles, "_loaded", False)
+    series_titles._state = (series_titles._state[0] + 1, ())
+
+
+@pytest.fixture(autouse=True)
+def _isolated_anilist_catalog(monkeypatch):
+    """Start every test with an empty AniList catalog, loading it from its own cache directory.
+
+    The names revision is bumped, never reset, as in `_isolated_name_rules`,
+    and counts as notified, so catalog names of one test
+    never become the derived series titles of another.
+    """
+    monkeypatch.setattr(anilist_catalog, "_loaded", False)
+    monkeypatch.setattr(anilist_catalog, "_catalog", {})
+    monkeypatch.setattr(anilist_catalog, "_title_map", {})
+    monkeypatch.setattr(anilist_catalog, "_misses", {})
+    anilist_catalog._catalog_rev += 1
+    anilist_catalog._notified_rev = anilist_catalog._catalog_rev
 
 
 @pytest.fixture(autouse=True)

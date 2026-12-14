@@ -16,7 +16,7 @@ from konkikai.anilist import sessions as anilist_sessions
 from konkikai.anilist import sync as anilist_sync
 from konkikai.anilist import user_lists as anilist_user_lists
 from konkikai.media import ftp as ftp_search
-from konkikai.media import name_rules
+from konkikai.media import parse
 from konkikai.mpv import client as mpv_client
 from konkikai.mpv import ipc as mpv_ipc
 from konkikai.mpv.client import MpvEvent
@@ -181,15 +181,15 @@ def test_syncplay_topics_match_their_routes(monkeypatch):
 
     assert list(registering.producers) == [
         "playlist", "anilist", "room", "sync", "downloads", "notifications",
-        "status", "tracks", "chapters", "name_rules",
+        "status", "tracks", "chapters", "parsing",
     ]
     assert registering.options["room"] == {}
     assert registering.options["sync"] == {}
     assert registering.options["anilist"] == {}
     assert registering.options["downloads"] == {}
     assert registering.options["notifications"] == {}
-    assert registering.options["name_rules"] == {}
-    assert registering.producers["name_rules"]() == {"rev": name_rules.revision()}
+    assert registering.options["parsing"] == {}
+    assert registering.producers["parsing"]() == {"rev": parse.revision()}
     assert registering.producers["anilist"]() == {
         "rev": anilist_sessions.revision(),
         "watchEnabled": anilist_sync.watch_enabled(),
@@ -289,7 +289,7 @@ def test_mpv_topics_match_their_routes(monkeypatch, state):
 
     assert list(registering.producers) == [
         "playlist", "anilist", "room", "sync", "downloads", "notifications",
-        "status", "tracks", "chapters", "name_rules",
+        "status", "tracks", "chapters", "parsing",
     ]
     assert registering.options["status"] == {"dedupe": False}
     client = server.app.test_client()

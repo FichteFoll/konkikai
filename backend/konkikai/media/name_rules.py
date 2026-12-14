@@ -18,9 +18,9 @@ A rule's first character is its type; the only type is `s`, a substitution:
 - Flags: `g` replaces every match instead of only the first,
   `i` ignores case.
 
-Example: `s/^(Example Show) (\d+) - .*?(v\d+)?\.mkv$/$1 - $2$3.mkv/`.
-It turns `Example Show 05 - The Long Night v2.mkv` into `Example Show - 05v2.mkv`;
-without the ` - `, aniparse would read `Example Show 05` as the title.
+Example: `s/^(Example Show X) (\d+) - .*?(v\d+)?\.mkv$/$1 - $2$3.mkv/`.
+It turns `Example Show X 15 - The Long Night v2.mkv` into `Example Show X - 15v2.mkv`;
+without the ` - `, aniparse may read `Example Show X 15` as the title.
 
 The rules are loaded from the file on first use and replaced by `save`,
 so hand edits of the file take effect on the next start.

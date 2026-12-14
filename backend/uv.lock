@@ -4,11 +4,11 @@ requires-python = ">=3.14"
 
 [[package]]
 name = "aniparse"
-version = "2.0.0"
+version = "2.1.0"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/6e/78/593ec9b12630da151bf5e70bda6754d21445c11ed9799529bdda1e6569df/aniparse-2.0.0.tar.gz", hash = "sha256:5630844597904415b5f0f9aa20d627f4eaa72599db0b89cdb044b4edbe47e801", size = 88451, upload-time = "2026-02-23T17:51:43.467Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/31/17/fe2946da4dc1bfdb44ae76ab20f039cc6e52f18fcd6f48910ce7b8eabdcb/aniparse-2.1.0.tar.gz", hash = "sha256:6026c899b9ecb31c5a0b37aff6a6b7fe3caacbac00c7a818a5e53541edbeb170", size = 131568, upload-time = "2026-12-12T18:49:33.885Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/5b/d8/7e2bc8e830226f60093a6aec65e45db77ffae2e6c786c34a99b95e0c78c0/aniparse-2.0.0-py3-none-any.whl", hash = "sha256:2ded80e9d0975a2bbd4bb099cf4a42cf098fad60bc363d170bbe42dc38978756", size = 86534, upload-time = "2026-02-23T17:51:41.821Z" },
+    { url = "https://files.pythonhosted.org/packages/86/e2/a8cb711bd7866946b331a2fbd79a3bb44c5d539b6ca765247865b4d08ee2/aniparse-2.1.0-py3-none-any.whl", hash = "sha256:402036f24b57443eb13a009ec7e219d882b5b35b0adc220ff60309f611d049c5", size = 107541, upload-time = "2026-12-12T18:49:32.786Z" },
 ]
 
 [[package]]
@@ -288,7 +288,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "aniparse", specifier = ">=2.0" },
+    { name = "aniparse", specifier = ">=2.1" },
     { name = "cryptography", specifier = ">=50.0" },
     { name = "flask", specifier = ">=3.1" },
     { name = "paramiko", specifier = ">=5.1" },

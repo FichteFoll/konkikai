@@ -16,8 +16,13 @@ EXAMPLE_RULE = r"s/^(Example Show) (\d+) - .*?(v\d+)?\.mkv$/$1 - $2$3.mkv/"
 
 
 class _RecordingAniparse:
+    """Stands in for the `aniparse` module and for the parsers it builds."""
+
     def __init__(self) -> None:
         self.received: list[str] = []
+
+    def Aniparse(self, titles=None) -> _RecordingAniparse:  # noqa: N802 - the module's class name
+        return self
 
     def parse(self, name: str) -> dict:
         self.received.append(name)
@@ -80,7 +85,7 @@ def test_saved_rules_apply_to_parse_media(aniparse, client, forgotten):
     assert saved.status_code == 200
     assert saved.get_json() == {"ok": True, "rules": [EXAMPLE_RULE]}
     assert http.get("/api/name_rules", environ_base=LOCAL).get_json() == {"ok": True, "rules": [EXAMPLE_RULE]}
-    assert "name_rules" in hub.notified
+    assert "parsing" in hub.notified
     assert forgotten, "the playing episode must sync again under the new rules"
     assert name_rules.revision() > rev
 

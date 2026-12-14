@@ -46,6 +46,25 @@ function currentMatchLabel(current: MappingInfo["current"]): string {
   return "No match";
 }
 
+/**
+ * The series title in a series key, which carries a ` S<n>` suffix for seasons 2 and up
+ * and a ` (<year>)` suffix for a year after the parsed title.
+ */
+function seriesTitleOfKey(key: string): string {
+  return key.replace(/ S\d+$/, "").replace(/ \(\d{4}\)$/, "");
+}
+
+/**
+ * Whether the parser reads `title` as the series title of `key`, regardless of case.
+ * A title may end in a year itself, such as `Pocket Monsters (2023)`,
+ * so the key also matches with its year suffix kept.
+ */
+function keyHasTitle(key: string, title: string): boolean {
+  const wanted = title.toLowerCase();
+  const withYear = key.replace(/ S\d+$/, "");
+  return withYear.toLowerCase() === wanted || seriesTitleOfKey(key).toLowerCase() === wanted;
+}
+
 function cardMeta(card: AnilistSearchCard): string {
   return [
     anilistFormatLabel(card.format),
@@ -64,10 +83,19 @@ export function AnilistMappingDialog({ source, onClose }: { source: string; onCl
   const [searching, setSearching] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  /** The draft of the "Correct series title" form, or `null` while the form is closed. */
+  const [titleDraft, setTitleDraft] = useState<string | null>(null);
+  const [addingTitle, setAddingTitle] = useState(false);
+  /** The series key after a correction whose title the parser still does not read. */
+  const [stillParsedAs, setStillParsedAs] = useState<string | null>(null);
   /** Bumped per request and on every input change; older responses are dropped. */
   const requestRef = useRef(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  const titleInputRef = useRef<HTMLInputElement>(null);
+  const correcting = titleDraft !== null;
   useEscapeKey(onClose);
+  // Registered after the dialog's handler, so Escape closes the form first.
+  useEscapeKey(() => setTitleDraft(null), correcting);
 
   useEffect(() => {
     let cancelled = false;
@@ -91,6 +119,12 @@ export function AnilistMappingDialog({ source, onClose }: { source: string; onCl
     inputRef.current?.focus();
     inputRef.current?.select();
   }, [info]);
+
+  useEffect(() => {
+    if (!correcting) return;
+    titleInputRef.current?.focus();
+    titleInputRef.current?.select();
+  }, [correcting]);
 
   const search = useCallback(async (ref: LookupRef, page: number) => {
     const seq = ++requestRef.current;
@@ -193,6 +227,42 @@ export function AnilistMappingDialog({ source, onClose }: { source: string; onCl
     }
   };
 
+  const openCorrection = () => {
+    if (!info) return;
+    setStillParsedAs(null);
+    setTitleDraft(seriesTitleOfKey(info.key));
+  };
+
+  const addSeriesTitle = async () => {
+    const title = titleDraft?.trim();
+    if (!title || addingTitle) return;
+    setAddingTitle(true);
+    try {
+      const res = await konkikaiApi.addSeriesTitle(title);
+      if (!res.ok) {
+        toast.error(res.error);
+        return;
+      }
+      // The title can change the series key, so the mapping is read again under the new key.
+      const next = await konkikaiApi.anilistMapping(source).catch(() => null);
+      setTitleDraft(null);
+      toast(
+        res.added
+          ? `Added "${title}" to the series titles`
+          : `"${title}" is already a series title`,
+      );
+      if (!next) {
+        toast.error("Could not load the current match");
+        return;
+      }
+      setInfo(next);
+      setValue(next.key);
+      setStillParsedAs(keyHasTitle(next.key, title) ? null : next.key);
+    } finally {
+      setAddingTitle(false);
+    }
+  };
+
   const current = info?.current;
   const isManual = current?.mode === "manual";
   const isUnmatched = current?.mode === "unmatched";
@@ -219,9 +289,60 @@ export function AnilistMappingDialog({ source, onClose }: { source: string; onCl
         <h2 id="anilist-mapping-title" className="text-lg font-semibold tracking-tight">
           Fix AniList match
         </h2>
-        <p className="mt-1 truncate text-xs text-muted-foreground" title={info?.key}>
-          {info ? `All episodes of ${info.key}` : loadFailed ? "" : "Loading…"}
-        </p>
+        {info && correcting ? (
+          <form
+            className="mt-1 flex items-center gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void addSeriesTitle();
+            }}
+          >
+            <input
+              ref={titleInputRef}
+              type="text"
+              value={titleDraft}
+              onChange={(e) => setTitleDraft(e.target.value)}
+              disabled={addingTitle}
+              aria-label="Series title"
+              className="min-w-0 flex-1 rounded-lg border border-border bg-secondary/40 px-2 py-1 text-xs outline-none focus:ring-2 focus:ring-playing/40 disabled:opacity-60"
+            />
+            <button
+              type="submit"
+              disabled={addingTitle || !titleDraft.trim()}
+              className="shrink-0 rounded-lg px-2 py-1 text-xs hover:bg-secondary disabled:opacity-60"
+            >
+              Add
+            </button>
+            <button
+              type="button"
+              disabled={addingTitle}
+              className="shrink-0 rounded-lg px-2 py-1 text-xs text-muted-foreground hover:bg-secondary disabled:opacity-60"
+              onClick={() => setTitleDraft(null)}
+            >
+              Cancel
+            </button>
+          </form>
+        ) : (
+          <div className="mt-1 flex min-w-0 items-baseline gap-2">
+            <p className="min-w-0 truncate text-xs text-muted-foreground" title={info?.key}>
+              {info ? `All episodes of ${info.key}` : loadFailed ? "" : "Loading…"}
+            </p>
+            {info ? (
+              <button
+                type="button"
+                className="shrink-0 text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+                onClick={openCorrection}
+              >
+                Correct series title
+              </button>
+            ) : null}
+          </div>
+        )}
+        {stillParsedAs ? (
+          <p className="mt-1 text-xs text-destructive">
+            The parser still reads this file as {stillParsedAs}.
+          </p>
+        ) : null}
         {current ? (
           <p className="mt-2 flex min-w-0 items-baseline gap-1.5 text-sm">
             <span className="shrink-0 text-muted-foreground">Current:</span>

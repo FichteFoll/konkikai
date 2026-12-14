@@ -39,6 +39,7 @@ konkikai/
                      and resumable partial files,
                      title parsing and resolving,
                      file name rules applied before aniparse,
+                     known series titles passed to aniparse,
                      next-item warmup,
                      episode candidates for the download picker
 tests/               pytest suite (`mise run test`)

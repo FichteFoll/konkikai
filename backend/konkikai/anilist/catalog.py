@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from konkikai import paths
+from konkikai.web import events
 
 logger = logging.getLogger(__name__)
 
@@ -58,8 +59,11 @@ _catalog: dict[str, dict[str, Any]] = {}  # media_id str → entry
 _title_map: dict[str, dict[str, Any]] = {}  # folded query → {id, score, at}
 _misses: dict[str, dict[str, Any]] = {}  # folded query → {url, at}
 _loaded = False
-# Bumped when the names in `_catalog` change; `_fuzzy_choices` memoizes against it.
+# Bumped when the names in `_catalog` change; `_fuzzy_choices` memoizes against it,
+# and the derived series titles of `media.series_titles` count it as their revision.
 _catalog_rev = 0
+# `_catalog_rev` when `_save` last notified the `parsing` topic.
+_notified_rev = 0
 
 _SEASON_RE = re.compile(r"\s+S(\d+)\s*$", re.I)
 _COLON_MAP = str.maketrans(
@@ -252,7 +256,7 @@ def _aniparse_title(raw: str) -> tuple[str, int | None]:
 
 
 def _load() -> None:
-    global _catalog, _title_map, _misses, _loaded
+    global _catalog, _title_map, _misses, _loaded, _catalog_rev
     with _lock:
         if _loaded:
             return
@@ -273,6 +277,9 @@ def _load() -> None:
             _catalog = {}
             _title_map = {}
             _misses = {}
+        if _catalog:
+            # Names derived before the load must not stay cached under the old revision.
+            _catalog_rev += 1
         _loaded = True
         logger.info(
             "AniList catalog loaded media=%s title_map=%s path=%s",
@@ -283,6 +290,15 @@ def _load() -> None:
 
 
 def _save() -> None:
+    """Write the catalog; the caller holds `_lock`.
+
+    Notifies the `parsing` topic when the names changed since the last notification,
+    as they are derived series titles of the parser.
+    """
+    global _notified_rev
+    if _catalog_rev != _notified_rev:
+        _notified_rev = _catalog_rev
+        events.get_hub().notify("parsing")
     path = _catalog_path()
     tmp = path.with_suffix(".tmp")
     now = time.time()
@@ -310,6 +326,28 @@ def _language_names(title: dict[str, Any]) -> dict[str, str]:
         if isinstance(v, str) and v.strip():
             names[key] = v.strip()
     return names
+
+
+def names_revision() -> int:
+    """Changes whenever the titles or synonyms of the catalog change; loads the catalog first."""
+    _load()
+    return _catalog_rev
+
+
+def all_names() -> tuple[int, tuple[str, ...]]:
+    """The names revision and every title and synonym, stripped, without blank ones
+    and without case-insensitive duplicates.
+
+    Blank names are dropped, as aniparse rejects them; a hand-edited file may hold some.
+    """
+    _load()
+    with _lock:
+        unique: dict[str, str] = {}
+        for entry in _catalog.values():
+            for name in _entry_names(entry):
+                if isinstance(name, str) and name.strip():
+                    unique.setdefault(name.strip().casefold(), name.strip())
+        return _catalog_rev, tuple(unique.values())
 
 
 def names_of(media_id: int) -> dict[str, str]:
