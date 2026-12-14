@@ -355,9 +355,20 @@ class MpvClient:
             self._notify_change()
             self._events.put(MpvEvent("property", name, value))
         elif event is not None:
+            if event == "end-file":
+                self._log_end_file(msg)
             self._events.put(MpvEvent("event", event, msg))
         elif "request_id" in msg:
             self._complete_request(msg)
+
+    def _log_end_file(self, msg: dict[str, Any]) -> None:
+        """Log why mpv left a file; a file that failed to open only shows up here."""
+        reason = msg.get("reason")
+        path = self.get("path")
+        if reason == "error":
+            logger.warning("mpv could not play %s: %s", path, msg.get("file_error") or "unknown error")
+        else:
+            logger.debug("mpv end-file reason=%s path=%s", reason, path)
 
     def _complete_request(self, reply: dict[str, Any]) -> None:
         wrote_through = False
