@@ -56,6 +56,7 @@ from flask import Flask, jsonify, request
 
 from konkikai import winproc
 from konkikai import config
+from konkikai.logutil import rate_limit
 from konkikai.media import library
 from konkikai.web import events, notifications
 from konkikai.web.request_body import json_object
@@ -76,6 +77,9 @@ _order: list[str] = []
 _download_active = 0
 MAX_CONCURRENT_DOWNLOADS = 2
 PROGRESS_INTERVAL_S = 1.0
+# How long a download watches for its first bytes to refresh the rclone VFS mid-download;
+# without them by then, the refresh waits until curl is done.
+FIRST_DATA_WAIT_S = 120.0
 # A "watching next" batch queues many lookups at once.
 _size_lookup_slots = threading.BoundedSemaphore(2)
 _PENDING_STATUSES = ("queued", "downloading", "paused")
@@ -368,6 +372,8 @@ def _sftp_close(sftp) -> None:
 
 # Long enough to keep the session open while clicking through folders.
 SFTP_IDLE_TIMEOUT_S = 60.0
+# Opening a session slower than this is logged at INFO.
+SFTP_SLOW_OPEN_S = 5.0
 # Keeps a half-open connection from blocking a read, and thereby holding `_session_lock`, forever.
 SFTP_OP_TIMEOUT_S = 30.0
 # Shutdown does not wait for an operation holding the session, e.g. a cold connect,
@@ -395,7 +401,12 @@ def _session_usable(endpoint: tuple[str, int]) -> bool:
 
 def _open_session(endpoint: tuple[str, int]) -> None:
     global _session, _session_endpoint
-    sftp = _sftp_connect()
+    started = time.monotonic()
+    try:
+        sftp = _sftp_connect()
+    except Exception as e:
+        logger.debug("SFTP session to %s:%d failed after %.1f s: %s", *endpoint, time.monotonic() - started, e)
+        raise
     try:
         sftp.get_channel().settimeout(SFTP_OP_TIMEOUT_S)
     except Exception:
@@ -403,7 +414,9 @@ def _open_session(endpoint: tuple[str, int]) -> None:
         raise
     _session = sftp
     _session_endpoint = endpoint
-    logger.debug("SFTP session opened %s:%d", *endpoint)
+    elapsed = time.monotonic() - started
+    level = logging.INFO if elapsed >= SFTP_SLOW_OPEN_S else logging.DEBUG
+    logger.log(level, "SFTP session opened %s:%d in %.1f s", *endpoint, elapsed)
 
 
 def _drop_session() -> None:
@@ -511,7 +524,8 @@ def _remote_size(remote_path: str) -> int | None:
     try:
         return int(_with_sftp(lambda sftp: sftp.stat(remote)).st_size)
     except Exception as e:
-        logger.debug("SFTP size lookup failed for %s: %s", remote_path, e)
+        # A "watching next" batch looks up many sizes at once, which fail together when the server is down.
+        rate_limit.warning("sftp-size", "SFTP size lookup failed for %s: %s", remote_path, e, logger=logger)
         return None
 
 
@@ -865,7 +879,8 @@ def _ftp_download(
         refreshed = existing > 0
         if refreshed:
             _rclone_vfs_refresh_download(local_path)
-        deadline = time.monotonic() + 120.0
+        waiting_since = time.monotonic()
+        deadline = waiting_since + FIRST_DATA_WAIT_S
         while proc.poll() is None and time.monotonic() < deadline:
             if stop_requested():
                 raise kill_stopped()
@@ -877,10 +892,18 @@ def _ftp_download(
                         # Availability checks and loadfile resolution find the growing file now,
                         # not only after a miss refresh or once it is done.
                         library.invalidate()
+                    if existing == 0:
+                        waited = time.monotonic() - waiting_since
+                        logger.debug("SFTP first data after %.1f s: %s", waited, local_path.name)
                     break
             except OSError:
                 pass
             time.sleep(0.25)
+        else:
+            if proc.poll() is None:
+                logger.info(
+                    "SFTP no data after %.0f s, curl keeps trying: %s", FIRST_DATA_WAIT_S, local_path.name
+                )
 
         while proc.poll() is None:
             if stop_requested():
@@ -919,12 +942,7 @@ def _ftp_download(
             _rclone_vfs_refresh_download(local_path)
         if on_progress is not None:
             on_progress(size)
-        logger.info(
-            "SFTP download ok remote=%s → %s (%d bytes)",
-            remote,
-            local_path,
-            size,
-        )
+        logger.debug("SFTP download ok remote=%s → %s (%d bytes)", remote, local_path, size)
     finally:
         if proc is not None:
             with _downloads_lock:
@@ -1071,10 +1089,15 @@ def _run_download(
         """
         _leave_order(path)
 
+    def progress_note() -> str:
+        """Elapsed time and last reported size, for the outcome log lines; an abort has deleted the file."""
+        return f"after {time.monotonic() - started:.0f} s at {entry.get('bytes', 0)} bytes"
+
     shut_down = False
     failure: str | None = None
+    started = time.monotonic()
     try:
-        logger.info("SFTP download running (%d active, %d queued): %s", active, queued, label)
+        logger.info("Download running (%d active, %d queued): %s", active, queued, label)
         _ftp_download(path, dest_path, on_progress=on_progress, stop=stop)
         with _downloads_lock:
             entry["status"] = "done"
@@ -1084,7 +1107,15 @@ def _run_download(
             _leave_order(path)
             _drop_stop(path, stop)
         library.invalidate()
-        logger.debug("FTP download done: %s → %s", path, dest_path)
+        elapsed = time.monotonic() - started
+        size = _local_size(dest_path)
+        logger.info(
+            "Download done in %.0f s (%d bytes, %.1f MB/s): %s",
+            elapsed,
+            size,
+            size / max(elapsed, 0.001) / 1e6,
+            path,
+        )
     except DownloadStopped:
         with _downloads_lock:
             # Read here, not from the exception: an abort may have outranked the reason `_ftp_download` saw.
@@ -1098,7 +1129,7 @@ def _run_download(
                 entry["status"] = _STOPPED_STATUSES[reason]
                 entry.pop("error", None)
             _drop_stop(path, stop)
-        logger.info("FTP download stopped (%s): %s", reason, path)
+        logger.info("Download stopped (%s) %s: %s", reason, progress_note(), path)
     except Exception as e:
         with _downloads_lock:
             # curl may have failed on its own just before an abort or a shutdown,
@@ -1116,9 +1147,9 @@ def _run_download(
                 _leave_order(path)
             _drop_stop(path, stop)
         if reason in ("abort", "shutdown"):
-            logger.info("FTP download stopped (%s) after it failed (%s): %s", reason, e, path)
+            logger.info("Download stopped (%s) after it failed (%s) %s: %s", reason, e, progress_note(), path)
         else:
-            logger.warning("FTP download failed for %s: %s", path, e)
+            logger.warning("Download failed %s: %s: %s", progress_note(), path, e)
     finally:
         with _downloads_lock:
             _download_active = max(0, _download_active - 1)
@@ -1178,7 +1209,8 @@ def start_download(remote_path: str, *, index: int | None = None) -> dict[str, A
             moved = False
             if index is not None:
                 old_index = _order.index(remote_path) if remote_path in _order else None
-                moved = _place(remote_path, index) != old_index
+                index = _place(remote_path, index)
+                moved = index != old_index
             response |= {
                 "status": cur["status"],
                 "changed": resumed or moved,
@@ -1195,6 +1227,12 @@ def start_download(remote_path: str, *, index: int | None = None) -> dict[str, A
                 will_wait = _download_active >= MAX_CONCURRENT_DOWNLOADS
 
     if pending:
+        if resumed:
+            logger.info("Download resumed: %s", remote_path)
+        elif moved:
+            logger.info("Download moved to position %d: %s", index, remote_path)
+        else:
+            logger.debug("Download already %s: %s", cur["status"], remote_path)
         if response["changed"]:
             _notify_downloads()
             _pump_download_queue()
@@ -1202,9 +1240,11 @@ def start_download(remote_path: str, *, index: int | None = None) -> dict[str, A
 
     _notify_downloads()
     if already_done:
+        logger.info("Download skipped, the file is complete: %s", dest)
         library.invalidate()
         return response | {"status": "done", "changed": False, "message": "Already downloaded"}
 
+    logger.info("Download queued at position %d: %s", position, remote_path)
     _lookup_total_async(remote_path, entry)
     _pump_download_queue()
 
@@ -1241,6 +1281,7 @@ def cancel_download(remote_path: str) -> tuple[dict[str, Any], int]:
         if status == "downloading" and stop is not None:
             # The worker marks the entry `aborted` once curl is dead.
             stop.request("abort")
+            logger.info("Download abort requested: %s", remote_path)
             return {"ok": True, "status": "aborting"}, 200
         if status == "paused":
             # No curl runs for a paused entry; under the lock, so none starts before the partial is gone.
@@ -1253,7 +1294,9 @@ def cancel_download(remote_path: str) -> tuple[dict[str, Any], int]:
             _leave_order(remote_path)
             response = {"ok": True, "status": "removed"}
         else:
+            logger.debug("Download to cancel not found: %s", remote_path)
             return {"ok": False, "error": "not_found"}, 404
+    logger.info("Download %s: %s", response["status"], remote_path)
     _notify_downloads()
     return response, 200
 
@@ -1273,7 +1316,9 @@ def pause_download(remote_path: str) -> tuple[dict[str, Any], int]:
             stop.request("pause")
             response = {"ok": True, "status": "pausing"}
         else:
+            logger.debug("Download to pause not found: %s", remote_path)
             return {"ok": False, "error": "not_found"}, 404
+    logger.info("Download %s: %s", response["status"], remote_path)
     _notify_downloads()
     _pump_download_queue()
     return response, 200
@@ -1294,6 +1339,7 @@ def resume_download(remote_path: str, *, index: int | None = None) -> tuple[dict
         entry["status"] = "queued"
         if index is not None:
             _place(remote_path, index)
+    logger.info("Download resumed: %s", remote_path)
     _notify_downloads()
     _pump_download_queue()
     return {"ok": True, "status": "queued"}, 200
@@ -1308,6 +1354,7 @@ def move_download(remote_path: str, index: int) -> tuple[dict[str, Any], int]:
         if remote_path not in _order:
             return {"ok": False, "error": "not_found"}, 404
         index = _place(remote_path, index)
+    logger.info("Download moved to position %d: %s", index, remote_path)
     _notify_downloads()
     _pump_download_queue()
     return {"ok": True, "index": index}, 200

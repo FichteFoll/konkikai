@@ -222,6 +222,7 @@ class MpvManager:
         self._lock = threading.Lock()
         self._watch_thread: threading.Thread | None = None
         self._last_file: str | None = None
+        self._started_at = 0.0
 
     @property
     def pid(self) -> int | None:
@@ -291,7 +292,7 @@ class MpvManager:
             args.append(load_file)
             self._last_file = load_file
 
-        logger.info("Starting mpv binary=%s: %s", binary, " ".join(args[:6]) + " …")
+        logger.info("Starting mpv binary=%s ipc=%s extra args=%s", binary, self.ipc_endpoint, runtime_extra)
         popen_kwargs: dict[str, Any] = {
             "stdin": subprocess.DEVNULL,
             "stdout": subprocess.DEVNULL,
@@ -317,6 +318,7 @@ class MpvManager:
             except Exception as e:
                 logger.debug("Job Object assign for mpv skipped: %s", e)
 
+        self._started_at = time.monotonic()
         self._watch_thread = threading.Thread(
             target=self._watch_loop,
             name="mpv-watch",
@@ -343,7 +345,14 @@ class MpvManager:
         if not proc:
             return
         code = proc.wait()
-        logger.info("mpv exited code=%s", code)
+        uptime = time.monotonic() - self._started_at
+        with self._lock:
+            # `stop` forgets the process before it terminates it.
+            stopped = self._proc is not proc
+        if stopped or code == 0:
+            logger.info("mpv exited code=%s after %.0f s", code, uptime)
+        else:
+            logger.warning("mpv exited unexpectedly code=%s after %.0f s", code, uptime)
         if self.on_exit:
             try:
                 self.on_exit(code)

@@ -503,6 +503,8 @@ class SyncplayConnection:
 
     def _receive_loop(self):
         attempt = 0
+        # time.monotonic() of the first failure since the last successful Hello
+        failing_since: float | None = None
         while self.running:
             try:
                 if not (self.room or "").strip():
@@ -510,7 +512,14 @@ class SyncplayConnection:
                     continue
                 if self.connection is None:
                     self._connect_and_hello()
+                    if failing_since is not None:
+                        logger.info(
+                            "Syncplay reconnected after %.0f s and %d failed attempts",
+                            time.monotonic() - failing_since,
+                            attempt,
+                        )
                     attempt = 0
+                    failing_since = None
                 conn = self.connection
                 if conn is None:
                     # stop()/teardown raced between the check and recv.
@@ -550,10 +559,13 @@ class SyncplayConnection:
                 if not self.running:
                     # stop() closed the socket under us.
                     break
+                delay = self._reconnect_delay(attempt)
                 logger.warning(
-                    "Syncplay connection error: %s — reconnecting (attempt=%s room=%r)",
+                    "Syncplay connection error (%s): %s, reconnecting in %.1f s (attempt %d, room %r)",
+                    type(e).__name__,
                     e,
-                    attempt,
+                    delay,
+                    attempt + 1,
                     self.room,
                 )
                 logger.debug(
@@ -565,17 +577,17 @@ class SyncplayConnection:
                 )
                 self._note_connection_lost()
                 self._teardown_connection()
-                delay = self._reconnect_delay(attempt)
+                failing_since = failing_since or time.monotonic()
                 attempt += 1
-                logger.info("reconnect in %.1fs (attempt %s)", delay, attempt)
                 time.sleep(delay)
             except Exception as e:
-                logger.exception("Unexpected Syncplay receive error: %s", e)
+                delay = self._reconnect_delay(attempt)
+                logger.exception("Unexpected Syncplay receive error, reconnecting in %.1f s: %s", delay, e)
                 self._note_connection_lost()
                 self._teardown_connection()
                 if not self.running:
                     break
-                delay = self._reconnect_delay(attempt)
+                failing_since = failing_since or time.monotonic()
                 attempt += 1
                 time.sleep(delay)
 
@@ -706,7 +718,9 @@ class SyncplayConnection:
                     for n in sorted(prev - now):
                         if n != self.name:
                             self._log_line(f"{n} left")
-                logger.debug("List users=%s", list(room_users.keys()))
+                # The server answers the periodic List request with an unchanged room most of the time.
+                if now != prev:
+                    logger.debug("List users=%s", list(room_users.keys()))
 
         # --- State: ping already answered in receive loop ---
         if "State" in msg:
@@ -1224,9 +1238,12 @@ class SyncplayConnection:
             try:
                 from konkikai.mpv import ipc as mpv_ipc
                 mpv_ipc.set_rate(rate)
-                self._ps_rate = float(rate)
             except Exception as e:
                 logger.warning("mpv set rate failed: %s", e)
+                return
+            if abs(rate - self._ps_rate) > 0.001:
+                logger.debug("playback speed %.2fx → %.2fx", self._ps_rate, rate)
+            self._ps_rate = float(rate)
 
     def _can_send_modifications(self, pos: float | None) -> bool:
         """True only after first room State and mpv has accepted the room head."""
@@ -1452,6 +1469,7 @@ class SyncplayConnection:
         if timing is None:
             return
         delay, position = timing
+        logger.debug("next-item warmup in %.0f s", max(delay, 0.0))
         if delay <= 0:
             # maybe_prepare_next may walk the media directories: keep it off the mpv event thread.
             threading.Thread(
@@ -2252,7 +2270,7 @@ class SyncplayConnection:
         with self._mpv_state_lock:
             self._unavailable_item = None if path else item
         if not path:
-            logger.warning("mpv load: could not resolve path for %r", item)
+            logger.warning("mpv load: no file for %r under the media directories", item)
             try:
                 from konkikai.media.warmup import prepare_playlist_item
                 prepare_playlist_item(item, reason="load-miss")
@@ -2285,18 +2303,17 @@ class SyncplayConnection:
             # Opens paused at the room head. Runs on the loader thread with no
             # state lock held so Syncplay State/ping replies stay responsive.
             logger.info(
-                "mpv loadfile starting path=%s start=%s",
-                path,
-                fmt_duration(start) if start is not None else "-",
-            )
-            mpv_ipc.load_file(path, replace=True, start=start, pause=True)
-            logger.info(
-                "mpv loadfile %s start=%s pause=True start_at_zero=%s",
+                "mpv loadfile path=%s start=%s start_at_zero=%s",
                 path,
                 fmt_duration(start) if start is not None else "-",
                 start_zero,
             )
-            logger.debug("mpv loadfile issued path=%s item=%r", path, item)
+            load_started = time.monotonic()
+            mpv_ipc.load_file(path, replace=True, start=start, pause=True)
+            load_s = time.monotonic() - load_started
+            # Opening a file on a network share or rclone mount may take many seconds.
+            level = logging.INFO if load_s >= 2.0 else logging.DEBUG
+            logger.log(level, "mpv loadfile returned after %.1f s", load_s)
 
             if start_zero:
                 with self._mpv_state_lock:
@@ -2464,15 +2481,21 @@ class SyncplayConnection:
             return s
         # Absolute local path (POSIX /, Windows drive letter or UNC \\server\share).
         if os.path.isabs(s) and os.path.isfile(s):
+            logger.debug("media resolve %r: existing absolute path", s)
             return s
+        base = self._basename(s)
         try:
             from konkikai.media.browser import find_basename_path
-            hit = find_basename_path(self._basename(s))
+            hit = find_basename_path(base)
             if hit:
+                logger.debug("media resolve %r: media index → %s", base, hit)
                 return hit
         except Exception as e:
             logger.warning("media resolve failed: %s", e)
-        return s if os.path.isfile(s) else None
+        if os.path.isfile(s):
+            logger.debug("media resolve %r: relative to the working directory", s)
+            return s
+        return None
 
 
     def _sample_mpv(self) -> tuple[float, bool] | None:
