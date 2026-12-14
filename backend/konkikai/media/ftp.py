@@ -919,12 +919,7 @@ def _ftp_download(
             _rclone_vfs_refresh_download(local_path)
         if on_progress is not None:
             on_progress(size)
-        logger.info(
-            "SFTP download ok remote=%s → %s (%d bytes)",
-            remote,
-            local_path,
-            size,
-        )
+        logger.debug("SFTP download ok remote=%s → %s (%d bytes)", remote, local_path, size)
     finally:
         if proc is not None:
             with _downloads_lock:
@@ -1071,10 +1066,15 @@ def _run_download(
         """
         _leave_order(path)
 
+    def progress_note() -> str:
+        """Elapsed time and last reported size, for the outcome log lines; an abort has deleted the file."""
+        return f"after {time.monotonic() - started:.0f} s at {entry.get('bytes', 0)} bytes"
+
     shut_down = False
     failure: str | None = None
+    started = time.monotonic()
     try:
-        logger.info("SFTP download running (%d active, %d queued): %s", active, queued, label)
+        logger.info("Download running (%d active, %d queued): %s", active, queued, label)
         _ftp_download(path, dest_path, on_progress=on_progress, stop=stop)
         with _downloads_lock:
             entry["status"] = "done"
@@ -1084,7 +1084,15 @@ def _run_download(
             _leave_order(path)
             _drop_stop(path, stop)
         library.invalidate()
-        logger.debug("FTP download done: %s → %s", path, dest_path)
+        elapsed = time.monotonic() - started
+        size = _local_size(dest_path)
+        logger.info(
+            "Download done in %.0f s (%d bytes, %.1f MB/s): %s",
+            elapsed,
+            size,
+            size / max(elapsed, 0.001) / 1e6,
+            path,
+        )
     except DownloadStopped:
         with _downloads_lock:
             # Read here, not from the exception: an abort may have outranked the reason `_ftp_download` saw.
@@ -1098,7 +1106,7 @@ def _run_download(
                 entry["status"] = _STOPPED_STATUSES[reason]
                 entry.pop("error", None)
             _drop_stop(path, stop)
-        logger.info("FTP download stopped (%s): %s", reason, path)
+        logger.info("Download stopped (%s) %s: %s", reason, progress_note(), path)
     except Exception as e:
         with _downloads_lock:
             # curl may have failed on its own just before an abort or a shutdown,
@@ -1116,9 +1124,9 @@ def _run_download(
                 _leave_order(path)
             _drop_stop(path, stop)
         if reason in ("abort", "shutdown"):
-            logger.info("FTP download stopped (%s) after it failed (%s): %s", reason, e, path)
+            logger.info("Download stopped (%s) after it failed (%s) %s: %s", reason, e, progress_note(), path)
         else:
-            logger.warning("FTP download failed for %s: %s", path, e)
+            logger.warning("Download failed %s: %s: %s", progress_note(), path, e)
     finally:
         with _downloads_lock:
             _download_active = max(0, _download_active - 1)
@@ -1178,7 +1186,8 @@ def start_download(remote_path: str, *, index: int | None = None) -> dict[str, A
             moved = False
             if index is not None:
                 old_index = _order.index(remote_path) if remote_path in _order else None
-                moved = _place(remote_path, index) != old_index
+                index = _place(remote_path, index)
+                moved = index != old_index
             response |= {
                 "status": cur["status"],
                 "changed": resumed or moved,
@@ -1195,6 +1204,12 @@ def start_download(remote_path: str, *, index: int | None = None) -> dict[str, A
                 will_wait = _download_active >= MAX_CONCURRENT_DOWNLOADS
 
     if pending:
+        if resumed:
+            logger.info("Download resumed: %s", remote_path)
+        elif moved:
+            logger.info("Download moved to position %d: %s", index, remote_path)
+        else:
+            logger.debug("Download already %s: %s", cur["status"], remote_path)
         if response["changed"]:
             _notify_downloads()
             _pump_download_queue()
@@ -1202,9 +1217,11 @@ def start_download(remote_path: str, *, index: int | None = None) -> dict[str, A
 
     _notify_downloads()
     if already_done:
+        logger.info("Download skipped, the file is complete: %s", dest)
         library.invalidate()
         return response | {"status": "done", "changed": False, "message": "Already downloaded"}
 
+    logger.info("Download queued at position %d: %s", position, remote_path)
     _lookup_total_async(remote_path, entry)
     _pump_download_queue()
 
@@ -1241,6 +1258,7 @@ def cancel_download(remote_path: str) -> tuple[dict[str, Any], int]:
         if status == "downloading" and stop is not None:
             # The worker marks the entry `aborted` once curl is dead.
             stop.request("abort")
+            logger.info("Download abort requested: %s", remote_path)
             return {"ok": True, "status": "aborting"}, 200
         if status == "paused":
             # No curl runs for a paused entry; under the lock, so none starts before the partial is gone.
@@ -1253,7 +1271,9 @@ def cancel_download(remote_path: str) -> tuple[dict[str, Any], int]:
             _leave_order(remote_path)
             response = {"ok": True, "status": "removed"}
         else:
+            logger.debug("Download to cancel not found: %s", remote_path)
             return {"ok": False, "error": "not_found"}, 404
+    logger.info("Download %s: %s", response["status"], remote_path)
     _notify_downloads()
     return response, 200
 
@@ -1273,7 +1293,9 @@ def pause_download(remote_path: str) -> tuple[dict[str, Any], int]:
             stop.request("pause")
             response = {"ok": True, "status": "pausing"}
         else:
+            logger.debug("Download to pause not found: %s", remote_path)
             return {"ok": False, "error": "not_found"}, 404
+    logger.info("Download %s: %s", response["status"], remote_path)
     _notify_downloads()
     _pump_download_queue()
     return response, 200
@@ -1294,6 +1316,7 @@ def resume_download(remote_path: str, *, index: int | None = None) -> tuple[dict
         entry["status"] = "queued"
         if index is not None:
             _place(remote_path, index)
+    logger.info("Download resumed: %s", remote_path)
     _notify_downloads()
     _pump_download_queue()
     return {"ok": True, "status": "queued"}, 200
@@ -1308,6 +1331,7 @@ def move_download(remote_path: str, index: int) -> tuple[dict[str, Any], int]:
         if remote_path not in _order:
             return {"ok": False, "error": "not_found"}, 404
         index = _place(remote_path, index)
+    logger.info("Download moved to position %d: %s", index, remote_path)
     _notify_downloads()
     _pump_download_queue()
     return {"ok": True, "index": index}, 200
