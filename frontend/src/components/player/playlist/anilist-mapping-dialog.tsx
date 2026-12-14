@@ -54,6 +54,17 @@ function seriesTitleOfKey(key: string): string {
   return key.replace(/ S\d+$/, "").replace(/ \(\d{4}\)$/, "");
 }
 
+/**
+ * Whether the parser reads `title` as the series title of `key`, regardless of case.
+ * A title may end in a year itself, such as `Pocket Monsters (2023)`,
+ * so the key also matches with its year suffix kept.
+ */
+function keyHasTitle(key: string, title: string): boolean {
+  const wanted = title.toLowerCase();
+  const withYear = key.replace(/ S\d+$/, "");
+  return withYear.toLowerCase() === wanted || seriesTitleOfKey(key).toLowerCase() === wanted;
+}
+
 function cardMeta(card: AnilistSearchCard): string {
   return [
     anilistFormatLabel(card.format),
@@ -246,8 +257,7 @@ export function AnilistMappingDialog({ source, onClose }: { source: string; onCl
       }
       setInfo(next);
       setValue(next.key);
-      const parsedTitle = seriesTitleOfKey(next.key);
-      setStillParsedAs(parsedTitle.toLowerCase() === title.toLowerCase() ? null : next.key);
+      setStillParsedAs(keyHasTitle(next.key, title) ? null : next.key);
     } finally {
       setAddingTitle(false);
     }
