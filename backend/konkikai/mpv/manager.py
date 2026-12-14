@@ -291,7 +291,7 @@ class MpvManager:
             args.append(load_file)
             self._last_file = load_file
 
-        logger.info("Starting mpv binary=%s: %s", binary, " ".join(args[:6]) + " …")
+        logger.info("Starting mpv binary=%s ipc=%s extra args=%s", binary, self.ipc_endpoint, runtime_extra)
         popen_kwargs: dict[str, Any] = {
             "stdin": subprocess.DEVNULL,
             "stdout": subprocess.DEVNULL,
