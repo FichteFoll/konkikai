@@ -2302,18 +2302,17 @@ class SyncplayConnection:
             # Opens paused at the room head. Runs on the loader thread with no
             # state lock held so Syncplay State/ping replies stay responsive.
             logger.info(
-                "mpv loadfile starting path=%s start=%s",
-                path,
-                fmt_duration(start) if start is not None else "-",
-            )
-            mpv_ipc.load_file(path, replace=True, start=start, pause=True)
-            logger.info(
-                "mpv loadfile %s start=%s pause=True start_at_zero=%s",
+                "mpv loadfile path=%s start=%s start_at_zero=%s",
                 path,
                 fmt_duration(start) if start is not None else "-",
                 start_zero,
             )
-            logger.debug("mpv loadfile issued path=%s item=%r", path, item)
+            load_started = time.monotonic()
+            mpv_ipc.load_file(path, replace=True, start=start, pause=True)
+            load_s = time.monotonic() - load_started
+            # Opening a file on a network share or rclone mount may take many seconds.
+            level = logging.INFO if load_s >= 2.0 else logging.DEBUG
+            logger.log(level, "mpv loadfile returned after %.1f s", load_s)
 
             if start_zero:
                 with self._mpv_state_lock:
