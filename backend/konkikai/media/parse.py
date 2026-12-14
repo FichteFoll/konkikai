@@ -11,7 +11,9 @@ POST /api/parse_media  JSON { "names": ["a.mkv", "b.mkv", ...] }
   - Batch response: { available, results: { "<basename>": { name, parsed, confidence } } }
 
 The user's file name rules (`name_rules`) rewrite every name before aniparse sees it,
-and aniparse gets the configured series titles (`series_titles`) with the rewritten name;
+and aniparse gets the configured series titles (`series_titles`) with the rewritten name.
+When that finds no episode, the name is parsed again with the titles of the AniList catalog
+added, and that result is used if it has an episode;
 results stay keyed by the original basename.
 
 Frontend owns display decisions (series title, EP label, sub fields).
@@ -81,7 +83,7 @@ def _confidence(parsed: dict[str, Any]) -> float | None:
 
 
 def revision() -> int:
-    """Changes whenever a parse result can change: with the file name rules or the series titles.
+    """Changes whenever a parse result can change: with the rules, the configured or derived titles.
 
     Each part only grows, so their sum changes whenever one of them does.
     """
@@ -105,21 +107,70 @@ def _parser_for(rev: int) -> Any:
         return _parser[1]
 
 
+# The parser of the configured and the derived titles, for names without an episode.
+# It is built outside `_fallback_lock`, as reading the derived titles calls into the catalog,
+# whose lock may be held by a caller of `_parse_cached`; two threads may build one at once.
+_fallback_lock = threading.Lock()
+_fallback_parser: tuple[tuple[int, int], Any] | None = None
+
+
+def _fallback_parser_for(rev: int, derived_rev: int) -> Any:
+    """The fallback parser of these revisions, or of newer titles if they changed since."""
+    global _fallback_parser
+    with _fallback_lock:
+        if _fallback_parser is not None and _fallback_parser[0] == (rev, derived_rev):
+            return _fallback_parser[1]
+    current_rev, titles = series_titles.configured()
+    current_derived_rev, derived = series_titles.derived()
+    parser = _aniparse.Aniparse(titles=[*titles, *derived])
+    with _fallback_lock:
+        _fallback_parser = ((current_rev, current_derived_rev), parser)
+    return parser
+
+
 def _parse_cached(name: str) -> dict[str, Any] | None:
     """Parse `name` after the file name rules with the configured series titles.
 
-    Cached by the rewritten name and the revision of the titles.
+    Only when that finds no episode, the titles of the AniList catalog are added,
+    and that result is used if it has an episode,
+    so they never change a name that has one.
+    Cached by the rewritten name and the revisions of the titles.
     """
+    rewritten = name_rules.apply(name)
     rev, _ = series_titles.configured()
-    return _parse_name(name_rules.apply(name), rev)
+    parsed = _parse_name(rewritten, rev)
+    if not ANIPARSE_AVAILABLE or not rewritten or _first_episode(parsed) is not None:
+        return parsed
+    derived_rev, derived = series_titles.derived()
+    if not derived:
+        return parsed
+    fallback = _parse_fallback(rewritten, rev, derived_rev)
+    return fallback if _first_episode(fallback) is not None else parsed
 
 
 @lru_cache(maxsize=2048)
 def _parse_name(name: str, rev: int) -> dict[str, Any] | None:
     if not ANIPARSE_AVAILABLE or not name:
         return None
+    return _parse_with(_parser_for(rev), name)
+
+
+@lru_cache(maxsize=2048)
+def _parse_fallback(name: str, rev: int, derived_rev: int) -> dict[str, Any] | None:
+    """The parse with the derived titles added; `None` when their parser cannot be built."""
     try:
-        result = _parser_for(rev).parse(name)
+        parser = _fallback_parser_for(rev, derived_rev)
+    except Exception as e:  # noqa: BLE001
+        rate_limit.warning(
+            "aniparse-fallback", "aniparse rejected the derived series titles: %s", e, logger=logger
+        )
+        return None
+    return _parse_with(parser, name)
+
+
+def _parse_with(parser: Any, name: str) -> dict[str, Any] | None:
+    try:
+        result = parser.parse(name)
         if result is None:
             return None
         if hasattr(result, "to_dict"):

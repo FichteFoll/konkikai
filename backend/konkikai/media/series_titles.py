@@ -12,6 +12,9 @@ They are loaded from the file on first use and replaced by `save` and `add`,
 so hand edits of the file take effect on the next start
 or with the next title added through `add`, which reads the file.
 Invalid titles in the file are skipped with a warning.
+
+The titles and synonyms of the AniList catalog are derived titles (`derived`).
+`parse` uses them only for names in which the configured titles find no episode.
 """
 
 from __future__ import annotations
@@ -128,8 +131,37 @@ def configured() -> tuple[int, tuple[str, ...]]:
 
 
 def revision() -> int:
-    """The revision of the installed titles; loads them first, so it never changes unannounced."""
-    return configured()[0]
+    """Changes with the installed titles and with the derived ones.
+
+    Loads both first, so it never changes unannounced.
+    Each part only grows, so their sum changes whenever one of them does.
+    """
+    from konkikai.anilist import catalog  # see `derived`
+
+    return configured()[0] + catalog.names_revision()
+
+
+# The derived titles, memoized by the identity of the catalog and its names revision,
+# as `catalog._fuzzy_choices` is, because tests replace `catalog._catalog`.
+# Assigned as one tuple, so no lock is needed and none is held while calling into the catalog.
+_derived_memo: tuple[tuple[int, int], tuple[int, tuple[str, ...]]] | None = None
+
+
+def derived() -> tuple[int, tuple[str, ...]]:
+    """The names revision of the AniList catalog and its titles and synonyms."""
+    global _derived_memo
+    # Imported here, as `anilist.catalog` imports `media.parse` at import time,
+    # which imports this module.
+    from konkikai.anilist import catalog
+
+    names_rev = catalog.names_revision()  # loads the catalog, which replaces `_catalog`
+    key = (id(catalog._catalog), names_rev)
+    memo = _derived_memo
+    if memo is not None and memo[0] == key:
+        return memo[1]
+    names = catalog.all_names()
+    _derived_memo = ((key[0], names[0]), names)
+    return names
 
 
 def _titles_from_config() -> list[str]:
