@@ -5,6 +5,7 @@ import {
   SettingRow,
 } from "@/components/player/settings/setting-controls";
 import { konkikaiApi, type AppSettings } from "@/lib/player/api";
+import { subscribeTopic } from "@/lib/player/event-stream";
 import { refreshFtpConfigured } from "@/lib/player/use-ftp-configured";
 
 type SearchKey =
@@ -23,6 +24,7 @@ async function saveSetting(key: SearchKey, value: string) {
 /** Where the host finds and downloads media. */
 export function LibraryTab() {
   const [directories, setDirectories] = useState<string[]>();
+  const [seriesTitles, setSeriesTitles] = useState<string[]>();
   const [nameRules, setNameRules] = useState<string[]>();
   const [nameRulesError, setNameRulesError] = useState<string>();
   const [settings, setSettings] = useState<AppSettings>();
@@ -48,6 +50,28 @@ export function LibraryTab() {
     );
   }, []);
 
+  useEffect(() => {
+    const loadSeriesTitles = () =>
+      void konkikaiApi.seriesTitles().then(
+        (r) => {
+          if (r?.ok && Array.isArray(r.titles)) setSeriesTitles(r.titles);
+        },
+        () => {},
+      );
+    loadSeriesTitles();
+    // Reload on a change, so that a title a LAN client added meanwhile
+    // is not dropped by the next save from here.
+    // The stream does not replay the last value to a late subscriber,
+    // so the first message counts as a change; a reconnect repeats one, which costs a reload.
+    let lastRev: number | null = null;
+    return subscribeTopic("parsing", (data) => {
+      const rev = (data as { rev?: unknown } | null)?.rev;
+      if (typeof rev !== "number" || rev === lastRev) return;
+      lastRev = rev;
+      loadSeriesTitles();
+    });
+  }, []);
+
   const value = (key: SearchKey) => (settings ? (settings[key] ?? "") : undefined);
 
   return (
@@ -67,13 +91,27 @@ export function LibraryTab() {
         />
       </SettingRow>
       <SettingRow
+        label="Series titles"
+        hint="Series whose names the parser gets wrong, for example titles that end in a number. One title per line, spelled as in the file names."
+        stacked
+      >
+        <CommitTextarea
+          value={seriesTitles}
+          placeholder="Example Show X"
+          save={async (values) => {
+            const r = await konkikaiApi.setSeriesTitles(values);
+            return r.ok ? { ok: true, value: r.titles } : r;
+          }}
+        />
+      </SettingRow>
+      <SettingRow
         label="File name rules"
         hint={
           <>
-            Rewrite file names before they are parsed, one rule per line, applied in order:{" "}
-            <code>s/pattern/replacement/flags</code> with a Python regular expression,{" "}
-            <code>$1</code> or <code>${"{name}"}</code> for groups, and flags <code>g</code>{" "}
-            (every match) and <code>i</code> (ignore case).
+            For names that series titles cannot fix: rewrite file names before they are parsed, one
+            rule per line, applied in order: <code>s/pattern/replacement/flags</code> with a Python
+            regular expression, <code>$1</code> or <code>${"{name}"}</code> for groups, and flags{" "}
+            <code>g</code> (every match) and <code>i</code> (ignore case).
           </>
         }
         stacked
@@ -81,7 +119,7 @@ export function LibraryTab() {
         <CommitTextarea
           value={nameRules}
           error={nameRulesError}
-          placeholder={String.raw`s/^(Example Show) (\d+) - .*?(v\d+)?\.mkv$/$1 - $2$3.mkv/`}
+          placeholder={String.raw`s/^(Example Show X) (\d+) - .*?(v\d+)?\.mkv$/$1 - $2$3.mkv/`}
           save={async (values) => {
             const r = await konkikaiApi.setNameRules(values);
             if (!r.ok) return r;

@@ -119,13 +119,14 @@ function runPlayerBackendSync(): () => void {
   };
 
   // Kept across reconnects, so that a change made while the tab was hidden still counts.
-  let nameRulesRev: number | null = null;
+  let parseSettingsRev: number | null = null;
+  // Parse settings are the file name rules, series titles and AniList catalog titles.
   // The stream sends the current revision first, which is not a change.
-  const unsubscribeNameRules = subscribeTopic("name_rules", (data) => {
+  const unsubscribeParsing = subscribeTopic("parsing", (data) => {
     const rev = (data as { rev?: unknown } | null)?.rev;
     if (typeof rev !== "number") return;
-    const prev = nameRulesRev;
-    nameRulesRev = rev;
+    const prev = parseSettingsRev;
+    parseSettingsRev = rev;
     if (prev !== null && prev !== rev) reparsePlaylistTitles(usePlayerStore);
   });
 
@@ -202,7 +203,7 @@ function runPlayerBackendSync(): () => void {
     document.removeEventListener("visibilitychange", onVisibility);
     window.clearTimeout(resumeRefreshTimer);
     stopStream();
-    unsubscribeNameRules();
+    unsubscribeParsing();
     unsubscribeStopped();
     for (const poll of [statusPoll, playlistPoll, chaptersPoll]) {
       window.clearInterval(poll.timer);

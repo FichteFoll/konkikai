@@ -16,7 +16,7 @@ export type StreamTopic =
   | "anilist"
   | "downloads"
   | "notifications"
-  | "name_rules";
+  | "parsing";
 
 const STREAM_TOPICS: readonly StreamTopic[] = [
   "status",
@@ -28,7 +28,7 @@ const STREAM_TOPICS: readonly StreamTopic[] = [
   "anilist",
   "downloads",
   "notifications",
-  "name_rules",
+  "parsing",
 ];
 
 // EventSource retries network errors by itself, but gives up for good on an

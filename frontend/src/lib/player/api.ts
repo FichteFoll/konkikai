@@ -495,6 +495,12 @@ export const konkikaiApi = {
   nameRules: () => getJson<{ ok: boolean; rules: string[]; error?: string }>("/api/name_rules"),
   setNameRules: (rules: string[]) =>
     postSave<{ rules: string[] }>("/api/name_rules", { rules }),
+  seriesTitles: () => getJson<{ ok: boolean; titles: string[] }>("/api/series_titles"),
+  setSeriesTitles: (titles: string[]) =>
+    postSave<{ titles: string[] }>("/api/series_titles", { titles }),
+  /** Open to LAN clients; `added` is false when the title is already in the list. */
+  addSeriesTitle: (title: string) =>
+    postSave<{ titles: string[]; added: boolean }>("/api/series_titles/add", { title }),
   mediaDirectories: () =>
     getJson<{ ok: boolean; directories: string[]; path?: string }>("/api/media_directories"),
 
