@@ -1238,9 +1238,12 @@ class SyncplayConnection:
             try:
                 from konkikai.mpv import ipc as mpv_ipc
                 mpv_ipc.set_rate(rate)
-                self._ps_rate = float(rate)
             except Exception as e:
                 logger.warning("mpv set rate failed: %s", e)
+                return
+            if abs(rate - self._ps_rate) > 0.001:
+                logger.debug("playback speed %.2fx → %.2fx", self._ps_rate, rate)
+            self._ps_rate = float(rate)
 
     def _can_send_modifications(self, pos: float | None) -> bool:
         """True only after first room State and mpv has accepted the room head."""
