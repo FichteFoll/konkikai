@@ -203,7 +203,7 @@ def test_a_waiting_caller_shares_a_walk_only_when_it_started_after_the_caller_as
     with library._build_lock:
         early = ask("early")
         clock[0] = 1001.0
-        walked = library._rebuild(tuple(roots))
+        walked = library._rebuild(tuple(roots), "test")
         clock[0] = 1002.0
         late = ask("late")
         clock[0] = 1003.0

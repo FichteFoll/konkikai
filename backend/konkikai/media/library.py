@@ -13,6 +13,7 @@ a name the index does not know refreshes it at most every
 
 from __future__ import annotations
 
+import logging
 import os
 import threading
 import time
@@ -21,7 +22,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
 
+from konkikai.logutil import rate_limit
+
+logger = logging.getLogger(__name__)
+
 MISS_REFRESH_S = 30.0
+# A walk slower than this is logged at INFO.
+SLOW_WALK_S = 5.0
 _now = time.monotonic  # tests monkeypatch it
 
 
@@ -76,7 +83,7 @@ def snapshot(max_age_s: float | None = None) -> Snapshot:
         current = _valid_snapshot(roots)
         if current is not None and (current.built_at >= asked_at or not _older_than(current, max_age_s)):
             return current
-        return _rebuild(roots)
+        return _rebuild(roots, _rebuild_reason(roots, max_age_s))
 
 
 def lookup(names: Iterable[str]) -> dict[str, LibraryFile]:
@@ -121,17 +128,38 @@ def _valid_snapshot(roots: tuple[Path, ...]) -> Snapshot | None:
         return _snapshot
 
 
+def _rebuild_reason(roots: tuple[Path, ...], max_age_s: float | None) -> str:
+    with _state_lock:
+        if _snapshot is None:
+            return "first walk"
+        if _snapshot.roots != roots:
+            return "media directories changed"
+        if _snapshot_generation < _generation:
+            return "invalidated"
+    return f"older than {max_age_s:.0f} s" if max_age_s is not None else "stale"
+
+
 def _older_than(snap: Snapshot, max_age_s: float | None) -> bool:
     return max_age_s is not None and _now() - snap.built_at > max_age_s
 
 
-def _rebuild(roots: tuple[Path, ...]) -> Snapshot:
+def _rebuild(roots: tuple[Path, ...], reason: str) -> Snapshot:
     """Walk `roots` and publish the result; call it under `_build_lock`."""
     global _snapshot, _snapshot_generation
     with _state_lock:
         generation = _generation
     built_at = _now()
+    started = time.monotonic()
     files = tuple(_walk(roots))
+    elapsed = time.monotonic() - started
+    logger.log(
+        logging.INFO if elapsed >= SLOW_WALK_S else logging.DEBUG,
+        "media index walked in %.1f s (%s): %d files under %s",
+        elapsed,
+        reason,
+        len(files),
+        [str(r) for r in roots],
+    )
     by_name: dict[str, list[LibraryFile]] = {}
     for f in files:
         by_name.setdefault(f.name.lower(), []).append(f)
@@ -183,6 +211,19 @@ def _walk(roots: Iterable[Path]) -> list[LibraryFile]:
                                 video=browser._is_video_filename(name),
                             )
                         )
-            except OSError:
+            except OSError as e:
+                if not prefix:
+                    # An unreadable root, e.g. an rclone mount that is down, empties its part of the index.
+                    # A lookup miss walks again every MISS_REFRESH_S seconds.
+                    rate_limit.warning(
+                        f"media-root-{directory}",
+                        "cannot read media directory %s: %s",
+                        directory,
+                        e,
+                        interval_s=600.0,
+                        logger=logger,
+                    )
+                else:
+                    logger.debug("cannot read media subdirectory %s: %s", directory, e)
                 continue
     return files
