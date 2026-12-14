@@ -51,25 +51,36 @@ export function LibraryTab() {
   }, []);
 
   useEffect(() => {
-    const loadSeriesTitles = () =>
+    // Notifications can come in bursts, and responses can arrive out of order:
+    // only the latest request may set the list, or an older one could restore a stale list.
+    let latest = 0;
+    let active = true;
+    const loadSeriesTitles = () => {
+      const seq = ++latest;
       void konkikaiApi.seriesTitles().then(
         (r) => {
+          if (!active || seq !== latest) return;
           if (r?.ok && Array.isArray(r.titles)) setSeriesTitles(r.titles);
         },
         () => {},
       );
+    };
     loadSeriesTitles();
     // Reload on a change, so that a title a LAN client added meanwhile
     // is not dropped by the next save from here.
     // The stream does not replay the last value to a late subscriber,
     // so the first message counts as a change; a reconnect repeats one, which costs a reload.
     let lastRev: number | null = null;
-    return subscribeTopic("parsing", (data) => {
+    const unsubscribe = subscribeTopic("parsing", (data) => {
       const rev = (data as { rev?: unknown } | null)?.rev;
       if (typeof rev !== "number" || rev === lastRev) return;
       lastRev = rev;
       loadSeriesTitles();
     });
+    return () => {
+      active = false;
+      unsubscribe();
+    };
   }, []);
 
   const value = (key: SearchKey) => (settings ? (settings[key] ?? "") : undefined);
