@@ -2269,7 +2269,7 @@ class SyncplayConnection:
         with self._mpv_state_lock:
             self._unavailable_item = None if path else item
         if not path:
-            logger.warning("mpv load: could not resolve path for %r", item)
+            logger.warning("mpv load: no file for %r under the media directories", item)
             try:
                 from konkikai.media.warmup import prepare_playlist_item
                 prepare_playlist_item(item, reason="load-miss")
@@ -2480,15 +2480,21 @@ class SyncplayConnection:
             return s
         # Absolute local path (POSIX /, Windows drive letter or UNC \\server\share).
         if os.path.isabs(s) and os.path.isfile(s):
+            logger.debug("media resolve %r: existing absolute path", s)
             return s
+        base = self._basename(s)
         try:
             from konkikai.media.browser import find_basename_path
-            hit = find_basename_path(self._basename(s))
+            hit = find_basename_path(base)
             if hit:
+                logger.debug("media resolve %r: media index → %s", base, hit)
                 return hit
         except Exception as e:
             logger.warning("media resolve failed: %s", e)
-        return s if os.path.isfile(s) else None
+        if os.path.isfile(s):
+            logger.debug("media resolve %r: relative to the working directory", s)
+            return s
+        return None
 
 
     def _sample_mpv(self) -> tuple[float, bool] | None:
