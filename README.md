@@ -77,7 +77,8 @@ trusted_domains = ["youtube.com", "youtu.be"]
 
 [media]
 directories = ["/path"]            # unset: the effective download directory
-name_rules = ['s/^(Example Show) (\d+) - .*?(v\d+)?\.mkv$/$1 - $2$3.mkv/']  # rewrite file names before aniparse, see below
+series_titles = ["Example Show X"]  # series names aniparse gets wrong, see below
+name_rules = ['s/^(Example Show X) (\d+) - .*?(v\d+)?\.mkv$/$1 - $2$3.mkv/']  # rewrite file names before aniparse, see below
 
 [downloads]
 ftp_host = ""
@@ -98,8 +99,24 @@ played_percent = 25.0              # 0 < value <= 100
 Downloads go to `~/Downloads/konkikai` unless configured otherwise.
 That directory is also the media directory while `media.directories` is not set.
 
+`media.series_titles` lists series names that aniparse gets wrong.
+They help aniparse find where the series title ends,
+for example in `Example Show X 15 - The Long Night v2.mkv`,
+which aniparse otherwise reads as one title without an episode.
+A title must match the start of the name after a release group,
+spelled as there, but case does not matter.
+Edit the titles in the Library tab of the settings,
+or use "Correct series title" in the "Fix AniList match" dialog,
+which LAN clients can use as well.
+The titles and synonyms of the shows known from AniList are used automatically,
+but only for names in which no episode is found otherwise.
+Saved titles take effect at once,
+hand edits on the next start.
+Try series titles first,
+and use name rules for formats that they cannot fix.
+
 `media.name_rules` rewrites file names before aniparse parses them,
-for names it cannot handle.
+for names it cannot handle even with series titles.
 Each rule is `s/pattern/replacement/flags`,
 applied in order, each to the output of the previous one.
 The pattern is a Python regular expression,
@@ -115,11 +132,12 @@ and `i` (ignore case).
 Use TOML literal strings (single quotes),
 so that backslashes need no escaping.
 The example in the configuration above drops the episode title
-from `Example Show 05 - The Long Night v2.mkv`,
-which becomes `Example Show - 05v2.mkv`.
-Keep a ` - ` or a version suffix between title and episode number:
-aniparse reads a bare trailing number such as `Example Show 05`
-as part of the title.
+from `Example Show X 15 - The Long Night v2.mkv`,
+which becomes `Example Show X - 15v2.mkv`.
+A rewritten name should keep a ` - ` or a version suffix
+between title and episode number,
+as aniparse may read a bare number after a title
+such as `Example Show X 15` as part of the title.
 Rules saved from the UI take effect at once,
 hand edits on the next start.
 
