@@ -6,11 +6,12 @@ import logging
 import mimetypes
 import os
 import threading
+import time
 import webbrowser
 from pathlib import Path
 from konkikai.mpv import thumbnail
 from urllib.parse import urlparse
-from flask import Flask, Response, jsonify, request, redirect, make_response, url_for, abort, send_from_directory, stream_with_context
+from flask import Flask, Response, g, got_request_exception, jsonify, request, redirect, make_response, url_for, abort, send_from_directory, stream_with_context
 import konkikai as _app
 from konkikai.anilist import details as anilist_details
 from konkikai.anilist import mapping as anilist_mapping
@@ -291,6 +292,45 @@ def _track_client_session():
     if not path.startswith("/api"):
         return
     logutil.sessions.touch(**_client_session_args())
+
+
+# Requests slower than this are logged at INFO, e.g. a route blocked on an rclone mount or SFTP.
+SLOW_REQUEST_S = 5.0
+
+
+@app.before_request
+def _note_request_start():
+    g.request_started = time.monotonic()
+
+
+@app.after_request
+def _log_rejected_or_slow_request(response: Response) -> Response:
+    """Log failed and slow API requests; Flask itself logs unhandled exceptions with their traceback."""
+    path = request.path or ""
+    if not path.startswith("/api"):
+        return response
+    elapsed = time.monotonic() - g.get("request_started", time.monotonic())
+    listener = "local" if is_local_request() else "lan"
+    if response.status_code >= 400 and not g.get("request_exception"):
+        body = response.get_json(silent=True) if response.is_json else None
+        error = body.get("error") if isinstance(body, dict) else None
+        args = (request.method, path, response.status_code, listener, error)
+        if request.method == "GET":
+            # Polled routes such as the track list answer 503 for as long as mpv is down.
+            key = f"http-{path}-{response.status_code}"
+            logutil.rate_limit.debug(key, "%s %s → %s (%s): %s", *args, logger=logger)
+        else:
+            logger.debug("%s %s → %s (%s): %s", *args)
+    if elapsed >= SLOW_REQUEST_S and path != "/api/events":
+        logger.info("%s %s took %.1f s (%s, %s)", request.method, path, elapsed, response.status_code, listener)
+    return response
+
+
+def _note_request_exception(sender, exception, **extra) -> None:
+    g.request_exception = True
+
+
+got_request_exception.connect(_note_request_exception, app)
 
 
 @app.route('/api/syncplay_playlist')
