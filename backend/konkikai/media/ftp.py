@@ -77,6 +77,9 @@ _order: list[str] = []
 _download_active = 0
 MAX_CONCURRENT_DOWNLOADS = 2
 PROGRESS_INTERVAL_S = 1.0
+# How long a download watches for its first bytes to refresh the rclone VFS mid-download;
+# without them by then, the refresh waits until curl is done.
+FIRST_DATA_WAIT_S = 120.0
 # A "watching next" batch queues many lookups at once.
 _size_lookup_slots = threading.BoundedSemaphore(2)
 _PENDING_STATUSES = ("queued", "downloading", "paused")
@@ -876,7 +879,8 @@ def _ftp_download(
         refreshed = existing > 0
         if refreshed:
             _rclone_vfs_refresh_download(local_path)
-        deadline = time.monotonic() + 120.0
+        waiting_since = time.monotonic()
+        deadline = waiting_since + FIRST_DATA_WAIT_S
         while proc.poll() is None and time.monotonic() < deadline:
             if stop_requested():
                 raise kill_stopped()
@@ -888,10 +892,18 @@ def _ftp_download(
                         # Availability checks and loadfile resolution find the growing file now,
                         # not only after a miss refresh or once it is done.
                         library.invalidate()
+                    if existing == 0:
+                        waited = time.monotonic() - waiting_since
+                        logger.debug("SFTP first data after %.1f s: %s", waited, local_path.name)
                     break
             except OSError:
                 pass
             time.sleep(0.25)
+        else:
+            if proc.poll() is None:
+                logger.info(
+                    "SFTP no data after %.0f s, curl keeps trying: %s", FIRST_DATA_WAIT_S, local_path.name
+                )
 
         while proc.poll() is None:
             if stop_requested():
