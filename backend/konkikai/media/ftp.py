@@ -56,6 +56,7 @@ from flask import Flask, jsonify, request
 
 from konkikai import winproc
 from konkikai import config
+from konkikai.logutil import rate_limit
 from konkikai.media import library
 from konkikai.web import events, notifications
 from konkikai.web.request_body import json_object
@@ -520,7 +521,8 @@ def _remote_size(remote_path: str) -> int | None:
     try:
         return int(_with_sftp(lambda sftp: sftp.stat(remote)).st_size)
     except Exception as e:
-        logger.debug("SFTP size lookup failed for %s: %s", remote_path, e)
+        # A "watching next" batch looks up many sizes at once, which fail together when the server is down.
+        rate_limit.warning("sftp-size", "SFTP size lookup failed for %s: %s", remote_path, e, logger=logger)
         return None
 
 
