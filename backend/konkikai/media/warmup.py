@@ -70,6 +70,7 @@ def warm_file(path: Path) -> None:
             return
         size = path.stat().st_size
         n = min(size, _WARM_BYTES)
+        started = time.monotonic()
         with open(path, "rb") as f:
             fd = f.fileno()
             try:
@@ -81,7 +82,9 @@ def warm_file(path: Path) -> None:
                 f.read(min(n, _READ_CHUNK))
             except OSError as e:
                 logger.warning("warmup read failed: %s", e)
-        logger.info("warmed %s (%s MB hint)", path.name, max(1, n // (1024 * 1024)))
+        logger.info(
+            "warmed %s (%s MB hint) in %.1f s", path.name, max(1, n // (1024 * 1024)), time.monotonic() - started
+        )
     except OSError as e:
         logger.warning("warm_file failed: %s", e)
 
@@ -176,6 +179,7 @@ def prepare_playlist_item(name_or_path: str, *, reason: str = "") -> None:
     now = time.monotonic()
     with _lock:
         if key == _last_prepare_key and now - _last_prepare_at < 10.0:
+            logger.debug("prepare %r (%s) skipped, prepared %.0f s ago", base, reason or "-", now - _last_prepare_at)
             return
         _last_prepare_key = key
         _last_prepare_at = now
@@ -193,10 +197,12 @@ def prepare_playlist_item(name_or_path: str, *, reason: str = "") -> None:
 
     path = resolve_local_path(name_or_path)
     if path is not None:
-        if not already:
-            warm_file(path)
-            with _lock:
-                _warmed.add(base_l)
+        if already:
+            logger.debug("prepare %r (%s) skipped, already warmed", base, reason or "-")
+            return
+        warm_file(path)
+        with _lock:
+            _warmed.add(base_l)
         return
 
     # Missing → force rescan (manual/auto switch to red file); warmup when found
@@ -222,8 +228,13 @@ def maybe_prepare_next(
         return
     nxt = index + 1
     if nxt >= len(playlist):
+        logger.debug("next-item warmup: %d is the last playlist entry", index)
         return
     item = playlist[nxt]
     if _is_separator(item):
+        logger.debug("next-item warmup: entry %d is a separator", nxt)
+        return
+    if "://" in item:
+        logger.debug("next-item warmup: entry %d is a URL", nxt)
         return
     prepare_playlist_item(item, reason=f"next-in-{remaining:.0f}s")

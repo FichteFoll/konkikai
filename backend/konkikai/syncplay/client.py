@@ -1469,6 +1469,7 @@ class SyncplayConnection:
         if timing is None:
             return
         delay, position = timing
+        logger.debug("next-item warmup in %.0f s", max(delay, 0.0))
         if delay <= 0:
             # maybe_prepare_next may walk the media directories: keep it off the mpv event thread.
             threading.Thread(
