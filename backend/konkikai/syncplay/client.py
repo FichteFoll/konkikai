@@ -503,6 +503,8 @@ class SyncplayConnection:
 
     def _receive_loop(self):
         attempt = 0
+        # time.monotonic() of the first failure since the last successful Hello
+        failing_since: float | None = None
         while self.running:
             try:
                 if not (self.room or "").strip():
@@ -510,7 +512,14 @@ class SyncplayConnection:
                     continue
                 if self.connection is None:
                     self._connect_and_hello()
+                    if failing_since is not None:
+                        logger.info(
+                            "Syncplay reconnected after %.0f s and %d failed attempts",
+                            time.monotonic() - failing_since,
+                            attempt,
+                        )
                     attempt = 0
+                    failing_since = None
                 conn = self.connection
                 if conn is None:
                     # stop()/teardown raced between the check and recv.
@@ -550,10 +559,13 @@ class SyncplayConnection:
                 if not self.running:
                     # stop() closed the socket under us.
                     break
+                delay = self._reconnect_delay(attempt)
                 logger.warning(
-                    "Syncplay connection error: %s — reconnecting (attempt=%s room=%r)",
+                    "Syncplay connection error (%s): %s, reconnecting in %.1f s (attempt %d, room %r)",
+                    type(e).__name__,
                     e,
-                    attempt,
+                    delay,
+                    attempt + 1,
                     self.room,
                 )
                 logger.debug(
@@ -565,17 +577,17 @@ class SyncplayConnection:
                 )
                 self._note_connection_lost()
                 self._teardown_connection()
-                delay = self._reconnect_delay(attempt)
+                failing_since = failing_since or time.monotonic()
                 attempt += 1
-                logger.info("reconnect in %.1fs (attempt %s)", delay, attempt)
                 time.sleep(delay)
             except Exception as e:
-                logger.exception("Unexpected Syncplay receive error: %s", e)
+                delay = self._reconnect_delay(attempt)
+                logger.exception("Unexpected Syncplay receive error, reconnecting in %.1f s: %s", delay, e)
                 self._note_connection_lost()
                 self._teardown_connection()
                 if not self.running:
                     break
-                delay = self._reconnect_delay(attempt)
+                failing_since = failing_since or time.monotonic()
                 attempt += 1
                 time.sleep(delay)
 
