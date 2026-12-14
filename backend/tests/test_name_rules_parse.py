@@ -85,7 +85,7 @@ def test_saved_rules_apply_to_parse_media(aniparse, client, forgotten):
     assert saved.status_code == 200
     assert saved.get_json() == {"ok": True, "rules": [EXAMPLE_RULE]}
     assert http.get("/api/name_rules", environ_base=LOCAL).get_json() == {"ok": True, "rules": [EXAMPLE_RULE]}
-    assert "name_rules" in hub.notified
+    assert "parsing" in hub.notified
     assert forgotten, "the playing episode must sync again under the new rules"
     assert name_rules.revision() > rev
 

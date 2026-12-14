@@ -26,6 +26,7 @@ from konkikai.media import imdb as imdb_resolve
 from konkikai.media import name_rules
 from konkikai.media import parse as parse_media
 from konkikai.media import resolve_title
+from konkikai.media import series_titles
 from konkikai.mpv import audio_devices
 from konkikai.mpv import client as mpv_client
 from konkikai.mpv import ipc as mpv_ipc
@@ -237,7 +238,7 @@ def _register_event_topics() -> None:
     hub.register("status", _status_event, dedupe=False)
     hub.register("tracks", _tracks_event)
     hub.register("chapters", _chapters_event)
-    hub.register("name_rules", lambda: {"rev": name_rules.revision()})
+    hub.register("parsing", lambda: {"rev": parse_media.revision()})
     mpv_client.get_mpv_client().subscribe(_on_mpv_event)
 
 
@@ -649,10 +650,58 @@ def set_name_rules():
         return _invalid_value(e)
     except OSError as e:
         return _save_failed(e)
-    # As after a mapping change: a rule can move the playing file to another show.
-    anilist_sync.forget_reported()
-    events.get_hub().notify("name_rules")
+    _parsing_changed()
     return jsonify({"ok": True, "rules": stored})
+
+
+@app.get("/api/series_titles")
+def get_series_titles():
+    return jsonify({"ok": True, "titles": series_titles.stored()})
+
+
+@app.post("/api/series_titles")
+def set_series_titles():
+    """Body: `{"titles": [str]}`, the known series titles passed to aniparse."""
+    if not is_local_request():
+        return _host_only("series titles")
+    titles = json_object().get("titles")
+    if not isinstance(titles, list) or not all(isinstance(title, str) for title in titles):
+        return jsonify({"ok": False, "error": "titles must be a list of strings"}), 400
+    try:
+        stored = series_titles.save(titles)
+    except ValueError as e:
+        return _invalid_value(e)
+    except OSError as e:
+        return _save_failed(e)
+    _parsing_changed()
+    return jsonify({"ok": True, "titles": stored})
+
+
+@app.post("/api/series_titles/add")
+def add_series_title():
+    """Body: `{"title": str}`; open to LAN clients, as the AniList match dialog offers it to everyone."""
+    title = json_object().get("title")
+    if not isinstance(title, str):
+        return jsonify({"ok": False, "error": "title must be a string"}), 400
+    # A duplicate also installs the titles of the file, which may have been edited by hand,
+    # so compare revisions instead of relying on `added`.
+    # A concurrent save between the reads only causes an extra notification.
+    rev = series_titles.configured()[0]
+    try:
+        stored, added = series_titles.add(title)
+    except ValueError as e:
+        return _invalid_value(e)
+    except OSError as e:
+        return _save_failed(e)
+    if added or series_titles.configured()[0] != rev:
+        _parsing_changed()
+    return jsonify({"ok": True, "titles": stored, "added": added})
+
+
+def _parsing_changed() -> None:
+    # As after a mapping change: rules and titles can move the playing file to another show.
+    anilist_sync.forget_reported()
+    events.get_hub().notify("parsing")
 
 
 
