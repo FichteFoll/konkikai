@@ -706,7 +706,9 @@ class SyncplayConnection:
                     for n in sorted(prev - now):
                         if n != self.name:
                             self._log_line(f"{n} left")
-                logger.debug("List users=%s", list(room_users.keys()))
+                # The server answers the periodic List request with an unchanged room most of the time.
+                if now != prev:
+                    logger.debug("List users=%s", list(room_users.keys()))
 
         # --- State: ping already answered in receive loop ---
         if "State" in msg:
