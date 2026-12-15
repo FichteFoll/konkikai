@@ -15,7 +15,6 @@ from konkikai.syncplay.ini import (
     read_trusted_domains,
 )
 
-
 REALISTIC_INI = """\
 # Syncplay main config file.
 [server_data]

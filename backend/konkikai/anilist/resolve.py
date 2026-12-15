@@ -29,11 +29,6 @@ Matching notes:
 
 from __future__ import annotations
 
-from konkikai.anilist import catalog as anilist_catalog
-from konkikai.anilist import overrides as anilist_overrides
-
-from pathlib import Path
-
 import itertools
 import json
 import logging
@@ -43,12 +38,15 @@ import time
 import unicodedata
 import urllib.error
 import urllib.request
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
 
 from flask import Flask, jsonify, request
 
 from konkikai import http_keepalive
+from konkikai.anilist import catalog as anilist_catalog
+from konkikai.anilist import overrides as anilist_overrides
 from konkikai.media import library, name_rules, parse
 from konkikai.web.request_body import json_object
 
@@ -983,7 +981,7 @@ def _weak_catalog_match(title: str) -> dict[str, Any] | None:
 # A title ending in one of these is a file name: `overrides.series_key` returns
 # a playlist source unchanged when aniparse finds no series title in it.
 _MEDIA_EXTENSIONS = ("mkv", "mp4", "avi", "webm", "mov", "m4v", "ts", "m2ts", "wmv", "flv")
-_MEDIA_EXTENSION_RE = re.compile(rf"\.(?:{'|'.join(_MEDIA_EXTENSIONS)})$", re.I)
+_MEDIA_EXTENSION_RE = re.compile(rf"\.(?:{'|'.join(_MEDIA_EXTENSIONS)})$", re.IGNORECASE)
 
 
 def _known_result(title: str, cache_key: str) -> dict[str, Any] | None:

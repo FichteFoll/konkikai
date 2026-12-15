@@ -160,7 +160,7 @@ def _parse_fallback(name: str, rev: int, derived_rev: int) -> dict[str, Any] | N
     """The parse with the derived titles added; `None` when their parser cannot be built."""
     try:
         parser = _fallback_parser_for(rev, derived_rev)
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         rate_limit.warning(
             "aniparse-fallback", "aniparse rejected the derived series titles: %s", e, logger=logger
         )
@@ -179,7 +179,7 @@ def _parse_with(parser: Any, name: str) -> dict[str, Any] | None:
             return result
         if hasattr(result, "__dict__"):
             return dict(result.__dict__)
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         rate_limit.warning("aniparse", "aniparse failed for %r: %s", name, e, logger=logger)
     return None
 

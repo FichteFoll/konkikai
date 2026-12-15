@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import netrc
-import os
+import pathlib
 import subprocess
 import threading
 import time
@@ -39,7 +39,7 @@ class _FakeCurl:
 
     def __call__(self, cmd, **_kwargs):
         out = cmd[cmd.index("-o") + 1]
-        with open(out, "ab") as fh:
+        with pathlib.Path(out).open("ab") as fh:
             fh.write(self.data)
         self.returncode = self.returncode_after
         return self
@@ -84,7 +84,7 @@ class _GrowingCurl:
             return self.returncode
         if self.polls < self.chunks:
             self.polls += 1
-            with open(self.out, "ab") as fh:
+            with pathlib.Path(self.out).open("ab") as fh:
                 fh.write(self.chunk)
             return None
         if self.until_killed:
@@ -116,7 +116,9 @@ class _CurlFactory:
 
     def __call__(self, cmd, **kwargs):
         curl = _GrowingCurl(**self.curl_kwargs)(cmd, **kwargs)
-        curl.start_size = os.path.getsize(curl.out) if os.path.exists(curl.out) else 0
+        curl.start_size = (
+            pathlib.Path(curl.out).stat().st_size if pathlib.Path(curl.out).exists() else 0
+        )
         with self._lock:
             self.by_out.setdefault(curl.out, []).append(curl)
             live = sum(c.returncode is None for curls in self.by_out.values() for c in curls)

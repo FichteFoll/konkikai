@@ -236,8 +236,8 @@ def test_socket_lookup_before_mpv_start_does_not_hide_it(tmp_path, monkeypatch):
 
 
 def test_snapshot_links_the_thumbnail_of_the_playing_file(fake, monkeypatch):
-    from konkikai.web import server
     from konkikai.mpv import thumbnail
+    from konkikai.web import server
 
     monkeypatch.setattr(thumbnail, "generate", lambda url: b"webp:" + url.encode())
 

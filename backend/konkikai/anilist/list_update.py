@@ -96,9 +96,12 @@ def plan_list_update(
 
     if choice == "rewatch":
         plan["status"] = "REPEATING"
-    elif choice == "restart" or fresh_start or status in _STARTS_WATCHING:
-        plan["status"] = "CURRENT"
-    elif status == "COMPLETED" and not final:
+    elif (
+        choice == "restart"
+        or fresh_start
+        or status in _STARTS_WATCHING
+        or (status == "COMPLETED" and not final)
+    ):
         plan["status"] = "CURRENT"
     else:
         plan["status"] = status

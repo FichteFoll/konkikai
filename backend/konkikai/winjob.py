@@ -152,7 +152,7 @@ class JobObject:
         if h:
             kernel32.CloseHandle(h)
 
-    def __enter__(self) -> "JobObject":
+    def __enter__(self) -> JobObject:
         return self
 
     def __exit__(self, *exc: Any) -> None:

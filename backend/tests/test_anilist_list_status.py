@@ -6,8 +6,8 @@ import time
 from types import SimpleNamespace
 
 import pytest
-
 import rezero_media
+
 from konkikai.anilist import relations as anime_relations
 from konkikai.anilist import sync as anilist_sync
 from konkikai.anilist import user_lists

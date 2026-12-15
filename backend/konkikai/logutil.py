@@ -138,7 +138,7 @@ def device_label(ua: str) -> str:
 
     device = None
     # Firefox Android: "Android 14; Mobile; rv:…" — no model name
-    m = re.search(r"Android\s+([\d.]+);\s*Mobile\b", raw, re.I)
+    m = re.search(r"Android\s+([\d.]+);\s*Mobile\b", raw, re.IGNORECASE)
     if m:
         device = f"Android {m.group(1)}"
     else:
@@ -146,7 +146,7 @@ def device_label(ua: str) -> str:
         m = re.search(
             r"Android\s+([\d.]+);\s*([^;)]+?)(?:\s+Build/|;|\))",
             raw,
-            re.I,
+            re.IGNORECASE,
         )
         if m:
             model = re.sub(r"\s+", " ", m.group(2)).strip()
@@ -156,10 +156,10 @@ def device_label(ua: str) -> str:
                 device = f"Android {m.group(1)}"
 
     if device is None and "iphone" in u:
-        m = re.search(r"iPhone OS (\d+)[._](\d+)", raw, re.I)
+        m = re.search(r"iPhone OS (\d+)[._](\d+)", raw, re.IGNORECASE)
         device = f"iPhone - iOS {m.group(1)}.{m.group(2)}" if m else "iPhone"
     elif device is None and "ipad" in u:
-        m = re.search(r"CPU OS (\d+)[._](\d+)", raw, re.I)
+        m = re.search(r"CPU OS (\d+)[._](\d+)", raw, re.IGNORECASE)
         device = f"iPad - iPadOS {m.group(1)}.{m.group(2)}" if m else "iPad"
     elif device is None and "windows" in u:
         device = "Windows"
@@ -175,9 +175,7 @@ def device_label(ua: str) -> str:
         browser = "Firefox"
     elif "edg/" in u or "edgios/" in u or "edga/" in u:
         browser = "Edge"
-    elif "crios/" in u:
-        browser = "Chrome"
-    elif "chrome" in u and "chromium" not in u and "edg" not in u:
+    elif "crios/" in u or ("chrome" in u and "chromium" not in u and "edg" not in u):
         browser = "Chrome"
     elif "chromium" in u:
         browser = "Chromium"

@@ -8,9 +8,7 @@ import pytest
 from flask import Flask
 
 from konkikai import config
-from konkikai.media import candidates
-from konkikai.media import ftp
-from konkikai.media import name_rules
+from konkikai.media import candidates, ftp, name_rules
 
 SHOW = "ReZero kara Hajimeru Isekai Seikatsu"
 JAPDUB = f"{SHOW} S4 E17 [1080p][AAC][JapDub][GerEngSub][Web-DL].mkv"

@@ -15,8 +15,8 @@ from konkikai import config
 from konkikai.media import warmup as media_warmup
 from konkikai.mpv import client as mpv_client
 from konkikai.mpv import ipc as mpv_ipc
-from konkikai.syncplay import client as syncplay_client
 from konkikai.mpv.client import MpvEvent
+from konkikai.syncplay import client as syncplay_client
 from konkikai.syncplay.client import SyncplayConnection
 
 
@@ -732,7 +732,7 @@ def test_messages_of_a_torn_down_connection_are_dropped(conn, monkeypatch):
 class IdleThread:
     """Replaces ``threading.Thread``: records ``start()`` and stays alive until ``exit()``."""
 
-    started: list["IdleThread"] = []
+    started: list[IdleThread] = []
 
     def __init__(self, target=None, name=None, daemon=None, **kwargs) -> None:
         self.name = name
@@ -812,7 +812,7 @@ class ScriptedSocket:
     """Replaces ``JsonProtocolConnection``: each instance answers the Hello with the next reply."""
 
     replies: list[Any] = []
-    instances: list["ScriptedSocket"] = []
+    instances: list[ScriptedSocket] = []
 
     def __init__(self, server: str) -> None:
         self.sent: list[dict[str, Any]] = []

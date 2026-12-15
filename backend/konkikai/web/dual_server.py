@@ -14,10 +14,11 @@ import logging
 import socket
 import ssl
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from werkzeug.serving import BaseWSGIServer, make_server
 
@@ -125,7 +126,7 @@ def ensure_self_signed_cert(
         except ValueError:
             continue
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     cert = (
         x509.CertificateBuilder()
         .subject_name(subject)

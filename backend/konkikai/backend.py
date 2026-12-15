@@ -17,11 +17,11 @@ from pathlib import Path
 
 from konkikai import init_syncplay, paths
 from konkikai.media import ftp
+from konkikai.mpv.client import get_mpv_client
+from konkikai.mpv.manager import MpvStartError, get_mpv_manager
 from konkikai.web import events
 from konkikai.web import server as server_mod
 from konkikai.web.dual_server import DualServer
-from konkikai.mpv.client import get_mpv_client
-from konkikai.mpv.manager import MpvStartError, get_mpv_manager
 
 logger = logging.getLogger(__name__)
 
@@ -72,7 +72,7 @@ class Backend:
             except OSError, ValueError:
                 preferred = 0
         try:
-            port = self._dual.start_loopback(preferred if preferred > 0 else 0)
+            port = self._dual.start_loopback(max(0, preferred))
         except OSError:
             if preferred > 0:
                 logger.warning("sticky loopback port %s busy — picking a free port", preferred)

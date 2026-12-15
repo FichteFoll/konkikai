@@ -259,10 +259,10 @@ def _save_locked() -> None:
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             json.dump(data, fh, indent=2)
-        os.replace(tmp, path)
+        Path(tmp).replace(path)
     except Exception as exc:
         logger.warning("Could not write the notification log: %s", exc)
         try:
-            os.unlink(tmp)
+            Path(tmp).unlink()
         except OSError:
             pass

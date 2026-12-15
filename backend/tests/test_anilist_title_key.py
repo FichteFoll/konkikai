@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import pytest
-
 import rezero_media
+
 from konkikai.anilist.catalog import TitleKey, key_matches, split_joined_words, title_key
 
 _REZERO_ROMAJI = "re zero kara hajimeru isekai seikatsu"

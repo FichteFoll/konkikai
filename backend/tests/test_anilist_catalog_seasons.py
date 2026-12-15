@@ -5,8 +5,8 @@ from __future__ import annotations
 import time
 
 import pytest
-
 import rezero_media
+
 from konkikai.anilist import catalog as anilist_catalog
 from konkikai.anilist import relations as anime_relations
 

@@ -117,7 +117,7 @@ def test_producers_wait_for_a_subscription(hub):
 
 
 def test_local_only_topic_is_hidden_from_and_closable_for_lan_subscriptions(hub):
-    hub.register("status", lambda: {})
+    hub.register("status", dict)
     hub.register("room", lambda: {"users": []}, local_only=True)
     lan = hub.subscribe(local=False)
     local = hub.subscribe(local=True)

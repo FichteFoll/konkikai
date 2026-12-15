@@ -16,10 +16,8 @@ import konkikai
 from konkikai import config
 from konkikai.anilist import overrides as anilist_overrides
 from konkikai.anilist import resolve as anilist_resolve
-from konkikai.anilist import sessions
+from konkikai.anilist import sessions, targets, user_lists
 from konkikai.anilist import sync as anilist_sync
-from konkikai.anilist import targets
-from konkikai.anilist import user_lists
 from konkikai.anilist.sync import WatchSettings
 from konkikai.media.parse import ANIPARSE_AVAILABLE
 from konkikai.web import events, notifications, server

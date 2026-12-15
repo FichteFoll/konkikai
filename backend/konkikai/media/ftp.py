@@ -48,14 +48,14 @@ import shutil
 import subprocess
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, TypeVar
+from typing import Any, TypeVar
 
 from flask import Flask, jsonify, request
 
-from konkikai import winproc
-from konkikai import config
+from konkikai import config, winproc
 from konkikai.logutil import rate_limit
 from konkikai.media import library
 from konkikai.web import events, notifications
@@ -242,7 +242,7 @@ def _parse_sftp_endpoint() -> tuple[str, int]:
         if p.isdigit():
             host, host_port = h, p
         else:
-            host = h if h else host
+            host = h or host
 
     host = host.strip().strip(".")
     if not host or host.lower() in ("https", "http", "sftp", "ftp"):
@@ -614,7 +614,7 @@ def _list_sftp_dir(target: str) -> dict[str, Any]:
     def list_with(sftp) -> dict:
         remote = "." if target == "/" else target.lstrip("/")
         try:
-            attrs = sftp.listdir_attr(remote if remote else ".")
+            attrs = sftp.listdir_attr(remote or ".")
         except FileNotFoundError:
             attrs = sftp.listdir_attr(target)
         entries: list[dict[str, str]] = []
@@ -822,7 +822,7 @@ def _ftp_download(
             fh.write(
                 f"machine {host} login {_netrc_quote(login)} password {_netrc_quote(password)}\n"
             )
-        os.chmod(netrc_path, 0o600)
+        Path(netrc_path).chmod(0o600)
 
         # Resume if a partial already exists (failed earlier attempt / retry).
         # -C - continues from local size; works with SFTP and keeps the final path
@@ -963,7 +963,7 @@ def _ftp_download(
                     pass
         if netrc_path:
             try:
-                os.unlink(netrc_path)
+                Path(netrc_path).unlink()
             except OSError:
                 pass
 
@@ -1482,7 +1482,7 @@ def _announce_resume_by_playback(remote_path: str) -> None:
 
 def resume_partial_for_playback(path: str) -> None:
     """Resume the download of a partial file mpv started playing, at the top of the queue."""
-    if "://" in path or not os.path.isabs(path):
+    if "://" in path or not Path(path).is_absolute():
         return
     local_path = Path(path)
     try:

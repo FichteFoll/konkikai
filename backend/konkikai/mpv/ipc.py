@@ -16,7 +16,6 @@ import logging
 import os
 import stat
 import time
-from pathlib import Path
 from typing import Any
 
 from flask import Flask, jsonify

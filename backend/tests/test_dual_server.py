@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import threading
 import time
 import urllib.error
 import urllib.request
@@ -10,8 +9,8 @@ import urllib.request
 import pytest
 
 from konkikai.web.dual_server import (
-    DualServer,
     ENV_KEY,
+    DualServer,
     _TaggingMiddleware,
     is_local_request,
 )
@@ -35,6 +34,7 @@ def test_tagging_middleware_sets_environ():
 
 def test_loopback_listener_and_capabilities():
     from flask import Flask, jsonify, request
+
     from konkikai.web.dual_server import is_local_request as ilr
 
     app = Flask("test_dual")

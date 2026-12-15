@@ -184,9 +184,8 @@ def _read_assignment_block(text: str, key_re: re.Pattern) -> str:
                 joined = " ".join(parts)
                 j += 1
                 # stop when brackets balanced if we opened any
-                if "[" in joined:
-                    if joined.count("[") <= joined.count("]"):
-                        break
+                if "[" in joined and joined.count("[") <= joined.count("]"):
+                    break
                 continue
             break
         return " ".join(parts).strip()

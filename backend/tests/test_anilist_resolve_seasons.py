@@ -1,6 +1,6 @@
 import pytest
-
 import rezero_media
+
 from konkikai.anilist import catalog as anilist_catalog
 from konkikai.anilist import resolve as anilist_resolve
 

@@ -71,7 +71,7 @@ def warm_file(path: Path) -> None:
         size = path.stat().st_size
         n = min(size, _WARM_BYTES)
         started = time.monotonic()
-        with open(path, "rb") as f:
+        with Path(path).open("rb") as f:
             fd = f.fileno()
             try:
                 os.posix_fadvise(fd, 0, n, os.POSIX_FADV_WILLNEED)

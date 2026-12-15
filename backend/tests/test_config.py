@@ -29,8 +29,8 @@ from konkikai.config import (
     read_watch_settings,
     write_app_settings,
     write_media_directories,
-    write_name_rules,
     write_name,
+    write_name_rules,
     write_room,
     write_saved_rooms,
     write_saved_servers,
@@ -39,7 +39,6 @@ from konkikai.config import (
     write_trusted_domains,
 )
 from konkikai.syncplay.trusted_domains import DEFAULT_TRUSTED_DOMAINS
-
 
 COMMENTED_TOML = """\
 # konkikai settings, edited by hand.

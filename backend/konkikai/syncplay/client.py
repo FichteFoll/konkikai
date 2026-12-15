@@ -2,23 +2,24 @@ import functools
 import json
 import logging
 import math
+import os
+import queue
+import socket
+import threading
+import time
+from pathlib import Path
+
+from konkikai.config import read_trusted_domains
 from konkikai.logutil import TRACE, fmt_duration
 from konkikai.media import warmup as media_warmup
 from konkikai.mpv import client as mpv_client
 from konkikai.mpv import ipc as mpv_ipc
+from konkikai.mpv.client import MpvEvent
+from konkikai.syncplay import trusted_domains
 from konkikai.syncplay.file_match import same_duration, same_filename, same_filesize
+from konkikai.syncplay.local_leases import PAUSE, POSITION, LocalChangeGate
 from konkikai.syncplay.playlist_diff import diff_playlists
 from konkikai.syncplay.playlist_markers import close_sections, name_section_ends
-from konkikai.syncplay.local_leases import LocalChangeGate, POSITION, PAUSE
-from konkikai.syncplay import trusted_domains
-from konkikai.config import read_trusted_domains
-from konkikai.mpv.client import MpvEvent
-import os
-import queue
-from pathlib import Path
-import socket
-import threading
-import time
 
 logger = logging.getLogger(__name__)
 
@@ -2006,9 +2007,8 @@ class SyncplayConnection:
             self.server_ignoring_on_the_fly = ignore["server"]
             self.client_ignoring_on_the_fly = 0
             self._iotf_forced = True
-        elif "client" in ignore:
-            if ignore.get("client") == self.client_ignoring_on_the_fly:
-                self.client_ignoring_on_the_fly = 0
+        elif "client" in ignore and ignore.get("client") == self.client_ignoring_on_the_fly:
+            self.client_ignoring_on_the_fly = 0
 
     def _build_state_message(
         self,
@@ -2521,7 +2521,7 @@ class SyncplayConnection:
         if self._is_network_path(s):
             return s
         # Absolute local path (POSIX /, Windows drive letter or UNC \\server\share).
-        if os.path.isabs(s) and os.path.isfile(s):
+        if Path(s).is_absolute() and Path(s).is_file():
             logger.debug("media resolve %r: existing absolute path", s)
             return s
         base = self._basename(s)
@@ -2534,7 +2534,7 @@ class SyncplayConnection:
                 return hit
         except Exception as e:
             logger.warning("media resolve failed: %s", e)
-        if os.path.isfile(s):
+        if Path(s).is_file():
             logger.debug("media resolve %r: relative to the working directory", s)
             return s
         return None
@@ -2887,7 +2887,7 @@ class JsonProtocolConnection:
                     return o
                 try:
                     chunk = self.sock.recv(4096)
-                except socket.timeout:
+                except TimeoutError:
                     silence = _clock() - self._last_rx
                     if silence > _SERVER_SILENCE_S:
                         raise TimeoutError(f"no data from the Syncplay server for {silence:.0f}s")

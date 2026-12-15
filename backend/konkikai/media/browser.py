@@ -371,7 +371,7 @@ def register_media_browser(app: Flask) -> None:
                 out[base] = True
                 out[raw] = True
                 continue
-            if os.path.isabs(raw) and os.path.isfile(raw):
+            if Path(raw).is_absolute() and Path(raw).is_file():
                 out[base] = True
                 out[raw] = True
                 flag_if_partial(raw, base)

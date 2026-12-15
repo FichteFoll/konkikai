@@ -7,8 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from konkikai.media import browser
-from konkikai.media import library
+from konkikai.media import browser, library
 
 
 @pytest.fixture

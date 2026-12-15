@@ -143,7 +143,7 @@ def pipe_path(name: str) -> str:
     return f"\\\\.\\pipe\\{bare}"
 
 
-def open_pipe(path: str, *, timeout: float | None = 5.0) -> "WinPipe":
+def open_pipe(path: str, *, timeout: float | None = 5.0) -> WinPipe:
     """Connect to an existing mpv named pipe; raise OSError on failure."""
     path = pipe_path(path)
     deadline = None if timeout is None else time.monotonic() + max(0.0, timeout)
@@ -367,7 +367,7 @@ class WinPipe:
         except Exception:
             pass
 
-    def __enter__(self) -> "WinPipe":
+    def __enter__(self) -> WinPipe:
         return self
 
     def __exit__(self, *exc: Any) -> None:

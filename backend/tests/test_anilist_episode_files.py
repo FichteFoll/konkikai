@@ -7,8 +7,7 @@ import os
 import pytest
 
 from konkikai.anilist import resolve as anilist_resolve
-from konkikai.media import name_rules
-from konkikai.media import parse, series_titles
+from konkikai.media import name_rules, parse, series_titles
 from konkikai.web import server
 from konkikai.web.dual_server import ENV_KEY
 

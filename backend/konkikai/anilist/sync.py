@@ -48,13 +48,10 @@ from typing import Any
 from flask import Flask, jsonify, request
 
 from konkikai import config, http_keepalive, logutil
-from konkikai.anilist import resolve as anilist_resolve
 from konkikai.anilist import catalog as anilist_catalog
-from konkikai.anilist import list_update
+from konkikai.anilist import list_update, sessions, targets, user_lists
 from konkikai.anilist import relations as anime_relations
-from konkikai.anilist import sessions
-from konkikai.anilist import targets
-from konkikai.anilist import user_lists
+from konkikai.anilist import resolve as anilist_resolve
 from konkikai.web import client_identity, notifications
 from konkikai.web.dual_server import is_local_request
 from konkikai.web.request_body import json_object

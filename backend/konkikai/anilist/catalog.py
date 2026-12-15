@@ -64,7 +64,7 @@ _catalog_rev = 0
 # `_catalog_rev` when `_save` last notified the `parsing` topic.
 _notified_rev = 0
 
-_SEASON_RE = re.compile(r"\s+S(\d+)\s*$", re.I)
+_SEASON_RE = re.compile(r"\s+S(\d+)\s*$", re.IGNORECASE)
 _COLON_MAP = str.maketrans(
     {
         "\u13d3": ":",  # ᎓ Cherokee (Re᎓Creators / Re᎓Stage)
@@ -80,7 +80,7 @@ _NON_ALNUM = re.compile(r"[^\w\s]", re.UNICODE)
 _KEY_SEASON_RE = re.compile(r"\b(?:(\d{1,2})(?:st|nd|rd|th) season|season (\d{1,2})|s(\d{1,2}))\b")
 _KEY_PART_RE = re.compile(r"\b(?:part|cour) (\d+)\b")
 # Release file names that `overrides.series_key` keeps when aniparse finds no title in them.
-_MEDIA_EXTENSION_RE = re.compile(r"\.(?:mkv|mp4|avi|webm|mov|m4v|ts|m2ts|wmv|flv)$", re.I)
+_MEDIA_EXTENSION_RE = re.compile(r"\.(?:mkv|mp4|avi|webm|mov|m4v|ts|m2ts|wmv|flv)$", re.IGNORECASE)
 
 
 def _catalog_path() -> Path:
@@ -181,18 +181,18 @@ def _strip_release_noise(name: str) -> str:
     s = re.sub(r"\([^)]*\)", " ", s)
     s = s.replace("_", " ").replace(".", " ")
     # S02E05 / S2E5 → keep season
-    m = re.search(r"\bS(\d{1,2})E(\d{1,4})\b", s, re.I)
+    m = re.search(r"\bS(\d{1,2})E(\d{1,4})\b", s, re.IGNORECASE)
     season = None
     if m:
         season = int(m.group(1))
-        s = re.sub(r"\bS\d{1,2}E\d{1,4}\b", f" S{season} ", s, flags=re.I)
+        s = re.sub(r"\bS\d{1,2}E\d{1,4}\b", f" S{season} ", s, flags=re.IGNORECASE)
     # trailing S2
-    m2 = re.search(r"\bS(\d{1,2})\b", s, re.I)
+    m2 = re.search(r"\bS(\d{1,2})\b", s, re.IGNORECASE)
     if m2 and season is None:
         season = int(m2.group(1))
     # Episode markers
-    s = re.sub(r"\b(?:E|EP|Episode)\s*\d{1,4}\b", " ", s, flags=re.I)
-    s = re.sub(r"\b\d{2,3}\s*v\d\b", " ", s, flags=re.I)
+    s = re.sub(r"\b(?:E|EP|Episode)\s*\d{1,4}\b", " ", s, flags=re.IGNORECASE)
+    s = re.sub(r"\b\d{2,3}\s*v\d\b", " ", s, flags=re.IGNORECASE)
     # Bare episode at end " - 09 -" or " 09 "
     s = re.sub(r"\s+-\s*\d{1,3}\s+-\s*", " ", s)
     s = re.sub(r"(?:^|\s)\d{2,3}(?=\s|$)", " ", s)
@@ -201,7 +201,7 @@ def _strip_release_noise(name: str) -> str:
         r"\b(?:\d{3,4}p|flac|aac|e-?ac-?3|hevc|avc|x264|x265|web-?dl|bluray|blu-ray|bd|hi10|hi444pp|10bit|8bit|gerjapdub|japdub|gerengsub|engsub|gersub)\b",
         " ",
         s,
-        flags=re.I,
+        flags=re.IGNORECASE,
     )
     s = " ".join(s.split())
     return s, season
@@ -249,7 +249,7 @@ def _aniparse_title(raw: str) -> tuple[str, int | None]:
         pass
     base, season = _parse_season(cleaned)
     season = season or season_from_name
-    if season and season >= 2 and base and not re.search(r"\bS\d+\b", base, re.I):
+    if season and season >= 2 and base and not re.search(r"\bS\d+\b", base, re.IGNORECASE):
         return f"{base} S{season}", season
     return (base or cleaned or raw), season
 

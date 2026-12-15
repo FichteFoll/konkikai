@@ -1,10 +1,10 @@
-import subprocess
-
 import json
+import logging
+import os
+import pathlib
+import subprocess
 import tempfile
 import threading
-import os
-import logging
 import urllib.parse
 from collections import OrderedDict
 
@@ -53,17 +53,15 @@ def get_ffprobe(infile):
 
 def get_pic_streams(ffprobe):
     for s in ffprobe["streams"]:
-        if s["codec_type"] == "video":
-            if s.get("disposition", {}).get("attached_pic") == 1:
-                yield int(s["index"])
+        if s["codec_type"] == "video" and s.get("disposition", {}).get("attached_pic") == 1:
+            yield int(s["index"])
 
 
 def get_video_streams(ffprobe):
     pics = set(get_pic_streams(ffprobe))
     for s in ffprobe["streams"]:
-        if s["codec_type"] == "video":
-            if (idx := int(s["index"])) not in pics:
-                yield idx
+        if s["codec_type"] == "video" and (idx := int(s["index"])) not in pics:
+            yield idx
 
 
 def get_pic_attachments(ffprobe):
@@ -130,7 +128,7 @@ def thumbnail_from_attachment(infile, idx):
             "-",
         ]
         proc = _run_fallback(cmd)
-        if proc is None or proc.returncode != 0 or not os.path.exists(tmpfile):
+        if proc is None or proc.returncode != 0 or not pathlib.Path(tmpfile).exists():
             return None
         return thumbnail_from_videostream(tmpfile, "v:0", first_frame_only=True)
 
@@ -220,5 +218,5 @@ if __name__ == "__main__":
 
     url, outfile = sys.argv[1], sys.argv[2]
     if blob := generate(url):
-        with open(outfile, "wb") as f:
+        with pathlib.Path(outfile).open("wb") as f:
             f.write(blob)

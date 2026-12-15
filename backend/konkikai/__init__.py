@@ -1,5 +1,5 @@
-from .syncplay.client import SyncplayConnection
 from . import config
+from .syncplay.client import SyncplayConnection
 
 syncplay_connection = None
 

@@ -9,22 +9,23 @@ import threading
 import time
 import webbrowser
 from pathlib import Path
-from konkikai.mpv import thumbnail
 from urllib.parse import urlparse
+
 from flask import (
     Flask,
     Response,
+    abort,
     g,
     got_request_exception,
     jsonify,
-    request,
-    redirect,
     make_response,
-    url_for,
-    abort,
+    redirect,
+    request,
     send_from_directory,
     stream_with_context,
+    url_for,
 )
+
 import konkikai as _app
 from konkikai.anilist import details as anilist_details
 from konkikai.anilist import mapping as anilist_mapping
@@ -37,11 +38,9 @@ from konkikai.media import browser as media_browser
 from konkikai.media import candidates as episode_candidates
 from konkikai.media import ftp as ftp_search
 from konkikai.media import imdb as imdb_resolve
-from konkikai.media import name_rules
+from konkikai.media import name_rules, resolve_title, series_titles
 from konkikai.media import parse as parse_media
-from konkikai.media import resolve_title
-from konkikai.media import series_titles
-from konkikai.mpv import audio_devices
+from konkikai.mpv import audio_devices, thumbnail
 from konkikai.mpv import client as mpv_client
 from konkikai.mpv import ipc as mpv_ipc
 from konkikai.web import events, notifications
@@ -1001,7 +1000,7 @@ def get_thumbnail_url():
 
 def generate_thumbnail_hash(url):
     if not url:
-        return
+        return None
     return base64.urlsafe_b64encode(hashlib.md5(url.encode("utf8")).digest()).decode("utf8")
 
 
@@ -1159,8 +1158,7 @@ def set_syncplay_index():
             _sp().set_playlist_index(index)
             logger.debug("playlist index → %s", index)
             return jsonify({"message": "Playlist index changed successfully"}), 200
-        else:
-            return jsonify({"error": "Syncplay connection not initialized"}), 500
+        return jsonify({"error": "Syncplay connection not initialized"}), 500
 
     except Exception as e:
         return jsonify({"error": str(e)}), 500
