@@ -36,7 +36,7 @@ _RECONNECT_MAX_S = 30.0
 # and announce it in the motd as outdated once they move past it.
 # Bump it only after reviewing the upstream changes since this release
 # (see the syncplay-upstream-check skill), never just to silence the motd.
-SYNCPLAY_COMPAT_VERSION = "1.7.4"
+SYNCPLAY_COMPAT_VERSION = "1.7.6"
 
 # Feature flags advertised by recent official clients (client.py getFeatures).
 # sharedPlaylists is required for playlistChange / playlistIndex to work.
