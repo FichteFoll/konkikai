@@ -3,3 +3,6 @@
 
 # Rename the Python package and the CLI to konkikai
 0d3e429d06104e1d87bd04cd0fbfc5f265515566
+
+# Reformat the backend with ruff format
+aebf1a21dc790b27c1b698e3e333413edc67b447
