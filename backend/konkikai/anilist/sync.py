@@ -809,10 +809,13 @@ def try_update_progress(*, client_key: str, source: str, episode: int) -> dict[s
         return {"ok": False, "error": "bad_session"}
 
     reported_as = _basename(source) or source
+    # `episode` becomes the redirected target episode below,
+    # but handled episodes are remembered by the file's own number.
+    source_episode = episode
     with _reported_lock:
         generation = _reported_generation
         prev = _reported.get((user_id, reported_as))
-        if prev is not None and prev >= episode:
+        if prev is not None and prev >= source_episode:
             return {"ok": True, "skipped": "already_reported", "episode": episode}
 
     resolved = targets.match_source(source)
@@ -822,7 +825,7 @@ def try_update_progress(*, client_key: str, source: str, episode: int) -> dict[s
         rate_limited = _match_unavailable(resolved)
         if not rate_limited:
             # Permanent: unmatched title for this file
-            _mark_reported(user_id, reported_as, episode, generation)
+            _mark_reported(user_id, reported_as, source_episode, generation)
         return {
             "ok": True,
             "skipped": "no_anilist_match",
@@ -844,7 +847,7 @@ def try_update_progress(*, client_key: str, source: str, episode: int) -> dict[s
         return _list_unavailable_skip(media_id, episode)
 
     if episode == 1 and entry and entry.get("status") == "COMPLETED":
-        _mark_reported(user_id, reported_as, episode, generation)
+        _mark_reported(user_id, reported_as, source_episode, generation)
         _offer_rewatch(user_id, media_id, entry)
         return {"ok": True, "skipped": "rewatch_prompt", "episode": 1, "mediaId": media_id}
 
@@ -853,7 +856,7 @@ def try_update_progress(*, client_key: str, source: str, episode: int) -> dict[s
         current_progress = int(entry["progress"])
 
     if current_progress >= episode:
-        _mark_reported(user_id, reported_as, episode, generation)
+        _mark_reported(user_id, reported_as, source_episode, generation)
         return {
             "ok": True,
             "skipped": "already_at_or_past",
@@ -865,7 +868,7 @@ def try_update_progress(*, client_key: str, source: str, episode: int) -> dict[s
     if current_progress != episode - 1:
         # Permanent for this file: do not re-query AniList every 2s.
         # (Cour/part mismatches need relations — out of scope for now.)
-        _mark_reported(user_id, reported_as, episode, generation)
+        _mark_reported(user_id, reported_as, source_episode, generation)
         return {
             "ok": True,
             "skipped": "not_next_episode",
@@ -888,7 +891,7 @@ def try_update_progress(*, client_key: str, source: str, episode: int) -> dict[s
         return None
 
     def _beyond_total(total: int) -> dict[str, Any]:
-        _mark_reported(user_id, reported_as, episode, generation)
+        _mark_reported(user_id, reported_as, source_episode, generation)
         logger.info(
             "AniList progress skip episode_beyond_total media=%s ep=%s total=%s title=%r",
             media_id,
@@ -919,7 +922,7 @@ def try_update_progress(*, client_key: str, source: str, episode: int) -> dict[s
     if entry2 and isinstance(entry2.get("progress"), int):
         current_progress = int(entry2["progress"])
         if current_progress >= episode:
-            _mark_reported(user_id, reported_as, episode, generation)
+            _mark_reported(user_id, reported_as, source_episode, generation)
             return {
                 "ok": True,
                 "skipped": "already_at_or_past",
@@ -928,7 +931,7 @@ def try_update_progress(*, client_key: str, source: str, episode: int) -> dict[s
                 "mediaId": media_id,
             }
         if current_progress != episode - 1:
-            _mark_reported(user_id, reported_as, episode, generation)
+            _mark_reported(user_id, reported_as, source_episode, generation)
             return {
                 "ok": True,
                 "skipped": "not_next_episode",
@@ -972,7 +975,7 @@ def try_update_progress(*, client_key: str, source: str, episode: int) -> dict[s
     except Exception:
         pass
 
-    _mark_reported(user_id, reported_as, episode, generation)
+    _mark_reported(user_id, reported_as, source_episode, generation)
     status = plan["status"]
 
     already_scored = _has_score(entry2 if isinstance(entry2, dict) else None) or _has_score(

@@ -487,6 +487,22 @@ def test_episode_synced_to_the_wrong_media_syncs_again_after_mapping_it(progress
     assert [save["mediaId"] for save in progress.saves] == [42, 99]
 
 
+def test_redirected_episode_is_remembered_by_the_source_episode(progress, monkeypatch):
+    redirects: list[tuple[int, int]] = []
+
+    def redirect(media_id, episode):
+        redirects.append((media_id, episode))
+        return 99, episode - 12
+
+    monkeypatch.setattr(anilist_sync.anime_relations, "redirect", redirect)
+    progress.media_list = {"MediaList": {"progress": 4, "status": "CURRENT", "media": {}}}
+
+    assert _update(17).get("updated") is True
+    assert _update(17).get("skipped") == "already_reported"
+    assert redirects == [(42, 17)]
+    assert progress.saves == [{"mediaId": 99, "progress": 5, "status": "CURRENT"}]
+
+
 def test_progress_toast_reaches_every_browser_of_the_account(progress):
     sessions.set_browser("k", _browser(1))
     sessions.set_browser("k2", _browser(1))
