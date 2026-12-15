@@ -31,6 +31,13 @@ _SERVER_SILENCE_S = 12.5
 _RECONNECT_MIN_S = 1.0
 _RECONNECT_MAX_S = 30.0
 
+# The official client release whose protocol konkikai was last reviewed against,
+# sent as Hello's realversion. Servers compare it against their own threshold
+# and announce it in the motd as outdated once they move past it.
+# Bump it only after reviewing the upstream changes since this release
+# (see the syncplay-upstream-check skill), never just to silence the motd.
+SYNCPLAY_COMPAT_VERSION = "1.7.4"
+
 # Feature flags advertised by recent official clients (client.py getFeatures).
 # sharedPlaylists is required for playlistChange / playlistIndex to work.
 _CLIENT_FEATURES = {
@@ -418,7 +425,7 @@ class SyncplayConnection:
                 "username": uname,
                 "room": {"name": room},
                 "version": "1.2.255",
-                "realversion": "1.7.4",
+                "realversion": SYNCPLAY_COMPAT_VERSION,
                 "features": dict(_CLIENT_FEATURES),
             }
             # The server closes the connection after an Error: each attempt needs its own.
