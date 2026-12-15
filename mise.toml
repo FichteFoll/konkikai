@@ -62,6 +62,12 @@ run = "npm run build"
 sources = ["src/**/*", "public/**/*", "index.html", "vite.config.ts", "package-lock.json"]
 outputs = ["dist-spa/index.html"]
 
+[tasks.screenshots]
+description = "Regenerate the documentation screenshots in docs/images/"
+dir = "frontend"
+depends = ["build"]
+run = "npm run screenshots"
+
 [tasks."dev:backend"]
 description = "Start Flask on 127.0.0.1:5000 (the loopback port expected by the Vite proxy)"
 dir = "backend"

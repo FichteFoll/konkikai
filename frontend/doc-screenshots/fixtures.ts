@@ -1,0 +1,406 @@
+/**
+ * The made-up backend state the documentation screenshots show.
+ *
+ * Every show, user and account name here is invented, and the covers are
+ * abstract SVGs from `assets/`. The state is static: the mock server answers
+ * every request and every event stream with the same values, so that the light
+ * and dark captures of a view show identical content.
+ */
+import type { konkikaiApi } from "../src/lib/player/api.ts";
+import type { AnilistMediaDetails, AnilistAccount } from "../src/lib/player/api.ts";
+import type { DownloadsPayload } from "../src/lib/player/downloads.ts";
+import type { NotificationLogPage } from "../src/lib/player/notification-log.ts";
+import type { PlaylistPayload } from "../src/lib/player/server-samples.ts";
+
+type Api = typeof konkikaiApi;
+type Payload<K extends keyof Api> = Api[K] extends (...args: never[]) => Promise<infer T> ? T : never;
+
+/** The moment the captures show; the capture freezes the browser clock to it. */
+export const FIXED_TIME = new Date("2026-04-17T21:14:00Z");
+
+export const SERVER = "syncplay.example.org:8999";
+export const ROOM = "friday-anime";
+export const SELF_NAME = "you";
+export const ANILIST_USER = "tsubame";
+
+type Show = {
+  mediaId: number;
+  title: string;
+  cover: string;
+  episodes: number;
+  /** The account's AniList progress, which colours the episode numbers. */
+  progress: number;
+  status: "CURRENT" | "PAUSED" | "PLANNING" | "COMPLETED" | "DROPPED";
+};
+
+const SHOWS = {
+  x: {
+    mediaId: 170001,
+    title: "Example Show X",
+    cover: "/thumb/cover-example-show-x.svg",
+    episodes: 12,
+    progress: 4,
+    status: "CURRENT",
+  },
+  lantern: {
+    mediaId: 170002,
+    title: "Paper Lantern Days",
+    cover: "/thumb/cover-paper-lantern-days.svg",
+    episodes: 13,
+    progress: 1,
+    status: "CURRENT",
+  },
+  harbor: {
+    mediaId: 170003,
+    title: "Starlit Harbor",
+    cover: "/thumb/cover-starlit-harbor.svg",
+    episodes: 24,
+    progress: 7,
+    status: "PAUSED",
+  },
+} satisfies Record<string, Show>;
+
+function episodeFile(show: Show, episode: number): string {
+  const ep = String(episode).padStart(2, "0");
+  return `[Kumo] ${show.title} - ${ep} (1080p).mkv`;
+}
+
+const FRIDAY_START = `${"-".repeat(25)}[Friday]${"-".repeat(25)}`;
+const FRIDAY_END = `${"-".repeat(25)}[/Friday]${"-".repeat(25)}`;
+
+type Entry = { file: string; show: Show; episode: number };
+
+function entry(show: Show, episode: number): Entry {
+  return { file: episodeFile(show, episode), show, episode };
+}
+
+/**
+ * With the progress above and Example Show X 5 playing, the episode numbers show
+ * every AniList colour: Paper Lantern Days 2 above the current item was skipped (red),
+ * Paper Lantern Days 3 then misses it (yellow), Starlit Harbor 7 is watched (blue),
+ * and the next episodes for AniList are green.
+ */
+const ENTRIES: Entry[] = [
+  entry(SHOWS.lantern, 2),
+  entry(SHOWS.x, 5),
+  entry(SHOWS.x, 6),
+  entry(SHOWS.lantern, 3),
+  entry(SHOWS.x, 7),
+  entry(SHOWS.harbor, 7),
+  entry(SHOWS.harbor, 8),
+  entry(SHOWS.harbor, 9),
+  entry(SHOWS.harbor, 10),
+  entry(SHOWS.x, 8),
+];
+
+const ENTRY_BY_FILE = new Map(ENTRIES.map((e) => [e.file, e]));
+
+const CURRENT = ENTRIES[1]!;
+/** Still downloading: the Partial badge and the downloads ring. */
+const PARTIAL = ENTRIES[7]!;
+/** Not under any media directory: the Missing badge. */
+const MISSING = ENTRIES[9]!;
+
+export const PLAYLIST: PlaylistPayload = {
+  playlist: [
+    ...ENTRIES.slice(0, 5).map((e) => e.file),
+    FRIDAY_START,
+    ...ENTRIES.slice(5, 9).map((e) => e.file),
+    FRIDAY_END,
+    MISSING.file,
+  ],
+  current_item: CURRENT.file,
+};
+
+const DURATION = 1420;
+const POSITION = 742;
+
+export const STATUS: Payload<"status"> = {
+  result: "Playing",
+  // mpv's `media-title`: the title tag of the file, else its name.
+  title: `${CURRENT.show.title} - 05 - The Lighthouse Letter`,
+  artist: "",
+  length: DURATION,
+  position: POSITION,
+  volume: 0.85,
+  muted: false,
+  thumbnail: "/thumb/video-frame.svg",
+};
+
+export const CHAPTERS: Payload<"mpvChapters"> = {
+  available: true,
+  path: CURRENT.file,
+  chapters: [
+    { index: 0, time: 0, title: "Opening" },
+    { index: 1, time: 90, title: "Part A" },
+    { index: 2, time: 655, title: "Part B" },
+    { index: 3, time: 1290, title: "Ending" },
+    { index: 4, time: 1380, title: "Preview" },
+  ],
+  chapter: 2,
+  count: 5,
+};
+
+// mpv labels tracks as "<lang> <middle dot> <title>", see `_normalize_track` in `mpv/ipc.py`.
+const DOT = " · ";
+
+export const TRACKS: Payload<"mpvTracks"> = {
+  available: true,
+  audio: [
+    { id: 1, type: "audio", lang: "jpn", title: "Stereo", selected: true, label: `jpn${DOT}Stereo` },
+    { id: 2, type: "audio", lang: "eng", title: "Stereo", selected: false, label: `eng${DOT}Stereo` },
+  ],
+  sub: [
+    { id: 1, type: "sub", lang: "eng", title: "Full", selected: true, label: `eng${DOT}Full` },
+    { id: 2, type: "sub", lang: "eng", title: "Signs & Songs", selected: false, label: `eng${DOT}Signs & Songs` },
+  ],
+  aid: 1,
+  sid: 1,
+};
+
+const FILE_SIZE = 1_386_217_472;
+
+export const ROOM_STATE: Payload<"room"> = {
+  ok: true,
+  room: ROOM,
+  server: SERVER,
+  self_name: SELF_NAME,
+  motd: "Welcome to the example Syncplay server.\nRooms are cleaned up after a week of inactivity.",
+  users: [
+    {
+      name: SELF_NAME,
+      file: CURRENT.file,
+      file_size: FILE_SIZE,
+      file_duration: DURATION,
+      file_matches: true,
+      size_matches: null,
+      duration_matches: null,
+      position: POSITION,
+      paused: false,
+      ready: true,
+      is_self: true,
+    },
+    {
+      name: "aki",
+      file: CURRENT.file,
+      file_size: FILE_SIZE,
+      file_duration: DURATION,
+      file_matches: true,
+      size_matches: true,
+      duration_matches: true,
+      position: POSITION - 0.4,
+      paused: false,
+      ready: true,
+      is_self: false,
+    },
+    {
+      name: "ren",
+      file: CURRENT.file,
+      file_size: FILE_SIZE,
+      file_duration: DURATION,
+      file_matches: true,
+      size_matches: true,
+      duration_matches: true,
+      position: POSITION + 0.2,
+      paused: false,
+      ready: true,
+      is_self: false,
+    },
+  ],
+  last_pause: { by: "ren", position: 655, at: FIXED_TIME.getTime() / 1000 - 140 },
+  log: [
+    `[21:02:11] Connected to ${SERVER} room=${ROOM} as ${SELF_NAME}`,
+    "[21:02:11] Successfully connected to server",
+    "[21:02:12] aki is in the room",
+    "[21:02:12] playlist loaded (12 items)",
+    "[21:03:40] ren is in the room",
+    `[21:03:52] aki changed the playlist selection to "${CURRENT.file}"`,
+    "[21:04:30] <ren> snacks are ready, starting in a minute",
+    "[21:11:46] ren paused at 10:55",
+    "[21:12:05] aki unpaused",
+  ],
+  connected: true,
+};
+
+export const ROOM_SYNC: Payload<"roomSync"> = {
+  ok: true,
+  room_position: POSITION,
+  room_paused: false,
+  set_by: "aki",
+  position: POSITION + 0.03,
+  paused: false,
+  rtt: 0.021,
+  age_s: 0.6,
+};
+
+export const DOWNLOADS: DownloadsPayload = {
+  configured: true,
+  items: [
+    {
+      path: `/anime/${SHOWS.harbor.title}/${PARTIAL.file}`,
+      name: PARTIAL.file,
+      status: "downloading",
+      bytes: 612_368_384,
+      total: 1_402_994_688,
+      error: null,
+      retryable: false,
+    },
+  ],
+};
+
+export const NOTIFICATIONS: NotificationLogPage = { ok: true, seq: 0, entries: [] };
+
+export const SETTINGS: Payload<"appSettings"> = {
+  ok: true,
+  ftpHost: "sftp.example.org",
+  ftpDownloadDir: "~/Videos/anime",
+  rcloneRcAddr: "",
+  searchScript: "",
+  mpvPath: "",
+  mpvArgs: "",
+  anilistSync: "true",
+  anilistPositionPercent: "50",
+  anilistPlayedPercent: "25",
+};
+
+export const SYNCPLAY_ROOM: Payload<"syncplayRoom"> = {
+  ok: true,
+  room: ROOM,
+  name: SELF_NAME,
+  connected: true,
+  server: SERVER,
+};
+
+export const SYNCPLAY_ROOMS: Payload<"syncplayRooms"> = {
+  ok: true,
+  rooms: [ROOM, "movie-night"],
+  saved: [ROOM, "movie-night"],
+};
+
+export const SYNCPLAY_SERVERS: Payload<"syncplayServers"> = {
+  ok: true,
+  servers: [SERVER],
+  current: SERVER,
+  saved: [SERVER],
+};
+
+const SYNC_STATE = { enabled: true, forced: false, heldHere: false, offEpoch: 0, holders: [] };
+
+export const ANILIST_AUTH: Payload<"anilistAuthStatus"> = {
+  ok: true,
+  loggedIn: true,
+  configured: true,
+  username: ANILIST_USER,
+  userId: 5_550_001,
+  avatar: "/thumb/avatar.svg",
+  sync: SYNC_STATE,
+  watchEnabled: true,
+  notice: null,
+};
+
+const ACCOUNTS: AnilistAccount[] = [
+  {
+    userId: 5_550_001,
+    username: ANILIST_USER,
+    avatar: "/thumb/avatar.svg",
+    host: true,
+    enabled: true,
+    forced: false,
+    here: true,
+    devices: [{ label: "Linux - Chrome", local: true, holding: false, here: true }],
+  },
+];
+
+export const ANILIST_ACCOUNTS: Payload<"anilistAccounts"> = { ok: true, accounts: ACCOUNTS };
+
+type MatchResult = Payload<"anilistMatchBatch">["results"][string];
+
+function matchFor(source: string): MatchResult {
+  const e = ENTRY_BY_FILE.get(source);
+  if (!e) return { matched: false, episode: null, target: null };
+  return {
+    matched: true,
+    id: e.show.mediaId,
+    title: e.show.title,
+    names: { english: e.show.title, romaji: e.show.title },
+    mode: "single",
+    url: `https://anilist.co/anime/${e.show.mediaId}`,
+    coverImage: e.show.cover,
+    episode: e.episode,
+    target: { mediaId: e.show.mediaId, episode: e.episode, coverImage: e.show.cover },
+  };
+}
+
+export function matchBatch(sources: string[]): Payload<"anilistMatchBatch"> {
+  return {
+    ok: true,
+    results: Object.fromEntries(sources.map((s) => [s, matchFor(s)])),
+    retryAfter: null,
+  };
+}
+
+export function listStatus(mediaIds: number[]): Payload<"anilistListStatus"> {
+  const shows: Show[] = Object.values(SHOWS);
+  const results: Payload<"anilistListStatus">["results"] = {};
+  for (const id of mediaIds) {
+    const show = shows.find((s) => s.mediaId === id);
+    if (!show) continue;
+    results[String(id)] = {
+      inList: true,
+      progress: show.progress,
+      status: show.status,
+      score: 0,
+      episodes: show.episodes,
+    };
+  }
+  return { ok: true, results, scoreFormat: "POINT_10" };
+}
+
+/** The `parsed` dict of aniparse for the files of the playlist. */
+export function parseBatch(names: string[]): Payload<"parseMediaBatch"> {
+  const results: NonNullable<Payload<"parseMediaBatch">["results"]> = {};
+  for (const name of names) {
+    const e = ENTRY_BY_FILE.get(name);
+    if (!e) continue;
+    results[name] = {
+      name,
+      parsed: { series: [{ title: e.show.title, episode: [{ number: e.episode }] }] },
+      confidence: 0.92,
+    };
+  }
+  return { available: true, results, count: Object.keys(results).length };
+}
+
+export function mediaAvailable(names: string[]): Payload<"mediaAvailable"> {
+  return {
+    available: Object.fromEntries(names.map((n) => [n, n !== MISSING.file])),
+    partial: Object.fromEntries(names.map((n) => [n, n === PARTIAL.file])),
+  };
+}
+
+export function mediaDetails(id: number): AnilistMediaDetails | null {
+  const show = Object.values(SHOWS).find((s) => s.mediaId === id);
+  if (!show) return null;
+  return {
+    id,
+    siteUrl: `https://anilist.co/anime/${id}`,
+    title: { romaji: show.title, english: show.title, native: null, userPreferred: show.title },
+    keyVisual: show.cover,
+    color: "#6f9bd8",
+    format: "TV",
+    status: "RELEASING",
+    episodes: show.episodes,
+    duration: 24,
+    season: "SPRING",
+    seasonYear: 2026,
+    averageScore: 78,
+    genres: ["Adventure", "Comedy", "Slice of Life"],
+    synonyms: [],
+    studios: ["Studio Placeholder"],
+    nextAiring: { episode: 7, airingAt: FIXED_TIME.getTime() / 1000 + 3 * 86400 + 5400 },
+    synopsis:
+      `${show.title} follows four friends who restore an old lighthouse`
+      + " and keep finding letters that nobody remembers writing.\n\n"
+      + "An invented series for the konkikai documentation.",
+  };
+}
