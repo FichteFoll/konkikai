@@ -29,6 +29,7 @@ Matching notes:
 
 from __future__ import annotations
 
+import contextlib
 import itertools
 import json
 import logging
@@ -645,10 +646,8 @@ def _graphql_search_batch(
             detail = str(e)
             err_body = ""
             if isinstance(e, urllib.error.HTTPError):
-                try:
+                with contextlib.suppress(Exception):
                     err_body = e.read().decode("utf-8", "replace")[:300]
-                except Exception:
-                    pass
                 if e.code == 429:
                     _note_rate_limit(_retry_after(e.headers))
                 else:
@@ -1019,10 +1018,8 @@ def _remember_match(
     title: str, cache_key: str, media: dict[str, Any], mode: str, *, save: bool = True
 ) -> dict[str, Any]:
     result = _success_result(media, mode)
-    try:
+    with contextlib.suppress(Exception):
         anilist_catalog.remember_media(media, query=title, score=100.0, save=save)
-    except Exception:
-        pass
     _cache_set(cache_key, result, TTL_SUCCESS)
     return result
 

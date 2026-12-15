@@ -33,6 +33,7 @@ Design notes:
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import os
@@ -262,7 +263,5 @@ def _save_locked() -> None:
         Path(tmp).replace(path)
     except Exception as exc:
         logger.warning("Could not write the notification log: %s", exc)
-        try:
+        with contextlib.suppress(OSError):
             Path(tmp).unlink()
-        except OSError:
-            pass

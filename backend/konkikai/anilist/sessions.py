@@ -43,6 +43,7 @@ Session file version 2 (``anilist_sessions.json``)::
 from __future__ import annotations
 
 import base64
+import contextlib
 import copy
 import json
 import os
@@ -171,10 +172,8 @@ def _save(data: dict[str, Any]) -> None:
         Path(tmp).replace(path)
         _parsed = None
     except BaseException:
-        try:
+        with contextlib.suppress(OSError):
             Path(tmp).unlink()
-        except OSError:
-            pass
         raise
 
 

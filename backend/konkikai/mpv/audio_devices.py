@@ -11,6 +11,7 @@ can show “unavailable” instead of a pactl-specific error.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import re
 import shutil
@@ -123,10 +124,8 @@ def _list_sinks() -> list[dict[str, Any]]:
                     for ch in vol.values():
                         if isinstance(ch, dict) and "value_percent" in ch:
                             raw = str(ch["value_percent"]).rstrip("%")
-                            try:
+                            with contextlib.suppress(ValueError):
                                 vol_pct = int(float(raw))
-                            except ValueError:
-                                pass
                             break
                 if vol_pct is None:
                     vol_pct = _sink_volume(name)

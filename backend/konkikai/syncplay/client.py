@@ -1,3 +1,4 @@
+import contextlib
 import functools
 import json
 import logging
@@ -367,10 +368,8 @@ class SyncplayConnection:
             unsubscribe()
         self._mpv_events.put(None)
         self._cancel_warmup_timer()
-        try:
+        with contextlib.suppress(Exception):
             self._list_refresh_stop.set()
-        except Exception:
-            pass
         self._load_wanted.set()
         self._teardown_connection()
 
@@ -1806,10 +1805,8 @@ class SyncplayConnection:
             if not paused or room_playing:
                 self._allow_autoplay_ready = True
                 logger.info("autoplay ready armed")
-                try:
+                with contextlib.suppress(Exception):
                     self._advertise_ready(True)
-                except Exception:
-                    pass
 
         self._maybe_advance_on_eof()
         return self._owned_state_out(
@@ -2370,10 +2367,8 @@ class SyncplayConnection:
                     self._ps_paused = True
                     self._ps_initialized = True
                     # Position lease so passive drift cannot yank before doSeek lands
-                    try:
+                    with contextlib.suppress(Exception):
                         self._leases.open(POSITION, 0.0, reason="file-start-zero", ttl_s=5.0)
-                    except Exception:
-                        pass
         except Exception as e:
             logger.warning("mpv loadfile failed: %s (path=%r)", e, path)
             return
@@ -2593,10 +2588,8 @@ class SyncplayConnection:
         if not room:
             logger.info("room cleared — disconnecting Syncplay")
             self.running = False
-            try:
+            with contextlib.suppress(Exception):
                 self._teardown_connection()
-            except Exception:
-                pass
             self._connected = False
             self._log_line("Disconnected (no room)")
             return {
@@ -2834,10 +2827,8 @@ class JsonProtocolConnection:
         port = int(port_s)
         self.recvbuf = b""
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        try:
+        with contextlib.suppress(OSError):
             self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
-        except OSError:
-            pass
         self.sock.settimeout(_RECV_TIMEOUT_S)
         self.sock.connect((host, port))
         self._send_lock = threading.Lock()
@@ -2847,14 +2838,10 @@ class JsonProtocolConnection:
 
     def close(self):
         self._closed = True
-        try:
+        with contextlib.suppress(OSError):
             self.sock.shutdown(socket.SHUT_RDWR)
-        except OSError:
-            pass
-        try:
+        with contextlib.suppress(OSError):
             self.sock.close()
-        except OSError:
-            pass
 
     def send(self, obj):
         if self._closed:
@@ -2899,7 +2886,5 @@ class JsonProtocolConnection:
                 self.recvbuf += chunk
 
     def __del__(self):
-        try:
+        with contextlib.suppress(Exception):
             self.close()
-        except Exception:
-            pass

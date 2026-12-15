@@ -32,6 +32,7 @@ Design notes:
 
 from __future__ import annotations
 
+import contextlib
 import itertools
 import json
 import logging
@@ -159,10 +160,8 @@ class MpvClient:
         with self._connect_lock:
             sock, self._sock, self._socket_path = self._sock, None, None
         if sock is not None:
-            try:
+            with contextlib.suppress(OSError):
                 sock.shutdown(socket.SHUT_RDWR)
-            except OSError:
-                pass
         for thread in self._threads:
             thread.join(timeout=2.0)
         if sock is not None:

@@ -36,6 +36,7 @@ Design notes:
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import queue
@@ -112,11 +113,9 @@ class Subscription:
         # Set before `closed`, which tells the reader to look for it.
         self._final = final
         self.closed = True
-        try:
-            # Wakes a blocked get(); a full queue does not block it anyway.
+        # Wakes a blocked get(); a full queue does not block it anyway.
+        with contextlib.suppress(queue.Full):
             self._queue.put_nowait(None)
-        except queue.Full:
-            pass
 
 
 class EventHub:

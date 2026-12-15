@@ -14,6 +14,7 @@ Reuses the JSON IPC client and defines lifecycle:
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import os
 import signal
@@ -175,10 +176,8 @@ def xdg_runtime_dir() -> Path:
     # Fallback (should be rare on modern Arch)
     fallback = Path(f"/tmp/konkikai-{os.getuid()}")
     fallback.mkdir(parents=True, exist_ok=True)
-    try:
+    with contextlib.suppress(OSError):
         fallback.chmod(0o700)
-    except OSError:
-        pass
     return fallback
 
 
@@ -379,10 +378,8 @@ class MpvManager:
             else:
                 os.killpg(proc.pid, signal.SIGTERM)
         except ProcessLookupError, OSError:
-            try:
+            with contextlib.suppress(OSError):
                 proc.terminate()
-            except OSError:
-                pass
         try:
             proc.wait(timeout=grace_s)
         except subprocess.TimeoutExpired:
@@ -393,14 +390,10 @@ class MpvManager:
                 else:
                     os.killpg(proc.pid, signal.SIGKILL)
             except ProcessLookupError, OSError:
-                try:
+                with contextlib.suppress(OSError):
                     proc.kill()
-                except OSError:
-                    pass
-            try:
+            with contextlib.suppress(subprocess.TimeoutExpired):
                 proc.wait(timeout=1.0)
-            except subprocess.TimeoutExpired:
-                pass
         self._cleanup_endpoint()
         logger.info("mpv stopped")
 

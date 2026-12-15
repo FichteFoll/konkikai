@@ -12,6 +12,7 @@ asked for over that connection, so no call opens a socket of its own.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import os
 import stat
@@ -291,10 +292,8 @@ def set_chapter(index: int) -> dict[str, Any]:
     if err not in (None, "success"):
         raise RuntimeError(err or "mpv error")
     out: dict[str, Any] = {"ok": True, "chapter": idx}
-    try:
+    with contextlib.suppress(Exception):
         out.update(list_chapters(fresh=True))
-    except Exception:
-        pass
     return out
 
 
@@ -311,10 +310,8 @@ def step_chapter(delta: int) -> dict[str, Any]:
     if err not in (None, "success"):
         raise RuntimeError(err or "mpv error")
     out: dict[str, Any] = {"ok": True, "delta": d}
-    try:
+    with contextlib.suppress(Exception):
         out.update(list_chapters(fresh=True))
-    except Exception:
-        pass
     return out
 
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import socket
 import threading
@@ -129,10 +130,8 @@ class _FakeConnection:
     def send(self, msg: dict[str, Any]) -> None:
         line = (json.dumps(msg) + "\n").encode()
         with self.send_lock:
-            try:
+            with contextlib.suppress(OSError):
                 self.sock.sendall(line)
-            except OSError:
-                pass
 
 
 class FakeMpv:
@@ -176,10 +175,8 @@ class FakeMpv:
 
     def close_clients(self) -> None:
         for conn in self._live_clients():
-            try:
+            with contextlib.suppress(OSError):
                 conn.sock.shutdown(socket.SHUT_RDWR)
-            except OSError:
-                pass
             conn.sock.close()
         with self._lock:
             self._clients.clear()

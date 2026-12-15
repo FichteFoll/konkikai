@@ -9,6 +9,7 @@ LAN: 0.0.0.0:8080 with a persisted self-signed cert; start/stop via API.
 
 from __future__ import annotations
 
+import contextlib
 import ipaddress
 import logging
 import socket
@@ -324,10 +325,8 @@ class DualServer:
                 srv.shutdown()
             except Exception as e:
                 logger.warning("LAN shutdown: %s", e)
-            try:
+            with contextlib.suppress(Exception):
                 srv.server_close()
-            except Exception:
-                pass
             self._lan_server = None
             self._lan_thread = None
             logger.info("LAN HTTPS listener stopped")
@@ -343,10 +342,8 @@ class DualServer:
                     srv.shutdown()
                 except Exception as e:
                     logger.warning("Loopback shutdown: %s", e)
-                try:
+                with contextlib.suppress(Exception):
                     srv.server_close()
-                except Exception:
-                    pass
                 self._loop_server = None
                 self._loop_thread = None
                 self._loop_port = None

@@ -16,6 +16,7 @@ import sys
 if sys.platform != "win32":
     raise ImportError("konkikai.winjob is only available on Windows")
 
+import contextlib
 import ctypes
 import logging
 from ctypes import wintypes
@@ -159,10 +160,8 @@ class JobObject:
         self.close()
 
     def __del__(self) -> None:
-        try:
+        with contextlib.suppress(Exception):
             self.close()
-        except Exception:
-            pass
 
 
 _job: JobObject | None = None

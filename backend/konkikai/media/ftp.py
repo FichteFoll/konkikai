@@ -41,6 +41,7 @@ sftp://host:port (as used by lftp).
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import netrc
 import os
@@ -358,16 +359,12 @@ def _sftp_connect():
 
 
 def _sftp_close(sftp) -> None:
-    try:
+    with contextlib.suppress(Exception):
         sftp.close()
-    except Exception:
-        pass
     transport = getattr(sftp, "_konkikai_transport", None)
     if transport is not None:
-        try:
+        with contextlib.suppress(Exception):
             transport.close()
-        except Exception:
-            pass
 
 
 # Long enough to keep the session open while clicking through folders.
@@ -957,15 +954,11 @@ def _ftp_download(
                 if _procs.get(remote_path) is proc:
                     del _procs[remote_path]
             if proc.poll() is None:
-                try:
+                with contextlib.suppress(Exception):
                     proc.kill()
-                except Exception:
-                    pass
         if netrc_path:
-            try:
+            with contextlib.suppress(OSError):
                 Path(netrc_path).unlink()
-            except OSError:
-                pass
 
 
 def _public_error(e: Exception) -> str:
@@ -1542,10 +1535,8 @@ def shutdown_downloads(timeout: float = 5.0) -> None:
         stopped = len(_stops)
         procs = list(_procs.values())
     for proc in procs:
-        try:
+        with contextlib.suppress(OSError):
             proc.kill()
-        except OSError:
-            pass
     with _downloads_cond:
         finished = _downloads_cond.wait_for(lambda: _download_active == 0, timeout)
     logger.info("Downloads shut down: %d stopped, %d dropped from the queue", stopped, len(dropped))

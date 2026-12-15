@@ -24,6 +24,7 @@ import sys
 if sys.platform != "win32":
     raise ImportError("konkikai.mpv.winpipe is only available on Windows")
 
+import contextlib
 import ctypes
 import logging
 import time
@@ -352,20 +353,14 @@ class WinPipe:
         # TODO: cancel then wait for in-flight WaitForSingleObject/overlapped
         # ops before CloseHandle to avoid handle reuse races under concurrent I/O.
         # Cancel any in-flight overlapped ops so waiters wake up.
-        try:
+        with contextlib.suppress(Exception):
             kernel32.CancelIoEx(self._handle, None)
-        except Exception:
-            pass
         for ev in (getattr(self, "_read_event", None), getattr(self, "_write_event", None)):
             if ev:
-                try:
+                with contextlib.suppress(Exception):
                     kernel32.CloseHandle(ev)
-                except Exception:
-                    pass
-        try:
+        with contextlib.suppress(Exception):
             kernel32.CloseHandle(wintypes.HANDLE(self._handle))
-        except Exception:
-            pass
 
     def __enter__(self) -> WinPipe:
         return self

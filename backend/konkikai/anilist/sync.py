@@ -32,6 +32,7 @@ only — never configured on the server.
 
 from __future__ import annotations
 
+import contextlib
 import http.client
 import json
 import logging
@@ -399,10 +400,8 @@ def _graphql(
         return data.get("data")
     except urllib.error.HTTPError as e:
         body_raw = ""
-        try:
+        with contextlib.suppress(Exception):
             body_raw = e.read().decode("utf-8", "replace")
-        except Exception:
-            pass
         body_snip = body_raw[:240]
         if e.code == 429:
             retry_after = anilist_resolve._retry_after(e.headers)
@@ -1127,10 +1126,8 @@ def _playback_snapshot() -> tuple[str | None, bool, float, float | None]:
                 paused = bool(sc_paused)
             except Exception:
                 pass
-            try:
+            with contextlib.suppress(Exception):
                 duration = float(sc.get_duration() or 0.0)
-            except Exception:
-                pass
     except Exception:
         pass
 
@@ -1887,10 +1884,8 @@ def register_anilist_sync(app: Flask) -> None:
                 score_format,
                 _api_score_to_ui(confirmed, str(score_format)),
             )
-        try:
+        with contextlib.suppress(KeyError, TypeError, ValueError):
             _store_saved_entry(int(sess["user_id"]), media_id, saved)
-        except KeyError, TypeError, ValueError:
-            pass
         return jsonify(
             {
                 "ok": True,
