@@ -131,7 +131,7 @@ def _parse_list_value(raw: str) -> list[str]:
     s = (raw or "").strip()
     if not s:
         return []
-    if s.startswith("[") or s.startswith("("):
+    if s.startswith(("[", "(")):
         try:
             data = ast.literal_eval(s)
             if isinstance(data, (list, tuple)):
@@ -174,11 +174,10 @@ def _read_assignment_block(text: str, key_re: re.Pattern) -> str:
             if not nxt.strip() or nxt.lstrip().startswith("#") or nxt.lstrip().startswith(";"):
                 j += 1
                 continue
-            # Stop at next top-level key or section
-            if re.match(r"^\S", nxt) and not nxt.lstrip().startswith(("[", "'", '"', ",")):
-                # another key= or [section]
-                if re.match(r"^\s*\[", nxt) or re.match(r"^\s*\w+\s*=", nxt):
-                    break
+            # Stop at the next top-level key= or [section]
+            top_level = re.match(r"^\S", nxt) and not nxt.lstrip().startswith(("[", "'", '"', ","))
+            if top_level and (re.match(r"^\s*\[", nxt) or re.match(r"^\s*\w+\s*=", nxt)):
+                break
             if re.match(r"^\s+", nxt) or nxt.lstrip().startswith(("]", ",", "'", '"')):
                 parts.append(nxt.strip())
                 joined = " ".join(parts)
@@ -225,7 +224,7 @@ def read_room_list(path: Path | None = None, *, include_current: bool = True) ->
         return out_rooms
     cur = (_client_settings_from(text).get("room") or "").strip()
     if cur and cur not in seen:
-        out_rooms = [cur] + out_rooms
+        out_rooms = [cur, *out_rooms]
     return out_rooms
 
 

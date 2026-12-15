@@ -80,7 +80,7 @@ def test_thumbnail_route_reads_the_cached_path_and_allows_browser_caching(monkey
     def forbidden_state(*args, **kwargs):
         raise AssertionError("the thumbnail route must not sample mpv")
 
-    monkeypatch.setattr(mpv_client, "get_mpv_client", lambda: _CachedClient())
+    monkeypatch.setattr(mpv_client, "get_mpv_client", _CachedClient)
     monkeypatch.setattr(mpv_ipc, "get_playback_state", forbidden_state)
     monkeypatch.setattr(thumbnail, "generate", lambda path: b"webp:" + path.encode())
 

@@ -8,7 +8,7 @@ import os
 import re
 import threading
 import time
-from typing import Any
+from typing import Any, ClassVar, override
 
 logger = logging.getLogger("konkikai")
 
@@ -108,7 +108,7 @@ def client_ip_from_request(request) -> str:
     def _is_private(ip: str) -> bool:
         if _is_loopback(ip):
             return True
-        if ip.startswith("10.") or ip.startswith("192.168."):
+        if ip.startswith(("10.", "192.168.")):
             return True
         if ip.startswith("172."):
             try:
@@ -117,9 +117,7 @@ def client_ip_from_request(request) -> str:
                     return True
             except IndexError, ValueError:
                 pass
-        if ip.startswith("fd") or ip.startswith("fe80:"):
-            return True
-        return False
+        return ip.startswith(("fd", "fe80:"))
 
     # Prefer first non-private; else first non-loopback; else whatever we have.
     for ip in candidates:
@@ -199,9 +197,7 @@ def _weak_device_hint(hint: str) -> bool:
         return True
     if "linux arm" in h or h.startswith("mobile - linux"):
         return True
-    if h in ("mobile", "linux", "mobile - linux"):
-        return True
-    return False
+    return h in ("mobile", "linux", "mobile - linux")
 
 
 class ClientSessions:
@@ -226,10 +222,7 @@ class ClientSessions:
         key = f"id:{cid}" if cid else f"ip:{remote}|{(ua or '')[:80]}"
         now = time.monotonic()
         hint = (device_hint or "").strip()
-        if hint and not _weak_device_hint(hint):
-            label = hint
-        else:
-            label = device_label(ua)
+        label = hint if hint and not _weak_device_hint(hint) else device_label(ua)
         with self._lock:
             sess = self._sessions.get(key)
             if sess is None:
@@ -300,7 +293,7 @@ class ColorFormatter(logging.Formatter):
     foreground and stays readable on dark and light themes alike.
     """
 
-    LINE_STYLES = {
+    LINE_STYLES: ClassVar[dict[int, str]] = {
         TRACE: _FAINT,
         logging.DEBUG: _FAINT,
         logging.INFO: "",
@@ -309,6 +302,7 @@ class ColorFormatter(logging.Formatter):
         logging.CRITICAL: "\x1b[1;31m",
     }
 
+    @override
     def formatMessage(self, record: logging.LogRecord) -> str:
         if record.levelno <= logging.DEBUG:
             return super().formatMessage(record)

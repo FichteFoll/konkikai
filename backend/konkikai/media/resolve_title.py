@@ -35,11 +35,8 @@ def _host_allowed(hostname: str) -> bool:
     host = hostname.lower().removeprefix("www.")
     if not host:
         return False
-    for suffix in ALLOWED_HOST_SUFFIXES:
-        if host == suffix or host.endswith("." + suffix):
-            return True
-    # mobile.twitter.com etc. already covered by endswith .twitter.com
-    return False
+    # mobile.twitter.com etc. are covered by the suffix .twitter.com
+    return any(host == suffix or host.endswith("." + suffix) for suffix in ALLOWED_HOST_SUFFIXES)
 
 
 def _normalize_url(raw: str) -> str | None:

@@ -7,7 +7,7 @@ import re
 import socket
 import threading
 import time
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
 
@@ -736,7 +736,7 @@ def test_messages_of_a_torn_down_connection_are_dropped(conn, monkeypatch):
 class IdleThread:
     """Replaces ``threading.Thread``: records ``start()`` and stays alive until ``exit()``."""
 
-    started: list[IdleThread] = []
+    started: ClassVar[list[IdleThread]] = []
 
     def __init__(self, target=None, name=None, daemon=None, **kwargs) -> None:
         self.name = name
@@ -816,8 +816,8 @@ def test_eof_advance_opens_the_next_file_at_zero(conn, monkeypatch):
 class ScriptedSocket:
     """Replaces ``JsonProtocolConnection``: each instance answers the Hello with the next reply."""
 
-    replies: list[Any] = []
-    instances: list[ScriptedSocket] = []
+    replies: ClassVar[list[Any]] = []
+    instances: ClassVar[list[ScriptedSocket]] = []
 
     def __init__(self, server: str) -> None:
         self.sent: list[dict[str, Any]] = []

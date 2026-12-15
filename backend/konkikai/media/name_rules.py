@@ -285,8 +285,9 @@ def _load() -> None:
         _swap(_rules_from_config())
 
 
+# `_rev` is only part of the cache key.
 @lru_cache(maxsize=8192)
-def _apply_cached(name: str, rev: int, rules: tuple[Rule, ...]) -> str:
+def _apply_cached(name: str, _rev: int, rules: tuple[Rule, ...]) -> str:
     for rule in rules:
         name = rule.apply(name)
     return name

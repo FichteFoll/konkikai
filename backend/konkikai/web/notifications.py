@@ -206,7 +206,7 @@ def _ensure_loaded_locked() -> None:
     _loaded = True
     stored = _read_file()
     if stored:
-        _last_seq = max(_last_seq, max(e["seq"] for e in stored))
+        _last_seq = max(_last_seq, *(e["seq"] for e in stored))
     now = time.time()
     _entries[:0] = [e for e in stored if e["expires"] > now]
 

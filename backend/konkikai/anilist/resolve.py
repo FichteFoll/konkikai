@@ -1029,9 +1029,9 @@ def _miss_search_query(variants: list[str]) -> str:
     """Pick the search-page query AniList's web UI can actually find (folded > raw umlauts)."""
     for cand in variants:
         # Prefer a diacritic-free candidate; title case suits the web search box
-        if cand == _fold(cand) or _fold(cand) == cand.casefold():
-            if cand[:1].isupper() or " " in cand:
-                return cand
+        is_folded = cand == _fold(cand) or _fold(cand) == cand.casefold()
+        if is_folded and (cand[:1].isupper() or " " in cand):
+            return cand
     folded = _fold(variants[0])
     return _title_case_words(folded) if folded else variants[0]
 
@@ -1238,9 +1238,7 @@ def _media_search_titles(media: dict[str, Any]) -> list[str]:
             titles.append(val.strip())
     syn = media.get("synonyms")
     if isinstance(syn, list):
-        for s in syn:
-            if isinstance(s, str) and s.strip():
-                titles.append(s.strip())
+        titles.extend(s.strip() for s in syn if isinstance(s, str) and s.strip())
     # de-dupe casefold
     seen: set[str] = set()
     out: list[str] = []
@@ -1462,7 +1460,7 @@ def _next_episode_after(source: str, episode: int) -> dict[str, Any]:
         media_id = int(media["id"])
         titles = _media_search_titles(media)
         if title not in titles:
-            titles = [title] + titles
+            titles = [title, *titles]
         try:
             total_i = int(media["episodes"]) if media.get("episodes") is not None else None
         except TypeError, ValueError:
@@ -1585,7 +1583,7 @@ def _next_episode_for_user(username: str, source: str) -> dict[str, Any]:
     if not titles and resolved.get("title"):
         titles = [str(resolved["title"])]
     if title and title not in titles:
-        titles = [title] + titles
+        titles = [title, *titles]
 
     hit = _find_episode_file(titles, next_ep, media_id=media_id)
     if not hit:
@@ -1681,9 +1679,7 @@ def _fetch_watching_entries(username: str) -> list[dict[str, Any]] | None:
     for lst in lists:
         if not isinstance(lst, dict):
             continue
-        for ent in lst.get("entries") or []:
-            if isinstance(ent, dict):
-                entries.append(ent)
+        entries.extend(ent for ent in lst.get("entries") or [] if isinstance(ent, dict))
     _watching_list_cache[key] = (now + _WATCHING_LIST_TTL, entries)
     return list(entries)
 
@@ -1802,9 +1798,9 @@ def _watching_next_batch(
         filtered: list[dict[str, Any]] = []
         for ent in entries:
             media = ent.get("media")
-            if isinstance(media, dict) and isinstance(media.get("id"), int):
-                if int(media["id"]) in required_ids:
-                    filtered.append(ent)
+            media_id = media.get("id") if isinstance(media, dict) else None
+            if isinstance(media_id, int) and media_id in required_ids:
+                filtered.append(ent)
         entries = filtered
         logger.debug(
             "watching_next intersect primary=%s extras=%s shows %s → %s",

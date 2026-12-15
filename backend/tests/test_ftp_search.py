@@ -599,7 +599,7 @@ def test_resuming_a_paused_download_competes_by_position(downloads, scheduler):
 
     [curl_b] = scheduler.curls(dest_b)
     assert curl_b.killed
-    first, second = scheduler.curls(dest_a)
+    _first, second = scheduler.curls(dest_a)
     assert second.start_size == partial > 0
     assert ftp_search._order == [a, b]
     assert scheduler.max_live == 1

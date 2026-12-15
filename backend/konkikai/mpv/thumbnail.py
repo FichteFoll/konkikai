@@ -1,6 +1,5 @@
 import json
 import logging
-import os
 import pathlib
 import subprocess
 import tempfile
@@ -44,7 +43,6 @@ def get_ffprobe(infile):
     cmd = ["ffprobe", "-v", "quiet", "-show_streams", "-print_format", "json", infile]
     proc = _run(cmd)
     if proc.returncode != 0:
-        err = (proc.stderr or b"").decode("utf-8", "replace").strip()
         raise subprocess.CalledProcessError(
             proc.returncode, cmd, output=proc.stdout, stderr=proc.stderr
         )
@@ -113,7 +111,7 @@ def thumbnail_from_videostream(infile, idx, skip_nonkey=True, first_frame_only=F
 
 def thumbnail_from_attachment(infile, idx):
     with tempfile.TemporaryDirectory() as tmpdirname:
-        tmpfile = os.path.join(tmpdirname, "tmp")
+        tmpfile = pathlib.Path(tmpdirname) / "tmp"
         cmd = [
             "ffmpeg",
             "-hide_banner",
@@ -128,7 +126,7 @@ def thumbnail_from_attachment(infile, idx):
             "-",
         ]
         proc = _run_fallback(cmd)
-        if proc is None or proc.returncode != 0 or not pathlib.Path(tmpfile).exists():
+        if proc is None or proc.returncode != 0 or not tmpfile.exists():
             return None
         return thumbnail_from_videostream(tmpfile, "v:0", first_frame_only=True)
 
@@ -136,14 +134,10 @@ def thumbnail_from_attachment(infile, idx):
 def _generate_thumbnail(url):
     if not url:
         return None
-    if url.startswith("file://"):
-        infile = urllib.parse.unquote(url[len("file://") :])
-    else:
-        infile = url
+    infile = urllib.parse.unquote(url[len("file://") :]) if url.startswith("file://") else url
 
     short = infile if len(infile) < 80 else ("…" + infile[-72:])
     logger.debug("thumbnail start %s", short)
-    last_stderr = b""
 
     try:
         ffprobe = get_ffprobe(infile)
@@ -155,7 +149,6 @@ def _generate_thumbnail(url):
                 if isinstance(e.stderr, (bytes, bytearray))
                 else str(e.stderr)
             )
-            last_stderr = e.stderr if isinstance(e.stderr, (bytes, bytearray)) else err.encode()
         logger.warning(
             "thumbnail failed (ffprobe) for %s: %s%s",
             short,
@@ -177,7 +170,7 @@ def _generate_thumbnail(url):
             logger.debug("thumbnail ok (video stream %s) %s", idx, short)
             return blob
 
-    raise Exception(
+    raise RuntimeError(
         f"thumbnail generation failed for {url}"
         + (f" ({infile})" if url != infile else "")
         + " (no usable stream)"

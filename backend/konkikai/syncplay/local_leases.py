@@ -143,15 +143,15 @@ class LocalChangeGate:
     def expire(self) -> None:
         now = time.monotonic()
         with self._lock:
-            dead = [d for d, L in self._leases.items() if now >= L.deadline]
+            dead = [d for d, lease in self._leases.items() if now >= lease.deadline]
             for d in dead:
-                L = self._leases.pop(d)
+                lease = self._leases.pop(d)
                 logger.debug(
                     "lease expired domain=%s seq=%s expected=%r reason=%s",
                     d,
-                    L.seq,
-                    L.expected,
-                    L.reason or "-",
+                    lease.seq,
+                    lease.expected,
+                    lease.reason or "-",
                 )
 
     def snapshot(self) -> dict[str, dict[str, Any]]:

@@ -78,7 +78,7 @@ def _load_roots() -> list[Path]:
 
 def _safe_join(root: Path, relative: str) -> Path | None:
     relative = (relative or "").replace("\\", "/").strip()
-    if relative.startswith("/") or relative.startswith("~"):
+    if relative.startswith(("/", "~")):
         return None
     parts = [p for p in relative.split("/") if p and p != "."]
     if any(p == ".." for p in parts):

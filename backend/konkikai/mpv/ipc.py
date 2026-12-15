@@ -15,6 +15,7 @@ from __future__ import annotations
 import contextlib
 import logging
 import os
+import pathlib
 import stat
 import time
 from typing import Any
@@ -97,7 +98,7 @@ def _is_socket(path: str) -> bool:
     if _is_named_pipe_path(path):
         return _pipe_ready(path)
     try:
-        return stat.S_ISSOCK(os.stat(path).st_mode)
+        return stat.S_ISSOCK(pathlib.Path(path).stat().st_mode)
     except OSError:
         return False
 

@@ -31,9 +31,10 @@ JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000
 JobObjectExtendedLimitInformation = 9
 
 # Structures ---------------------------------------------------------------
+# Named after their Win32 counterparts.
 
 
-class IO_COUNTERS(ctypes.Structure):
+class IO_COUNTERS(ctypes.Structure):  # ruff: ignore[non-camel-case-class-name]
     _fields_ = [
         ("ReadOperationCount", ctypes.c_ulonglong),
         ("WriteOperationCount", ctypes.c_ulonglong),
@@ -44,7 +45,7 @@ class IO_COUNTERS(ctypes.Structure):
     ]
 
 
-class JOBOBJECT_BASIC_LIMIT_INFORMATION(ctypes.Structure):
+class JOBOBJECT_BASIC_LIMIT_INFORMATION(ctypes.Structure):  # ruff: ignore[non-camel-case-class-name]
     _fields_ = [
         ("PerProcessUserTimeLimit", wintypes.LARGE_INTEGER),
         ("PerJobUserTimeLimit", wintypes.LARGE_INTEGER),
@@ -58,7 +59,7 @@ class JOBOBJECT_BASIC_LIMIT_INFORMATION(ctypes.Structure):
     ]
 
 
-class JOBOBJECT_EXTENDED_LIMIT_INFORMATION(ctypes.Structure):
+class JOBOBJECT_EXTENDED_LIMIT_INFORMATION(ctypes.Structure):  # ruff: ignore[non-camel-case-class-name]
     _fields_ = [
         ("BasicLimitInformation", JOBOBJECT_BASIC_LIMIT_INFORMATION),
         ("IoInfo", IO_COUNTERS),

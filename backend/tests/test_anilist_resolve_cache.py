@@ -124,7 +124,7 @@ def test_batch_tries_further_variants_before_a_miss(batches):
 
 
 def test_batch_defers_titles_anilist_could_not_answer(batches):
-    log, answers = batches
+    _log, answers = batches
     answers["Nuwu"] = None
 
     first = anilist_resolve.resolve_many(["Nüwu"])["Nüwu"]
@@ -212,7 +212,7 @@ def _match_batch(body):
 
 def test_match_batch_answers_every_source_with_its_episode_and_target(batch_matches):
     shows = [f"Show {i} - 01.mkv" for i in range(60)]
-    sources = shows + [FRIEREN, REZERO_S2, YOUTUBE, TOO_LONG, "Later - 01.mkv", "", 5]
+    sources = [*shows, FRIEREN, REZERO_S2, YOUTUBE, TOO_LONG, "Later - 01.mkv", "", 5]
 
     body = _match_batch({"sources": sources}).get_json()
 

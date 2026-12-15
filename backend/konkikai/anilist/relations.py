@@ -90,11 +90,7 @@ def _parse_rules(text: str) -> list[tuple[int, int, int, int, int, int]]:
         line = line.strip()
         if not line or line.startswith("#"):
             continue
-        if (
-            line.startswith("::")
-            or line.startswith("- version")
-            or line.startswith("- last_modified")
-        ):
+        if line.startswith(("::", "- version", "- last_modified")):
             continue
         m = _RULE_RE.match(line)
         if not m:
@@ -185,7 +181,7 @@ def _map_range(episode: int, src_lo: int, src_hi: int, dst_lo: int, dst_hi: int)
         return min(dst_hi, dst_lo + offset)
     if dst_span <= 0:
         return dst_lo
-    dest_ep = dst_lo + int(round(offset * (dst_span / src_span)))
+    dest_ep = dst_lo + round(offset * (dst_span / src_span))
     return max(dst_lo, min(dst_hi, dest_ep))
 
 
@@ -222,7 +218,7 @@ def redirect(anilist_id: int, episode: int) -> tuple[int, int]:
         return dal, dest_ep
 
     # 2) Continuous numbering left on a destination media id (matched S7, label E79)
-    for sal, src_lo, src_hi, dal, dst_lo, dst_hi in rules:
+    for _sal, src_lo, src_hi, dal, dst_lo, dst_hi in rules:
         if dal != anilist_id:
             continue
         if episode < src_lo or episode > src_hi:

@@ -129,9 +129,8 @@ class _FakeConnection:
 
     def send(self, msg: dict[str, Any]) -> None:
         line = (json.dumps(msg) + "\n").encode()
-        with self.send_lock:
-            with contextlib.suppress(OSError):
-                self.sock.sendall(line)
+        with self.send_lock, contextlib.suppress(OSError):
+            self.sock.sendall(line)
 
 
 class FakeMpv:

@@ -59,15 +59,13 @@ def _basename(raw: str) -> str:
             from urllib.parse import urlparse
 
             path = urlparse(raw).path
-            name = Path(unquote(path)).name
-            return name
+            return Path(unquote(path)).name
         except Exception:
             return Path(raw.replace(chr(92), "/")).name
     # user:pass@host/dir/file.mkv
     if "@" in raw:
         return Path(raw.replace(chr(92), "/")).name
-    name = Path(raw.replace(chr(92), "/")).name
-    return name
+    return Path(raw.replace(chr(92), "/")).name
 
 
 def _confidence(parsed: dict[str, Any]) -> float | None:

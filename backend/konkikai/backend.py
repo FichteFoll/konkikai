@@ -99,7 +99,10 @@ class Backend:
             self._mpv.start()
         except MpvStartError as e:
             # Allow Settings → Library to set a custom path, then restart.
-            logger.error("mpv did not start: %s — UI is up; fix the path and restart", e)
+            # The message says what to fix; a traceback would bury it.
+            logger.error(  # ruff: ignore[logging-error-instead-of-exception]
+                "mpv did not start: %s — UI is up; fix the path and restart", e
+            )
 
         # A thread, since the download directory may be on an rclone mount whose stat can block.
         threading.Thread(target=ftp.discover_partials, name="ftp-discover", daemon=True).start()

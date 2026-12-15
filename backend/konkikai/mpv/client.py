@@ -254,7 +254,11 @@ class MpvClient:
             if remaining <= 0:
                 return False
             with self._changed:
-                self._changed.wait_for(lambda: self._change_count != seen, remaining)
+                # The predicate runs before `seen` changes.
+                self._changed.wait_for(
+                    lambda: self._change_count != seen,  # ruff: ignore[function-uses-loop-variable]
+                    remaining,
+                )
 
     def position(self) -> float | None:
         value = self.get_fresh("time-pos")

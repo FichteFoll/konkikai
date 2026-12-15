@@ -3,7 +3,6 @@ import functools
 import json
 import logging
 import math
-import os
 import queue
 import socket
 import threading
@@ -588,11 +587,9 @@ class SyncplayConnection:
                 failing_since = failing_since or time.monotonic()
                 attempt += 1
                 time.sleep(delay)
-            except Exception as e:
+            except Exception:
                 delay = self._reconnect_delay(attempt)
-                logger.exception(
-                    "Unexpected Syncplay receive error, reconnecting in %.1f s: %s", delay, e
-                )
+                logger.exception("Unexpected Syncplay receive error, reconnecting in %.1f s", delay)
                 self._note_connection_lost()
                 self._teardown_connection()
                 if not self.running:
@@ -616,8 +613,8 @@ class SyncplayConnection:
                 continue
             try:
                 self._process_message(msg, generation)
-            except Exception as e:
-                logger.exception("Failed to process Syncplay message: %s", e)
+            except Exception:
+                logger.exception("Failed to process Syncplay message")
 
     def _process_message(self, msg, generation: int | None = None):
         """
@@ -958,9 +955,7 @@ class SyncplayConnection:
         if "://" in s:
             return True
         # Credentials without scheme are common in Syncplay playlists.
-        if "@" in s:
-            return True
-        return False
+        return "@" in s
 
     def _syncplay_filename(self, path_or_name: str) -> str:
         """
@@ -1179,7 +1174,7 @@ class SyncplayConnection:
         if not (self._ps_duration and self._ps_duration > 1):
             logger.debug("advertise deferred — no real duration yet for %r", name)
             return
-        duration = int(round(self._effective_duration()))
+        duration = round(self._effective_duration())
         duration = max(duration, 1)
         size = int(self._effective_size())
         try:
@@ -2461,7 +2456,7 @@ class SyncplayConnection:
     @staticmethod
     def _file_size(path: str) -> int:
         try:
-            return os.stat(path).st_size
+            return Path(path).stat().st_size
         except OSError:
             return 0
 
@@ -2877,7 +2872,9 @@ class JsonProtocolConnection:
                 except TimeoutError:
                     silence = _clock() - self._last_rx
                     if silence > _SERVER_SILENCE_S:
-                        raise TimeoutError(f"no data from the Syncplay server for {silence:.0f}s")
+                        raise TimeoutError(
+                            f"no data from the Syncplay server for {silence:.0f}s"
+                        ) from None
                     return None
                 if not chunk:
                     # Orderly shutdown

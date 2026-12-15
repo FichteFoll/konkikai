@@ -27,6 +27,7 @@ from flask import (
 )
 
 import konkikai as _app
+from konkikai import config, logutil
 from konkikai.anilist import details as anilist_details
 from konkikai.anilist import mapping as anilist_mapping
 from konkikai.anilist import overrides as anilist_overrides
@@ -44,17 +45,15 @@ from konkikai.mpv import audio_devices, thumbnail
 from konkikai.mpv import client as mpv_client
 from konkikai.mpv import ipc as mpv_ipc
 from konkikai.web import events, notifications
+from konkikai.web.client_identity import client_key
+from konkikai.web.dual_server import DualServer, is_local_request
+from konkikai.web.request_body import json_object
 
 
 def _sp():
     """Live SyncplayConnection (init_syncplay may run after this module loads)."""
     return _app.syncplay_connection
 
-
-from konkikai import config, logutil
-from konkikai.web.client_identity import client_key
-from konkikai.web.dual_server import DualServer, is_local_request
-from konkikai.web.request_body import json_object
 
 app = Flask(__name__)
 logutil.configure_logging()
@@ -351,7 +350,7 @@ def _log_rejected_or_slow_request(response: Response) -> Response:
     return response
 
 
-def _note_request_exception(sender, exception, **extra) -> None:
+def _note_request_exception(_sender, **_extra) -> None:
     g.request_exception = True
 
 
@@ -432,7 +431,8 @@ def index():
     )
 
 
-@app.route("/<path:asset>")
+# Every path ends in a return or in `abort`, which ruff does not know to raise.
+@app.route("/<path:asset>")  # ruff: ignore[implicit-return]
 def static_frontend(asset: str):
     """Serve built frontend assets; never shadow /api."""
     root = _www_root()

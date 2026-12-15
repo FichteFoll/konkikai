@@ -52,7 +52,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import Any
 
 from flask import Flask, jsonify, request
 
@@ -64,7 +64,6 @@ from konkikai.web.request_body import json_object
 
 logger = logging.getLogger(__name__)
 
-T = TypeVar("T")
 
 # normalized remote path -> {status, name, local_path, bytes, total, error?};
 # entries are mutated in place; only `start_download` replaces one with a new dict
@@ -439,7 +438,7 @@ def _is_connection_error(exc: Exception) -> bool:
     return isinstance(exc, (EOFError, paramiko.SSHException, ConnectionError, TimeoutError))
 
 
-def _with_sftp(op: Callable[[Any], T]) -> T:
+def _with_sftp[T](op: Callable[[Any], T]) -> T:
     """Run `op` on the shared SFTP session, opening it or reopening a dropped one."""
     global _session_last_used, _session_timer
     with _session_lock:
@@ -629,10 +628,10 @@ def _list_sftp_dir(target: str) -> dict[str, Any]:
             (e for e in entries if e["type"] == "file"),
             key=lambda e: e["name"].casefold(),
         )
-        MAX_LIST = 2000
+        max_entries = 2000
         combined = dirs + files
-        truncated = len(combined) > MAX_LIST
-        combined = combined[:MAX_LIST]
+        truncated = len(combined) > max_entries
+        combined = combined[:max_entries]
         logger.debug("SFTP list ok path=%s entries=%d", target, len(combined))
         return {
             "ok": True,
@@ -663,7 +662,7 @@ def _rclone_vfs_dir_for_download() -> str | None:
     return str(rel).replace("\\", "/").strip("/") or None
 
 
-def _rclone_vfs_refresh_download(local_path: Path | None = None) -> None:
+def _rclone_vfs_refresh_download() -> None:
     """Ask rclone to refresh the download dir so a *growing* file is visible.
 
     VFS dir is derived from FTP_DOWNLOAD_DIR relative to RCLONE_MOUNT_ROOT.
@@ -881,7 +880,7 @@ def _ftp_download(
         # VFS so Syncplay/mpv can open it mid-download.
         refreshed = existing > 0
         if refreshed:
-            _rclone_vfs_refresh_download(local_path)
+            _rclone_vfs_refresh_download()
         waiting_since = time.monotonic()
         deadline = waiting_since + FIRST_DATA_WAIT_S
         while proc.poll() is None and time.monotonic() < deadline:
@@ -890,7 +889,7 @@ def _ftp_download(
             try:
                 if local_path.is_file() and local_path.stat().st_size > 0:
                     if not refreshed:
-                        _rclone_vfs_refresh_download(local_path)
+                        _rclone_vfs_refresh_download()
                         refreshed = True
                         # Availability checks and loadfile resolution find the growing file now,
                         # not only after a miss refresh or once it is done.
@@ -944,7 +943,7 @@ def _ftp_download(
         marker.unlink(missing_ok=True)
         # If the file appeared only after curl exited (tiny file / fast finish)
         if not refreshed:
-            _rclone_vfs_refresh_download(local_path)
+            _rclone_vfs_refresh_download()
         if on_progress is not None:
             on_progress(size)
         logger.debug("SFTP download ok remote=%s → %s (%d bytes)", remote, local_path, size)

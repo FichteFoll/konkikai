@@ -7,6 +7,7 @@ import threading
 import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import override
 
 import pytest
 
@@ -36,6 +37,7 @@ class _Handler(BaseHTTPRequestHandler):
         if self.path in ("/close", "/drop", "/short"):
             self.close_connection = True
 
+    @override
     def log_message(self, format, *args):
         pass
 

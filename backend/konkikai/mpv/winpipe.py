@@ -138,7 +138,7 @@ PIPE_READMODE_BYTE = 0x00000000
 
 def pipe_path(name: str) -> str:
     """Full Win32 path for a pipe short name (or pass through if already qualified)."""
-    if name.startswith("\\\\.\\pipe\\") or name.startswith("//./pipe/"):
+    if name.startswith(("\\\\.\\pipe\\", "//./pipe/")):
         return name.replace("/", "\\")
     bare = name.split("\\")[-1].split("/")[-1]
     return f"\\\\.\\pipe\\{bare}"
@@ -309,7 +309,8 @@ class WinPipe:
                 buf = (ctypes.c_char * len(chunk)).from_buffer_copy(chunk)
                 n = self._overlapped_io(is_write=True, buf=buf, nbytes=len(chunk))
                 if n <= 0:
-                    raise OSError("short write on named pipe")
+                    # Raised here to be logged with the progress below.
+                    raise OSError("short write on named pipe")  # ruff: ignore[raise-within-try]
                 total += n
                 view = view[n:]
         except Exception as e:

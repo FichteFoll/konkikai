@@ -311,6 +311,10 @@ def _body_errors(body_raw: str) -> Any:
     return payload.get("errors") if isinstance(payload, dict) else None
 
 
+# Variables that answer "what was looked up?", in the order they are logged.
+_LOOKUP_LABEL_KEYS = ("mediaId", "userId", "search", "userName", "progress", "status", "score")
+
+
 def _gql_lookup_label(query: str, variables: dict[str, Any] | None) -> str:
     """Short human label for logs: operation + interesting variables."""
     q = query or ""
@@ -323,18 +327,11 @@ def _gql_lookup_label(query: str, variables: dict[str, Any] | None) -> str:
         op = m.group(1) if m else "GraphQL"
     parts = [op]
     if variables:
-        # Prefer ids / search strings that answer "what was looked up?"
-        for key in (
-            "mediaId",
-            "userId",
-            "search",
-            "userName",
-            "progress",
-            "status",
-            "score",
-        ):
-            if key in variables and variables[key] is not None:
-                parts.append(f"{key}={variables[key]!r}")
+        parts.extend(
+            f"{key}={variables[key]!r}"
+            for key in _LOOKUP_LABEL_KEYS
+            if variables.get(key) is not None
+        )
         # Aliased batch: m0, m1, …
         extra = []
         for k, v in variables.items():
@@ -704,7 +701,8 @@ def _login_viewer(token: str) -> dict[str, Any] | None:
 
 
 def _today() -> date:
-    return date.today()
+    # AniList's dates are calendar dates in the user's local time zone.
+    return date.today()  # ruff: ignore[call-date-today]
 
 
 def _offer_rewatch(user_id: int, media_id: int, entry: dict[str, Any]) -> None:
