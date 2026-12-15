@@ -1303,6 +1303,7 @@ def _list_status(media_id: int, entry: dict[str, Any] | None) -> dict[str, Any]:
             "inList": False,
             "progress": None,
             "status": None,
+            "score": None,
             "episodes": None,
             "coverImage": _cover_for_media_id(media_id, None),
         }
@@ -1313,6 +1314,7 @@ def _list_status(media_id: int, entry: dict[str, Any] | None) -> dict[str, Any]:
         "inList": True,
         "progress": int(prog) if isinstance(prog, int) else 0,
         "status": entry.get("status"),
+        "score": entry.get("score") or 0,
         "episodes": episodes if isinstance(episodes, int) else None,
         "coverImage": _cover_for_media_id(media_id, entry),
     }
@@ -1679,7 +1681,10 @@ def register_anilist_sync(app: Flask) -> None:
 
     @app.post("/api/anilist/list_status")
     def anilist_list_status():
-        """Batch MediaList progress/status for media ids (logged-in client only)."""
+        """Batch MediaList progress/status/score for media ids (logged-in client only).
+
+        Scores are in ``scoreFormat``, the account's format as last stored in the session.
+        """
         sess = _get_session()
         if not sess:
             return jsonify({"ok": False, "error": "not_logged_in"}), 401
@@ -1720,6 +1725,7 @@ def register_anilist_sync(app: Flask) -> None:
             {
                 "ok": True,
                 "results": {str(mid): row for mid, row in status_map.items()},
+                "scoreFormat": normalize_format(sess.get("score_format")),
                 "rateLimited": anilist_resolve.is_rate_limited(),
                 "rateLimitedFor": round(anilist_resolve.rate_limited_remaining(), 1),
                 "retryAfter": retry_after,

@@ -1014,7 +1014,7 @@ export const konkikaiApi = {
   anilistMarkSourceWatched: (source: string, choice?: MarkWatchedChoice) =>
     postJsonResult<AnilistMarkWatchedResult>("/api/anilist/mark_watched", { source, choice }),
 
-  /** MediaList progress/status for many media ids (requires login). */
+  /** MediaList progress/status/score for many media ids (requires login). */
   anilistListStatus: (mediaIds: number[], opts?: { bypassCache?: boolean }) =>
     postJson<{
       ok?: boolean;
@@ -1024,9 +1024,12 @@ export const konkikaiApi = {
           inList: boolean;
           progress: number | null;
           status: string | null;
+          /** In `scoreFormat`; 0 when unscored, null when not on the list. */
+          score: number | null;
           episodes?: number | null;
         }
       >;
+      scoreFormat: string;
       rateLimited?: boolean;
       rateLimitedFor?: number;
       /** Seconds until list status is worth requesting again; set only when some ids lack one. */
