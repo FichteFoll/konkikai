@@ -32,6 +32,9 @@ konkikai/
                      the single path from a playlist source to its show and progress target
                      (targets.py), watch-progress sync, shared user list collections,
                      cached media details for the now-playing panel (details.py)
+                     score formats and their native ranges (scores.py):
+                     POINT_100 0-100, POINT_10_DECIMAL 0-10 with one decimal,
+                     POINT_10 0-10, POINT_5 0-5, POINT_3 0-3, 0 meaning no score
   media/             local media browser,
                      a shared index of the files under the media directories,
                      SFTP/FTP search,

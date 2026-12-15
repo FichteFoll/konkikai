@@ -197,7 +197,7 @@ def test_score_and_per_show_fetch_patch_the_cached_rows(client, anilist):
         "media": {"id": 10, "episodes": 12},
     }
 
-    _post(client, "/api/anilist/score", {"mediaId": 10, "score": 8})
+    _post(client, "/api/anilist/score", {"mediaId": 10, "score": 8, "scoreFormat": "POINT_10"})
 
     assert _cached_rows()[10]["progress"] == 4
     assert user_lists.revision() > rev
