@@ -1691,11 +1691,12 @@ def register_ftp_search(app: Flask) -> None:
 
 
 def _resolve_search_script(script: str) -> str | None:
-    """Locate searchScript without preferring cwd.
+    """Locate searchScript.
 
     Order: absolute/expanded path if it is a file; else next to a frozen
-    executable (portable layout); else PATH. Cwd is not searched — same
-    rationale as mpv binary lookup.
+    executable (portable layout); else ``shutil.which``, which resolves a
+    value with a directory part against the cwd and, on Windows, also
+    searches the cwd for a bare name.
     """
     import shutil
     import sys

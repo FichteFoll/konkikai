@@ -8,17 +8,13 @@ import type { NotificationLogPage } from "@/lib/player/notification-log";
 /**
  * Backend base URL resolution.
  *
- * Preferred setup (HTTPS Vite + HTTP Flask):
- *   VITE_KONKIKAI_API=   (empty or unset)
- *   → use window.location.origin (e.g. https://192.168.1.20:8080)
- *   → browser hits Vite; Vite proxies /api and /thumb to http://127.0.0.1:5000
+ * VITE_KONKIKAI_API empty or unset (the normal case): same origin, which is
+ * Flask itself (its loopback or LAN listener) or the Vite dev server on
+ * http://127.0.0.1:5173, which proxies /api and /thumb to Flask on :5000.
  *
- * Never use https://…:5000 unless Flask itself is configured for TLS.
- * Flask’s default server is HTTP-only; TLS bytes there log as "Bad request version".
- *
- * Direct to Flask (no proxy), HTTP only:
- *   VITE_KONKIKAI_API=http://127.0.0.1:5000
- *   or VITE_KONKIKAI_API=http://192.168.1.20:5000
+ * A non-empty value names Flask's HTTP origin directly, e.g.
+ * VITE_KONKIKAI_API=http://127.0.0.1:5000. The backend sends no CORS headers,
+ * so this only works when the page is served from that origin.
  */
 const envRaw =
   typeof import.meta !== "undefined"
@@ -30,13 +26,12 @@ const envIsSet = typeof envRaw === "string";
 export const API_BASE = envIsSet ? String(envRaw).replace(/\/$/, "") : "";
 
 function resolveBase(): string {
-  // Explicit non-empty env wins (must be http://…:5000 for stock Flask)
+  // Explicit non-empty env wins (Flask's HTTP origin).
   if (envIsSet && API_BASE) {
     return API_BASE;
   }
 
-  // Empty env or unset → same origin so the Vite proxy handles /api and /thumb.
-  // This keeps protocol as https://host:8080 while Flask stays on http://127.0.0.1:5000.
+  // Empty env or unset: same origin, Flask itself or the Vite proxy in dev.
   if (typeof window !== "undefined" && window.location?.origin) {
     return window.location.origin;
   }
@@ -730,7 +725,7 @@ export const konkikaiApi = {
       path,
     }),
 
-  /** Substring search across all media roots (files only, basename match). */
+  /** Ask the backend to rescan the media index. */
   mediaRescan: (opts?: { force?: boolean; reason?: string }) =>
     postJson<{ ok?: boolean; running?: boolean; started?: boolean }>("/api/media/rescan", {
       force: !!opts?.force,
@@ -743,6 +738,7 @@ export const konkikaiApi = {
         names,
       },
     ),
+  /** Substring search across all media roots (files only, basename match). */
   mediaSearch: (q: string) =>
     getJson<{
       q: string;
@@ -818,7 +814,7 @@ export const konkikaiApi = {
       | { ok: false; error: "not_partial" | "outside_download_dir" | "remote_unknown" | string }
     >("/api/ftp/partial/resume", { name }),
 
-  /** Server-side yt-dlp -J title lookup (avoids browser CORS on oEmbed). */
+  /** pactl sinks of the host (Settings, Audio output). */
   audioSinks: () =>
     getJson<{
       ok?: boolean;
@@ -1070,6 +1066,7 @@ export const konkikaiApi = {
       error?: string;
     }>("/api/anilist/cache/flush", {}),
 
+  /** Server-side yt-dlp -J title lookup (avoids browser CORS on oEmbed). */
   resolveTitle: (url: string) =>
     getJson<{ title: string | null; url: string }>("/api/resolve_title", { url }),
 
@@ -1109,10 +1106,6 @@ export const konkikaiApi = {
       error?: string;
     }>("/api/parse_media", { names }),
 
-  /**
-   * On-demand AniList link. Uses series title (aniparse). Cached server-side.
-   * mode: single | exact → entry page; search → search results.
-   */
   /** Next episode files for every CURRENT (watching) show; optional SFTP filename fill-in. */
   anilistWatchingNext: async (body: {
     username: string;
@@ -1247,6 +1240,10 @@ export const konkikaiApi = {
     return data;
   },
 
+  /**
+   * On-demand AniList link. Uses series title (aniparse). Cached server-side.
+   * mode: single | exact → entry page; search → search results.
+   */
   anilistResolve: (source: string) =>
     getJson<{
       url: string | null;

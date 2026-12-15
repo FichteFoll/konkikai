@@ -2,7 +2,7 @@
 """Minimal Windows desktop shell for konkikai (proof of concept).
 
 Prerequisites (advanced users):
-  - Python 3.11+ with backend deps installed (``pip install -e backend``
+  - Python 3.14+ with backend deps installed (``pip install -e backend``
     or a venv from backend/pyproject.toml)
   - ``mpv.exe`` on PATH, in the repository root or next to this script
     (or an ``mpv`` folder in either), or set under Settings, Library
