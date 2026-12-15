@@ -164,7 +164,13 @@ def test_open_url_requires_url(client, capture_open):
 
 def test_open_url_rejects_non_http(client, capture_open):
     seen, _ = capture_open
-    for bad in ("file:///etc/passwd", "javascript:alert(1)", "ftp://x", "not-a-url", "https:///path"):
+    for bad in (
+        "file:///etc/passwd",
+        "javascript:alert(1)",
+        "ftp://x",
+        "not-a-url",
+        "https:///path",
+    ):
         res = client.post(
             "/api/open_url",
             json={"url": bad},
@@ -224,7 +230,8 @@ def test_open_url_accepts_uppercase_scheme(client, capture_open):
     )
     assert res.status_code == 200
     assert event.wait(1.0)
-    assert seen and seen[0][0] == "HTTPS://example.com/x"
+    assert seen
+    assert seen[0][0] == "HTTPS://example.com/x"
 
 
 def test_open_url_reports_browser_failure(client, monkeypatch):

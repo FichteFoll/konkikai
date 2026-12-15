@@ -7,9 +7,8 @@ import json
 import pytest
 
 from konkikai.anilist import catalog as anilist_catalog
-from konkikai.anilist import overrides
+from konkikai.anilist import overrides, targets
 from konkikai.anilist import resolve as anilist_resolve
-from konkikai.anilist import targets
 
 OSHI_SRC = "[Kumo] Oshi no Ko S2 - 03 (1080p) [ABCD1234].mkv"
 OSHI_S2 = {
@@ -138,6 +137,7 @@ def test_failed_save_changes_nothing_and_leaves_no_temp_file(hub):
     assert hub.notified == []
     assert not _store_path().with_suffix(".tmp").exists()
 
+
 def test_malformed_store_loads_as_empty():
     _store_path().write_text("{not json", encoding="utf-8")
 
@@ -200,7 +200,7 @@ def searches(monkeypatch):
 
     def search_batch(queries, **kwargs):
         log.append(list(queries))
-        return {q: state["answer"] for q in queries}
+        return dict.fromkeys(queries, state["answer"])
 
     monkeypatch.setattr(anilist_resolve, "_graphql_search", search)
     monkeypatch.setattr(anilist_resolve, "_graphql_search_batch", search_batch)

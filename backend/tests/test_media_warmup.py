@@ -67,7 +67,10 @@ def test_resolve_local_path_finds_files_under_a_root_and_lists_it_once(tmp_path,
     found = media_warmup.resolve_local_path("/elsewhere/show - 01.MKV")
     assert found == (media / "sub" / "Show - 01.mkv").resolve()
     assert media_warmup.resolve_local_path("Show - 01.mkv") == found
-    assert media_warmup.resolve_local_path(".Hidden - 01.mkv") == (media / "sub" / ".Hidden - 01.mkv").resolve()
+    assert (
+        media_warmup.resolve_local_path(".Hidden - 01.mkv")
+        == (media / "sub" / ".Hidden - 01.mkv").resolve()
+    )
     assert len(listings) == 1, listings
 
 

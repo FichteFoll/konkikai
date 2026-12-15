@@ -30,11 +30,7 @@ from typing import Any
 from flask import Flask, jsonify, request
 
 from konkikai.anilist import catalog
-from konkikai.media import browser
-from konkikai.media import ftp
-from konkikai.media import library
-from konkikai.media import name_rules
-from konkikai.media import parse
+from konkikai.media import browser, ftp, library, name_rules, parse
 
 
 @dataclass(frozen=True)

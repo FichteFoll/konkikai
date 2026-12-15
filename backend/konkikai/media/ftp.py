@@ -41,6 +41,7 @@ sftp://host:port (as used by lftp).
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import netrc
 import os
@@ -48,14 +49,14 @@ import shutil
 import subprocess
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, TypeVar
+from typing import Any
 
 from flask import Flask, jsonify, request
 
-from konkikai import winproc
-from konkikai import config
+from konkikai import config, winproc
 from konkikai.logutil import rate_limit
 from konkikai.media import library
 from konkikai.web import events, notifications
@@ -63,7 +64,6 @@ from konkikai.web.request_body import json_object
 
 logger = logging.getLogger(__name__)
 
-T = TypeVar("T")
 
 # normalized remote path -> {status, name, local_path, bytes, total, error?};
 # entries are mutated in place; only `start_download` replaces one with a new dict
@@ -172,7 +172,9 @@ def _rclone_rc() -> str:
 
 
 def _search_script() -> str:
-    return (os.environ.get("KONKIKAI_SEARCH_SCRIPT") or _settings().get("searchScript") or "").strip()
+    return (
+        os.environ.get("KONKIKAI_SEARCH_SCRIPT") or _settings().get("searchScript") or ""
+    ).strip()
 
 
 def _basename(path: str) -> str:
@@ -203,7 +205,6 @@ def unified_search(q: str) -> dict[str, Any]:
         "count": len(script_hits),
         "source": "script",
     }
-
 
 
 def _parse_sftp_endpoint() -> tuple[str, int]:
@@ -241,7 +242,7 @@ def _parse_sftp_endpoint() -> tuple[str, int]:
         if p.isdigit():
             host, host_port = h, p
         else:
-            host = h if h else host
+            host = h or host
 
     host = host.strip().strip(".")
     if not host or host.lower() in ("https", "http", "sftp", "ftp"):
@@ -328,8 +329,7 @@ def _sftp_connect():
     auth = _netrc_auth(host)
     if not auth:
         raise RuntimeError(
-            f"No ~/.netrc credentials for {host} "
-            f"(tried host, host:port, sftp://host:port)"
+            f"No ~/.netrc credentials for {host} (tried host, host:port, sftp://host:port)"
         )
     login, password = auth
     timeout = float(os.environ.get("FTP_TIMEOUT") or "300")
@@ -358,16 +358,12 @@ def _sftp_connect():
 
 
 def _sftp_close(sftp) -> None:
-    try:
+    with contextlib.suppress(Exception):
         sftp.close()
-    except Exception:
-        pass
     transport = getattr(sftp, "_konkikai_transport", None)
     if transport is not None:
-        try:
+        with contextlib.suppress(Exception):
             transport.close()
-        except Exception:
-            pass
 
 
 # Long enough to keep the session open while clicking through folders.
@@ -405,7 +401,12 @@ def _open_session(endpoint: tuple[str, int]) -> None:
     try:
         sftp = _sftp_connect()
     except Exception as e:
-        logger.debug("SFTP session to %s:%d failed after %.1f s: %s", *endpoint, time.monotonic() - started, e)
+        logger.debug(
+            "SFTP session to %s:%d failed after %.1f s: %s",
+            *endpoint,
+            time.monotonic() - started,
+            e,
+        )
         raise
     try:
         sftp.get_channel().settimeout(SFTP_OP_TIMEOUT_S)
@@ -437,7 +438,7 @@ def _is_connection_error(exc: Exception) -> bool:
     return isinstance(exc, (EOFError, paramiko.SSHException, ConnectionError, TimeoutError))
 
 
-def _with_sftp(op: Callable[[Any], T]) -> T:
+def _with_sftp[T](op: Callable[[Any], T]) -> T:
     """Run `op` on the shared SFTP session, opening it or reopening a dropped one."""
     global _session_last_used, _session_timer
     with _session_lock:
@@ -525,7 +526,9 @@ def _remote_size(remote_path: str) -> int | None:
         return int(_with_sftp(lambda sftp: sftp.stat(remote)).st_size)
     except Exception as e:
         # A "watching next" batch looks up many sizes at once, which fail together when the server is down.
-        rate_limit.warning("sftp-size", "SFTP size lookup failed for %s: %s", remote_path, e, logger=logger)
+        rate_limit.warning(
+            "sftp-size", "SFTP size lookup failed for %s: %s", remote_path, e, logger=logger
+        )
         return None
 
 
@@ -541,7 +544,9 @@ def _lookup_total_async(remote_path: str, entry: dict[str, Any]) -> None:
         if total is None:
             return
         with _downloads_lock:
-            wrote = _downloads.get(remote_path) is entry and entry.get("status") in _PENDING_STATUSES
+            wrote = (
+                _downloads.get(remote_path) is entry and entry.get("status") in _PENDING_STATUSES
+            )
             if wrote:
                 entry["total"] = total
         if wrote:
@@ -605,7 +610,7 @@ def _list_sftp_dir(target: str) -> dict[str, Any]:
     def list_with(sftp) -> dict:
         remote = "." if target == "/" else target.lstrip("/")
         try:
-            attrs = sftp.listdir_attr(remote if remote else ".")
+            attrs = sftp.listdir_attr(remote or ".")
         except FileNotFoundError:
             attrs = sftp.listdir_attr(target)
         entries: list[dict[str, str]] = []
@@ -623,10 +628,10 @@ def _list_sftp_dir(target: str) -> dict[str, Any]:
             (e for e in entries if e["type"] == "file"),
             key=lambda e: e["name"].casefold(),
         )
-        MAX_LIST = 2000
+        max_entries = 2000
         combined = dirs + files
-        truncated = len(combined) > MAX_LIST
-        combined = combined[:MAX_LIST]
+        truncated = len(combined) > max_entries
+        combined = combined[:max_entries]
         logger.debug("SFTP list ok path=%s entries=%d", target, len(combined))
         return {
             "ok": True,
@@ -651,13 +656,13 @@ def _rclone_vfs_dir_for_download() -> str | None:
     try:
         mount = Path(mount_raw).expanduser().resolve()
         rel = download.relative_to(mount)
-    except (OSError, ValueError):
+    except OSError, ValueError:
         # Download dir is not under the mount root — not an rclone path we know.
         return None
     return str(rel).replace("\\", "/").strip("/") or None
 
 
-def _rclone_vfs_refresh_download(local_path: Path | None = None) -> None:
+def _rclone_vfs_refresh_download() -> None:
     """Ask rclone to refresh the download dir so a *growing* file is visible.
 
     VFS dir is derived from FTP_DOWNLOAD_DIR relative to RCLONE_MOUNT_ROOT.
@@ -668,9 +673,7 @@ def _rclone_vfs_refresh_download(local_path: Path | None = None) -> None:
         return
     remote_dir = _rclone_vfs_dir_for_download()
     if not remote_dir:
-        logger.debug(
-            "rclone vfs/refresh skipped — FTP_DOWNLOAD_DIR not under RCLONE_MOUNT_ROOT"
-        )
+        logger.debug("rclone vfs/refresh skipped — FTP_DOWNLOAD_DIR not under RCLONE_MOUNT_ROOT")
         return
 
     rclone = shutil.which("rclone")
@@ -724,7 +727,7 @@ def _incomplete_marker(local_path: Path) -> Path:
 def _marker_remote(marker: Path) -> str | None:
     try:
         return marker.read_text(encoding="utf-8").strip() or None
-    except (OSError, UnicodeDecodeError):
+    except OSError, UnicodeDecodeError:
         return None
 
 
@@ -763,7 +766,7 @@ def _ftp_download(
     and once more with the final size on success.
     A set `stop` kills curl and raises `DownloadStopped`, as does `shutdown_downloads`;
     only the reason ``"abort"`` deletes the partial file and its marker.
-    curl is used instead of paramiko get: the SFTP server with paramiko aborts ~1–2MB
+    curl is used instead of paramiko get: the SFTP server with paramiko aborts ~1-2MB
     with [Errno 9] Bad file descriptor.
     """
     import subprocess
@@ -813,10 +816,9 @@ def _ftp_download(
         fd, netrc_path = tempfile.mkstemp(prefix="konkikai_sftp_", text=True)
         with os.fdopen(fd, "w") as fh:
             fh.write(
-                f"machine {host} login {_netrc_quote(login)} "
-                f"password {_netrc_quote(password)}\n"
+                f"machine {host} login {_netrc_quote(login)} password {_netrc_quote(password)}\n"
             )
-        os.chmod(netrc_path, 0o600)
+        Path(netrc_path).chmod(0o600)
 
         # Resume if a partial already exists (failed earlier attempt / retry).
         # -C - continues from local size; works with SFTP and keeps the final path
@@ -878,7 +880,7 @@ def _ftp_download(
         # VFS so Syncplay/mpv can open it mid-download.
         refreshed = existing > 0
         if refreshed:
-            _rclone_vfs_refresh_download(local_path)
+            _rclone_vfs_refresh_download()
         waiting_since = time.monotonic()
         deadline = waiting_since + FIRST_DATA_WAIT_S
         while proc.poll() is None and time.monotonic() < deadline:
@@ -887,7 +889,7 @@ def _ftp_download(
             try:
                 if local_path.is_file() and local_path.stat().st_size > 0:
                     if not refreshed:
-                        _rclone_vfs_refresh_download(local_path)
+                        _rclone_vfs_refresh_download()
                         refreshed = True
                         # Availability checks and loadfile resolution find the growing file now,
                         # not only after a miss refresh or once it is done.
@@ -902,7 +904,9 @@ def _ftp_download(
         else:
             if proc.poll() is None:
                 logger.info(
-                    "SFTP no data after %.0f s, curl keeps trying: %s", FIRST_DATA_WAIT_S, local_path.name
+                    "SFTP no data after %.0f s, curl keeps trying: %s",
+                    FIRST_DATA_WAIT_S,
+                    local_path.name,
                 )
 
         while proc.poll() is None:
@@ -939,7 +943,7 @@ def _ftp_download(
         marker.unlink(missing_ok=True)
         # If the file appeared only after curl exited (tiny file / fast finish)
         if not refreshed:
-            _rclone_vfs_refresh_download(local_path)
+            _rclone_vfs_refresh_download()
         if on_progress is not None:
             on_progress(size)
         logger.debug("SFTP download ok remote=%s → %s (%d bytes)", remote, local_path, size)
@@ -949,16 +953,11 @@ def _ftp_download(
                 if _procs.get(remote_path) is proc:
                     del _procs[remote_path]
             if proc.poll() is None:
-                try:
+                with contextlib.suppress(Exception):
                     proc.kill()
-                except Exception:
-                    pass
         if netrc_path:
-            try:
-                os.unlink(netrc_path)
-            except OSError:
-                pass
-
+            with contextlib.suppress(OSError):
+                Path(netrc_path).unlink()
 
 
 def _public_error(e: Exception) -> str:
@@ -996,12 +995,19 @@ def _place(remote_path: str, index: int) -> int:
 def _leaving(remote_path: str, entry: dict[str, Any]) -> bool:
     """Whether a running entry is already stopping for a reason other than a displacement."""
     stop = _stops.get(remote_path)
-    return entry.get("status") == "downloading" and stop is not None and stop.reason not in (None, "displace")
+    return (
+        entry.get("status") == "downloading"
+        and stop is not None
+        and stop.reason not in (None, "displace")
+    )
 
 
 def _queued_count(paths: list[str] | None = None) -> int:
     """Waiting entries among `paths`, by default the whole queue; call it under `_downloads_lock`."""
-    return sum((_downloads.get(path) or {}).get("status") == "queued" for path in (_order if paths is None else paths))
+    return sum(
+        (_downloads.get(path) or {}).get("status") == "queued"
+        for path in (_order if paths is None else paths)
+    )
 
 
 def _pump_download_queue() -> None:
@@ -1026,7 +1032,12 @@ def _pump_download_queue() -> None:
         for path in _order:
             stop = _stops.get(path)
             entry = _downloads.get(path) or {}
-            if entry.get("status") == "downloading" and path not in wanted and stop and stop.reason is None:
+            if (
+                entry.get("status") == "downloading"
+                and path not in wanted
+                and stop
+                and stop.reason is None
+            ):
                 stop.request("displace")
         for path in wanted:
             if _download_active >= MAX_CONCURRENT_DOWNLOADS:
@@ -1147,7 +1158,13 @@ def _run_download(
                 _leave_order(path)
             _drop_stop(path, stop)
         if reason in ("abort", "shutdown"):
-            logger.info("Download stopped (%s) after it failed (%s) %s: %s", reason, e, progress_note(), path)
+            logger.info(
+                "Download stopped (%s) after it failed (%s) %s: %s",
+                reason,
+                e,
+                progress_note(),
+                path,
+            )
         else:
             logger.warning("Download failed %s: %s: %s", progress_note(), path, e)
     finally:
@@ -1457,14 +1474,16 @@ def _announce_resume_by_playback(remote_path: str) -> None:
 
 def resume_partial_for_playback(path: str) -> None:
     """Resume the download of a partial file mpv started playing, at the top of the queue."""
-    if "://" in path or not os.path.isabs(path):
+    if "://" in path or not Path(path).is_absolute():
         return
     local_path = Path(path)
     try:
         body, _status = resume_partial(local_path, to_front=True)
         error = body.get("error")
         if error == "outside_download_dir":
-            logger.warning("Not resuming partial file outside the download directory: %s", local_path)
+            logger.warning(
+                "Not resuming partial file outside the download directory: %s", local_path
+            )
         elif error == "remote_unknown":
             logger.warning("Cannot resume partial file without remote path: %s", local_path)
             _record_unknown_remote(local_path)
@@ -1487,7 +1506,10 @@ def on_mpv_path(path: object) -> None:
         return
     # Off the mpv dispatch thread: a stat on an rclone mount can block.
     threading.Thread(
-        target=resume_partial_for_playback, args=(selected,), name="ftp-resume", daemon=True,
+        target=resume_partial_for_playback,
+        args=(selected,),
+        name="ftp-resume",
+        daemon=True,
     ).start()
 
 
@@ -1499,7 +1521,11 @@ def shutdown_downloads(timeout: float = 5.0) -> None:
     global _shutting_down
     with _downloads_lock:
         _shutting_down = True
-        dropped = [path for path in _order if (_downloads.get(path) or {}).get("status") in ("queued", "paused")]
+        dropped = [
+            path
+            for path in _order
+            if (_downloads.get(path) or {}).get("status") in ("queued", "paused")
+        ]
         for path in dropped:
             _leave_order(path)
             _downloads.pop(path, None)
@@ -1508,10 +1534,8 @@ def shutdown_downloads(timeout: float = 5.0) -> None:
         stopped = len(_stops)
         procs = list(_procs.values())
     for proc in procs:
-        try:
+        with contextlib.suppress(OSError):
             proc.kill()
-        except OSError:
-            pass
     with _downloads_cond:
         finished = _downloads_cond.wait_for(lambda: _download_active == 0, timeout)
     logger.info("Downloads shut down: %d stopped, %d dropped from the queue", stopped, len(dropped))
@@ -1522,7 +1546,9 @@ def shutdown_downloads(timeout: float = 5.0) -> None:
 
 def clear_finished_downloads() -> int:
     with _downloads_lock:
-        finished = [path for path, entry in _downloads.items() if entry.get("status") in _FINISHED_STATUSES]
+        finished = [
+            path for path, entry in _downloads.items() if entry.get("status") in _FINISHED_STATUSES
+        ]
         for path in finished:
             del _downloads[path]
     if finished:
@@ -1756,6 +1782,7 @@ def _search_script_argv(script_path: str) -> list[str] | None:
 def search_via_script(query: str, *, limit: int = 50) -> list[dict[str, Any]]:
     """Run configured searchScript with query; expect one result path per stdout line."""
     import time
+
     script = _search_script()
     if not script:
         return []

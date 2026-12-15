@@ -50,8 +50,14 @@ _APP_SETTINGS = {
 APP_SETTINGS_KEYS = tuple(_APP_SETTINGS)
 _PERCENT_KEYS = ("anilistPositionPercent", "anilistPlayedPercent")
 _BOOL_SPELLINGS = {
-    "1": True, "true": True, "on": True, "yes": True,
-    "0": False, "false": False, "off": False, "no": False,
+    "1": True,
+    "true": True,
+    "on": True,
+    "yes": True,
+    "0": False,
+    "false": False,
+    "off": False,
+    "no": False,
 }
 
 # Serializes this process's read-modify-write cycles of the file,
@@ -179,10 +185,10 @@ def _replace_file(path: Path, text: str) -> None:
             f.write(text)
             f.flush()
             os.fsync(f.fileno())
-        os.replace(tmp, target)
+        Path(tmp).replace(target)
     except BaseException:
         with contextlib.suppress(OSError):
-            os.unlink(tmp)
+            Path(tmp).unlink()
         raise
 
 
@@ -221,7 +227,7 @@ def _append_table(doc: tomlkit.TOMLDocument, name: str) -> MutableMapping:
     table = tomlkit.table()
     doc.add(name, table)
     if before.strip():
-        breaks = before[len(before.rstrip("\r\n")):].count("\n")
+        breaks = before[len(before.rstrip("\r\n")) :].count("\n")
         table.trivia.indent = "\n" * max(0, 2 - breaks)
     return table
 

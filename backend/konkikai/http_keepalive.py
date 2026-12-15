@@ -51,7 +51,9 @@ _ssl_context = ssl.create_default_context()
 class Response:
     """A completely read response, usable as a context manager like urllib's."""
 
-    def __init__(self, status: int, reason: str, headers: http.client.HTTPMessage, body: bytes) -> None:
+    def __init__(
+        self, status: int, reason: str, headers: http.client.HTTPMessage, body: bytes
+    ) -> None:
         self.status = status
         self.reason = reason
         self.headers = headers
@@ -98,7 +100,9 @@ def urlopen(request: urllib.request.Request, *, timeout: float) -> Response:
         _give_back(key, conn)
 
     if resp.status >= 400:
-        raise urllib.error.HTTPError(request.full_url, resp.status, resp.reason, resp.headers, io.BytesIO(body))
+        raise urllib.error.HTTPError(
+            request.full_url, resp.status, resp.reason, resp.headers, io.BytesIO(body)
+        )
     return Response(resp.status, resp.reason, resp.headers, body)
 
 
@@ -160,5 +164,7 @@ def _send(
     conn.timeout = timeout
     if conn.sock is not None:
         conn.sock.settimeout(timeout)
-    conn.request(request.get_method(), path, body=request.data, headers=dict(request.header_items()))
+    conn.request(
+        request.get_method(), path, body=request.data, headers=dict(request.header_items())
+    )
     return conn.getresponse()

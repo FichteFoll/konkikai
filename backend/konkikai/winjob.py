@@ -16,6 +16,7 @@ import sys
 if sys.platform != "win32":
     raise ImportError("konkikai.winjob is only available on Windows")
 
+import contextlib
 import ctypes
 import logging
 from ctypes import wintypes
@@ -30,8 +31,10 @@ JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000
 JobObjectExtendedLimitInformation = 9
 
 # Structures ---------------------------------------------------------------
+# Named after their Win32 counterparts.
 
-class IO_COUNTERS(ctypes.Structure):
+
+class IO_COUNTERS(ctypes.Structure):  # ruff: ignore[non-camel-case-class-name]
     _fields_ = [
         ("ReadOperationCount", ctypes.c_ulonglong),
         ("WriteOperationCount", ctypes.c_ulonglong),
@@ -42,7 +45,7 @@ class IO_COUNTERS(ctypes.Structure):
     ]
 
 
-class JOBOBJECT_BASIC_LIMIT_INFORMATION(ctypes.Structure):
+class JOBOBJECT_BASIC_LIMIT_INFORMATION(ctypes.Structure):  # ruff: ignore[non-camel-case-class-name]
     _fields_ = [
         ("PerProcessUserTimeLimit", wintypes.LARGE_INTEGER),
         ("PerJobUserTimeLimit", wintypes.LARGE_INTEGER),
@@ -56,7 +59,7 @@ class JOBOBJECT_BASIC_LIMIT_INFORMATION(ctypes.Structure):
     ]
 
 
-class JOBOBJECT_EXTENDED_LIMIT_INFORMATION(ctypes.Structure):
+class JOBOBJECT_EXTENDED_LIMIT_INFORMATION(ctypes.Structure):  # ruff: ignore[non-camel-case-class-name]
     _fields_ = [
         ("BasicLimitInformation", JOBOBJECT_BASIC_LIMIT_INFORMATION),
         ("IoInfo", IO_COUNTERS),
@@ -140,13 +143,9 @@ class JobObject:
         """Put this process into the job (rarely needed; children inherit)."""
         if not self._handle:
             raise RuntimeError("job already closed")
-        ok = kernel32.AssignProcessToJobObject(
-            self._handle, kernel32.GetCurrentProcess()
-        )
+        ok = kernel32.AssignProcessToJobObject(self._handle, kernel32.GetCurrentProcess())
         if not ok:
-            raise OSError(
-                ctypes.get_last_error(), "AssignProcessToJobObject(current) failed"
-            )
+            raise OSError(ctypes.get_last_error(), "AssignProcessToJobObject(current) failed")
 
     def close(self) -> None:
         """Close the job handle.  With KILL_ON_JOB_CLOSE, remaining members die."""
@@ -155,17 +154,15 @@ class JobObject:
         if h:
             kernel32.CloseHandle(h)
 
-    def __enter__(self) -> "JobObject":
+    def __enter__(self) -> JobObject:
         return self
 
     def __exit__(self, *exc: Any) -> None:
         self.close()
 
     def __del__(self) -> None:
-        try:
+        with contextlib.suppress(Exception):
             self.close()
-        except Exception:
-            pass
 
 
 _job: JobObject | None = None

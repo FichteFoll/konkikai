@@ -17,11 +17,11 @@ from pathlib import Path
 
 from konkikai import init_syncplay, paths
 from konkikai.media import ftp
+from konkikai.mpv.client import get_mpv_client
+from konkikai.mpv.manager import MpvStartError, get_mpv_manager
 from konkikai.web import events
 from konkikai.web import server as server_mod
 from konkikai.web.dual_server import DualServer
-from konkikai.mpv.client import get_mpv_client
-from konkikai.mpv.manager import MpvStartError, get_mpv_manager
 
 logger = logging.getLogger(__name__)
 
@@ -55,7 +55,6 @@ class Backend:
         self._events = events.get_hub()
         self._syncplay = None
 
-
     def _start_loopback_sticky(self) -> int:
         """Prefer the last successful loopback port so Chromium keeps its origin.
 
@@ -70,15 +69,13 @@ class Backend:
                 n = int(cfg.read_text(encoding="utf-8").strip())
                 if 1024 <= n <= 65535:
                     preferred = n
-            except (OSError, ValueError):
+            except OSError, ValueError:
                 preferred = 0
         try:
-            port = self._dual.start_loopback(preferred if preferred > 0 else 0)
+            port = self._dual.start_loopback(max(0, preferred))
         except OSError:
             if preferred > 0:
-                logger.warning(
-                    "sticky loopback port %s busy — picking a free port", preferred
-                )
+                logger.warning("sticky loopback port %s busy — picking a free port", preferred)
                 port = self._dual.start_loopback(0)
             else:
                 raise
@@ -102,7 +99,10 @@ class Backend:
             self._mpv.start()
         except MpvStartError as e:
             # Allow Settings → Library to set a custom path, then restart.
-            logger.error("mpv did not start: %s — UI is up; fix the path and restart", e)
+            # The message says what to fix; a traceback would bury it.
+            logger.error(  # ruff: ignore[logging-error-instead-of-exception]
+                "mpv did not start: %s — UI is up; fix the path and restart", e
+            )
 
         # A thread, since the download directory may be on an rclone mount whose stat can block.
         threading.Thread(target=ftp.discover_partials, name="ftp-discover", daemon=True).start()

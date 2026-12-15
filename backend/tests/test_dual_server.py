@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import threading
 import time
 import urllib.error
 import urllib.request
@@ -10,8 +9,8 @@ import urllib.request
 import pytest
 
 from konkikai.web.dual_server import (
-    DualServer,
     ENV_KEY,
+    DualServer,
     _TaggingMiddleware,
     is_local_request,
 )
@@ -35,6 +34,7 @@ def test_tagging_middleware_sets_environ():
 
 def test_loopback_listener_and_capabilities():
     from flask import Flask, jsonify, request
+
     from konkikai.web.dual_server import is_local_request as ilr
 
     app = Flask("test_dual")
@@ -92,7 +92,8 @@ def test_host_allowlist_concept():
     with urllib.request.urlopen(url, timeout=2) as r:
         assert r.status == 200
     dual.shutdown()
-    assert results and results[0] is True
+    assert results
+    assert results[0] is True
 
 
 def test_loopback_listener_on_given_port():
@@ -117,8 +118,12 @@ def test_lan_toggle_is_rejected_from_lan_clients(monkeypatch):
 
     dual = DualServer(app=server.app)
     monkeypatch.setattr(server, "dual_server", dual)
-    monkeypatch.setattr(dual, "start_lan", lambda: pytest.fail("LAN client started the LAN listener"))
-    monkeypatch.setattr(dual, "stop_lan", lambda: pytest.fail("LAN client stopped the LAN listener"))
+    monkeypatch.setattr(
+        dual, "start_lan", lambda: pytest.fail("LAN client started the LAN listener")
+    )
+    monkeypatch.setattr(
+        dual, "stop_lan", lambda: pytest.fail("LAN client stopped the LAN listener")
+    )
     client = server.app.test_client()
 
     for enabled in (True, False):

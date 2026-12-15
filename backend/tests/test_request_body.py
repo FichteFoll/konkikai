@@ -41,7 +41,7 @@ def test_set_index_rejects_non_object_body(client, kwargs):
 
 
 def test_playlist_rejects_array_body(client, monkeypatch):
-    monkeypatch.setattr(server, "_sp", lambda: object())
+    monkeypatch.setattr(server, "_sp", object)
     response = client.post("/api/syncplay_playlist", json=["a.mkv"])
     assert response.status_code == 400
 

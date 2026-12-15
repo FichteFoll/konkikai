@@ -24,6 +24,7 @@ import sys
 if sys.platform != "win32":
     raise ImportError("konkikai.mpv.winpipe is only available on Windows")
 
+import contextlib
 import ctypes
 import logging
 import time
@@ -137,13 +138,13 @@ PIPE_READMODE_BYTE = 0x00000000
 
 def pipe_path(name: str) -> str:
     """Full Win32 path for a pipe short name (or pass through if already qualified)."""
-    if name.startswith("\\\\.\\pipe\\") or name.startswith("//./pipe/"):
+    if name.startswith(("\\\\.\\pipe\\", "//./pipe/")):
         return name.replace("/", "\\")
     bare = name.split("\\")[-1].split("/")[-1]
     return f"\\\\.\\pipe\\{bare}"
 
 
-def open_pipe(path: str, *, timeout: float | None = 5.0) -> "WinPipe":
+def open_pipe(path: str, *, timeout: float | None = 5.0) -> WinPipe:
     """Connect to an existing mpv named pipe; raise OSError on failure."""
     path = pipe_path(path)
     deadline = None if timeout is None else time.monotonic() + max(0.0, timeout)
@@ -186,7 +187,11 @@ def open_pipe(path: str, *, timeout: float | None = 5.0) -> "WinPipe":
             wait_ms = max(1, int((deadline - time.monotonic()) * 1000))
         if not kernel32.WaitNamedPipeW(path, wait_ms):
             err = ctypes.get_last_error()
-            if err in (0, ERROR_SEM_TIMEOUT) and deadline is not None and time.monotonic() < deadline:
+            if (
+                err in (0, ERROR_SEM_TIMEOUT)
+                and deadline is not None
+                and time.monotonic() < deadline
+            ):
                 continue
             raise OSError(err, f"WaitNamedPipeW({path!r}) failed with Win32 error {err}")
 
@@ -304,7 +309,8 @@ class WinPipe:
                 buf = (ctypes.c_char * len(chunk)).from_buffer_copy(chunk)
                 n = self._overlapped_io(is_write=True, buf=buf, nbytes=len(chunk))
                 if n <= 0:
-                    raise OSError("short write on named pipe")
+                    # Raised here to be logged with the progress below.
+                    raise OSError("short write on named pipe")  # ruff: ignore[raise-within-try]
                 total += n
                 view = view[n:]
         except Exception as e:
@@ -348,22 +354,16 @@ class WinPipe:
         # TODO: cancel then wait for in-flight WaitForSingleObject/overlapped
         # ops before CloseHandle to avoid handle reuse races under concurrent I/O.
         # Cancel any in-flight overlapped ops so waiters wake up.
-        try:
+        with contextlib.suppress(Exception):
             kernel32.CancelIoEx(self._handle, None)
-        except Exception:
-            pass
         for ev in (getattr(self, "_read_event", None), getattr(self, "_write_event", None)):
             if ev:
-                try:
+                with contextlib.suppress(Exception):
                     kernel32.CloseHandle(ev)
-                except Exception:
-                    pass
-        try:
+        with contextlib.suppress(Exception):
             kernel32.CloseHandle(wintypes.HANDLE(self._handle))
-        except Exception:
-            pass
 
-    def __enter__(self) -> "WinPipe":
+    def __enter__(self) -> WinPipe:
         return self
 
     def __exit__(self, *exc: Any) -> None:

@@ -72,9 +72,7 @@ def test_switch_room_changes_server(monkeypatch):
 def test_room_route_switches_server(config_file: Path, fake: _FakeConnection):
     client = server.app.test_client()
 
-    response = client.post(
-        "/api/syncplay_room", json={"room": "r2", "server": "example.org:8999"}
-    )
+    response = client.post("/api/syncplay_room", json={"room": "r2", "server": "example.org:8999"})
 
     assert response.status_code == 200
     assert response.get_json()["server"] == "example.org:8999"

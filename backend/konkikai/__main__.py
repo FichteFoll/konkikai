@@ -61,11 +61,13 @@ def main(argv: list[str] | None = None) -> int:
         backend.start()
         backend.wait()
     except BackendStartError as e:
-        log.error("%s", e)
+        # The message says what to fix; a traceback would bury it.
+        log.error("%s", e)  # ruff: ignore[logging-error-instead-of-exception]
         return 1
     finally:
         backend.stop()
     return 0
+
 
 if __name__ == "__main__":
     sys.exit(main())

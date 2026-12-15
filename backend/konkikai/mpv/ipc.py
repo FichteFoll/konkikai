@@ -12,11 +12,12 @@ asked for over that connection, so no call opens a socket of its own.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import os
+import pathlib
 import stat
 import time
-from pathlib import Path
 from typing import Any
 
 from flask import Flask, jsonify
@@ -97,7 +98,7 @@ def _is_socket(path: str) -> bool:
     if _is_named_pipe_path(path):
         return _pipe_ready(path)
     try:
-        return stat.S_ISSOCK(os.stat(path).st_mode)
+        return stat.S_ISSOCK(pathlib.Path(path).stat().st_mode)
     except OSError:
         return False
 
@@ -118,6 +119,7 @@ def discover_mpv_socket(*, force: bool = False) -> str | None:
 
     try:
         from konkikai.mpv.manager import get_mpv_manager
+
         mgr = get_mpv_manager()
         endpoint = mgr.ipc_socket
         if _is_socket(endpoint):
@@ -133,9 +135,7 @@ def discover_mpv_socket(*, force: bool = False) -> str | None:
     return None
 
 
-def _command(
-    command: mpv_client.MpvCommand, *, timeout: float = 1.5
-) -> dict[str, Any]:
+def _command(command: mpv_client.MpvCommand, *, timeout: float = 1.5) -> dict[str, Any]:
     """Send ``command`` to mpv over the persistent connection: one attempt, bounded by
     the command timeout. A resend could repeat a non-idempotent command such as a
     relative seek, and callers holding ``SyncplayConnection._mpv_state_lock``
@@ -243,7 +243,7 @@ def list_chapters(fresh: bool = False) -> dict[str, Any]:
         time_s = item.get("time")
         try:
             t = float(time_s)
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             continue
         if t < 0:
             continue
@@ -262,7 +262,7 @@ def list_chapters(fresh: bool = False) -> dict[str, Any]:
     if cdata is not None:
         try:
             chapter_idx = int(cdata)
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             chapter_idx = None
     # mpv reports -1 before the first chapter starts
     if chapter_idx is not None and chapter_idx < 0:
@@ -293,10 +293,8 @@ def set_chapter(index: int) -> dict[str, Any]:
     if err not in (None, "success"):
         raise RuntimeError(err or "mpv error")
     out: dict[str, Any] = {"ok": True, "chapter": idx}
-    try:
+    with contextlib.suppress(Exception):
         out.update(list_chapters(fresh=True))
-    except Exception:
-        pass
     return out
 
 
@@ -313,10 +311,8 @@ def step_chapter(delta: int) -> dict[str, Any]:
     if err not in (None, "success"):
         raise RuntimeError(err or "mpv error")
     out: dict[str, Any] = {"ok": True, "delta": d}
-    try:
+    with contextlib.suppress(Exception):
         out.update(list_chapters(fresh=True))
-    except Exception:
-        pass
     return out
 
 
@@ -371,7 +367,7 @@ def register_mpv_ipc(app: Flask) -> None:
         else:
             try:
                 track_id = int(raw_id)
-            except (TypeError, ValueError):
+            except TypeError, ValueError:
                 return jsonify({"error": "id must be int or null"}), 400
             if track_id <= 0:
                 track_id = None
@@ -411,7 +407,7 @@ def register_mpv_ipc(app: Flask) -> None:
         if "delta" in body and body.get("delta") is not None:
             try:
                 delta = int(body.get("delta"))
-            except (TypeError, ValueError):
+            except TypeError, ValueError:
                 return jsonify({"error": "delta must be int"}), 400
             if delta == 0:
                 return jsonify({"error": "delta must be non-zero"}), 400
@@ -428,7 +424,7 @@ def register_mpv_ipc(app: Flask) -> None:
             return jsonify({"error": "index or delta required"}), 400
         try:
             index = int(raw)
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             return jsonify({"error": "index must be int"}), 400
         if index < 0:
             return jsonify({"error": "index must be >= 0"}), 400
@@ -445,6 +441,7 @@ def register_mpv_ipc(app: Flask) -> None:
 # ---------------------------------------------------------------------------
 # Playback control of the owned mpv.
 # ---------------------------------------------------------------------------
+
 
 def get_playback_state(*, fresh: bool = True, timeout: float = 1.5) -> dict[str, Any]:
     """Return pause, time-pos, duration, volume, mute, path/media-title, eof and idle.
@@ -503,9 +500,7 @@ def show_text(text: str, duration_ms: int = 3000) -> None:
 
 def seek_absolute(seconds: float, *, timeout: float = 5.0) -> dict[str, Any]:
     # Seeks on network files can be slow; default above the general 1.5s budget.
-    reply = _command(
-        ["set_property", "time-pos", float(max(0.0, seconds))], timeout=timeout
-    )
+    reply = _command(["set_property", "time-pos", float(max(0.0, seconds))], timeout=timeout)
     err = reply.get("error")
     if err not in (None, "success"):
         raise RuntimeError(err or "mpv error")

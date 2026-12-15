@@ -103,7 +103,5 @@ def _name_has_every_word(name: str, query_words: list[str]) -> bool:
 def fake_search(query: str) -> list[dict[str, Any]]:
     query_words = anilist_catalog._fold(query).split()
     return [
-        m
-        for m in FRANCHISE
-        if any(_name_has_every_word(name, query_words) for name in _names(m))
+        m for m in FRANCHISE if any(_name_has_every_word(name, query_words) for name in _names(m))
     ]

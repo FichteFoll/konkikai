@@ -41,7 +41,7 @@ try:
 
     ANIPARSE_AVAILABLE = True
 except ImportError:  # pragma: no cover
-    _aniparse = None  # type: ignore
+    _aniparse = None  # type: ignore[assignment]
     ANIPARSE_AVAILABLE = False
 
 # Hard cap so a huge Syncplay list cannot DoS the process in one request
@@ -59,15 +59,13 @@ def _basename(raw: str) -> str:
             from urllib.parse import urlparse
 
             path = urlparse(raw).path
-            name = Path(unquote(path)).name
-            return name
+            return Path(unquote(path)).name
         except Exception:
             return Path(raw.replace(chr(92), "/")).name
     # user:pass@host/dir/file.mkv
     if "@" in raw:
         return Path(raw.replace(chr(92), "/")).name
-    name = Path(raw.replace(chr(92), "/")).name
-    return name
+    return Path(raw.replace(chr(92), "/")).name
 
 
 def _confidence(parsed: dict[str, Any]) -> float | None:
@@ -160,7 +158,7 @@ def _parse_fallback(name: str, rev: int, derived_rev: int) -> dict[str, Any] | N
     """The parse with the derived titles added; `None` when their parser cannot be built."""
     try:
         parser = _fallback_parser_for(rev, derived_rev)
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         rate_limit.warning(
             "aniparse-fallback", "aniparse rejected the derived series titles: %s", e, logger=logger
         )
@@ -179,7 +177,7 @@ def _parse_with(parser: Any, name: str) -> dict[str, Any] | None:
             return result
         if hasattr(result, "__dict__"):
             return dict(result.__dict__)
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         rate_limit.warning("aniparse", "aniparse failed for %r: %s", name, e, logger=logger)
     return None
 

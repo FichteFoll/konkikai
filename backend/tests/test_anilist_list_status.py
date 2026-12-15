@@ -6,8 +6,8 @@ import time
 from types import SimpleNamespace
 
 import pytest
-
 import rezero_media
+
 from konkikai.anilist import relations as anime_relations
 from konkikai.anilist import sync as anilist_sync
 from konkikai.anilist import user_lists
@@ -102,9 +102,27 @@ def test_list_status_answers_every_id_from_one_collection_fetch(client, anilist)
 
     assert body["retryAfter"] is None
     assert body["results"] == {
-        "10": {"inList": True, "progress": 3, "status": "CURRENT", "episodes": 12, "coverImage": None},
-        "11": {"inList": True, "progress": 0, "status": "PLANNING", "episodes": None, "coverImage": None},
-        "12": {"inList": False, "progress": None, "status": None, "episodes": None, "coverImage": None},
+        "10": {
+            "inList": True,
+            "progress": 3,
+            "status": "CURRENT",
+            "episodes": 12,
+            "coverImage": None,
+        },
+        "11": {
+            "inList": True,
+            "progress": 0,
+            "status": "PLANNING",
+            "episodes": None,
+            "coverImage": None,
+        },
+        "12": {
+            "inList": False,
+            "progress": None,
+            "status": None,
+            "episodes": None,
+            "coverImage": None,
+        },
     }
     assert anilist.collection_calls == 1
 
@@ -119,12 +137,20 @@ def test_list_status_answers_the_ids_as_given(client, anilist, monkeypatch):
         anime_relations, "_rules", anime_relations._parse_rules(rezero_media.RELATIONS)
     )
     monkeypatch.setattr(anime_relations, "_loaded_at", time.time())
-    anilist.collection = _collection(_entry(108632, 13, "COMPLETED", 13), _entry(119661, 2, "CURRENT", 12))
+    anilist.collection = _collection(
+        _entry(108632, 13, "COMPLETED", 13), _entry(119661, 2, "CURRENT", 12)
+    )
 
     body = _list_status(client, [108632], items=[{"mediaId": 108632, "episode": 17}])
 
     assert body["results"] == {
-        "108632": {"inList": True, "progress": 13, "status": "COMPLETED", "episodes": 13, "coverImage": None},
+        "108632": {
+            "inList": True,
+            "progress": 13,
+            "status": "COMPLETED",
+            "episodes": 13,
+            "coverImage": None,
+        },
     }
     assert "redirects" not in body
 

@@ -11,6 +11,7 @@ can show “unavailable” instead of a pactl-specific error.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import re
 import shutil
@@ -33,7 +34,7 @@ def _unavailable_message() -> str:
     if _IS_WINDOWS:
         return (
             "System audio device control is not yet implemented on Windows "
-            "(pactl is Linux-only). Use the OS sound settings or mpv’s "
+            "(pactl is Linux-only). Use the OS sound settings or mpv's "
             "audio-device property for now."
         )
     return "pactl unavailable (PulseAudio/PipeWire not reachable)"
@@ -123,10 +124,8 @@ def _list_sinks() -> list[dict[str, Any]]:
                     for ch in vol.values():
                         if isinstance(ch, dict) and "value_percent" in ch:
                             raw = str(ch["value_percent"]).rstrip("%")
-                            try:
+                            with contextlib.suppress(ValueError):
                                 vol_pct = int(float(raw))
-                            except ValueError:
-                                pass
                             break
                 if vol_pct is None:
                     vol_pct = _sink_volume(name)
@@ -281,7 +280,7 @@ def register_audio_devices(app: Flask) -> None:
         try:
             raw = body.get("volume", body.get("percent"))
             percent = int(float(raw))
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             return jsonify({"ok": False, "error": "invalid volume"}), 400
         try:
             set_to = _set_sink_volume(name, percent)

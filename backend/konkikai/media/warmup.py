@@ -71,7 +71,7 @@ def warm_file(path: Path) -> None:
         size = path.stat().st_size
         n = min(size, _WARM_BYTES)
         started = time.monotonic()
-        with open(path, "rb") as f:
+        with Path(path).open("rb") as f:
             fd = f.fileno()
             try:
                 os.posix_fadvise(fd, 0, n, os.POSIX_FADV_WILLNEED)
@@ -83,7 +83,10 @@ def warm_file(path: Path) -> None:
             except OSError as e:
                 logger.warning("warmup read failed: %s", e)
         logger.info(
-            "warmed %s (%s MB hint) in %.1f s", path.name, max(1, n // (1024 * 1024)), time.monotonic() - started
+            "warmed %s (%s MB hint) in %.1f s",
+            path.name,
+            max(1, n // (1024 * 1024)),
+            time.monotonic() - started,
         )
     except OSError as e:
         logger.warning("warm_file failed: %s", e)
@@ -100,6 +103,7 @@ def request_rescan_for(name_or_path: str, *, reason: str = "", force: bool = Fal
         _pending_after_scan.add(base.lower())
     try:
         from konkikai.media import browser as media_browser
+
         media_browser.request_rescan(reason=reason or f"missing:{base}", force=force)
     except Exception as e:
         logger.warning("rescan request failed: %s", e)
@@ -179,7 +183,12 @@ def prepare_playlist_item(name_or_path: str, *, reason: str = "") -> None:
     now = time.monotonic()
     with _lock:
         if key == _last_prepare_key and now - _last_prepare_at < 10.0:
-            logger.debug("prepare %r (%s) skipped, prepared %.0f s ago", base, reason or "-", now - _last_prepare_at)
+            logger.debug(
+                "prepare %r (%s) skipped, prepared %.0f s ago",
+                base,
+                reason or "-",
+                now - _last_prepare_at,
+            )
             return
         _last_prepare_key = key
         _last_prepare_at = now

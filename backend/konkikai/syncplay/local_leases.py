@@ -12,7 +12,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any
 
 from konkikai.logutil import TRACE
@@ -124,7 +124,11 @@ class LocalChangeGate:
                 return
             exp = lease.expected
             ok = False
-            if tol is not None and isinstance(exp, (int, float)) and isinstance(value, (int, float)):
+            if (
+                tol is not None
+                and isinstance(exp, (int, float))
+                and isinstance(value, (int, float))
+            ):
                 ok = abs(float(value) - float(exp)) <= tol
             else:
                 ok = value == exp
@@ -139,15 +143,15 @@ class LocalChangeGate:
     def expire(self) -> None:
         now = time.monotonic()
         with self._lock:
-            dead = [d for d, L in self._leases.items() if now >= L.deadline]
+            dead = [d for d, lease in self._leases.items() if now >= lease.deadline]
             for d in dead:
-                L = self._leases.pop(d)
+                lease = self._leases.pop(d)
                 logger.debug(
                     "lease expired domain=%s seq=%s expected=%r reason=%s",
                     d,
-                    L.seq,
-                    L.expected,
-                    L.reason or "-",
+                    lease.seq,
+                    lease.expected,
+                    lease.reason or "-",
                 )
 
     def snapshot(self) -> dict[str, dict[str, Any]]:

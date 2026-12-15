@@ -103,7 +103,11 @@ def test_settings_routes_leave_syncplay_ini_alone(tmp_path: Path, monkeypatch, o
             "only_switch_to_trusted_domains": True,
             "trusted_domains": ["toml.example"],
         },
-        "media": {"directories": [media], "name_rules": ["s/a/b/"], "series_titles": ["Beyblade X"]},
+        "media": {
+            "directories": [media],
+            "name_rules": ["s/a/b/"],
+            "series_titles": ["Beyblade X"],
+        },
         "downloads": {"ftp_host": "toml-ftp", "search_script": "toml-script"},
         "anilist": {"sync": True, "position_percent": 60.0},
     }
@@ -119,7 +123,9 @@ def config_file(tmp_path: Path, monkeypatch) -> Path:
 
 def test_room_route_rejects_line_breaks(config_file: Path, offline):
     before = config_file.read_bytes()
-    response = server.app.test_client().post("/api/syncplay_room", json={"room": "a\n[server_data]"})
+    response = server.app.test_client().post(
+        "/api/syncplay_room", json={"room": "a\n[server_data]"}
+    )
     assert response.status_code == 400
     assert config_file.read_bytes() == before
 
@@ -285,7 +291,9 @@ def test_import_syncplay_status(tmp_path: Path, monkeypatch, offline):
     assert client.get("/api/import_syncplay", environ_base=LOCAL).get_json()["configured"] is True
 
 
-def test_import_syncplay_merges_into_config(tmp_path: Path, monkeypatch, offline, syncplay_ini_path: Path):
+def test_import_syncplay_merges_into_config(
+    tmp_path: Path, monkeypatch, offline, syncplay_ini_path: Path
+):
     config_path = tmp_path / "config.toml"
     config_path.write_text(
         '# my settings\n[mpv]\nargs = "--keep"\n\n[downloads]\nftp_host = "keep"\n',
@@ -299,7 +307,11 @@ def test_import_syncplay_merges_into_config(tmp_path: Path, monkeypatch, offline
     assert response.status_code == 200, response.get_json()
     payload = response.get_json()
     assert payload["ok"] is True
-    assert (payload["name"], payload["room"], payload["server"]) == ("ini-name", "ini-room", "ini.example:1111")
+    assert (payload["name"], payload["room"], payload["server"]) == (
+        "ini-name",
+        "ini-room",
+        "ini.example:1111",
+    )
     assert {"syncplay.name", "media.directories", "mpv.path"} <= set(payload["imported"])
     text = config_path.read_text(encoding="utf-8")
     assert text.startswith("# my settings\n")
@@ -310,7 +322,9 @@ def test_import_syncplay_merges_into_config(tmp_path: Path, monkeypatch, offline
     assert written["syncplay"]["name"] == "ini-name"
     assert not list(tmp_path.glob("config.toml.*.bak"))
 
-    syncplay_ini_path.write_text(SYNCPLAY_INI.replace("room = ini-room", "room = new-room"), encoding="utf-8")
+    syncplay_ini_path.write_text(
+        SYNCPLAY_INI.replace("room = ini-room", "room = new-room"), encoding="utf-8"
+    )
     again = client.post("/api/import_syncplay", json={}, environ_base=LOCAL)
     assert again.status_code == 200, again.get_json()
     assert again.get_json()["room"] == "new-room"
@@ -331,13 +345,18 @@ def test_import_syncplay_host_only(tmp_path: Path, monkeypatch, offline, syncpla
     config_path = tmp_path / "config.toml"
     monkeypatch.setenv("KONKIKAI_CONFIG", str(config_path))
     client = server.app.test_client()
-    for response in (client.get("/api/import_syncplay"), client.post("/api/import_syncplay", json={})):
+    for response in (
+        client.get("/api/import_syncplay"),
+        client.post("/api/import_syncplay", json={}),
+    ):
         assert response.status_code == 403
         assert response.get_json()["ok"] is False
     assert not config_path.exists()
 
 
-def test_import_syncplay_malformed_ini(tmp_path: Path, monkeypatch, offline, syncplay_ini_path: Path):
+def test_import_syncplay_malformed_ini(
+    tmp_path: Path, monkeypatch, offline, syncplay_ini_path: Path
+):
     """Parse failures become 400 and never create config.toml.
 
     `settings_from_syncplay` skips many invalid values; the route still maps

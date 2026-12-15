@@ -44,3 +44,12 @@ konkikai/
                      episode candidates for the download picker
 tests/               pytest suite (`mise run test`)
 ```
+
+## Linting
+
+`mise run lint:backend` runs `ruff check` and `ruff format --check`,
+configured in `pyproject.toml`.
+Refer to individual rules by name rather than by code,
+both in the configuration and in suppression comments,
+which use `# ruff: ignore[<rule-name>]` instead of `# noqa`.
+Both require ruff's preview mode, which is enabled for the linter.

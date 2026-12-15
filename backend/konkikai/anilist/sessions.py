@@ -43,6 +43,7 @@ Session file version 2 (``anilist_sessions.json``)::
 from __future__ import annotations
 
 import base64
+import contextlib
 import copy
 import json
 import os
@@ -105,7 +106,7 @@ def _parse(path: Path) -> dict[str, Any]:
     """The normalized store; an `OSError` of the read propagates, as it must not be cached."""
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError, TypeError):
+    except UnicodeDecodeError, json.JSONDecodeError, TypeError:
         return _empty()
     if not isinstance(raw, dict):
         return _empty()
@@ -139,7 +140,7 @@ def _token_expired(token: str) -> bool:
     try:
         segment = token.split(".")[1]
         payload = json.loads(base64.urlsafe_b64decode(segment + "=" * (-len(segment) % 4)))
-    except (IndexError, ValueError):
+    except IndexError, ValueError:
         return False
     exp = payload.get("exp") if isinstance(payload, dict) else None
     if isinstance(exp, bool) or not isinstance(exp, (int, float)):
@@ -168,13 +169,11 @@ def _save(data: dict[str, Any]) -> None:
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             json.dump(data, fh, indent=2)
-        os.replace(tmp, path)
+        Path(tmp).replace(path)
         _parsed = None
     except BaseException:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
+        with contextlib.suppress(OSError):
+            Path(tmp).unlink()
         raise
 
 
@@ -187,9 +186,7 @@ def _changed() -> None:
 def _ensure_account_locked(data: dict[str, Any], user_id: Any) -> dict[str, Any] | None:
     if not isinstance(user_id, int):
         return None
-    return data["accounts"].setdefault(
-        str(user_id), {"forced": False, "off_epoch": data["epoch"]}
-    )
+    return data["accounts"].setdefault(str(user_id), {"forced": False, "off_epoch": data["epoch"]})
 
 
 def _bump_off_epoch_locked(data: dict[str, Any], user_id: int) -> None:
@@ -318,11 +315,7 @@ def set_browser(browser_id: str, entry: dict[str, Any]) -> None:
             account["forced"] = True
             # Drop superseded host identities for this AniList user only.
             for bid, e in list(data["browsers"].items()):
-                if (
-                    bid != browser_id
-                    and e.get("user_id") == user_id
-                    and e.get("local")
-                ):
+                if bid != browser_id and e.get("user_id") == user_id and e.get("local"):
                     data["browsers"].pop(bid, None)
                     _drop_browser_holds_locked(bid)
         _save(data)
@@ -379,11 +372,7 @@ def release(browser_id: str, tab_id: str, *, local: bool) -> None:
     if local:
         return
     with _lock:
-        released = [
-            user_id
-            for user_id, tabs in _holds.items()
-            if tabs.get(tab_id) == browser_id
-        ]
+        released = [user_id for user_id, tabs in _holds.items() if tabs.get(tab_id) == browser_id]
         if not released:
             return
         for user_id in released:
@@ -427,9 +416,7 @@ def sync_state(user_id: int, *, tab_id: str | None = None) -> dict[str, Any]:
         tabs = _holds.get(user_id, {})
         forced = bool(account.get("forced"))
         holders = {
-            _device_label(data["browsers"][bid])
-            for bid in tabs.values()
-            if bid in data["browsers"]
+            _device_label(data["browsers"][bid]) for bid in tabs.values() if bid in data["browsers"]
         }
         return {
             "enabled": forced or bool(tabs),
@@ -521,23 +508,25 @@ def accounts_overview(current_browser: str | None = None) -> list[dict[str, Any]
             forced = bool(data["accounts"].get(str(user_id), {}).get("forced"))
             first = data["browsers"][browser_ids[0]]
             here = bool(current_browser and current_browser in browser_ids)
-            overview.append({
-                "userId": user_id,
-                "username": first.get("username"),
-                "avatar": first.get("avatar"),
-                "host": _is_host_account_locked(data, user_id),
-                "enabled": forced or bool(tabs),
-                "forced": forced,
-                "here": here,
-                "devices": [
-                    {
-                        "label": _device_label(data["browsers"][bid]),
-                        "local": bool(data["browsers"][bid].get("local")),
-                        "holding": bid in holding,
-                        "here": bool(current_browser and bid == current_browser),
-                    }
-                    for bid in browser_ids
-                ],
-            })
+            overview.append(
+                {
+                    "userId": user_id,
+                    "username": first.get("username"),
+                    "avatar": first.get("avatar"),
+                    "host": _is_host_account_locked(data, user_id),
+                    "enabled": forced or bool(tabs),
+                    "forced": forced,
+                    "here": here,
+                    "devices": [
+                        {
+                            "label": _device_label(data["browsers"][bid]),
+                            "local": bool(data["browsers"][bid].get("local")),
+                            "holding": bid in holding,
+                            "here": bool(current_browser and bid == current_browser),
+                        }
+                        for bid in browser_ids
+                    ],
+                }
+            )
         overview.sort(key=lambda a: str(a["username"] or "").casefold())
         return overview

@@ -73,7 +73,10 @@ def test_settings_from_syncplay_keeps_an_explicitly_empty_trusted_domain_list(tm
 
 
 def test_settings_from_syncplay_reads_trusted_domains_from_continuation_lines(tmp_path: Path):
-    ini = _write_ini(tmp_path, "[client_settings]\ntrustedDomains =\n    ['a.example', 'b.example']\nroom = lobby\n")
+    ini = _write_ini(
+        tmp_path,
+        "[client_settings]\ntrustedDomains =\n    ['a.example', 'b.example']\nroom = lobby\n",
+    )
 
     assert settings_from_syncplay(ini)["syncplay"]["trusted_domains"] == ["a.example", "b.example"]
 
@@ -84,7 +87,9 @@ def test_settings_from_syncplay_defaults_the_port(tmp_path: Path):
     assert settings_from_syncplay(ini) == {"syncplay": {"server": "sync.example:8999"}}
 
 
-@pytest.mark.parametrize("player", ["/usr/bin/mpv", r"C:\Program Files\mpv\mpv.exe", r"D:\mpv\MPV.COM"])
+@pytest.mark.parametrize(
+    "player", ["/usr/bin/mpv", r"C:\Program Files\mpv\mpv.exe", r"D:\mpv\MPV.COM"]
+)
 def test_player_path_accepts_mpv(tmp_path: Path, player: str):
     ini = _write_ini(tmp_path, f"[client_settings]\nplayerPath = {player}\n")
 

@@ -126,7 +126,8 @@ def test_dropped_session_is_reopened_once(sftp):
     listing = ftp_search.list_ftp_dir("/b")
 
     assert len(sftp.created) == 2
-    assert listing["ok"] and listing["entries"] == [{"name": "y.mkv", "type": "file"}]
+    assert listing["ok"]
+    assert listing["entries"] == [{"name": "y.mkv", "type": "file"}]
     assert sftp.created[1].calls == [("listdir_attr", "b")]
 
     sftp.dirs["/c"] = ["z.mkv"]
@@ -135,7 +136,8 @@ def test_dropped_session_is_reopened_once(sftp):
     listing = ftp_search.list_ftp_dir("/c")
 
     assert len(sftp.created) == 3
-    assert listing["ok"] and listing["entries"] == [{"name": "z.mkv", "type": "file"}]
+    assert listing["ok"]
+    assert listing["entries"] == [{"name": "z.mkv", "type": "file"}]
     assert not sftp.created[1]._konkikai_transport.is_active()
     assert sftp.created[2].calls == [("listdir_attr", "c")]
 

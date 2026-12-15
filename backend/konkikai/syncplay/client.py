@@ -1,24 +1,25 @@
+import contextlib
 import functools
 import json
 import logging
 import math
+import queue
+import socket
+import threading
+import time
+from pathlib import Path
+
+from konkikai.config import read_trusted_domains
 from konkikai.logutil import TRACE, fmt_duration
 from konkikai.media import warmup as media_warmup
 from konkikai.mpv import client as mpv_client
 from konkikai.mpv import ipc as mpv_ipc
+from konkikai.mpv.client import MpvEvent
+from konkikai.syncplay import trusted_domains
 from konkikai.syncplay.file_match import same_duration, same_filename, same_filesize
+from konkikai.syncplay.local_leases import PAUSE, POSITION, LocalChangeGate
 from konkikai.syncplay.playlist_diff import diff_playlists
 from konkikai.syncplay.playlist_markers import close_sections, name_section_ends
-from konkikai.syncplay.local_leases import LocalChangeGate, POSITION, PAUSE
-from konkikai.syncplay import trusted_domains
-from konkikai.config import read_trusted_domains
-from konkikai.mpv.client import MpvEvent
-import os
-import queue
-from pathlib import Path
-import socket
-import threading
-import time
 
 logger = logging.getLogger(__name__)
 
@@ -52,7 +53,6 @@ _CLIENT_FEATURES = {
 }
 
 
-
 def unique_playlist_first_wins(files: list) -> list:
     """Keep first occurrence of each playlist entry; drop later duplicates.
 
@@ -84,7 +84,7 @@ def _meta_number(value, kind):
     """Positive duration or size from a peer's file, or None (sizes may be hashed)."""
     try:
         number = kind(float(value))
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         return None
     return number if number > 1 else None
 
@@ -237,7 +237,10 @@ class SyncplayConnection:
                 return
             from_idx = idx
             # Suppress if we or room just changed index
-            if time.monotonic() - float(getattr(self, "_last_local_playlist_index_change", 0) or 0) < 5.0:
+            if (
+                time.monotonic() - float(getattr(self, "_last_local_playlist_index_change", 0) or 0)
+                < 5.0
+            ):
                 logger.debug("eof advance suppressed (recent index change)")
                 return
             next_idx = from_idx + 1
@@ -256,7 +259,9 @@ class SyncplayConnection:
                 return
             if self._is_untrusted_url(nxt, trust):
                 logger.info("eof: next item is on an untrusted domain at %s — stopping", next_idx)
-                self._log_and_show(f"Not advancing to {self._playlist_entry_label(nxt)}: untrusted domain")
+                self._log_and_show(
+                    f"Not advancing to {self._playlist_entry_label(nxt)}: untrusted domain"
+                )
                 return
             self.playlist_index = next_idx
             self.current_item = nxt
@@ -274,13 +279,12 @@ class SyncplayConnection:
             self._pending_mpv_load = True
         self._notify_ui("playlist")
         logger.debug("eof: advancing playlist %s → %s (%r)", from_idx, next_idx, nxt)
-        self._log_line(f"Next after EOF → \"{self._syncplay_filename(nxt) or nxt}\"")
+        self._log_line(f'Next after EOF → "{self._syncplay_filename(nxt) or nxt}"')
         try:
             self._send({"Set": {"playlistIndex": {"index": next_idx}}})
         except Exception as e:
             logger.warning("eof playlistIndex send failed: %s", e)
         self._request_mpv_load()
-
 
     @staticmethod
     def _is_separator_line(path: str) -> bool:
@@ -342,9 +346,7 @@ class SyncplayConnection:
         self._list_refresh_thread = self._ensure_thread(
             self._list_refresh_thread, self._list_refresh_loop, "syncplay-list"
         )
-        self._load_thread = self._ensure_thread(
-            self._load_thread, self._load_loop, "syncplay-load"
-        )
+        self._load_thread = self._ensure_thread(self._load_thread, self._load_loop, "syncplay-load")
 
     @staticmethod
     def _ensure_thread(thread, target, name):
@@ -365,10 +367,8 @@ class SyncplayConnection:
             unsubscribe()
         self._mpv_events.put(None)
         self._cancel_warmup_timer()
-        try:
+        with contextlib.suppress(Exception):
             self._list_refresh_stop.set()
-        except Exception:
-            pass
         self._load_wanted.set()
         self._teardown_connection()
 
@@ -436,7 +436,7 @@ class SyncplayConnection:
                 # Do NOT drain the socket here — State/pings must be handled by
                 # the receive loop *after* self.connection is set so replies work.
                 msg = conn.recv()
-            except (OSError, ValueError):
+            except OSError, ValueError:
                 conn.close()
                 raise
             if isinstance(msg, dict) and "Error" in msg:
@@ -587,9 +587,9 @@ class SyncplayConnection:
                 failing_since = failing_since or time.monotonic()
                 attempt += 1
                 time.sleep(delay)
-            except Exception as e:
+            except Exception:
                 delay = self._reconnect_delay(attempt)
-                logger.exception("Unexpected Syncplay receive error, reconnecting in %.1f s: %s", delay, e)
+                logger.exception("Unexpected Syncplay receive error, reconnecting in %.1f s", delay)
                 self._note_connection_lost()
                 self._teardown_connection()
                 if not self.running:
@@ -613,8 +613,8 @@ class SyncplayConnection:
                 continue
             try:
                 self._process_message(msg, generation)
-            except Exception as e:
-                logger.exception("Failed to process Syncplay message: %s", e)
+            except Exception:
+                logger.exception("Failed to process Syncplay message")
 
     def _process_message(self, msg, generation: int | None = None):
         """
@@ -641,7 +641,9 @@ class SyncplayConnection:
             logger.info(
                 "Server Hello username=%r room=%r motd=%r",
                 hello.get("username"),
-                (hello.get("room") or {}).get("name") if isinstance(hello.get("room"), dict) else hello.get("room"),
+                (hello.get("room") or {}).get("name")
+                if isinstance(hello.get("room"), dict)
+                else hello.get("room"),
                 motd,
             )
             with self.lock:
@@ -654,7 +656,9 @@ class SyncplayConnection:
         osd_texts: list[str] = []
         if "Set" in msg:
             set_data = msg["Set"] or {}
-            logger.debug("Set keys=%s", list(set_data.keys()) if isinstance(set_data, dict) else set_data)
+            logger.debug(
+                "Set keys=%s", list(set_data.keys()) if isinstance(set_data, dict) else set_data
+            )
             with self.lock:
                 if self._is_stale(generation):
                     return
@@ -662,7 +666,9 @@ class SyncplayConnection:
                     raw_files = list(set_data["playlistChange"].get("files") or [])
                     files = normalize_playlist(raw_files)
                     self.playlist = files
-                    osd_texts += self._log_playlist_change(set_data["playlistChange"].get("user"), files)
+                    osd_texts += self._log_playlist_change(
+                        set_data["playlistChange"].get("user"), files
+                    )
                     if files != raw_files:
                         logger.info(
                             "playlistChange: normalized %s to %s entries",
@@ -716,7 +722,9 @@ class SyncplayConnection:
                 with self.lock:
                     if self._is_stale(generation):
                         return
-                    prev = set(self.room_users.keys()) if isinstance(self.room_users, dict) else set()
+                    prev = (
+                        set(self.room_users.keys()) if isinstance(self.room_users, dict) else set()
+                    )
                     self.room_users = dict(room_users)
                     now = set(room_users.keys())
                     for n in sorted(now - prev):
@@ -779,9 +787,9 @@ class SyncplayConnection:
         if base == self._room_selection:
             return
         if self._room_selection is None or not who:
-            self._log_line(f"playlist → \"{base}\"")
+            self._log_line(f'playlist → "{base}"')
         else:
-            self._log_line(f"{who} changed the playlist selection to \"{base}\"")
+            self._log_line(f'{who} changed the playlist selection to "{base}"')
         self._room_selection = base
 
     def _set_current_from_playlist(self, idx: int, user: str | None = None) -> None:
@@ -816,6 +824,7 @@ class SyncplayConnection:
                 # Manual switch / room selection: rescan if missing, else warm.
                 # Off the caller's thread, which holds self.lock: both walk the media directories.
                 from konkikai.media.warmup import prepare_playlist_item
+
                 threading.Thread(
                     target=prepare_playlist_item,
                     args=(new_item,),
@@ -859,11 +868,15 @@ class SyncplayConnection:
         diff = diff_playlists(previous, files)
         lines = []
         if len(diff.removed) == 1:
-            lines.append(f"{editor} removed {self._playlist_entry_label(diff.removed[0])} from the playlist")
+            lines.append(
+                f"{editor} removed {self._playlist_entry_label(diff.removed[0])} from the playlist"
+            )
         elif diff.removed:
             lines.append(f"{editor} removed {len(diff.removed)} items from the playlist")
         if len(diff.added) == 1:
-            lines.append(f"{editor} added {self._playlist_entry_label(diff.added[0])} to the playlist")
+            lines.append(
+                f"{editor} added {self._playlist_entry_label(diff.added[0])} to the playlist"
+            )
         elif diff.added:
             lines.append(f"{editor} added {len(diff.added)} items to the playlist")
         if len(diff.moved) == 1:
@@ -912,9 +925,7 @@ class SyncplayConnection:
         try:
             import os
 
-            return os.path.normcase(os.path.normpath(a)) == os.path.normcase(
-                os.path.normpath(b)
-            )
+            return os.path.normcase(os.path.normpath(a)) == os.path.normcase(os.path.normpath(b))
         except Exception:
             return self._basename(a) == self._basename(b)
 
@@ -944,9 +955,7 @@ class SyncplayConnection:
         if "://" in s:
             return True
         # Credentials without scheme are common in Syncplay playlists.
-        if "@" in s:
-            return True
-        return False
+        return "@" in s
 
     def _syncplay_filename(self, path_or_name: str) -> str:
         """
@@ -961,7 +970,6 @@ class SyncplayConnection:
         if self._is_network_path(s):
             return s
         return self._basename(s)
-
 
     def _clear_local_file_meta(self) -> None:
         """Forget duration/size for the previous file so the room UI does not keep them."""
@@ -998,8 +1006,10 @@ class SyncplayConnection:
             if not self._same_media_path(str(mpv_path), expected_path):
                 return
         # Drop stale meta that still belongs to a different path.
-        if mpv_path and self._ps_meta_path and not self._same_media_path(
-            self._ps_meta_path, str(mpv_path)
+        if (
+            mpv_path
+            and self._ps_meta_path
+            and not self._same_media_path(self._ps_meta_path, str(mpv_path))
         ):
             self._ps_duration = None
             self._ps_duration_source = None
@@ -1096,7 +1106,7 @@ class SyncplayConnection:
         """EMA of one-way delay from serverRtt (mirrors Syncplay PingService intent)."""
         try:
             rtt = float(server_rtt)
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             return
         if rtt < 0 or rtt > 5.0:
             return
@@ -1125,7 +1135,7 @@ class SyncplayConnection:
                 if base == self._missing_advertise_logged:
                     return
                 self._missing_advertise_logged = base
-                self._log_line(f"Not advertising missing file: \"{base}\"")
+                self._log_line(f'Not advertising missing file: "{base}"')
                 return
             self._missing_advertise_logged = None
         name = self._syncplay_filename(path_or_name)
@@ -1139,12 +1149,21 @@ class SyncplayConnection:
             resolved = self._resolve_media_path(path_or_name) or path_or_name
         else:
             resolved = path_or_name
-        if self._ps_duration is None or self._ps_duration <= 0 or self._ps_size is None or self._ps_size <= 0:
+        if (
+            self._ps_duration is None
+            or self._ps_duration <= 0
+            or self._ps_size is None
+            or self._ps_size <= 0
+        ):
             self._try_mpv_file_meta(expected_path=resolved)
         # Drop size/duration that still belong to another path even when both are set.
-        if self._ps_meta_path and resolved and not (
-            self._same_media_path(self._ps_meta_path, str(resolved))
-            or self._same_media_path(self._ps_meta_path, path_or_name)
+        if (
+            self._ps_meta_path
+            and resolved
+            and not (
+                self._same_media_path(self._ps_meta_path, str(resolved))
+                or self._same_media_path(self._ps_meta_path, path_or_name)
+            )
         ):
             self._ps_duration = None
             self._ps_duration_source = None
@@ -1155,7 +1174,7 @@ class SyncplayConnection:
         if not (self._ps_duration and self._ps_duration > 1):
             logger.debug("advertise deferred — no real duration yet for %r", name)
             return
-        duration = int(round(self._effective_duration()))
+        duration = round(self._effective_duration())
         duration = max(duration, 1)
         size = int(self._effective_size())
         try:
@@ -1187,7 +1206,9 @@ class SyncplayConnection:
     def _advertise_ready(self, is_ready: bool = True) -> None:
         if is_ready and not getattr(self, "_allow_autoplay_ready", False):
             is_ready = False
-        if getattr(self, "_ready_sent_once", False) and bool(is_ready) == bool(self._ready_advertised):
+        if getattr(self, "_ready_sent_once", False) and bool(is_ready) == bool(
+            self._ready_advertised
+        ):
             return
         try:
             self._send(
@@ -1200,7 +1221,9 @@ class SyncplayConnection:
                     }
                 }
             )
-            changed = bool(is_ready) != bool(self._ready_advertised) or not getattr(self, "_ready_sent_once", False)
+            changed = bool(is_ready) != bool(self._ready_advertised) or not getattr(
+                self, "_ready_sent_once", False
+            )
             self._ready_advertised = bool(is_ready)
             self._ready_sent_once = True
             if changed:
@@ -1210,12 +1233,12 @@ class SyncplayConnection:
 
     # Syncplay-style player-relative thresholds (seconds). Local mpv is authority;
     # we only nudge when both sides are playing and drift is meaningful.
-    _OWNED_JUMP_S = 6.0          # hard seek if |Δ| exceeds this
-    _OWNED_SLOWDOWN_S = 2.5      # we're ahead → slow down (Syncplay-ish)
-    _OWNED_SPEEDUP_S = 2.5       # we're behind → speed up
+    _OWNED_JUMP_S = 6.0  # hard seek if |Δ| exceeds this
+    _OWNED_SLOWDOWN_S = 2.5  # we're ahead → slow down (Syncplay-ish)
+    _OWNED_SPEEDUP_S = 2.5  # we're behind → speed up
     _OWNED_RATE_SLOW = 0.96
     _OWNED_RATE_FAST = 1.04
-    _OWNED_NUDGE_HITS = 2        # consecutive pings before rate change
+    _OWNED_NUDGE_HITS = 2  # consecutive pings before rate change
     _MANUAL_RATE_BACKOFF_S = 120.0  # no rate nudges after the user changes the speed
 
     def _rate_nudges_paused(self) -> bool:
@@ -1244,6 +1267,7 @@ class SyncplayConnection:
         with self._mpv_state_lock:
             try:
                 from konkikai.mpv import ipc as mpv_ipc
+
                 mpv_ipc.set_rate(rate)
             except Exception as e:
                 logger.warning("mpv set rate failed: %s", e)
@@ -1283,7 +1307,7 @@ class SyncplayConnection:
         srv_pos_raw = playstate.get("position")
         try:
             srv_pos = float(srv_pos_raw) if srv_pos_raw is not None else None
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             srv_pos = None
         srv_paused = playstate.get("paused")
         if srv_paused is None:
@@ -1389,10 +1413,15 @@ class SyncplayConnection:
         return local_pause, local_seek
 
     _LOCAL_INTENT_TRIGGERS = frozenset({("property", "pause"), ("event", "playback-restart")})
-    _WARMUP_TRIGGERS = frozenset({
-        ("property", "pause"), ("property", "speed"), ("property", "duration"),
-        ("event", "playback-restart"), ("event", "file-loaded"),
-    })
+    _WARMUP_TRIGGERS = frozenset(
+        {
+            ("property", "pause"),
+            ("property", "speed"),
+            ("property", "duration"),
+            ("event", "playback-restart"),
+            ("event", "file-loaded"),
+        }
+    )
 
     def _mpv_event_loop(self) -> None:
         while self.running:
@@ -1439,9 +1468,7 @@ class SyncplayConnection:
             if not mpv_client.get_mpv_client().get("eof-reached"):
                 return
             self._eof_handled = True
-        threading.Thread(
-            target=self._advance_after_eof, name="syncplay-eof", daemon=True
-        ).start()
+        threading.Thread(target=self._advance_after_eof, name="syncplay-eof", daemon=True).start()
 
     # Floor for re-arming, so a position stuck just outside the window cannot spin the timer.
     _WARMUP_REARM_MIN_S = 0.5
@@ -1569,8 +1596,10 @@ class SyncplayConnection:
         if local_pause:
             self._record_pause(self.name if paused else None, pos)
         self._log_line(
-            f"{self.name} seeked to {fmt_duration(pos)}" if local_seek
-            else f"{self.name} paused at {fmt_duration(pos)}" if paused
+            f"{self.name} seeked to {fmt_duration(pos)}"
+            if local_seek
+            else f"{self.name} paused at {fmt_duration(pos)}"
+            if paused
             else f"{self.name} unpaused"
         )
 
@@ -1601,11 +1630,7 @@ class SyncplayConnection:
 
         do_seek = playstate.get("doSeek") is True
         set_by = playstate.get("setBy")
-        other_name = (
-            set_by
-            if isinstance(set_by, str) and set_by not in ("", self.name)
-            else None
-        )
+        other_name = set_by if isinstance(set_by, str) and set_by not in ("", self.name) else None
         who = other_name or "room"
 
         sampled = self._sample_mpv()
@@ -1644,9 +1669,7 @@ class SyncplayConnection:
                 self._last_reported_paused = bool(srv_paused)
                 self._ps_pos = float(aged)
                 self._ps_paused = bool(srv_paused)
-                return self._owned_state_out(
-                    float(aged), bool(srv_paused), force_do_seek=False
-                )
+                return self._owned_state_out(float(aged), bool(srv_paused), force_do_seek=False)
             # No room pos yet — report paused at 0 without unpausing anyone
             return self._owned_state_out(0.0, True, force_do_seek=False)
 
@@ -1662,13 +1685,9 @@ class SyncplayConnection:
                     # Re-assert seek occasionally while waiting (async)
                     if int(time.monotonic()) % 3 == 0:
                         self._request_join_seek(reason="realign", force=True)
-                    return self._owned_state_out(
-                        float(aged), bool(srv_paused), force_do_seek=False
-                    )
+                    return self._owned_state_out(float(aged), bool(srv_paused), force_do_seek=False)
             else:
-                return self._owned_state_out(
-                    float(aged), bool(srv_paused), force_do_seek=False
-                )
+                return self._owned_state_out(float(aged), bool(srv_paused), force_do_seek=False)
 
         # Remote pause/unpause: peer setBy or server-forced IoTF.
         # The baseline is set before the write and not from a resample: the
@@ -1682,6 +1701,7 @@ class SyncplayConnection:
             and self._leases.should_apply_inbound(PAUSE, forced=pause_forced)
         ):
             from konkikai.mpv import ipc as mpv_ipc
+
             self._last_reported_paused = self._ps_paused = bool(srv_paused)
             try:
                 mpv_ipc.set_pause(bool(srv_paused), timeout=0.4)
@@ -1732,8 +1752,7 @@ class SyncplayConnection:
             )
             if abs(diff) >= self._OWNED_JUMP_S:
                 self._log_and_show(
-                    f"jump due to time difference with {who}"
-                    f" ({-diff:+.1f}s → {fmt_duration(aged)})"
+                    f"jump due to time difference with {who} ({-diff:+.1f}s → {fmt_duration(aged)})"
                 )
                 pos = self._seek_mpv_to_room(aged, pos, what="drift jump")
                 if not self._rate_nudges_paused():
@@ -1749,8 +1768,7 @@ class SyncplayConnection:
                 if self._owned_nudge_hits >= self._OWNED_NUDGE_HITS:
                     if abs(getattr(self, "_ps_rate", 1.0) - self._OWNED_RATE_SLOW) > 0.001:
                         self._log_and_show(
-                            f"slowing down due to time difference with {who}"
-                            f" ({diff:.1f}s ahead)"
+                            f"slowing down due to time difference with {who} ({diff:.1f}s ahead)"
                         )
                     self._mpv_set_rate(self._OWNED_RATE_SLOW)
             elif diff <= -self._OWNED_SPEEDUP_S:
@@ -1762,8 +1780,7 @@ class SyncplayConnection:
                 if self._owned_nudge_hits >= self._OWNED_NUDGE_HITS:
                     if abs(getattr(self, "_ps_rate", 1.0) - self._OWNED_RATE_FAST) > 0.001:
                         self._log_and_show(
-                            f"speeding up due to time difference with {who}"
-                            f" ({-diff:.1f}s behind)"
+                            f"speeding up due to time difference with {who} ({-diff:.1f}s behind)"
                         )
                     self._mpv_set_rate(self._OWNED_RATE_FAST)
             else:
@@ -1783,10 +1800,8 @@ class SyncplayConnection:
             if not paused or room_playing:
                 self._allow_autoplay_ready = True
                 logger.info("autoplay ready armed")
-                try:
+                with contextlib.suppress(Exception):
                     self._advertise_ready(True)
-                except Exception:
-                    pass
 
         self._maybe_advance_on_eof()
         return self._owned_state_out(
@@ -1834,6 +1849,7 @@ class SyncplayConnection:
         Bounded timeout: this is invoked from the State/ping path.
         """
         from konkikai.mpv import ipc as mpv_ipc
+
         with self._mpv_state_lock:
             self._last_reported_pos = float(target)
             self._ps_mono = time.monotonic()
@@ -1894,7 +1910,7 @@ class SyncplayConnection:
         server_rtt = server_ping.get("serverRtt")
         try:
             client_rtt = float(server_rtt) if server_rtt is not None else 0.05
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             client_rtt = 0.05
         client_rtt = max(0.0, min(client_rtt, 2.0))
         self._update_fwd_delay(server_rtt)
@@ -1952,7 +1968,7 @@ class SyncplayConnection:
         try:
             room_pos = float(playstate.get("position") or 0)
             our_pos = float(out_ps.get("position") or 0)
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             return
         set_by = playstate.get("setBy")
         self._sync_status = {
@@ -1983,9 +1999,8 @@ class SyncplayConnection:
             self.server_ignoring_on_the_fly = ignore["server"]
             self.client_ignoring_on_the_fly = 0
             self._iotf_forced = True
-        elif "client" in ignore:
-            if ignore.get("client") == self.client_ignoring_on_the_fly:
-                self.client_ignoring_on_the_fly = 0
+        elif "client" in ignore and ignore.get("client") == self.client_ignoring_on_the_fly:
+            self.client_ignoring_on_the_fly = 0
 
     def _build_state_message(
         self,
@@ -2020,6 +2035,7 @@ class SyncplayConnection:
 
     def _log_line(self, msg: str) -> None:
         import time as _time
+
         ts = _time.strftime("%H:%M:%S")
         line = f"[{ts}] {msg}"
         with self.lock:
@@ -2032,6 +2048,7 @@ class SyncplayConnection:
     def _notify_ui(self, *topics: str) -> None:
         """Mark event stream topics dirty; safe under any lock, never runs a producer."""
         from konkikai.web import events
+
         events.get_hub().notify(*topics)
 
     def add_log_line(self, msg: str) -> None:
@@ -2099,18 +2116,24 @@ class SyncplayConnection:
             file_matches = same_filename(file_name, current) if file_name and current else None
             size_matches = (
                 same_filesize(size, own_size)
-                if name != self.name and file_name and own_name and same_filename(file_name, own_name)
+                if name != self.name
+                and file_name
+                and own_name
+                and same_filename(file_name, own_name)
                 else None
             )
             duration_matches = (
                 same_duration(duration, own_duration)
-                if name != self.name and file_name and own_name and same_filename(file_name, own_name)
+                if name != self.name
+                and file_name
+                and own_name
+                and same_filename(file_name, own_name)
                 else None
             )
             pos = entry.get("position")
             try:
                 pos_f = float(pos) if pos is not None else None
-            except (TypeError, ValueError):
+            except TypeError, ValueError:
                 pos_f = None
             out.append(
                 {
@@ -2280,6 +2303,7 @@ class SyncplayConnection:
             logger.warning("mpv load: no file for %r under the media directories", item)
             try:
                 from konkikai.media.warmup import prepare_playlist_item
+
                 prepare_playlist_item(item, reason="load-miss")
             except Exception:
                 pass
@@ -2287,6 +2311,7 @@ class SyncplayConnection:
             return
         try:
             from konkikai.mpv import ipc as mpv_ipc
+
             # Drop stale meta so we never advertise the previous episode's length/size.
             self._clear_local_file_meta()
             self._advertised_file = None
@@ -2337,16 +2362,15 @@ class SyncplayConnection:
                     self._ps_paused = True
                     self._ps_initialized = True
                     # Position lease so passive drift cannot yank before doSeek lands
-                    try:
+                    with contextlib.suppress(Exception):
                         self._leases.open(POSITION, 0.0, reason="file-start-zero", ttl_s=5.0)
-                    except Exception:
-                        pass
         except Exception as e:
             logger.warning("mpv loadfile failed: %s (path=%r)", e, path)
             return
 
         def _finish_meta() -> None:
             try:
+
                 def meta_known() -> bool:
                     self._try_mpv_file_meta(expected_path=path)
                     return bool(
@@ -2371,9 +2395,7 @@ class SyncplayConnection:
             except Exception as e:
                 logger.warning("post-load meta/advertise failed: %s", e)
 
-        threading.Thread(
-            target=_finish_meta, name="mpv-load-meta", daemon=True
-        ).start()
+        threading.Thread(target=_finish_meta, name="mpv-load-meta", daemon=True).start()
 
     # Seconds between looks for a missing current item, e.g. one being downloaded.
     _FILE_WAIT_POLL_S = 2.0
@@ -2389,7 +2411,9 @@ class SyncplayConnection:
             if self._file_wait_item == item:
                 return
             self._file_wait_item = item
-        self._log_and_show(f"{self._playlist_entry_label(item)} was not found in the media directories")
+        self._log_and_show(
+            f"{self._playlist_entry_label(item)} was not found in the media directories"
+        )
         threading.Thread(
             target=self._wait_for_unavailable_file,
             args=(item,),
@@ -2432,7 +2456,7 @@ class SyncplayConnection:
     @staticmethod
     def _file_size(path: str) -> int:
         try:
-            return os.stat(path).st_size
+            return Path(path).stat().st_size
         except OSError:
             return 0
 
@@ -2487,23 +2511,23 @@ class SyncplayConnection:
         if self._is_network_path(s):
             return s
         # Absolute local path (POSIX /, Windows drive letter or UNC \\server\share).
-        if os.path.isabs(s) and os.path.isfile(s):
+        if Path(s).is_absolute() and Path(s).is_file():
             logger.debug("media resolve %r: existing absolute path", s)
             return s
         base = self._basename(s)
         try:
             from konkikai.media.browser import find_basename_path
+
             hit = find_basename_path(base)
             if hit:
                 logger.debug("media resolve %r: media index → %s", base, hit)
                 return hit
         except Exception as e:
             logger.warning("media resolve failed: %s", e)
-        if os.path.isfile(s):
+        if Path(s).is_file():
             logger.debug("media resolve %r: relative to the working directory", s)
             return s
         return None
-
 
     def _sample_mpv(self) -> tuple[float, bool] | None:
         """Return (position, paused) from managed mpv, or None if unavailable.
@@ -2559,22 +2583,24 @@ class SyncplayConnection:
         if not room:
             logger.info("room cleared — disconnecting Syncplay")
             self.running = False
-            try:
+            with contextlib.suppress(Exception):
                 self._teardown_connection()
-            except Exception:
-                pass
             self._connected = False
             self._log_line("Disconnected (no room)")
-            return {"ok": True, "room": "", "connected": False, "previous": old,
-                    "server": new_server}
+            return {
+                "ok": True,
+                "room": "",
+                "connected": False,
+                "previous": old,
+                "server": new_server,
+            }
         self._log_line(f"Switching room {old!r} → {room!r}")
         try:
             self._teardown_connection()
         except Exception as e:
             logger.warning("switch_room teardown: %s", e)
         self.start()
-        return {"ok": True, "room": room, "connected": True, "previous": old,
-                "server": new_server}
+        return {"ok": True, "room": room, "connected": True, "previous": old, "server": new_server}
 
     def get_playlist(self):
         with self.lock:
@@ -2671,7 +2697,9 @@ class SyncplayConnection:
                     continue
                 kind = (raw.get("op") or "").strip().lower()
                 if kind == "set":
-                    files = [str(x) for x in (raw.get("files") or []) if x is not None and str(x) != ""]
+                    files = [
+                        str(x) for x in (raw.get("files") or []) if x is not None and str(x) != ""
+                    ]
                 elif kind == "add":
                     paths = raw.get("paths")
                     if not paths and raw.get("path"):
@@ -2681,7 +2709,7 @@ class SyncplayConnection:
                     if at is not None:
                         try:
                             at = int(at)
-                        except (TypeError, ValueError):
+                        except TypeError, ValueError:
                             at = None
                     for pth in paths:
                         if pth in files:
@@ -2697,7 +2725,9 @@ class SyncplayConnection:
                     if paths:
                         files = [f for f in files if f not in paths]
                 elif kind == "move_paths":
-                    paths = [str(p) for p in (raw.get("paths") or []) if p is not None and str(p).strip()]
+                    paths = [
+                        str(p) for p in (raw.get("paths") or []) if p is not None and str(p).strip()
+                    ]
                     if not paths:
                         continue
                     selected = set(paths)
@@ -2709,7 +2739,7 @@ class SyncplayConnection:
                     moving.sort(key=lambda p: order.get(p, 10**9))
                     try:
                         to = int(raw.get("to", 0))
-                    except (TypeError, ValueError):
+                    except TypeError, ValueError:
                         to = 0
                     to = max(0, min(to, len(rest)))
                     files = rest[:to] + moving + rest[to:]
@@ -2747,9 +2777,7 @@ class SyncplayConnection:
             if 0 <= index < len(self.playlist):
                 item = self.playlist[index]
                 if self._is_separator_line(item):
-                    logger.info(
-                        "set_playlist_index refused — separator at %s", index
-                    )
+                    logger.info("set_playlist_index refused — separator at %s", index)
                     return
             self.playlist_index = index
             if item is not None:
@@ -2773,6 +2801,7 @@ class SyncplayConnection:
 # Linux's CLOCK_MONOTONIC stops during a system suspend, so a silence spanning one
 # would only be noticed _SERVER_SILENCE_S after the resume; CLOCK_BOOTTIME keeps counting.
 if hasattr(time, "CLOCK_BOOTTIME"):
+
     def _clock() -> float:
         return time.clock_gettime(time.CLOCK_BOOTTIME)
 else:
@@ -2793,10 +2822,8 @@ class JsonProtocolConnection:
         port = int(port_s)
         self.recvbuf = b""
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        try:
+        with contextlib.suppress(OSError):
             self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
-        except OSError:
-            pass
         self.sock.settimeout(_RECV_TIMEOUT_S)
         self.sock.connect((host, port))
         self._send_lock = threading.Lock()
@@ -2806,14 +2833,10 @@ class JsonProtocolConnection:
 
     def close(self):
         self._closed = True
-        try:
+        with contextlib.suppress(OSError):
             self.sock.shutdown(socket.SHUT_RDWR)
-        except OSError:
-            pass
-        try:
+        with contextlib.suppress(OSError):
             self.sock.close()
-        except OSError:
-            pass
 
     def send(self, obj):
         if self._closed:
@@ -2846,10 +2869,12 @@ class JsonProtocolConnection:
                     return o
                 try:
                     chunk = self.sock.recv(4096)
-                except socket.timeout:
+                except TimeoutError:
                     silence = _clock() - self._last_rx
                     if silence > _SERVER_SILENCE_S:
-                        raise TimeoutError(f"no data from the Syncplay server for {silence:.0f}s")
+                        raise TimeoutError(
+                            f"no data from the Syncplay server for {silence:.0f}s"
+                        ) from None
                     return None
                 if not chunk:
                     # Orderly shutdown
@@ -2858,7 +2883,5 @@ class JsonProtocolConnection:
                 self.recvbuf += chunk
 
     def __del__(self):
-        try:
+        with contextlib.suppress(Exception):
             self.close()
-        except Exception:
-            pass

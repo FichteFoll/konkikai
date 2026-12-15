@@ -33,6 +33,7 @@ Design notes:
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import os
@@ -105,17 +106,19 @@ def _record(
         now = time.time()
         seq = max(int(now * 1000), _last_seq + 1)
         _last_seq = seq
-        _entries.append({
-            "seq": seq,
-            "kind": kind,
-            "payload": dict(payload),
-            "created": now,
-            "expires": now + ttl_s,
-            "account": account,
-            "hint_unbound": hint_unbound,
-            "exclude_browser": exclude_browser,
-            "persist": persist,
-        })
+        _entries.append(
+            {
+                "seq": seq,
+                "kind": kind,
+                "payload": dict(payload),
+                "created": now,
+                "expires": now + ttl_s,
+                "account": account,
+                "hint_unbound": hint_unbound,
+                "exclude_browser": exclude_browser,
+                "persist": persist,
+            }
+        )
         dropped_persisted = _prune_locked(now)
         if persist or dropped_persisted:
             _save_locked()
@@ -145,13 +148,15 @@ def read(
             audience = _audience(entry, browser_id, account_of_browser)
             if audience is None:
                 continue
-            visible.append({
-                "seq": entry["seq"],
-                "kind": entry["kind"],
-                "audience": audience,
-                "created": entry["created"],
-                "payload": entry["payload"],
-            })
+            visible.append(
+                {
+                    "seq": entry["seq"],
+                    "kind": entry["kind"],
+                    "audience": audience,
+                    "created": entry["created"],
+                    "payload": entry["payload"],
+                }
+            )
         return {"seq": _last_seq, "entries": visible}
 
 
@@ -161,7 +166,9 @@ def latest_seq() -> int:
         return _last_seq
 
 
-def _audience(entry: dict[str, Any], browser_id: str | None, account_of_browser: int | None) -> str | None:
+def _audience(
+    entry: dict[str, Any], browser_id: str | None, account_of_browser: int | None
+) -> str | None:
     excluded = entry["exclude_browser"]
     if excluded is not None and excluded == browser_id:
         return None
@@ -199,7 +206,7 @@ def _ensure_loaded_locked() -> None:
     _loaded = True
     stored = _read_file()
     if stored:
-        _last_seq = max(_last_seq, max(e["seq"] for e in stored))
+        _last_seq = max(_last_seq, *(e["seq"] for e in stored))
     now = time.time()
     _entries[:0] = [e for e in stored if e["expires"] > now]
 
@@ -228,7 +235,8 @@ def _is_valid_entry(entry: Any) -> bool:
     account = entry.get("account")
     exclude = entry.get("exclude_browser")
     return (
-        isinstance(seq, int) and not isinstance(seq, bool)
+        isinstance(seq, int)
+        and not isinstance(seq, bool)
         and isinstance(entry.get("kind"), str)
         and isinstance(entry.get("payload"), dict)
         and all(isinstance(entry.get(k), (int, float)) for k in ("created", "expires"))
@@ -252,10 +260,8 @@ def _save_locked() -> None:
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             json.dump(data, fh, indent=2)
-        os.replace(tmp, path)
+        Path(tmp).replace(path)
     except Exception as exc:
         logger.warning("Could not write the notification log: %s", exc)
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
+        with contextlib.suppress(OSError):
+            Path(tmp).unlink()

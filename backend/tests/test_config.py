@@ -29,8 +29,8 @@ from konkikai.config import (
     read_watch_settings,
     write_app_settings,
     write_media_directories,
-    write_name_rules,
     write_name,
+    write_name_rules,
     write_room,
     write_saved_rooms,
     write_saved_servers,
@@ -39,7 +39,6 @@ from konkikai.config import (
     write_trusted_domains,
 )
 from konkikai.syncplay.trusted_domains import DEFAULT_TRUSTED_DOMAINS
-
 
 COMMENTED_TOML = """\
 # konkikai settings, edited by hand.
@@ -146,22 +145,31 @@ def test_write_inserts_missing_key_and_table(toml: Path):
     write_server("example.org", 9000, toml)
     write_app_settings({"anilistSync": "0"}, toml)
 
-    assert toml.read_text(encoding="utf-8") == COMMENTED_TOML.replace(
-        'name = "Me"\n', 'name = "Me"\nserver = "example.org:9000"\n'
-    ) + "\n[anilist]\nsync = false\n"
+    assert (
+        toml.read_text(encoding="utf-8")
+        == COMMENTED_TOML.replace('name = "Me"\n', 'name = "Me"\nserver = "example.org:9000"\n')
+        + "\n[anilist]\nsync = false\n"
+    )
     assert read_syncplay(toml).server == "example.org:9000"
 
 
 @pytest.mark.parametrize(
     "before",
-    ["[custom]\nanswer = 42", "[custom]\nanswer = 42\n", "[custom]\nanswer = 42\n\n", "# only a comment"],
+    [
+        "[custom]\nanswer = 42",
+        "[custom]\nanswer = 42\n",
+        "[custom]\nanswer = 42\n\n",
+        "# only a comment",
+    ],
 )
 def test_appended_table_follows_one_blank_line(toml: Path, before: str):
     toml.write_text(before, encoding="utf-8")
 
     write_room("lobby", toml)
 
-    assert toml.read_text(encoding="utf-8") == before.rstrip("\n") + '\n\n[syncplay]\nroom = "lobby"\n'
+    assert (
+        toml.read_text(encoding="utf-8") == before.rstrip("\n") + '\n\n[syncplay]\nroom = "lobby"\n'
+    )
 
 
 def test_write_creates_file_and_parent(tmp_path: Path):
@@ -232,7 +240,7 @@ def test_empty_room_removes_the_key(toml: Path):
     assert "room" not in toml.read_text(encoding="utf-8")
 
 
-LINE_BREAKS = ["a\nb", 'a\r\n[syncplay]', "a\rb", "a b"]
+LINE_BREAKS = ["a\nb", "a\r\n[syncplay]", "a\rb", "a\u2028b"]
 
 
 @pytest.mark.parametrize("value", LINE_BREAKS)
@@ -261,7 +269,10 @@ def test_name_rejects_line_breaks(toml: Path, value: str):
 
 
 def test_trusted_domains_defaults_and_round_trip(toml: Path):
-    assert read_trusted_domains(toml) == {"only_trusted": True, "domains": ["youtube.com", "youtu.be"]}
+    assert read_trusted_domains(toml) == {
+        "only_trusted": True,
+        "domains": ["youtube.com", "youtu.be"],
+    }
 
     result = write_trusted_domains(False, [" example.com ", "", "*.example.org/videos"], toml)
 
@@ -274,7 +285,11 @@ def test_trusted_domains_defaults_and_round_trip(toml: Path):
 
 def test_trusted_domains_default_list_is_not_shared(toml: Path):
     read_trusted_domains(toml)["domains"].append("evil.example")
-    assert read_trusted_domains(toml)["domains"] == DEFAULT_TRUSTED_DOMAINS == ["youtube.com", "youtu.be"]
+    assert (
+        read_trusted_domains(toml)["domains"]
+        == DEFAULT_TRUSTED_DOMAINS
+        == ["youtube.com", "youtu.be"]
+    )
 
 
 def test_parse_server_address_accepts_host_and_port():
@@ -337,7 +352,10 @@ def test_name_rules_default_to_empty(toml: Path):
 def test_name_rules_store_the_cleaned_list_under_media(toml: Path):
     rule = r"s/^(Example Show) (\d+) - .*?(v\d+)?\.mkv$/$1 - $2$3.mkv/"
     assert write_name_rules([f" {rule} ", "", "s/a/b/"], toml) == [rule, "s/a/b/"]
-    assert tomlkit.parse(toml.read_text(encoding="utf-8"))["media"]["name_rules"] == [rule, "s/a/b/"]
+    assert tomlkit.parse(toml.read_text(encoding="utf-8"))["media"]["name_rules"] == [
+        rule,
+        "s/a/b/",
+    ]
     assert read_name_rules(toml) == [rule, "s/a/b/"]
 
 
@@ -380,8 +398,16 @@ def test_empty_series_titles_remove_the_key(toml: Path):
 
 @pytest.mark.parametrize(
     ("raw", "stored"),
-    [("1", True), ("0", False), ("TRUE", True), ("false", False), ("On", True),
-     ("off", False), ("yes", True), ("NO", False)],
+    [
+        ("1", True),
+        ("0", False),
+        ("TRUE", True),
+        ("false", False),
+        ("On", True),
+        ("off", False),
+        ("yes", True),
+        ("NO", False),
+    ],
 )
 def test_anilist_sync_spellings(toml: Path, raw: str, stored: bool):
     result = write_app_settings({"anilistSync": raw}, toml)
@@ -496,9 +522,9 @@ def test_integer_percent_reads_as_a_number(toml: Path):
 
 def test_boolean_percent_is_rejected(toml: Path):
     toml.write_text("[anilist]\nposition_percent = true\n", encoding="utf-8")
-    with pytest.raises(ConfigError, match="anilist.position_percent"):
+    with pytest.raises(ConfigError, match=r"anilist\.position_percent"):
         read_watch_settings(toml)
-    with pytest.raises(ConfigError, match="anilist.position_percent"):
+    with pytest.raises(ConfigError, match=r"anilist\.position_percent"):
         read_app_settings(toml)
 
 
@@ -537,7 +563,7 @@ def test_invalid_toml_raises_and_is_not_overwritten(toml: Path):
 
 
 WRITERS = pytest.mark.parametrize(
-    "write, expected",
+    ("write", "expected"),
     [
         (lambda path: write_media_directories(["/m"], path), "/m"),
         (lambda path: write_room("lock-room", path), "lock-room"),
@@ -621,7 +647,9 @@ def _rewrite_in_place(path: Path, text: str) -> None:
     path.write_text(text, encoding="utf-8")
     after = path.stat()
     if (after.st_ino, after.st_mtime_ns, after.st_size) == (
-        before.st_ino, before.st_mtime_ns, before.st_size
+        before.st_ino,
+        before.st_mtime_ns,
+        before.st_size,
     ):
         os.utime(path, ns=(after.st_atime_ns, after.st_mtime_ns + 1_000_000_000))
 
@@ -658,7 +686,9 @@ def test_own_write_is_seen_by_the_next_read(toml: Path, parses: list[str]):
     assert read_app_settings(toml)["ftpHost"] == "other.example"
 
 
-@pytest.mark.parametrize("new_host", ["ftp.changed", "ftp.EXAMPLE"], ids=["other-size", "same-size"])
+@pytest.mark.parametrize(
+    "new_host", ["ftp.changed", "ftp.EXAMPLE"], ids=["other-size", "same-size"]
+)
 def test_external_rewrite_is_seen_by_the_next_read(toml: Path, parses: list[str], new_host: str):
     toml.write_text(COMMENTED_TOML, encoding="utf-8")
     assert read_app_settings(toml)["ftpHost"] == "ftp.example"

@@ -18,11 +18,12 @@ def popen_kwargs(**extra: Any) -> dict[str, Any]:
     return kw
 
 
-def run(cmd, **kwargs):
+def run(cmd, *, check=False, **kwargs):
     """subprocess.run with console hidden on Windows."""
-    return subprocess.run(cmd, **popen_kwargs(**kwargs))
+    return subprocess.run(cmd, check=check, **popen_kwargs(**kwargs))
 
 
-def Popen(cmd, **kwargs):
+# Named after the `subprocess.Popen` it replaces.
+def Popen(cmd, **kwargs):  # ruff: ignore[non-lowercase-function-name]
     """subprocess.Popen with console hidden on Windows."""
     return subprocess.Popen(cmd, **popen_kwargs(**kwargs))

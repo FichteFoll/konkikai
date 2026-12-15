@@ -8,7 +8,7 @@ import os
 import re
 import threading
 import time
-from typing import Any
+from typing import Any, ClassVar, override
 
 logger = logging.getLogger("konkikai")
 
@@ -54,13 +54,17 @@ class RateLimitedLog:
             log = logging.getLogger(log)
         log.log(level, msg, *args, **kwargs)
 
-    def warning(self, key: str, msg: str, *args: Any, interval_s: float = 60.0, **kwargs: Any) -> None:
+    def warning(
+        self, key: str, msg: str, *args: Any, interval_s: float = 60.0, **kwargs: Any
+    ) -> None:
         self.log(logging.WARNING, key, msg, *args, interval_s=interval_s, **kwargs)
 
     def info(self, key: str, msg: str, *args: Any, interval_s: float = 30.0, **kwargs: Any) -> None:
         self.log(logging.INFO, key, msg, *args, interval_s=interval_s, **kwargs)
 
-    def debug(self, key: str, msg: str, *args: Any, interval_s: float = 10.0, **kwargs: Any) -> None:
+    def debug(
+        self, key: str, msg: str, *args: Any, interval_s: float = 10.0, **kwargs: Any
+    ) -> None:
         self.log(logging.DEBUG, key, msg, *args, interval_s=interval_s, **kwargs)
 
 
@@ -104,18 +108,16 @@ def client_ip_from_request(request) -> str:
     def _is_private(ip: str) -> bool:
         if _is_loopback(ip):
             return True
-        if ip.startswith("10.") or ip.startswith("192.168."):
+        if ip.startswith(("10.", "192.168.")):
             return True
         if ip.startswith("172."):
             try:
                 second = int(ip.split(".")[1])
                 if 16 <= second <= 31:
                     return True
-            except (IndexError, ValueError):
+            except IndexError, ValueError:
                 pass
-        if ip.startswith("fd") or ip.startswith("fe80:"):
-            return True
-        return False
+        return ip.startswith(("fd", "fe80:"))
 
     # Prefer first non-private; else first non-loopback; else whatever we have.
     for ip in candidates:
@@ -134,7 +136,7 @@ def device_label(ua: str) -> str:
 
     device = None
     # Firefox Android: "Android 14; Mobile; rv:…" — no model name
-    m = re.search(r"Android\s+([\d.]+);\s*Mobile\b", raw, re.I)
+    m = re.search(r"Android\s+([\d.]+);\s*Mobile\b", raw, re.IGNORECASE)
     if m:
         device = f"Android {m.group(1)}"
     else:
@@ -142,7 +144,7 @@ def device_label(ua: str) -> str:
         m = re.search(
             r"Android\s+([\d.]+);\s*([^;)]+?)(?:\s+Build/|;|\))",
             raw,
-            re.I,
+            re.IGNORECASE,
         )
         if m:
             model = re.sub(r"\s+", " ", m.group(2)).strip()
@@ -152,10 +154,10 @@ def device_label(ua: str) -> str:
                 device = f"Android {m.group(1)}"
 
     if device is None and "iphone" in u:
-        m = re.search(r"iPhone OS (\d+)[._](\d+)", raw, re.I)
+        m = re.search(r"iPhone OS (\d+)[._](\d+)", raw, re.IGNORECASE)
         device = f"iPhone - iOS {m.group(1)}.{m.group(2)}" if m else "iPhone"
     elif device is None and "ipad" in u:
-        m = re.search(r"CPU OS (\d+)[._](\d+)", raw, re.I)
+        m = re.search(r"CPU OS (\d+)[._](\d+)", raw, re.IGNORECASE)
         device = f"iPad - iPadOS {m.group(1)}.{m.group(2)}" if m else "iPad"
     elif device is None and "windows" in u:
         device = "Windows"
@@ -171,9 +173,7 @@ def device_label(ua: str) -> str:
         browser = "Firefox"
     elif "edg/" in u or "edgios/" in u or "edga/" in u:
         browser = "Edge"
-    elif "crios/" in u:
-        browser = "Chrome"
-    elif "chrome" in u and "chromium" not in u and "edg" not in u:
+    elif "crios/" in u or ("chrome" in u and "chromium" not in u and "edg" not in u):
         browser = "Chrome"
     elif "chromium" in u:
         browser = "Chromium"
@@ -197,9 +197,7 @@ def _weak_device_hint(hint: str) -> bool:
         return True
     if "linux arm" in h or h.startswith("mobile - linux"):
         return True
-    if h in ("mobile", "linux", "mobile - linux"):
-        return True
-    return False
+    return h in ("mobile", "linux", "mobile - linux")
 
 
 class ClientSessions:
@@ -224,10 +222,7 @@ class ClientSessions:
         key = f"id:{cid}" if cid else f"ip:{remote}|{(ua or '')[:80]}"
         now = time.monotonic()
         hint = (device_hint or "").strip()
-        if hint and not _weak_device_hint(hint):
-            label = hint
-        else:
-            label = device_label(ua)
+        label = hint if hint and not _weak_device_hint(hint) else device_label(ua)
         with self._lock:
             sess = self._sessions.get(key)
             if sess is None:
@@ -255,11 +250,7 @@ class ClientSessions:
         if now - self._last_sweep < SESSION_SWEEP_S:
             return
         self._last_sweep = now
-        gone = [
-            k
-            for k, s in self._sessions.items()
-            if now - s["seen"] >= self._idle_s
-        ]
+        gone = [k for k, s in self._sessions.items() if now - s["seen"] >= self._idle_s]
         for k in gone:
             s = self._sessions.pop(k)
             # Wall time since first poll, not only last-touch delta.
@@ -274,7 +265,6 @@ class ClientSessions:
     def sweep(self) -> None:
         with self._lock:
             self._sweep_locked(time.monotonic())
-
 
 
 def fmt_duration(seconds: float) -> str:
@@ -303,7 +293,7 @@ class ColorFormatter(logging.Formatter):
     foreground and stays readable on dark and light themes alike.
     """
 
-    LINE_STYLES = {
+    LINE_STYLES: ClassVar[dict[int, str]] = {
         TRACE: _FAINT,
         logging.DEBUG: _FAINT,
         logging.INFO: "",
@@ -312,6 +302,7 @@ class ColorFormatter(logging.Formatter):
         logging.CRITICAL: "\x1b[1;31m",
     }
 
+    @override
     def formatMessage(self, record: logging.LogRecord) -> str:
         if record.levelno <= logging.DEBUG:
             return super().formatMessage(record)

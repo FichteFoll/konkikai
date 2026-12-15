@@ -90,7 +90,12 @@ def name_section_ends(files: list[str]) -> list[str]:
             continue
         is_end, name = marker
         if is_end and open_name is not None and name != open_name:
-            fixed = _NAME_RE.sub(lambda _: f"[/{open_name}]", line, count=1)
+            # The replacement runs within this iteration.
+            fixed = _NAME_RE.sub(
+                lambda _: f"[/{open_name}]",  # ruff: ignore[function-uses-loop-variable]
+                line,
+                count=1,
+            )
             while fixed in taken:
                 fixed += "-"
             taken.add(fixed)

@@ -43,8 +43,18 @@ FULL_MEDIA = {
     "genres": ["Drama", 7, "Supernatural"],
     "synonyms": ["OnK2"],
     "description": "First.<br><br>Second <i>line</i> &amp; more.",
-    "title": {"romaji": "Oshi no Ko 2", "english": "Oshi no Ko Season 2", "native": None, "userPreferred": "Oshi no Ko 2"},
-    "coverImage": {"extraLarge": "https://img/xl.jpg", "large": "https://img/large.jpg", "medium": None, "color": "#e4a15d"},
+    "title": {
+        "romaji": "Oshi no Ko 2",
+        "english": "Oshi no Ko Season 2",
+        "native": None,
+        "userPreferred": "Oshi no Ko 2",
+    },
+    "coverImage": {
+        "extraLarge": "https://img/xl.jpg",
+        "large": "https://img/large.jpg",
+        "medium": None,
+        "color": "#e4a15d",
+    },
     "studios": {"nodes": [{"name": "Doga Kobo"}, {"name": None}]},
     "nextAiringEpisode": {"episode": 5, "airingAt": 4_000_000_000},
 }
@@ -63,7 +73,12 @@ def test_full_media_maps_to_details_and_is_cached(anilist):
         "media": {
             "id": 166531,
             "siteUrl": "https://anilist.co/anime/166531/Oshi-no-Ko-2/",
-            "title": {"romaji": "Oshi no Ko 2", "english": "Oshi no Ko Season 2", "native": None, "userPreferred": "Oshi no Ko 2"},
+            "title": {
+                "romaji": "Oshi no Ko 2",
+                "english": "Oshi no Ko Season 2",
+                "native": None,
+                "userPreferred": "Oshi no Ko 2",
+            },
             "keyVisual": "https://img/xl.jpg",
             "color": "#e4a15d",
             "format": "TV",
@@ -87,19 +102,30 @@ def test_full_media_maps_to_details_and_is_cached(anilist):
 
 def test_sparse_media_falls_back_and_nulls(anilist):
     client, _, answers = anilist
-    answers.append(_page({
-        "episodes": "12",
-        "coverImage": {"extraLarge": None, "large": "", "medium": "https://img/m.jpg"},
-        "nextAiringEpisode": {"episode": None, "airingAt": 1},
-    }))
+    answers.append(
+        _page(
+            {
+                "episodes": "12",
+                "coverImage": {"extraLarge": None, "large": "", "medium": "https://img/m.jpg"},
+                "nextAiringEpisode": {"episode": None, "airingAt": 1},
+            }
+        )
+    )
     media = client.get("/api/anilist/media/7").get_json()["media"]
     assert media["id"] == 7
     assert media["siteUrl"] == "https://anilist.co/anime/7"
     assert media["keyVisual"] == "https://img/m.jpg"
-    assert media["title"] == {"romaji": None, "english": None, "native": None, "userPreferred": None}
+    assert media["title"] == {
+        "romaji": None,
+        "english": None,
+        "native": None,
+        "userPreferred": None,
+    }
     assert media["episodes"] is None
     assert media["nextAiring"] is None
-    assert media["genres"] == [] and media["synonyms"] == [] and media["studios"] == []
+    assert media["genres"] == []
+    assert media["synonyms"] == []
+    assert media["studios"] == []
     assert media["synopsis"] == ""
 
 
@@ -154,5 +180,8 @@ def test_cache_ttl():
     now = 1_000_000
     assert details.cache_ttl({"nextAiring": None}, now) == 6 * 3600
     assert details.cache_ttl({"nextAiring": {"episode": 2, "airingAt": now + 600}}, now) == 600
-    assert details.cache_ttl({"nextAiring": {"episode": 2, "airingAt": now + 10 * 3600}}, now) == 6 * 3600
+    assert (
+        details.cache_ttl({"nextAiring": {"episode": 2, "airingAt": now + 10 * 3600}}, now)
+        == 6 * 3600
+    )
     assert details.cache_ttl({"nextAiring": {"episode": 2, "airingAt": now - 600}}, now) == 60

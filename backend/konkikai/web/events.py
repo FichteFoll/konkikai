@@ -36,6 +36,7 @@ Design notes:
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import queue
@@ -56,10 +57,21 @@ _QUEUE_SIZE = 64
 _SHUTDOWN_EVENT = ("shutdown", "{}")
 
 MPV_TOPICS = ("status", "tracks", "chapters")
-_STATUS_PROPERTIES = frozenset({
-    "pause", "speed", "duration", "path", "media-title", "volume", "mute",
-    "eof-reached", "paused-for-cache", "seeking", "idle-active",
-})
+_STATUS_PROPERTIES = frozenset(
+    {
+        "pause",
+        "speed",
+        "duration",
+        "path",
+        "media-title",
+        "volume",
+        "mute",
+        "eof-reached",
+        "paused-for-cache",
+        "seeking",
+        "idle-active",
+    }
+)
 _STATUS_EVENTS = frozenset({"playback-restart", "file-loaded"})
 _CHAPTER_PROPERTIES = frozenset({"chapter-list", "chapter", "path"})
 
@@ -101,11 +113,9 @@ class Subscription:
         # Set before `closed`, which tells the reader to look for it.
         self._final = final
         self.closed = True
-        try:
-            # Wakes a blocked get(); a full queue does not block it anyway.
+        # Wakes a blocked get(); a full queue does not block it anyway.
+        with contextlib.suppress(queue.Full):
             self._queue.put_nowait(None)
-        except queue.Full:
-            pass
 
 
 class EventHub:
@@ -201,7 +211,9 @@ class EventHub:
         """Close the oldest streams of ``remote`` to make room for one more."""
         streams = [s for s in self._subscriptions if s.remote == remote]
         for sub in streams[: max(0, len(streams) - MAX_STREAMS_PER_REMOTE + 1)]:
-            logger.info("closing the oldest event stream of %s (limit %d)", remote, MAX_STREAMS_PER_REMOTE)
+            logger.info(
+                "closing the oldest event stream of %s (limit %d)", remote, MAX_STREAMS_PER_REMOTE
+            )
             self._drop_locked(sub)
 
     def _drop_locked(self, sub: Subscription, final: tuple[str, str] | None = None) -> None:

@@ -9,15 +9,17 @@ LAN: 0.0.0.0:8080 with a persisted self-signed cert; start/stop via API.
 
 from __future__ import annotations
 
+import contextlib
 import ipaddress
 import logging
 import socket
 import ssl
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from werkzeug.serving import BaseWSGIServer, make_server
 
@@ -98,9 +100,7 @@ def ensure_self_signed_cert(
         from cryptography.hazmat.primitives.asymmetric import rsa
         from cryptography.x509.oid import NameOID
     except ImportError as e:
-        raise RuntimeError(
-            "cryptography package required to generate LAN HTTPS certificate"
-        ) from e
+        raise RuntimeError("cryptography package required to generate LAN HTTPS certificate") from e
 
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     subject = issuer = x509.Name(
@@ -127,7 +127,7 @@ def ensure_self_signed_cert(
         except ValueError:
             continue
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     cert = (
         x509.CertificateBuilder()
         .subject_name(subject)
@@ -156,9 +156,7 @@ def ensure_self_signed_cert(
     logger.info(
         "Generated LAN cert %s (SAN: %s)",
         cert_path,
-        ", ".join(
-            n.value if isinstance(n, x509.DNSName) else str(n.value) for n in san_names
-        ),
+        ", ".join(n.value if isinstance(n, x509.DNSName) else str(n.value) for n in san_names),
     )
     return cert_path, key_path
 
@@ -327,10 +325,8 @@ class DualServer:
                 srv.shutdown()
             except Exception as e:
                 logger.warning("LAN shutdown: %s", e)
-            try:
+            with contextlib.suppress(Exception):
                 srv.server_close()
-            except Exception:
-                pass
             self._lan_server = None
             self._lan_thread = None
             logger.info("LAN HTTPS listener stopped")
@@ -346,10 +342,8 @@ class DualServer:
                     srv.shutdown()
                 except Exception as e:
                     logger.warning("Loopback shutdown: %s", e)
-                try:
+                with contextlib.suppress(Exception):
                     srv.server_close()
-                except Exception:
-                    pass
                 self._loop_server = None
                 self._loop_thread = None
                 self._loop_port = None

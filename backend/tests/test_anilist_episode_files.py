@@ -7,8 +7,7 @@ import os
 import pytest
 
 from konkikai.anilist import resolve as anilist_resolve
-from konkikai.media import name_rules
-from konkikai.media import parse, series_titles
+from konkikai.media import name_rules, parse, series_titles
 from konkikai.web import server
 from konkikai.web.dual_server import ENV_KEY
 
@@ -131,7 +130,9 @@ def _post_media_episodes():
     )
 
 
-def test_consecutive_media_episodes_requests_list_the_root_once(monkeypatch, media_root, root_listings):
+def test_consecutive_media_episodes_requests_list_the_root_once(
+    monkeypatch, media_root, root_listings
+):
     (media_root / "Show Title - 01.mkv").touch()
     (media_root / "Show Title - 02.mkv").touch()
     monkeypatch.setattr(anilist_resolve, "_file_resolves_to_media", lambda name, media_id: True)

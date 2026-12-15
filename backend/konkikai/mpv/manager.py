@@ -14,6 +14,7 @@ Reuses the JSON IPC client and defines lifecycle:
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import os
 import signal
@@ -21,8 +22,9 @@ import subprocess
 import sys
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -174,10 +176,8 @@ def xdg_runtime_dir() -> Path:
     # Fallback (should be rare on modern Arch)
     fallback = Path(f"/tmp/konkikai-{os.getuid()}")
     fallback.mkdir(parents=True, exist_ok=True)
-    try:
+    with contextlib.suppress(OSError):
         fallback.chmod(0o700)
-    except OSError:
-        pass
     return fallback
 
 
@@ -292,7 +292,9 @@ class MpvManager:
             args.append(load_file)
             self._last_file = load_file
 
-        logger.info("Starting mpv binary=%s ipc=%s extra args=%s", binary, self.ipc_endpoint, runtime_extra)
+        logger.info(
+            "Starting mpv binary=%s ipc=%s extra args=%s", binary, self.ipc_endpoint, runtime_extra
+        )
         popen_kwargs: dict[str, Any] = {
             "stdin": subprocess.DEVNULL,
             "stdout": subprocess.DEVNULL,
@@ -375,11 +377,9 @@ class MpvManager:
                 proc.terminate()
             else:
                 os.killpg(proc.pid, signal.SIGTERM)
-        except (ProcessLookupError, OSError):
-            try:
+        except ProcessLookupError, OSError:
+            with contextlib.suppress(OSError):
                 proc.terminate()
-            except OSError:
-                pass
         try:
             proc.wait(timeout=grace_s)
         except subprocess.TimeoutExpired:
@@ -389,15 +389,11 @@ class MpvManager:
                     proc.kill()
                 else:
                     os.killpg(proc.pid, signal.SIGKILL)
-            except (ProcessLookupError, OSError):
-                try:
+            except ProcessLookupError, OSError:
+                with contextlib.suppress(OSError):
                     proc.kill()
-                except OSError:
-                    pass
-            try:
+            with contextlib.suppress(subprocess.TimeoutExpired):
                 proc.wait(timeout=1.0)
-            except subprocess.TimeoutExpired:
-                pass
         self._cleanup_endpoint()
         logger.info("mpv stopped")
 

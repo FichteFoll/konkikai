@@ -29,11 +29,7 @@ Matching notes:
 
 from __future__ import annotations
 
-from konkikai.anilist import catalog as anilist_catalog
-from konkikai.anilist import overrides as anilist_overrides
-
-from pathlib import Path
-
+import contextlib
 import itertools
 import json
 import logging
@@ -43,12 +39,15 @@ import time
 import unicodedata
 import urllib.error
 import urllib.request
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
 
 from flask import Flask, jsonify, request
 
 from konkikai import http_keepalive
+from konkikai.anilist import catalog as anilist_catalog
+from konkikai.anilist import overrides as anilist_overrides
 from konkikai.media import library, name_rules, parse
 from konkikai.web.request_body import json_object
 
@@ -56,7 +55,7 @@ logger = logging.getLogger(__name__)
 try:
     from konkikai import logutil
 except ImportError:  # pragma: no cover
-    logutil = None  # type: ignore
+    logutil = None  # type: ignore[assignment]
 
 ANILIST_GRAPHQL = "https://graphql.anilist.co"
 SEARCH_PAGE = "https://anilist.co/search/anime"
@@ -156,7 +155,7 @@ def _header_float(headers: Any, name: str) -> float | None:
     try:
         raw = headers.get(name) if headers else None
         return float(raw) if raw is not None else None
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         return None
 
 
@@ -406,9 +405,7 @@ def _unique_containment_match(
     return None
 
 
-def _token_subset_match(
-    media_list: list[dict[str, Any]], query: str
-) -> dict[str, Any] | None:
+def _token_subset_match(media_list: list[dict[str, Any]], query: str) -> dict[str, Any] | None:
     """Prefer media whose folded title tokens are a superset of the query tokens."""
     qtokens = set(_fold(query).split())
     if len(qtokens) < 2:
@@ -567,10 +564,8 @@ def _graphql_search(search: str) -> list[dict[str, Any]] | None:
             logger.warning("AniList GraphQL errors for %r: %s", search, errs)
         return None
 
-    media_list = (((payload.get("data") or {}).get("Page") or {}).get("media") or [])
+    media_list = ((payload.get("data") or {}).get("Page") or {}).get("media") or []
     return [m for m in media_list if isinstance(m, dict) and m.get("id")]
-
-
 
 
 def _graphql_search_batch(
@@ -612,20 +607,21 @@ def _graphql_search_batch(
         variables: dict[str, Any] = {}
         alias_blocks: list[str] = []
         for i, s in enumerate(chunk):
-            variables["s%d" % i] = s
+            variables[f"s{i}"] = s
             alias_blocks.append(
                 "\n".join(
                     [
-                        "  m%d: Page(page: 1, perPage: %d) {" % (i, int(per_page)),
-                        "    media(search: $s%d, type: ANIME, sort: SEARCH_MATCH) {" % i,
+                        f"  m{i}: Page(page: 1, perPage: {int(per_page)}) {{",
+                        f"    media(search: $s{i}, type: ANIME, sort: SEARCH_MATCH) {{",
                         media_sel,
                         "    }",
                         "  }",
                     ]
                 )
             )
-        var_defs = ", ".join("$s%d: String!" % i for i in range(len(chunk)))
-        query = "query (%s) {\n%s\n}" % (var_defs, "\n".join(alias_blocks))
+        var_defs = ", ".join(f"$s{i}: String!" for i in range(len(chunk)))
+        aliases = "\n".join(alias_blocks)
+        query = f"query ({var_defs}) {{\n{aliases}\n}}"
         body = json.dumps({"query": query, "variables": variables}).encode("utf-8")
         req = urllib.request.Request(
             ANILIST_GRAPHQL,
@@ -651,10 +647,8 @@ def _graphql_search_batch(
             detail = str(e)
             err_body = ""
             if isinstance(e, urllib.error.HTTPError):
-                try:
+                with contextlib.suppress(Exception):
                     err_body = e.read().decode("utf-8", "replace")[:300]
-                except Exception:
-                    pass
                 if e.code == 429:
                     _note_rate_limit(_retry_after(e.headers))
                 else:
@@ -685,7 +679,7 @@ def _graphql_search_batch(
                 )
         data = payload.get("data") or {}
         for i, s in enumerate(chunk):
-            block = data.get("m%d" % i)
+            block = data.get(f"m{i}")
             if not isinstance(block, dict):
                 # Failed alias (errors with no data): unknown, not "no match"
                 out[s] = None
@@ -693,7 +687,6 @@ def _graphql_search_batch(
             media_list = block.get("media") or []
             out[s] = [m for m in media_list if isinstance(m, dict) and m.get("id")]
     return out
-
 
 
 # A batch lookup answers within this many seconds of waiting for AniList;
@@ -799,9 +792,9 @@ def _resolve_rounds(
                 del variants_by_title[title]
                 results[title] = _deferred_result(title)
                 continue
-            picked = _pick_media(
-                media_list, query, title=title, searched=query
-            ) or _pick_media(media_list, variants_by_title[title][0], title=title, searched=query)
+            picked = _pick_media(media_list, query, title=title, searched=query) or _pick_media(
+                media_list, variants_by_title[title][0], title=title, searched=query
+            )
             if picked is None:
                 continue
             del variants_by_title[title]
@@ -904,11 +897,7 @@ def _pick_media(
 
     # When the query asks for S2+, prefer titles that carry that season marker
     if want_season is not None and want_season >= 2:
-        seasonal = [
-            m
-            for m in media_list
-            if _media_season_hint(m) == want_season
-        ]
+        seasonal = [m for m in media_list if _media_season_hint(m) == want_season]
         if len(seasonal) == 1:
             return seasonal[0], "exact"
         if len(seasonal) > 1:
@@ -992,7 +981,7 @@ def _weak_catalog_match(title: str) -> dict[str, Any] | None:
 # A title ending in one of these is a file name: `overrides.series_key` returns
 # a playlist source unchanged when aniparse finds no series title in it.
 _MEDIA_EXTENSIONS = ("mkv", "mp4", "avi", "webm", "mov", "m4v", "ts", "m2ts", "wmv", "flv")
-_MEDIA_EXTENSION_RE = re.compile(rf"\.(?:{'|'.join(_MEDIA_EXTENSIONS)})$", re.I)
+_MEDIA_EXTENSION_RE = re.compile(rf"\.(?:{'|'.join(_MEDIA_EXTENSIONS)})$", re.IGNORECASE)
 
 
 def _known_result(title: str, cache_key: str) -> dict[str, Any] | None:
@@ -1030,10 +1019,8 @@ def _remember_match(
     title: str, cache_key: str, media: dict[str, Any], mode: str, *, save: bool = True
 ) -> dict[str, Any]:
     result = _success_result(media, mode)
-    try:
+    with contextlib.suppress(Exception):
         anilist_catalog.remember_media(media, query=title, score=100.0, save=save)
-    except Exception:
-        pass
     _cache_set(cache_key, result, TTL_SUCCESS)
     return result
 
@@ -1042,9 +1029,9 @@ def _miss_search_query(variants: list[str]) -> str:
     """Pick the search-page query AniList's web UI can actually find (folded > raw umlauts)."""
     for cand in variants:
         # Prefer a diacritic-free candidate; title case suits the web search box
-        if cand == _fold(cand) or _fold(cand) == cand.casefold():
-            if cand[:1].isupper() or " " in cand:
-                return cand
+        is_folded = cand == _fold(cand) or _fold(cand) == cand.casefold()
+        if is_folded and (cand[:1].isupper() or " " in cand):
+            return cand
     folded = _fold(variants[0])
     return _title_case_words(folded) if folded else variants[0]
 
@@ -1251,9 +1238,7 @@ def _media_search_titles(media: dict[str, Any]) -> list[str]:
             titles.append(val.strip())
     syn = media.get("synonyms")
     if isinstance(syn, list):
-        for s in syn:
-            if isinstance(s, str) and s.strip():
-                titles.append(s.strip())
+        titles.extend(s.strip() for s in syn if isinstance(s, str) and s.strip())
     # de-dupe casefold
     seen: set[str] = set()
     out: list[str] = []
@@ -1441,7 +1426,6 @@ def _find_episode_file(
     return None
 
 
-
 def _media_for_next_episode(resolved: dict[str, Any]) -> dict[str, Any] | None:
     """AniList media details of the series match `resolved` when it is a single show."""
     if not resolved.get("id") or resolved.get("mode") in ("search", "rate_limited", "unavailable"):
@@ -1476,10 +1460,10 @@ def _next_episode_after(source: str, episode: int) -> dict[str, Any]:
         media_id = int(media["id"])
         titles = _media_search_titles(media)
         if title not in titles:
-            titles = [title] + titles
+            titles = [title, *titles]
         try:
             total_i = int(media["episodes"]) if media.get("episodes") is not None else None
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             total_i = None
 
     if total_i is not None and next_ep > total_i:
@@ -1575,7 +1559,7 @@ def _next_episode_for_user(username: str, source: str) -> dict[str, Any]:
     if isinstance(entry, dict) and entry.get("progress") is not None:
         try:
             progress = int(entry["progress"])
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             progress = 0
 
     next_ep = progress + 1
@@ -1583,7 +1567,7 @@ def _next_episode_for_user(username: str, source: str) -> dict[str, Any]:
     total = media.get("episodes")
     try:
         total_i = int(total) if total is not None else None
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         total_i = None
     if total_i is not None and next_ep > total_i:
         return {
@@ -1599,7 +1583,7 @@ def _next_episode_for_user(username: str, source: str) -> dict[str, Any]:
     if not titles and resolved.get("title"):
         titles = [str(resolved["title"])]
     if title and title not in titles:
-        titles = [title] + titles
+        titles = [title, *titles]
 
     hit = _find_episode_file(titles, next_ep, media_id=media_id)
     if not hit:
@@ -1627,7 +1611,6 @@ def _next_episode_for_user(username: str, source: str) -> dict[str, Any]:
         "mode": "anilist_progress",
         "afterEpisode": None,
     }
-
 
 
 WATCHING_COLLECTION = """
@@ -1691,14 +1674,12 @@ def _fetch_watching_entries(username: str) -> list[dict[str, Any]] | None:
     if payload is None:
         return None
     data = (payload.get("data") or {}) if isinstance(payload, dict) else {}
-    lists = ((data.get("MediaListCollection") or {}).get("lists") or [])
+    lists = (data.get("MediaListCollection") or {}).get("lists") or []
     entries: list[dict[str, Any]] = []
     for lst in lists:
         if not isinstance(lst, dict):
             continue
-        for ent in lst.get("entries") or []:
-            if isinstance(ent, dict):
-                entries.append(ent)
+        entries.extend(ent for ent in lst.get("entries") or [] if isinstance(ent, dict))
     _watching_list_cache[key] = (now + _WATCHING_LIST_TTL, entries)
     return list(entries)
 
@@ -1736,7 +1717,7 @@ def _group_watching_added(
         eps = media.get("episodes")
         try:
             totals[mid] = int(eps) if eps is not None else None
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             totals[mid] = None
 
     order: list[int] = []
@@ -1817,9 +1798,9 @@ def _watching_next_batch(
         filtered: list[dict[str, Any]] = []
         for ent in entries:
             media = ent.get("media")
-            if isinstance(media, dict) and isinstance(media.get("id"), int):
-                if int(media["id"]) in required_ids:
-                    filtered.append(ent)
+            media_id = media.get("id") if isinstance(media, dict) else None
+            if isinstance(media_id, int) and media_id in required_ids:
+                filtered.append(ent)
         entries = filtered
         logger.debug(
             "watching_next intersect primary=%s extras=%s shows %s → %s",
@@ -1845,12 +1826,12 @@ def _watching_next_batch(
             continue
         try:
             progress = int(ent.get("progress") or 0)
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             progress = 0
         total = media.get("episodes")
         try:
             total_i = int(total) if total is not None else None
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             total_i = None
         titles = _media_search_titles(media)
         if not titles:
@@ -1868,9 +1849,7 @@ def _watching_next_batch(
                     }
                 )
                 break
-            hit = _find_episode_file(
-                titles, next_ep, media_id=int(media["id"]), files=video_files
-            )
+            hit = _find_episode_file(titles, next_ep, media_id=int(media["id"]), files=video_files)
             if hit:
                 # Syncplay playlist entries are filenames only (not full paths).
                 path = hit.get("name") or Path(hit.get("rel") or "").name
@@ -1925,7 +1904,7 @@ def _watching_next_batch(
             # Only filenames that match the episode: a fuzzy hit may be another one
             pick = None
             for r in results:
-                name = (r.get("name") or r.get("path") or "")
+                name = r.get("name") or r.get("path") or ""
                 if parse.episode_number(name) == next_ep:
                     pick = r
                     break
@@ -1937,8 +1916,7 @@ def _watching_next_batch(
                     next_ep,
                     len(results),
                     "".join(
-                        f"\n  rejected: {r.get('name') or r.get('path')}"
-                        for r in results[:10]
+                        f"\n  rejected: {r.get('name') or r.get('path')}" for r in results[:10]
                     ),
                 )
                 skipped.append(
@@ -2018,7 +1996,7 @@ def _media_episodes_batch(
     total = media.get("episodes")
     try:
         total_i = int(total) if total is not None else None
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         total_i = None
 
     ftp_mod = None
@@ -2034,9 +2012,7 @@ def _media_episodes_batch(
     for i in range(count):
         ep = start_episode + i
         if total_i is not None and ep > total_i:
-            skipped.append(
-                {"title": show, "episode": ep, "reason": "past_end", "total": total_i}
-            )
+            skipped.append({"title": show, "episode": ep, "reason": "past_end", "total": total_i})
             break
         hit = _find_episode_file(titles, ep, media_id=media_id, files=video_files)
         if hit:
@@ -2143,9 +2119,13 @@ def register_anilist_resolve(app: Flask) -> None:
 
         source = request.args.get("source") or ""
         if not source.strip():
-            return jsonify({"error": "source required", "url": _search_url(""), "mode": "search"}), 400
+            return jsonify(
+                {"error": "source required", "url": _search_url(""), "mode": "search"}
+            ), 400
         if len(source) > targets.MAX_SOURCE_LENGTH:
-            return jsonify({"error": "source too long", "url": _search_url(""), "mode": "search"}), 400
+            return jsonify(
+                {"error": "source too long", "url": _search_url(""), "mode": "search"}
+            ), 400
         return jsonify(targets.match_source(source))
 
     @app.post("/api/anilist/watching_next")
@@ -2154,11 +2134,15 @@ def register_anilist_resolve(app: Flask) -> None:
         body = json_object()
         username = body.get("username")
         if not isinstance(username, str) or not username.strip():
-            return jsonify({"ok": False, "error": "bad_request", "message": "username required"}), 400
+            return jsonify(
+                {"ok": False, "error": "bad_request", "message": "username required"}
+            ), 400
         try:
             count = int(body.get("count") or 1)
-        except (TypeError, ValueError):
-            return jsonify({"ok": False, "error": "bad_request", "message": "count must be an integer"}), 400
+        except TypeError, ValueError:
+            return jsonify(
+                {"ok": False, "error": "bad_request", "message": "count must be an integer"}
+            ), 400
         include_ftp = bool(body.get("includeFtp") or body.get("include_ftp"))
         raw_extras = body.get("extraUsernames") or body.get("extra_usernames") or []
         extras: list[str] = []
@@ -2181,15 +2165,21 @@ def register_anilist_resolve(app: Flask) -> None:
         body = json_object()
         media_id = body.get("mediaId")
         if not isinstance(media_id, int) or isinstance(media_id, bool) or media_id < 1:
-            return jsonify({"ok": False, "error": "bad_request", "message": "mediaId required"}), 400
+            return jsonify(
+                {"ok": False, "error": "bad_request", "message": "mediaId required"}
+            ), 400
         try:
             count = int(body.get("count") or 1)
-        except (TypeError, ValueError):
-            return jsonify({"ok": False, "error": "bad_request", "message": "count must be an integer"}), 400
+        except TypeError, ValueError:
+            return jsonify(
+                {"ok": False, "error": "bad_request", "message": "count must be an integer"}
+            ), 400
         try:
             start_episode = int(body.get("startEpisode") or 1)
-        except (TypeError, ValueError):
-            return jsonify({"ok": False, "error": "bad_request", "message": "startEpisode must be an integer"}), 400
+        except TypeError, ValueError:
+            return jsonify(
+                {"ok": False, "error": "bad_request", "message": "startEpisode must be an integer"}
+            ), 400
         include_ftp = bool(body.get("includeFtp") or body.get("include_ftp"))
 
         # Prefer a media object the client already has (search card); else minimal stub.
@@ -2198,11 +2188,13 @@ def register_anilist_resolve(app: Flask) -> None:
             raw_title = body.get("title")
             if isinstance(raw_title, dict):
                 title = {
-                    k: v
-                    for k, v in raw_title.items()
-                    if isinstance(k, str) and isinstance(v, str)
+                    k: v for k, v in raw_title.items() if isinstance(k, str) and isinstance(v, str)
                 }
-                if not title.get("romaji") and not title.get("userPreferred") and not title.get("english"):
+                if (
+                    not title.get("romaji")
+                    and not title.get("userPreferred")
+                    and not title.get("english")
+                ):
                     title = {"romaji": "", "userPreferred": ""}
             elif isinstance(raw_title, str) and raw_title.strip():
                 title = {"romaji": raw_title, "userPreferred": raw_title}
@@ -2245,13 +2237,27 @@ def register_anilist_resolve(app: Flask) -> None:
         if body.get("afterRow") is True:
             episode = targets.episode_of(source)
             if episode is None:
-                return jsonify({"ok": False, "error": "no_episode", "message": "No episode number in the source"}), 400
+                return jsonify(
+                    {
+                        "ok": False,
+                        "error": "no_episode",
+                        "message": "No episode number in the source",
+                    }
+                ), 400
             result = _next_episode_after(source, episode)
         elif not isinstance(username, str):
-            return jsonify({"ok": False, "error": "bad_request", "message": "username and source required"}), 400
+            return jsonify(
+                {"ok": False, "error": "bad_request", "message": "username and source required"}
+            ), 400
         else:
             result = _next_episode_for_user(username, source)
-        status = 200 if result.get("ok") else 404 if result.get("error") in ("no_file", "ambiguous", "completed") else 400
+        status = (
+            200
+            if result.get("ok")
+            else 404
+            if result.get("error") in ("no_file", "ambiguous", "completed")
+            else 400
+        )
         if result.get("error") == "anilist_down":
             status = 503
         return jsonify(result), status

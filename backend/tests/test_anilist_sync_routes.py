@@ -44,7 +44,9 @@ def _login(client, headers=REMOTE, environ_base=REMOTE_ENV):
 
 
 def _status(client, headers=REMOTE, environ_base=REMOTE_ENV):
-    return client.get("/api/anilist/auth/status", headers=headers, environ_base=environ_base).get_json()
+    return client.get(
+        "/api/anilist/auth/status", headers=headers, environ_base=environ_base
+    ).get_json()
 
 
 def _set_sync(client, enabled, headers=REMOTE):
@@ -195,7 +197,9 @@ def test_host_routes_reject_lan(client):
         assert response.status_code == 403
         assert response.get_json() == {"ok": False, "error": "host_only"}
     assert _status(client) == before
-    assert _host(client, "get", "/api/anilist/accounts").get_json()["accounts"][0]["enabled"] is True
+    assert (
+        _host(client, "get", "/api/anilist/accounts").get_json()["accounts"][0]["enabled"] is True
+    )
 
 
 def test_rejected_token_in_route_drops_session_and_sets_notice(client, monkeypatch):

@@ -16,10 +16,8 @@ import konkikai
 from konkikai import config
 from konkikai.anilist import overrides as anilist_overrides
 from konkikai.anilist import resolve as anilist_resolve
-from konkikai.anilist import sessions
+from konkikai.anilist import sessions, targets, user_lists
 from konkikai.anilist import sync as anilist_sync
-from konkikai.anilist import targets
-from konkikai.anilist import user_lists
 from konkikai.anilist.sync import WatchSettings
 from konkikai.media.parse import ANIPARSE_AVAILABLE
 from konkikai.web import events, notifications, server
@@ -176,7 +174,9 @@ def test_watch_tick_updates_after_thresholds(watch):
 
     _tick(watch, 3.0, 4.0)
 
-    assert watch.calls == [{"client_key": "k", "source": "/media/[Grp] Show - 03.mkv", "episode": 3}]
+    assert watch.calls == [
+        {"client_key": "k", "source": "/media/[Grp] Show - 03.mkv", "episode": 3}
+    ]
 
 
 def test_disabled_sync_never_updates(watch):
@@ -198,7 +198,9 @@ def test_switching_sync_logs_and_notifies_once_per_change(watch, caplog):
             _tick(watch, 0.0, 0.0)
 
     assert watch.notified == ["anilist"] * 3
-    messages = [r.getMessage() for r in caplog.records if r.getMessage().startswith("AniList watch: o")]
+    messages = [
+        r.getMessage() for r in caplog.records if r.getMessage().startswith("AniList watch: o")
+    ]
     assert messages == [
         "AniList watch: off (anilist.sync in config.toml)",
         "AniList watch: on",
@@ -254,7 +256,9 @@ def test_graphql_raises_token_rejected(monkeypatch):
             response = io.BytesIO(answer.body)
             response.headers = {}
             return contextlib.nullcontext(response)
-        raise urllib.error.HTTPError(req.full_url, answer.code, "error", {}, io.BytesIO(answer.body))
+        raise urllib.error.HTTPError(
+            req.full_url, answer.code, "error", {}, io.BytesIO(answer.body)
+        )
 
     monkeypatch.setattr(anilist_sync.http_keepalive, "urlopen", urlopen)
 
@@ -273,7 +277,9 @@ def test_graphql_raises_token_rejected(monkeypatch):
     assert anilist_sync._graphql(anilist_sync.VIEWER_QUERY, token="tok") is None
 
     answer.code = 200
-    answer.body = json.dumps({"errors": [{"message": "Unauthorized", "status": 401}], "data": None}).encode()
+    answer.body = json.dumps(
+        {"errors": [{"message": "Unauthorized", "status": 401}], "data": None}
+    ).encode()
     with pytest.raises(anilist_sync.TokenRejected) as in_body:
         anilist_sync._graphql(anilist_sync.VIEWER_QUERY, token="tok")
     assert in_body.value.token == "tok"
@@ -336,9 +342,7 @@ def test_settings_switch_anilist_sync_from_the_host_only():
     settings = client.get("/api/settings", environ_base=lan).json
     assert settings["anilistSync"] == "1"
     assert settings["anilistPositionPercent"] == ""
-    response = client.post(
-        "/api/settings", json={"anilistPositionPercent": "60"}, environ_base=lan
-    )
+    response = client.post("/api/settings", json={"anilistPositionPercent": "60"}, environ_base=lan)
     assert response.status_code == 200
 
 
@@ -371,9 +375,7 @@ def progress(monkeypatch):
     monkeypatch.setattr(
         anilist_sync.anilist_resolve, "_resolve", lambda title: {"id": 42, "title": title}
     )
-    monkeypatch.setattr(
-        anilist_sync.anilist_resolve, "is_rate_limited", lambda: state.rate_limited
-    )
+    monkeypatch.setattr(anilist_sync.anilist_resolve, "is_rate_limited", lambda: state.rate_limited)
     monkeypatch.setattr(anilist_sync.anime_relations, "redirect", lambda mid, ep: (mid, ep))
     monkeypatch.setattr(anilist_sync, "_graphql", graphql)
     monkeypatch.setattr(anilist_sync, "_list_cache", {})
@@ -467,7 +469,11 @@ def test_episode_synced_to_the_wrong_media_syncs_again_after_mapping_it(progress
     assert update().get("updated") is True
     assert update().get("skipped") == "already_reported"
 
-    media = {"id": 99, "siteUrl": "https://anilist.co/anime/99", "title": {"romaji": "Oshi no Ko 2nd Season"}}
+    media = {
+        "id": 99,
+        "siteUrl": "https://anilist.co/anime/99",
+        "title": {"romaji": "Oshi no Ko 2nd Season"},
+    }
     page = {"data": {"Page": {"pageInfo": {"hasNextPage": False}, "media": [media]}}}
     monkeypatch.setattr(anilist_resolve, "_graphql", lambda query, variables: page)
     response = server.app.test_client().post(
@@ -499,9 +505,7 @@ def test_progress_toast_reaches_every_browser_of_the_account(progress):
 
 def test_progress_update_is_added_to_the_room_log(progress, monkeypatch):
     lines: list[str] = []
-    monkeypatch.setattr(
-        konkikai, "syncplay_connection", SimpleNamespace(add_log_line=lines.append)
-    )
+    monkeypatch.setattr(konkikai, "syncplay_connection", SimpleNamespace(add_log_line=lines.append))
     progress.media_list = {"MediaList": {"progress": 2, "status": "CURRENT", "media": {}}}
 
     assert _update(3).get("updated") is True
@@ -583,7 +587,13 @@ def test_list_status_batch_skips_failed_fetches(progress, monkeypatch):
     progress.media_list_collection = {"MediaListCollection": {"lists": []}}
     _forget_user_lists()
     assert anilist_sync.fetch_list_status_batch(1, "t", [42]) == {
-        42: {"inList": False, "progress": None, "status": None, "episodes": None, "coverImage": None}
+        42: {
+            "inList": False,
+            "progress": None,
+            "status": None,
+            "episodes": None,
+            "coverImage": None,
+        }
     }
 
     # Entry present in the collection → in-list progress.
@@ -858,9 +868,7 @@ def test_watching_next_accepts_the_season_file_of_a_current_entry(monkeypatch, m
             "title": {"romaji": "Mushoku Tensei II"},
         },
     }
-    _fake_graphql(
-        monkeypatch, {"data": {"MediaListCollection": {"lists": [{"entries": [entry]}]}}}
-    )
+    _fake_graphql(monkeypatch, {"data": {"MediaListCollection": {"lists": [{"entries": [entry]}]}}})
 
     response = server.app.test_client().post(
         "/api/anilist/watching_next",
@@ -934,7 +942,9 @@ def test_resolve_many_prefers_catalog_match(monkeypatch):
 
 
 @pytest.mark.skipif(not ANIPARSE_AVAILABLE, reason="aniparse not installed")
-@pytest.mark.parametrize("name", ["Show - 04.mkv", "Season 1/Show - 04.mkv", "Season 1\\Show - 04.mkv"])
+@pytest.mark.parametrize(
+    "name", ["Show - 04.mkv", "Season 1/Show - 04.mkv", "Season 1\\Show - 04.mkv"]
+)
 def test_series_query_reads_the_nested_aniparse_title(name):
     assert targets.series_query(name) == "Show"
 
@@ -953,9 +963,7 @@ def test_watching_next_ftp_adds_filename_without_downloading(monkeypatch):
             "coverImage": {"large": "https://img/99.jpg"},
         },
     }
-    _fake_graphql(
-        monkeypatch, {"data": {"MediaListCollection": {"lists": [{"entries": [entry]}]}}}
-    )
+    _fake_graphql(monkeypatch, {"data": {"MediaListCollection": {"lists": [{"entries": [entry]}]}}})
     monkeypatch.setattr(anilist_resolve, "_find_episode_file", lambda *a, **k: None)
 
     def unified_search(q):

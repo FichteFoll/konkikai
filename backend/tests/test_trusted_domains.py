@@ -47,7 +47,10 @@ def test_domain_of_drops_www():
 def test_missing_keys_read_as_syncplay_defaults(tmp_path: Path):
     path = tmp_path / "config.toml"
     path.write_text('[syncplay]\nroom = "lobby"\n', encoding="utf-8")
-    assert read_trusted_domains(path) == {"only_trusted": True, "domains": ["youtube.com", "youtu.be"]}
+    assert read_trusted_domains(path) == {
+        "only_trusted": True,
+        "domains": ["youtube.com", "youtu.be"],
+    }
 
 
 def test_write_keeps_comments(tmp_path: Path):
@@ -80,7 +83,9 @@ def client():
 def test_check_route_lists_untrusted_urls(client):
     response = client.post(
         "/api/trusted_domains/check",
-        json={"urls": ["https://example.com/a.mkv", "https://evil.com/b.mkv", "c.mkv", "-----------x"]},
+        json={
+            "urls": ["https://example.com/a.mkv", "https://evil.com/b.mkv", "c.mkv", "-----------x"]
+        },
         environ_base={ENV_KEY: "lan"},
     )
     assert response.get_json() == {"ok": True, "untrusted": ["https://evil.com/b.mkv"]}

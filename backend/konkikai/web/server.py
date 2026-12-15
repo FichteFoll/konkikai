@@ -9,10 +9,25 @@ import threading
 import time
 import webbrowser
 from pathlib import Path
-from konkikai.mpv import thumbnail
 from urllib.parse import urlparse
-from flask import Flask, Response, g, got_request_exception, jsonify, request, redirect, make_response, url_for, abort, send_from_directory, stream_with_context
+
+from flask import (
+    Flask,
+    Response,
+    abort,
+    g,
+    got_request_exception,
+    jsonify,
+    make_response,
+    redirect,
+    request,
+    send_from_directory,
+    stream_with_context,
+    url_for,
+)
+
 import konkikai as _app
+from konkikai import config, logutil
 from konkikai.anilist import details as anilist_details
 from konkikai.anilist import mapping as anilist_mapping
 from konkikai.anilist import overrides as anilist_overrides
@@ -24,26 +39,26 @@ from konkikai.media import browser as media_browser
 from konkikai.media import candidates as episode_candidates
 from konkikai.media import ftp as ftp_search
 from konkikai.media import imdb as imdb_resolve
-from konkikai.media import name_rules
+from konkikai.media import name_rules, resolve_title, series_titles
 from konkikai.media import parse as parse_media
-from konkikai.media import resolve_title
-from konkikai.media import series_titles
-from konkikai.mpv import audio_devices
+from konkikai.mpv import audio_devices, thumbnail
 from konkikai.mpv import client as mpv_client
 from konkikai.mpv import ipc as mpv_ipc
 from konkikai.web import events, notifications
-
-def _sp():
-    """Live SyncplayConnection (init_syncplay may run after this module loads)."""
-    return _app.syncplay_connection
-from konkikai import config, logutil
 from konkikai.web.client_identity import client_key
 from konkikai.web.dual_server import DualServer, is_local_request
 from konkikai.web.request_body import json_object
 
+
+def _sp():
+    """Live SyncplayConnection (init_syncplay may run after this module loads)."""
+    return _app.syncplay_connection
+
+
 app = Flask(__name__)
 logutil.configure_logging()
 logger = logging.getLogger(__name__)
+
 
 def _mpv_snapshot() -> dict:
     """Status payload of the owned mpv; raises ValueError while it is unavailable."""
@@ -79,9 +94,7 @@ def _mpv_thumbnail_route(path: str | None) -> str | None:
     if not path:
         return None
     # Built from the URL map instead of url_for: the SSE status producer runs outside a request
-    return app.url_map.bind("").build(
-        "get_thumbnail", {"hash_": generate_thumbnail_hash(path)}
-    )
+    return app.url_map.bind("").build("get_thumbnail", {"hash_": generate_thumbnail_hash(path)})
 
 
 # Optional static frontend (PKGBUILD installs dist/ here).
@@ -140,6 +153,8 @@ def _send_www(root: Path, relative: str):
     if mime:
         resp.headers["Content-Type"] = mime
     return resp
+
+
 media_browser.register_media_browser(app)
 resolve_title.register_title_resolver(app)
 parse_media.register_parse_media(app)
@@ -159,7 +174,7 @@ anilist_sync.register_anilist_sync(app)
 def _status_event() -> dict:
     try:
         return _mpv_snapshot()
-    except (ValueError, TypeError):
+    except ValueError, TypeError:
         return {"available": False}
 
 
@@ -205,9 +220,11 @@ def _room_payload(limit: int) -> dict:
         "users": sp.get_room_users(),
         "last_pause": sp.get_last_pause(),
         "log": sp.get_log(limit),
-        "connected": bool(getattr(sp, "connected", lambda: False)()
-                          if callable(getattr(sp, "connected", None))
-                          else getattr(sp, "_connected", False)),
+        "connected": bool(
+            getattr(sp, "connected", lambda: False)()
+            if callable(getattr(sp, "connected", None))
+            else getattr(sp, "_connected", False)
+        ),
     }
 
 
@@ -322,27 +339,36 @@ def _log_rejected_or_slow_request(response: Response) -> Response:
         else:
             logger.debug("%s %s → %s (%s): %s", *args)
     if elapsed >= SLOW_REQUEST_S and path != "/api/events":
-        logger.info("%s %s took %.1f s (%s, %s)", request.method, path, elapsed, response.status_code, listener)
+        logger.info(
+            "%s %s took %.1f s (%s, %s)",
+            request.method,
+            path,
+            elapsed,
+            response.status_code,
+            listener,
+        )
     return response
 
 
-def _note_request_exception(sender, exception, **extra) -> None:
+def _note_request_exception(_sender, **_extra) -> None:
     g.request_exception = True
 
 
 got_request_exception.connect(_note_request_exception, app)
 
 
-@app.route('/api/syncplay_playlist')
+@app.route("/api/syncplay_playlist")
 def get_syncplay_playlist():
     return jsonify({"playlist": _sp().get_playlist() if _sp() else []})
 
-@app.route('/api/syncplay_current')
+
+@app.route("/api/syncplay_current")
 def fetch_syncplay_current():
     item = _sp().get_current_item() if _sp() else None
     return jsonify({"current_item": item})
 
-@app.route('/api/syncplay_playlist', methods=['POST'])
+
+@app.route("/api/syncplay_playlist", methods=["POST"])
 def update_syncplay_playlist():
     """Apply playlist changes.
 
@@ -366,23 +392,28 @@ def update_syncplay_playlist():
                 len(ops),
                 len(result),
             )
-            return jsonify({
-                "message": "Playlist updated successfully",
-                "playlist": result,
-            }), 200
+            return jsonify(
+                {
+                    "message": "Playlist updated successfully",
+                    "playlist": result,
+                }
+            ), 200
         if "playlist" in body:
             new_playlist = body["playlist"]
             if not isinstance(new_playlist, list):
                 return jsonify({"error": "playlist must be a list"}), 400
             _sp().update_playlist(new_playlist)
             logger.info("playlist replaced (%d items)", len(new_playlist))
-            return jsonify({
-                "message": "Playlist updated successfully",
-                "playlist": list(new_playlist),
-            }), 200
+            return jsonify(
+                {
+                    "message": "Playlist updated successfully",
+                    "playlist": list(new_playlist),
+                }
+            ), 200
         return jsonify({"error": "ops or playlist required"}), 400
     except Exception as e:
         return jsonify({"error": str(e)}), 500
+
 
 @app.route("/")
 def index():
@@ -400,7 +431,8 @@ def index():
     )
 
 
-@app.route("/<path:asset>")
+# Every path ends in a return or in `abort`, which ruff does not know to raise.
+@app.route("/<path:asset>")  # ruff: ignore[implicit-return]
 def static_frontend(asset: str):
     """Serve built frontend assets; never shadow /api."""
     root = _www_root()
@@ -447,7 +479,7 @@ def _browser_account(browser_id: str) -> int | None:
 def _cursor_arg(name: str) -> int | None:
     try:
         return int(request.args[name])
-    except (KeyError, ValueError):
+    except KeyError, ValueError:
         return None
 
 
@@ -607,8 +639,6 @@ def mpv_status():
     return jsonify({"ok": True, "manager": snap, "playback": play})
 
 
-
-
 @app.errorhandler(config.ConfigError)
 def config_error(e: config.ConfigError):
     logger.warning("%s", e)
@@ -744,7 +774,6 @@ def _parsing_changed() -> None:
     events.get_hub().notify("parsing")
 
 
-
 def _configured_server() -> str:
     """The `host:port` that `init_syncplay()` would connect to."""
     return config.read_syncplay().server
@@ -759,16 +788,20 @@ def get_syncplay_room():
     connected = False
     if sp:
         try:
-            connected = bool(sp.connected() if callable(getattr(sp, "connected", None)) else sp._connected)
+            connected = bool(
+                sp.connected() if callable(getattr(sp, "connected", None)) else sp._connected
+            )
         except Exception:
             connected = bool(getattr(sp, "_connected", False))
-    return jsonify({
-        "ok": True,
-        "room": room,
-        "name": (getattr(sp, "name", None) if sp else None) or settings.name,
-        "server": sp.server if sp else _configured_server(),
-        "connected": connected and bool(room),
-    })
+    return jsonify(
+        {
+            "ok": True,
+            "room": room,
+            "name": (getattr(sp, "name", None) if sp else None) or settings.name,
+            "server": sp.server if sp else _configured_server(),
+            "connected": connected and bool(room),
+        }
+    )
 
 
 @app.route("/api/syncplay_room", methods=["POST"])
@@ -814,6 +847,7 @@ def set_syncplay_room():
     sp = _sp()
     if sp is None:
         from konkikai import init_syncplay
+
         # Only init if non-empty room
         if room:
             sp = init_syncplay()
@@ -821,13 +855,15 @@ def set_syncplay_room():
                 sp.room = room
                 # start() returns early without a configured room, so nothing else notifies.
                 sp._notify_ui("playlist", "room")
-        return jsonify({
-            "ok": True,
-            "room": room,
-            "connected": bool(room),
-            "server": sp.server if sp else _configured_server(),
-            "rooms": config.read_saved_rooms(),
-        })
+        return jsonify(
+            {
+                "ok": True,
+                "room": room,
+                "connected": bool(room),
+                "server": sp.server if sp else _configured_server(),
+                "rooms": config.read_saved_rooms(),
+            }
+        )
     result = sp.switch_room(room, server=new_server)
     if isinstance(result, dict):
         result = {**result, "rooms": config.read_saved_rooms()}
@@ -839,11 +875,13 @@ def get_syncplay_name():
     """Configured Syncplay display name (what this client joins as)."""
     settings = config.read_syncplay()
     sp = _sp()
-    return jsonify({
-        "ok": True,
-        "name": (getattr(sp, "original_name", None) if sp else None) or settings.name,
-        "configured": settings.name,
-    })
+    return jsonify(
+        {
+            "ok": True,
+            "name": (getattr(sp, "original_name", None) if sp else None) or settings.name,
+            "configured": settings.name,
+        }
+    )
 
 
 @app.route("/api/syncplay_name", methods=["POST"])
@@ -881,12 +919,14 @@ def api_import_syncplay_status():
     from konkikai.syncplay import ini as syncplay_ini
 
     ini_path = syncplay_ini.DEFAULT_SYNCPLAY_INI
-    return jsonify({
-        "ok": True,
-        "path": str(ini_path),
-        "available": ini_path.is_file(),
-        "configured": config.config_path().exists(),
-    })
+    return jsonify(
+        {
+            "ok": True,
+            "path": str(ini_path),
+            "available": ini_path.is_file(),
+            "configured": config.config_path().exists(),
+        }
+    )
 
 
 @app.route("/api/import_syncplay", methods=["POST"])
@@ -923,15 +963,17 @@ def api_import_syncplay():
     if sp is not None:
         # Preferred name for the next Hello; live room nick stays until reconnect.
         sp.original_name = settings.name
-    return jsonify({
-        "ok": True,
-        "path": str(config.config_path()),
-        "from": str(ini_path),
-        "imported": [f"{table}.{key}" for table, values in tables.items() for key in values],
-        "name": settings.name,
-        "room": settings.room,
-        "server": settings.server,
-    })
+    return jsonify(
+        {
+            "ok": True,
+            "path": str(config.config_path()),
+            "from": str(ini_path),
+            "imported": [f"{table}.{key}" for table, values in tables.items() for key in values],
+            "name": settings.name,
+            "room": settings.room,
+            "server": settings.server,
+        }
+    )
 
 
 @app.route("/api/room", methods=["GET"])
@@ -940,7 +982,7 @@ def room_status():
     limit = 100
     try:
         limit = int(request.args.get("log_limit") or 100)
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         limit = 100
     payload = _room_payload(limit)
     return jsonify(payload), 200 if payload["ok"] else 503
@@ -951,20 +993,24 @@ def room_sync_status():
     """Room playhead and our reply of the latest Syncplay ping."""
     return jsonify(_sync_payload())
 
+
 def get_thumbnail_url():
     return mpv_client.get_mpv_client().get("path")
 
+
 def generate_thumbnail_hash(url):
     if not url:
-        return
+        return None
     return base64.urlsafe_b64encode(hashlib.md5(url.encode("utf8")).digest()).decode("utf8")
 
-@app.route('/api/status')
+
+@app.route("/api/status")
 def get_status():
     """Playback status plus metadata and volume in one round-trip."""
     return jsonify(_status_event())
 
-@app.route('/api/events')
+
+@app.route("/api/events")
 def event_stream():
     """Server-Sent Events stream of the hub's topics (see ``events``)."""
     local = is_local_request()
@@ -996,8 +1042,10 @@ def event_stream():
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
 
+
 def _mpv_errors_as_503(view):
     """Answer a failing mpv command with a JSON 503, like the track and chapter routes."""
+
     @functools.wraps(view)
     def wrapper(*args, **kwargs):
         try:
@@ -1008,9 +1056,11 @@ def _mpv_errors_as_503(view):
         except (RuntimeError, OSError) as e:
             logutil.rate_limit.warning("mpv-command", "mpv command failed: %s", e, logger=logger)
             return jsonify({"error": str(e)}), 503
+
     return wrapper
 
-@app.route('/api/<command>')
+
+@app.route("/api/<command>")
 @_mpv_errors_as_503
 def api(command):
     if command == "play":
@@ -1025,26 +1075,30 @@ def api(command):
         return jsonify({"result": "ok"})
     return jsonify({"error": "Invalid command"}), 400
 
-@app.route('/api/volume/<float:level>')
+
+@app.route("/api/volume/<float:level>")
 @_mpv_errors_as_503
 def set_volume(level):
     mpv_ipc.set_volume_fraction(level)
     return jsonify({"result": "Volume set"})
 
-@app.route('/api/mute/<int:muted>')
+
+@app.route("/api/mute/<int:muted>")
 @_mpv_errors_as_503
 def set_mute(muted):
     mpv_ipc.set_mute(bool(muted))
     return jsonify({"result": "Mute set", "muted": bool(muted)})
 
-@app.route('/api/volume')
+
+@app.route("/api/volume")
 def get_volume():
     st = mpv_ipc.get_playback_state()
     if not st.get("available"):
         return jsonify({"error": "Unable to get volume"}), 400
     return jsonify({"volume": st["volume"], "muted": st["muted"]})
 
-@app.route('/api/seek/<string:seconds>')
+
+@app.route("/api/seek/<string:seconds>")
 @_mpv_errors_as_503
 def seek(seconds):
     try:
@@ -1054,13 +1108,15 @@ def seek(seconds):
     mpv_ipc.seek_relative(seconds)
     return jsonify({"result": "Position changed"})
 
-@app.route('/api/seek_absolute/<int:position>')
+
+@app.route("/api/seek_absolute/<int:position>")
 @_mpv_errors_as_503
 def seek_absolute(position):
     mpv_ipc.seek_absolute(float(max(0, int(position))))
     return jsonify({"result": "ok"})
 
-@app.route('/thumb/<string:hash_>.webp')
+
+@app.route("/thumb/<string:hash_>.webp")
 def get_thumbnail(hash_):
     url = get_thumbnail_url()
     if not url:
@@ -1073,22 +1129,23 @@ def get_thumbnail(hash_):
         if not blob:
             return ("", 204)
         response = make_response(blob)
-        response.headers.set('Content-Type', 'image/webp')
+        response.headers.set("Content-Type", "image/webp")
         # The URL is content-addressed by the path hash.
-        response.headers.set('Cache-Control', 'private, max-age=86400')
+        response.headers.set("Cache-Control", "private, max-age=86400")
         return response
     except Exception as e:
         logutil.rate_limit.warning("thumbnail", "thumbnail error: %s", e, logger=logger)
         return ("", 204)
 
-@app.route('/api/syncplay_set_index', methods=['POST'])
+
+@app.route("/api/syncplay_set_index", methods=["POST"])
 def set_syncplay_index():
     try:
         data = json_object()
         if not data:
             return jsonify({"error": "Invalid request data"}), 400
 
-        index = data.get('index')
+        index = data.get("index")
         if index is None:
             return jsonify({"error": "Index is required"}), 400
 
@@ -1101,8 +1158,7 @@ def set_syncplay_index():
             _sp().set_playlist_index(index)
             logger.debug("playlist index → %s", index)
             return jsonify({"message": "Playlist index changed successfully"}), 200
-        else:
-            return jsonify({"error": "Syncplay connection not initialized"}), 500
+        return jsonify({"error": "Syncplay connection not initialized"}), 500
 
     except Exception as e:
         return jsonify({"error": str(e)}), 500
@@ -1138,11 +1194,13 @@ def api_syncplay_servers_set():
 @app.get("/api/syncplay_rooms")
 def api_syncplay_rooms():
     """Saved rooms with the active one merged in (`rooms`) and as stored (`saved`)."""
-    return jsonify({
-        "ok": True,
-        "rooms": config.read_saved_rooms(),
-        "saved": config.read_saved_rooms(include_current=False),
-    })
+    return jsonify(
+        {
+            "ok": True,
+            "rooms": config.read_saved_rooms(),
+            "saved": config.read_saved_rooms(include_current=False),
+        }
+    )
 
 
 @app.post("/api/syncplay_rooms")
@@ -1176,7 +1234,9 @@ def api_trusted_domains_set():
     only_trusted = body.get("only_trusted")
     domains = body.get("domains")
     if not isinstance(only_trusted, bool) or not isinstance(domains, list):
-        return jsonify({"ok": False, "error": "only_trusted boolean and domains list required"}), 400
+        return jsonify(
+            {"ok": False, "error": "only_trusted boolean and domains list required"}
+        ), 400
     try:
         result = config.write_trusted_domains(only_trusted, [str(d) for d in domains])
     except ValueError as e:
@@ -1193,13 +1253,17 @@ def api_trusted_domains_set():
 def api_trusted_domains_check():
     """Body: `{"urls": [str]}`; answers which of them are URLs on untrusted domains."""
     from konkikai.syncplay import trusted_domains
+
     urls = json_object().get("urls")
     if not isinstance(urls, list):
         return jsonify({"ok": False, "error": "urls must be a list"}), 400
     trust = config.read_trusted_domains()
     untrusted = [
-        u for u in urls
-        if isinstance(u, str) and trusted_domains.is_url(u) and not trusted_domains.is_trusted(u, **trust)
+        u
+        for u in urls
+        if isinstance(u, str)
+        and trusted_domains.is_url(u)
+        and not trusted_domains.is_trusted(u, **trust)
     ]
     return jsonify({"ok": True, "untrusted": untrusted})
 
@@ -1223,7 +1287,9 @@ def api_settings_set():
     body = json_object()
     # Switches progress updates for every account; remote clients use the per-account switch.
     if "anilistSync" in body and not is_local_request():
-        return jsonify({"ok": False, "error": "only the host can switch AniList progress updates"}), 403
+        return jsonify(
+            {"ok": False, "error": "only the host can switch AniList progress updates"}
+        ), 403
     if not is_local_request() and any(k in body for k in LIBRARY_KEYS):
         return _host_only("library settings")
     updates = {k: _setting_text(body[k]) for k in config.APP_SETTINGS_KEYS if k in body}

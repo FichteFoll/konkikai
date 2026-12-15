@@ -20,7 +20,8 @@ and Vite on `127.0.0.1:5173`,
 which proxies `/api` and `/thumb` to Flask.
 In production, Flask serves the built SPA from `KONKIKAI_WWW`.
 `mise run test` runs both test suites,
-`mise run lint` the frontend checks.
+`mise run lint` runs ruff on the backend
+and the frontend checks.
 
 One process, two listeners sharing the same state:
 loopback HTTP for the host UI (requests tagged local),

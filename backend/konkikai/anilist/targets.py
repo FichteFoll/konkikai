@@ -193,18 +193,18 @@ def episode_of(source: str) -> int | None:
                     n = int(val[0])
                     if n >= 1:
                         return n
-                except (TypeError, ValueError):
+                except TypeError, ValueError:
                     pass
     # Minimal fallback when aniparse is unavailable
     stem = re.sub(r"\.[^.]+$", "", _basename(source))
-    m = re.search(r"(?:^|[\s._-])(\d{1,4})v\d+\b", stem, re.I)
+    m = re.search(r"(?:^|[\s._-])(\d{1,4})v\d+\b", stem, re.IGNORECASE)
     if not m:
         m = re.search(r"[Ss]\d{1,2}[EeXx](\d{1,4})", stem)
     if not m:
         m = re.search(
             r"(?:^|[^a-zA-Z0-9])(?:E|EP|Episode[\s._-]*)(\d{1,4})(?:[^a-zA-Z0-9]|$)",
             stem,
-            re.I,
+            re.IGNORECASE,
         )
     if not m:
         m = re.search(r"(?:^|[\s._-])(\d{2,3})$", stem)

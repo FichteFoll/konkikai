@@ -7,6 +7,7 @@ import threading
 import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import override
 
 import pytest
 
@@ -36,6 +37,7 @@ class _Handler(BaseHTTPRequestHandler):
         if self.path in ("/close", "/drop", "/short"):
             self.close_connection = True
 
+    @override
     def log_message(self, format, *args):
         pass
 
@@ -59,7 +61,9 @@ def server():
 
 def _post(server, path: str) -> urllib.request.Request:
     url = f"http://127.0.0.1:{server.server_address[1]}{path}"
-    return urllib.request.Request(url, data=b"{}", headers={"Content-Type": "application/json"}, method="POST")
+    return urllib.request.Request(
+        url, data=b"{}", headers={"Content-Type": "application/json"}, method="POST"
+    )
 
 
 def test_two_requests_share_one_connection(server):

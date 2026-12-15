@@ -78,7 +78,7 @@ def _load_roots() -> list[Path]:
 
 def _safe_join(root: Path, relative: str) -> Path | None:
     relative = (relative or "").replace("\\", "/").strip()
-    if relative.startswith("/") or relative.startswith("~"):
+    if relative.startswith(("/", "~")):
         return None
     parts = [p for p in relative.split("/") if p and p != "."]
     if any(p == ".." for p in parts):
@@ -126,6 +126,7 @@ def request_rescan(*, reason: str = "", force: bool = False) -> bool:
     global _BASENAME_SCANNING, _BASENAME_LAST_RESCAN_AT
     import logging
     import time as _time
+
     log = logging.getLogger(__name__)
     with _BASENAME_SCAN_LOCK:
         if _BASENAME_SCANNING:
@@ -146,6 +147,7 @@ def request_rescan(*, reason: str = "", force: bool = False) -> bool:
             return False
         _BASENAME_SCANNING = True
         _BASENAME_LAST_RESCAN_AT = now
+
     def _run():
         global _BASENAME_SCANNING
         try:
@@ -154,12 +156,14 @@ def request_rescan(*, reason: str = "", force: bool = False) -> bool:
             snap = library.snapshot(max_age_s=0.0)
             try:
                 from konkikai.media.warmup import on_rescan_finished
+
                 on_rescan_finished(set(snap.by_name))
             except Exception as e:
                 log.warning("post-rescan warmup failed: %s", e)
             log.info("media rescan finished (%s names)", len(snap.by_name))
         finally:
             _BASENAME_SCANNING = False
+
     threading.Thread(target=_run, name="media-rescan", daemon=True).start()
     return True
 
@@ -167,6 +171,7 @@ def request_rescan(*, reason: str = "", force: bool = False) -> bool:
 def _log_missing_change(missing: set[str], index_size: int) -> None:
     global _LAST_MISSING_BASES
     import logging
+
     current = frozenset(missing)
     if current == _LAST_MISSING_BASES:
         return
@@ -256,11 +261,13 @@ def register_media_browser(app: Flask) -> None:
         # Cap after sorting so that a large folder shows its first entries
         # instead of an arbitrary subset in directory order.
         entries = dirs + files
-        return jsonify({
-            "path": rel,
-            "entries": entries[:MAX_ENTRIES],
-            "truncated": len(entries) > MAX_ENTRIES,
-        })
+        return jsonify(
+            {
+                "path": rel,
+                "entries": entries[:MAX_ENTRIES],
+                "truncated": len(entries) > MAX_ENTRIES,
+            }
+        )
 
     @app.get("/api/media/search")
     def media_search():
@@ -364,7 +371,7 @@ def register_media_browser(app: Flask) -> None:
                 out[base] = True
                 out[raw] = True
                 continue
-            if os.path.isabs(raw) and os.path.isfile(raw):
+            if Path(raw).is_absolute() and Path(raw).is_file():
                 out[base] = True
                 out[raw] = True
                 flag_if_partial(raw, base)

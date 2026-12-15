@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import pytest
-
 import rezero_media
+
 from konkikai.anilist.catalog import TitleKey, key_matches, split_joined_words, title_key
 
 _REZERO_ROMAJI = "re zero kara hajimeru isekai seikatsu"
@@ -18,7 +18,10 @@ _REZERO_ENGLISH = "re zero starting life in another world"
         ("Re:Zero kara Hajimeru Isekai Seikatsu 4th Season", TitleKey(_REZERO_ROMAJI, 4, None)),
         ("Re:ZERO -Starting Life in Another World- Season 4", TitleKey(_REZERO_ENGLISH, 4, None)),
         ("Re:Zero kara Hajimeru Isekai Seikatsu 2nd Season Part 2", TitleKey(_REZERO_ROMAJI, 2, 2)),
-        ("Re:ZERO -Starting Life in Another World- Season 2 Part 2", TitleKey(_REZERO_ENGLISH, 2, 2)),
+        (
+            "Re:ZERO -Starting Life in Another World- Season 2 Part 2",
+            TitleKey(_REZERO_ENGLISH, 2, 2),
+        ),
         ("Foo Cour 2", TitleKey("foo", 1, 2)),
         ("Re:Zero kara Hajimeru Isekai Seikatsu", TitleKey(_REZERO_ROMAJI, 1, None)),
         (

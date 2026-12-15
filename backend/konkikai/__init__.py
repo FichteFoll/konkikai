@@ -1,5 +1,7 @@
-from .syncplay.client import SyncplayConnection
+import contextlib
+
 from . import config
+from .syncplay.client import SyncplayConnection
 
 syncplay_connection = None
 
@@ -10,10 +12,8 @@ def init_syncplay(*, force: bool = False):
     if syncplay_connection is not None and not force:
         return syncplay_connection
     if syncplay_connection is not None and force:
-        try:
+        with contextlib.suppress(Exception):
             syncplay_connection.stop()
-        except Exception:
-            pass
         syncplay_connection = None
     settings = config.read_syncplay()
     syncplay_connection = SyncplayConnection(settings.server, settings.room, settings.name)

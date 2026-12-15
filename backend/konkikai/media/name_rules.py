@@ -81,7 +81,7 @@ def _split(body: str, delimiter: str) -> list[str]:
     while i < len(body):
         char = body[i]
         if char == "\\":
-            parts[-1] += body[i:i + 2]
+            parts[-1] += body[i : i + 2]
             i += 2
         elif char == delimiter:
             parts.append("")
@@ -117,7 +117,7 @@ def _replacement(raw: str, delimiter: str, pattern: re.Pattern[str]) -> tuple[st
     while i < len(raw):
         char = raw[i]
         if char == "\\":
-            unit = raw[i:i + 2]
+            unit = raw[i : i + 2]
             literal += delimiter if unit == "\\" + delimiter else unit
             i += 2
             continue
@@ -125,7 +125,7 @@ def _replacement(raw: str, delimiter: str, pattern: re.Pattern[str]) -> tuple[st
             literal += char
             i += 1
             continue
-        rest = raw[i + 1:]
+        rest = raw[i + 1 :]
         if rest.startswith("$"):
             literal += "$"
             i += 2
@@ -285,8 +285,9 @@ def _load() -> None:
         _swap(_rules_from_config())
 
 
+# `_rev` is only part of the cache key.
 @lru_cache(maxsize=8192)
-def _apply_cached(name: str, rev: int, rules: tuple[Rule, ...]) -> str:
+def _apply_cached(name: str, _rev: int, rules: tuple[Rule, ...]) -> str:
     for rule in rules:
         name = rule.apply(name)
     return name

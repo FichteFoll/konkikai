@@ -38,11 +38,21 @@ run = "npm test"
 description = "Run backend and frontend unit tests"
 depends = ["test:backend", "test:frontend"]
 
-[tasks.lint]
+[tasks."lint:backend"]
+description = "Lint the backend and check its formatting"
+dir = "backend"
+depends = ["install:backend"]
+run = "ruff check && ruff format --check"
+
+[tasks."lint:frontend"]
 description = "Lint and type-check the frontend"
 dir = "frontend"
 depends = ["install:frontend"]
 run = "npm run lint && npm run typecheck"
+
+[tasks.lint]
+description = "Lint the backend and frontend"
+depends = ["lint:backend", "lint:frontend"]
 
 [tasks.build]
 description = "Build the static SPA into frontend/dist-spa/ for Flask to serve"

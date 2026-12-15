@@ -57,6 +57,7 @@ def test_send_does_not_wait_and_its_reply_is_dropped(client, fake_mpv):
     assert _wait_until(lambda: ["show-text", "hello", 3000] in fake_mpv.commands)
     assert client.command(["get_property", "volume"])["data"] == 80.0
 
+
 def test_subscriber_may_call_command(client, fake_mpv):
     done = threading.Event()
     result = {}
