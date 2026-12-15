@@ -55,7 +55,6 @@ class Backend:
         self._events = events.get_hub()
         self._syncplay = None
 
-
     def _start_loopback_sticky(self) -> int:
         """Prefer the last successful loopback port so Chromium keeps its origin.
 
@@ -70,15 +69,13 @@ class Backend:
                 n = int(cfg.read_text(encoding="utf-8").strip())
                 if 1024 <= n <= 65535:
                     preferred = n
-            except (OSError, ValueError):
+            except OSError, ValueError:
                 preferred = 0
         try:
             port = self._dual.start_loopback(preferred if preferred > 0 else 0)
         except OSError:
             if preferred > 0:
-                logger.warning(
-                    "sticky loopback port %s busy — picking a free port", preferred
-                )
+                logger.warning("sticky loopback port %s busy — picking a free port", preferred)
                 port = self._dual.start_loopback(0)
             else:
                 raise

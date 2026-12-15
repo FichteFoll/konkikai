@@ -78,8 +78,20 @@ def test_episode_candidates_route(tmp_path, monkeypatch):
         "name": JAPDUB,
         "query": f"{SHOW} S4 E17",
         "candidates": [
-            {"name": JAPDUB, "exact": True, "local": False, "partial": False, "remote_path": f"/r/{JAPDUB}"},
-            {"name": GERJAPDUB, "exact": False, "local": True, "partial": False, "remote_path": f"/r/{GERJAPDUB}"},
+            {
+                "name": JAPDUB,
+                "exact": True,
+                "local": False,
+                "partial": False,
+                "remote_path": f"/r/{JAPDUB}",
+            },
+            {
+                "name": GERJAPDUB,
+                "exact": False,
+                "local": True,
+                "partial": False,
+                "remote_path": f"/r/{GERJAPDUB}",
+            },
             {"name": CR, "exact": False, "local": True, "partial": True, "remote_path": f"/r/{CR}"},
         ],
         "remote_error": None,
@@ -90,14 +102,18 @@ def test_episode_candidates_route(tmp_path, monkeypatch):
     assert res.status_code == 400
     assert res.json == {"ok": False, "error": "name_required"}
 
-    search_result = {"ok": False, "error": "not_configured", "message": "Set searchScript", "results": []}
+    search_result = {
+        "ok": False,
+        "error": "not_configured",
+        "message": "Set searchScript",
+        "results": [],
+    }
     res = client.get("/api/media/episode-candidates", query_string={"name": JAPDUB})
     assert res.json["remote_error"] == "Set searchScript"
     assert res.json["candidates"] == [
         {"name": GERJAPDUB, "exact": False, "local": True, "partial": False, "remote_path": None},
         {"name": CR, "exact": False, "local": True, "partial": True, "remote_path": f"/r/{CR}"},
     ]
-
 
 
 def _media_setup(tmp_path, monkeypatch, roots, hits=(), download_root=None):
@@ -174,7 +190,10 @@ def test_walk_keeps_symlinked_files_and_skips_hidden_and_symlinked_dirs(tmp_path
 def test_parser_unavailable(monkeypatch):
     monkeypatch.setattr(candidates.parse, "ANIPARSE_AVAILABLE", False)
 
-    assert candidates.find_episode_candidates(JAPDUB) == {"ok": False, "error": "parser_unavailable"}
+    assert candidates.find_episode_candidates(JAPDUB) == {
+        "ok": False,
+        "error": "parser_unavailable",
+    }
 
 
 def test_entry_without_episode_is_searched_by_show_title(tmp_path, monkeypatch):

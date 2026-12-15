@@ -55,7 +55,13 @@ def test_files_carry_hidden_symlink_and_video_flags(roots, tmp_path):
 
     files = _by_rel(library.snapshot())
 
-    assert set(files) == {"Show - 01.mkv", "notes.txt", ".hidden.mkv", ".dir/In - 01.mkv", "Link - 01.mkv"}
+    assert set(files) == {
+        "Show - 01.mkv",
+        "notes.txt",
+        ".hidden.mkv",
+        ".dir/In - 01.mkv",
+        "Link - 01.mkv",
+    }
     show = files["Show - 01.mkv"]
     assert (show.name, show.path, show.root) == ("Show - 01.mkv", root / "Show - 01.mkv", 0)
     assert (show.hidden, show.symlink, show.video) == (False, False, True)
@@ -162,7 +168,9 @@ def test_an_invalidation_during_a_walk_makes_the_next_snapshot_walk_again(roots,
     assert len(calls) == 2
 
 
-def test_a_waiting_caller_shares_a_walk_only_when_it_started_after_the_caller_asked(roots, walks, monkeypatch):
+def test_a_waiting_caller_shares_a_walk_only_when_it_started_after_the_caller_asked(
+    roots, walks, monkeypatch
+):
     """`early` asks before the walk starts and shares it, `late` asks during the walk and walks again.
 
     The clock moves on before the waiting callers get the build lock, and with every walk,

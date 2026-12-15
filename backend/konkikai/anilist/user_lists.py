@@ -137,9 +137,7 @@ def _user_lock(user_id: int) -> threading.Lock:
         return _user_locks.setdefault(user_id, threading.Lock())
 
 
-def refresh(
-    user_id: int, token: str, graphql_fn: GraphqlFn, *, since: float | None = None
-) -> bool:
+def refresh(user_id: int, token: str, graphql_fn: GraphqlFn, *, since: float | None = None) -> bool:
     """Fetch the user's collection unless a fetch just finished or recently failed.
 
     A fetch that finished at or after ``since`` (default: now) is accepted

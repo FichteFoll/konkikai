@@ -105,7 +105,10 @@ def media_details(media_id: int, media: dict[str, Any]) -> dict[str, Any]:
     return {
         "id": media_id,
         "siteUrl": _str_or_none(media.get("siteUrl")) or f"https://anilist.co/anime/{media_id}",
-        "title": {key: _str_or_none(title.get(key)) for key in ("romaji", "english", "native", "userPreferred")},
+        "title": {
+            key: _str_or_none(title.get(key))
+            for key in ("romaji", "english", "native", "userPreferred")
+        },
         "keyVisual": _key_visual(images),
         "color": _str_or_none(images.get("color")),
         "format": _str_or_none(media.get("format")),
@@ -117,7 +120,9 @@ def media_details(media_id: int, media: dict[str, Any]) -> dict[str, Any]:
         "averageScore": _int_or_none(media.get("averageScore")),
         "genres": _strings(media.get("genres")),
         "synonyms": _strings(media.get("synonyms")),
-        "studios": _strings([_dict(node).get("name") for node in studios] if isinstance(studios, list) else []),
+        "studios": _strings(
+            [_dict(node).get("name") for node in studios] if isinstance(studios, list) else []
+        ),
         "nextAiring": _next_airing(media.get("nextAiringEpisode")),
         "synopsis": clean_synopsis(media.get("description")),
     }

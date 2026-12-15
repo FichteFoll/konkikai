@@ -31,6 +31,7 @@ JobObjectExtendedLimitInformation = 9
 
 # Structures ---------------------------------------------------------------
 
+
 class IO_COUNTERS(ctypes.Structure):
     _fields_ = [
         ("ReadOperationCount", ctypes.c_ulonglong),
@@ -140,13 +141,9 @@ class JobObject:
         """Put this process into the job (rarely needed; children inherit)."""
         if not self._handle:
             raise RuntimeError("job already closed")
-        ok = kernel32.AssignProcessToJobObject(
-            self._handle, kernel32.GetCurrentProcess()
-        )
+        ok = kernel32.AssignProcessToJobObject(self._handle, kernel32.GetCurrentProcess())
         if not ok:
-            raise OSError(
-                ctypes.get_last_error(), "AssignProcessToJobObject(current) failed"
-            )
+            raise OSError(ctypes.get_last_error(), "AssignProcessToJobObject(current) failed")
 
     def close(self) -> None:
         """Close the job handle.  With KILL_ON_JOB_CLOSE, remaining members die."""

@@ -88,7 +88,9 @@ def test_a_new_stream_over_the_limit_ends_the_oldest_of_its_address(hub, monkeyp
     client = server.app.test_client()
     # Proxy headers must not dodge the limit.
     first = client.get(
-        "/api/events", buffered=False, headers={"X-Real-IP": "10.0.0.7"},
+        "/api/events",
+        buffered=False,
+        headers={"X-Real-IP": "10.0.0.7"},
         environ_base={"REMOTE_ADDR": "10.0.0.2"},
     )
     try:
@@ -103,7 +105,6 @@ def test_a_new_stream_over_the_limit_ends_the_oldest_of_its_address(hub, monkeyp
             second.close()
     finally:
         first.close()
-
 
 
 def test_shutdown_ends_the_stream_with_a_shutdown_event_and_waits_for_it(hub):
@@ -180,8 +181,16 @@ def test_syncplay_topics_match_their_routes(monkeypatch):
     server._register_event_topics()
 
     assert list(registering.producers) == [
-        "playlist", "anilist", "room", "sync", "downloads", "notifications",
-        "status", "tracks", "chapters", "parsing",
+        "playlist",
+        "anilist",
+        "room",
+        "sync",
+        "downloads",
+        "notifications",
+        "status",
+        "tracks",
+        "chapters",
+        "parsing",
     ]
     assert registering.options["room"] == {}
     assert registering.options["sync"] == {}
@@ -204,7 +213,9 @@ def test_syncplay_topics_match_their_routes(monkeypatch):
     assert registering.producers["playlist"]()["playlist"] == ["a.mkv", "b.mkv"]
     assert registering.producers["room"]() == room
     assert len(room["log"]) == 80
-    assert registering.producers["sync"]() == client.get("/api/room/sync").get_json() == {"ok": False}
+    assert (
+        registering.producers["sync"]() == client.get("/api/room/sync").get_json() == {"ok": False}
+    )
     assert registering.producers["downloads"]() == client.get("/api/ftp/downloads").get_json()
 
 
@@ -240,11 +251,28 @@ class _FakeMpvClient:
 
 
 def _patch_mpv_available(monkeypatch) -> None:
-    playback = {"available": True, "paused": True, "position": 12.5, "duration": 60.0,
-                "media_title": "ep01.mkv", "volume": 80.0}
-    tracks = {"available": True, "audio": [{"id": 1, "lang": "jpn"}], "sub": [], "aid": 1, "sid": None}
-    chapters = {"available": True, "path": "/m/ep01.mkv", "chapters": [{"title": "OP", "time": 0.0}],
-                "chapter": 0, "count": 1}
+    playback = {
+        "available": True,
+        "paused": True,
+        "position": 12.5,
+        "duration": 60.0,
+        "media_title": "ep01.mkv",
+        "volume": 80.0,
+    }
+    tracks = {
+        "available": True,
+        "audio": [{"id": 1, "lang": "jpn"}],
+        "sub": [],
+        "aid": 1,
+        "sid": None,
+    }
+    chapters = {
+        "available": True,
+        "path": "/m/ep01.mkv",
+        "chapters": [{"title": "OP", "time": 0.0}],
+        "chapter": 0,
+        "count": 1,
+    }
     monkeypatch.setattr(mpv_ipc, "get_playback_state", lambda: dict(playback))
     monkeypatch.setattr(mpv_ipc, "list_tracks", lambda fresh=False: dict(tracks))
     monkeypatch.setattr(mpv_ipc, "list_chapters", lambda fresh=False: dict(chapters))
@@ -288,8 +316,16 @@ def test_mpv_topics_match_their_routes(monkeypatch, state):
     server._register_event_topics()
 
     assert list(registering.producers) == [
-        "playlist", "anilist", "room", "sync", "downloads", "notifications",
-        "status", "tracks", "chapters", "parsing",
+        "playlist",
+        "anilist",
+        "room",
+        "sync",
+        "downloads",
+        "notifications",
+        "status",
+        "tracks",
+        "chapters",
+        "parsing",
     ]
     assert registering.options["status"] == {"dedupe": False}
     client = server.app.test_client()

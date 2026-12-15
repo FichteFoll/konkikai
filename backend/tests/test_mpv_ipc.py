@@ -74,14 +74,32 @@ def test_list_tracks_and_chapters_shapes(fake, monkeypatch):
         "available": True,
         "socket": fake.path,
         "audio": [
-            {"id": 1, "type": "audio", "lang": "jpn", "title": "Stereo",
-             "selected": True, "label": "jpn · Stereo"},
-            {"id": 2, "type": "audio", "lang": "eng", "title": None,
-             "selected": False, "label": "eng"},
+            {
+                "id": 1,
+                "type": "audio",
+                "lang": "jpn",
+                "title": "Stereo",
+                "selected": True,
+                "label": "jpn · Stereo",
+            },
+            {
+                "id": 2,
+                "type": "audio",
+                "lang": "eng",
+                "title": None,
+                "selected": False,
+                "label": "eng",
+            },
         ],
         "sub": [
-            {"id": 1, "type": "sub", "lang": None, "title": "Signs",
-             "selected": False, "label": "Signs"},
+            {
+                "id": 1,
+                "type": "sub",
+                "lang": None,
+                "title": "Signs",
+                "selected": False,
+                "label": "Signs",
+            },
         ],
         "aid": 1,
         "sid": None,
@@ -249,8 +267,18 @@ def test_load_file_opens_at_start_paused_through_per_file_options(monkeypatch):
     mpv_ipc.load_file("/c.mkv")
 
     assert client.commands == [
-        {"name": "loadfile", "url": "/a.mkv", "flags": "replace", "options": {"pause": "yes", "start": "90.5"}},
-        {"name": "loadfile", "url": "/b.mkv", "flags": "append", "options": {"pause": "no", "start": "0.0"}},
+        {
+            "name": "loadfile",
+            "url": "/a.mkv",
+            "flags": "replace",
+            "options": {"pause": "yes", "start": "90.5"},
+        },
+        {
+            "name": "loadfile",
+            "url": "/b.mkv",
+            "flags": "append",
+            "options": {"pause": "no", "start": "0.0"},
+        },
         {"name": "loadfile", "url": "/c.mkv", "flags": "replace", "options": {"pause": "yes"}},
     ]
 

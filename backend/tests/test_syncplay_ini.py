@@ -51,7 +51,10 @@ def test_readers(tmp_path: Path):
     assert read_media_directories(ini) == ["/home/user/Videos", "/mnt/nas/anime"]
     assert read_public_servers(ini) == ["syncplay.pl:8999", "other.example:9000"]
     assert read_room_list(ini) == ["saved", "anime"]
-    assert read_trusted_domains(ini) == {"only_trusted": False, "domains": ["example.com", "*.cdn.net/v"]}
+    assert read_trusted_domains(ini) == {
+        "only_trusted": False,
+        "domains": ["example.com", "*.cdn.net/v"],
+    }
 
 
 def test_room_list_prepends_the_current_room(tmp_path: Path):
@@ -65,7 +68,10 @@ def test_room_list_prepends_the_current_room(tmp_path: Path):
 def test_missing_trusted_domain_keys_read_as_syncplay_defaults(tmp_path: Path):
     ini = tmp_path / "syncplay.ini"
     ini.write_text("[client_settings]\nroom = lobby\n", encoding="utf-8")
-    assert read_trusted_domains(ini) == {"only_trusted": True, "domains": ["youtube.com", "youtu.be"]}
+    assert read_trusted_domains(ini) == {
+        "only_trusted": True,
+        "domains": ["youtube.com", "youtu.be"],
+    }
 
 
 def test_readers_default_to_syncplay_ini(tmp_path: Path, monkeypatch):

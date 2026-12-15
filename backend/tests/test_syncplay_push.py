@@ -88,6 +88,7 @@ def mpv_writes(monkeypatch, stub) -> list[tuple[str, Any, dict[str, Any]]]:
             calls.append((name, value, kwargs))
             stub.fresh[prop] = value
             return {"ok": True}
+
         return setter
 
     monkeypatch.setattr(mpv_ipc, "set_pause", record("set_pause", "pause"))
@@ -183,11 +184,17 @@ def test_remote_pause_is_not_echoed_as_local_intent(conn, stub, mpv_writes):
 
 
 def test_remote_pause_unpause_and_seek_show_the_user_in_log_and_osd(conn, stub, osd):
-    conn._handle_ping_owned_player({"position": 100.0, "paused": True, "setBy": "bob", "doSeek": False})
+    conn._handle_ping_owned_player(
+        {"position": 100.0, "paused": True, "setBy": "bob", "doSeek": False}
+    )
     stub.cache["pause"] = True
-    conn._handle_ping_owned_player({"position": 100.0, "paused": False, "setBy": "bob", "doSeek": False})
+    conn._handle_ping_owned_player(
+        {"position": 100.0, "paused": False, "setBy": "bob", "doSeek": False}
+    )
     stub.cache["pause"] = False
-    conn._handle_ping_owned_player({"position": 3725.0, "paused": False, "setBy": "amy", "doSeek": True})
+    conn._handle_ping_owned_player(
+        {"position": 3725.0, "paused": False, "setBy": "amy", "doSeek": True}
+    )
 
     assert osd[:2] == ["bob paused at 01:40", "bob unpaused"]
     # The room head is extrapolated with the wall clock, so the distance may be off by 0.1s.
@@ -208,20 +215,27 @@ def test_last_pause_names_the_local_user_until_the_unpause(conn, stub):
 
 
 def test_last_pause_names_the_remote_user_until_the_unpause(conn, stub):
-    conn._handle_ping_owned_player({"position": 100.0, "paused": True, "setBy": "bob", "doSeek": False})
+    conn._handle_ping_owned_player(
+        {"position": 100.0, "paused": True, "setBy": "bob", "doSeek": False}
+    )
     last = conn.get_last_pause()
     assert (last["by"], last["position"]) == ("bob", 100.0)
     assert abs(last["at"] - time.time()) < 5
 
     stub.cache["pause"] = True
-    conn._handle_ping_owned_player({"position": 100.0, "paused": False, "setBy": "bob", "doSeek": False})
+    conn._handle_ping_owned_player(
+        {"position": 100.0, "paused": False, "setBy": "bob", "doSeek": False}
+    )
     assert conn.get_last_pause() is None
 
 
 def test_own_state_echo_shows_nothing_on_the_osd(conn, osd):
-    conn._handle_ping_owned_player({"position": 100.0, "paused": True, "setBy": "me", "doSeek": True})
+    conn._handle_ping_owned_player(
+        {"position": 100.0, "paused": True, "setBy": "me", "doSeek": True}
+    )
 
     assert osd == []
+
 
 def test_ping_reply_content(conn, monkeypatch):
     monkeypatch.setattr(syncplay_client.time, "time", lambda: 5000.0)
@@ -238,7 +252,11 @@ def test_ping_reply_content(conn, monkeypatch):
     assert conn.connection.states() == [
         {
             "playstate": {"position": 100.0, "paused": False, "doSeek": False},
-            "ping": {"latencyCalculation": 1.0, "clientLatencyCalculation": 5000.0, "clientRtt": 0.1},
+            "ping": {
+                "latencyCalculation": 1.0,
+                "clientLatencyCalculation": 5000.0,
+                "clientRtt": 0.1,
+            },
             "ignoringOnTheFly": {"server": 3},
         }
     ]
@@ -330,7 +348,8 @@ def test_warmup_fires_near_end_or_arms_timer(conn, stub, monkeypatch, inline_thr
     monkeypatch.setattr(media_warmup, "maybe_prepare_next", lambda **kw: prepared.append(kw))
     timers: list[RecordingTimer] = []
     monkeypatch.setattr(
-        syncplay_client.threading, "Timer",
+        syncplay_client.threading,
+        "Timer",
         lambda interval, function: timers.append(RecordingTimer(interval, function)) or timers[-1],
     )
     conn.playlist = ["a.mkv", "b.mkv"]
@@ -341,7 +360,13 @@ def test_warmup_fires_near_end_or_arms_timer(conn, stub, monkeypatch, inline_thr
     conn._on_mpv_event(MpvEvent("property", "pause", False))
 
     assert prepared == [
-        {"playlist": ["a.mkv", "b.mkv"], "index": 0, "position": 990.0, "duration": 1000.0, "paused": False}
+        {
+            "playlist": ["a.mkv", "b.mkv"],
+            "index": 0,
+            "position": 990.0,
+            "duration": 1000.0,
+            "paused": False,
+        }
     ]
     assert timers == []
 
@@ -366,7 +391,8 @@ def test_warmup_timer_rearms_when_media_clock_lags(conn, stub, monkeypatch, inli
     monkeypatch.setattr(media_warmup, "maybe_prepare_next", lambda **kw: prepared.append(kw))
     timers: list[RecordingTimer] = []
     monkeypatch.setattr(
-        syncplay_client.threading, "Timer",
+        syncplay_client.threading,
+        "Timer",
         lambda interval, function: timers.append(RecordingTimer(interval, function)) or timers[-1],
     )
     conn.playlist = ["a.mkv", "b.mkv"]
@@ -424,10 +450,18 @@ def test_owned_mpv_keeps_its_file_meta_against_peers(conn, stub):
     stub.set("file-size", 1000)
     conn._try_mpv_file_meta()
 
-    conn._process_message({"Set": {"user": {"bob": {
-        "room": {"name": "room"},
-        "file": {"name": "Show - 01.mkv", "duration": 1500.0, "size": 2000},
-    }}}})
+    conn._process_message(
+        {
+            "Set": {
+                "user": {
+                    "bob": {
+                        "room": {"name": "room"},
+                        "file": {"name": "Show - 01.mkv", "duration": 1500.0, "size": 2000},
+                    }
+                }
+            }
+        }
+    )
     assert (conn._ps_duration, conn._ps_size) == (1420.0, 1000)
 
 
@@ -443,7 +477,9 @@ def test_peer_file_names_are_never_adopted(conn, stub, monkeypatch):
     stub.set("duration", 1420.0)
     stub.set("file-size", 1000)
 
-    conn._process_message({"Set": {"user": {"bob": _peer_file("http://u:p@host/x/Show - 01.mkv", 1420.0, 1000)}}})
+    conn._process_message(
+        {"Set": {"user": {"bob": _peer_file("http://u:p@host/x/Show - 01.mkv", 1420.0, 1000)}}}
+    )
     assert conn._syncplay_filename("Show - 01.mkv") == "Show - 01.mkv"
     conn._advertise_file_and_ready("Show - 01.mkv", force=True)
     assert _advertised_names(conn)[-1] == "Show - 01.mkv"
@@ -460,7 +496,9 @@ def _advertised_names(conn) -> list[str]:
 
 
 def _advertised_ready(conn) -> list[bool]:
-    return [m["Set"]["ready"]["isReady"] for m in conn.connection.sent if "ready" in m.get("Set", {})]
+    return [
+        m["Set"]["ready"]["isReady"] for m in conn.connection.sent if "ready" in m.get("Set", {})
+    ]
 
 
 def test_owned_client_is_ready_from_the_first_play_and_stays_ready_on_pause(conn, stub):
@@ -481,14 +519,28 @@ def test_owned_client_is_ready_from_the_first_play_and_stays_ready_on_pause(conn
 
 def test_set_user_and_ready_update_only_our_room(conn):
     conn.room_users = {"me": {}, "bob": {"isReady": False}}
-    conn._process_message({"Set": {"ready": {"username": "bob", "isReady": True, "manuallyInitiated": True}}})
-    conn._process_message({"Set": {"user": {
-        "eve": {"room": {"name": "other"}, "event": {"joined": True}},
-        "amy": {"room": {"name": "room"}, "event": {"joined": True}},
-    }}})
-    assert {u["name"]: u["ready"] for u in conn.get_room_users()} == {"me": None, "bob": True, "amy": None}
+    conn._process_message(
+        {"Set": {"ready": {"username": "bob", "isReady": True, "manuallyInitiated": True}}}
+    )
+    conn._process_message(
+        {
+            "Set": {
+                "user": {
+                    "eve": {"room": {"name": "other"}, "event": {"joined": True}},
+                    "amy": {"room": {"name": "room"}, "event": {"joined": True}},
+                }
+            }
+        }
+    )
+    assert {u["name"]: u["ready"] for u in conn.get_room_users()} == {
+        "me": None,
+        "bob": True,
+        "amy": None,
+    }
 
-    conn._process_message({"Set": {"user": {"bob": {"room": {"name": "room"}, "event": {"left": True}}}}})
+    conn._process_message(
+        {"Set": {"user": {"bob": {"room": {"name": "room"}, "event": {"left": True}}}}}
+    )
     assert [u["name"] for u in conn.get_room_users()] == ["me", "amy"]
 
 
@@ -496,7 +548,9 @@ def test_hello_keeps_the_whole_motd_until_teardown(conn, monkeypatch):
     monkeypatch.setattr(conn, "_notify_ui", lambda *topics: None)
     motd = "NOTICE: This server uses persistent rooms, " + "x" * 200
 
-    conn._process_message({"Hello": {"username": "me", "room": {"name": "room"}, "motd": f"{motd}\n"}})
+    conn._process_message(
+        {"Hello": {"username": "me", "room": {"name": "room"}, "motd": f"{motd}\n"}}
+    )
 
     assert conn.motd == motd
     conn._teardown_connection()
@@ -505,12 +559,20 @@ def test_hello_keeps_the_whole_motd_until_teardown(conn, monkeypatch):
 
 def test_joins_and_leaves_of_our_room_show_on_the_osd(conn, osd):
     conn.room_users = {"me": {}, "bob": {}, "cat": {}}
-    conn._process_message({"Set": {"user": {
-        "eve": {"room": {"name": "other"}, "event": {"joined": True}},
-        "amy": {"room": {"name": "room"}, "event": {"joined": True}},
-        "dan": {"room": {"name": "room"}, "file": {"name": "a.mkv"}},
-    }}})
-    conn._process_message({"Set": {"user": {"bob": {"room": {"name": "room"}, "event": {"left": True}}}}})
+    conn._process_message(
+        {
+            "Set": {
+                "user": {
+                    "eve": {"room": {"name": "other"}, "event": {"joined": True}},
+                    "amy": {"room": {"name": "room"}, "event": {"joined": True}},
+                    "dan": {"room": {"name": "room"}, "file": {"name": "a.mkv"}},
+                }
+            }
+        }
+    )
+    conn._process_message(
+        {"Set": {"user": {"bob": {"room": {"name": "room"}, "event": {"left": True}}}}}
+    )
     conn._process_message({"Set": {"user": {"cat": {"room": {"name": "other"}}}}})
 
     assert osd == ["amy joined the room", "bob left the room", "cat left the room"]
@@ -526,7 +588,10 @@ def test_room_users_compare_files_with_the_playlist_and_own_size(conn):
         "zed": {},
     }
     users = {u["name"]: u for u in conn.get_room_users()}
-    assert {n: (u["file"], u["file_size"], u["file_matches"], u["size_matches"]) for n, u in users.items()} == {
+    assert {
+        n: (u["file"], u["file_size"], u["file_matches"], u["size_matches"])
+        for n, u in users.items()
+    } == {
         "me": ("Show - 01.mkv", 1000, True, None),
         "bob": ("show_01.mkv", 999, True, False),
         "amy": ("Show - 01.mkv", 1000, True, True),
@@ -555,7 +620,9 @@ def test_inbound_playlist_with_a_stale_closing_marker_is_fixed_and_republished(c
     start, stale = f"{'-' * 25}[new name]{'-' * 25}", f"{'-' * 25}[/old name]{'-' * 25}"
     fixed = f"{'-' * 25}[/new name]{'-' * 25}"
 
-    conn._process_message({"Set": {"playlistChange": {"user": "bob", "files": [start, "a.mkv", stale]}}})
+    conn._process_message(
+        {"Set": {"playlistChange": {"user": "bob", "files": [start, "a.mkv", stale]}}}
+    )
 
     assert conn.get_playlist() == [start, "a.mkv", fixed]
     assert {"Set": {"playlistChange": {"files": [start, "a.mkv", fixed]}}} in conn.connection.sent
@@ -609,10 +676,12 @@ def test_peer_playlist_edits_show_on_the_osd_as_one_message(conn, osd, monkeypat
     monkeypatch.setattr(conn, "_notify_ui", lambda *topics: None)
 
     conn._process_message({"Set": {"playlistChange": {"user": "bob", "files": ["a.mkv", "b.mkv"]}}})
-    conn._process_message({"Set": {"playlistChange": {"user": "me", "files": ["a.mkv", "b.mkv", "c.mkv"]}}})
+    conn._process_message(
+        {"Set": {"playlistChange": {"user": "me", "files": ["a.mkv", "b.mkv", "c.mkv"]}}}
+    )
     conn._process_message({"Set": {"playlistChange": {"user": "bob", "files": ["b.mkv", "x.mkv"]}}})
 
-    assert osd == ["bob removed 2 items from the playlist\nbob added \"x.mkv\" to the playlist"]
+    assert osd == ['bob removed 2 items from the playlist\nbob added "x.mkv" to the playlist']
 
 
 def test_selection_is_logged_only_when_the_item_changes(conn, monkeypatch):
@@ -627,7 +696,10 @@ def test_selection_is_logged_only_when_the_item_changes(conn, monkeypatch):
         conn._process_message({"Set": {"playlistIndex": {"user": user, "index": index}}})
         return [line.split("] ", 1)[1] for line in conn.get_log()[before:]]
 
-    assert step(["a.mkv", "b.mkv", "c.mkv"], 1) == ["playlist loaded (3 items)", 'playlist → "b.mkv"']
+    assert step(["a.mkv", "b.mkv", "c.mkv"], 1) == [
+        "playlist loaded (3 items)",
+        'playlist → "b.mkv"',
+    ]
     assert step(None, 2) == ['bob changed the playlist selection to "c.mkv"']
     assert step(["x.mkv", "a.mkv", "b.mkv", "c.mkv"], 3) == ['bob added "x.mkv" to the playlist']
     assert step(["x.mkv", "b.mkv", "c.mkv"], 2) == ['bob removed "a.mkv" from the playlist']
@@ -638,7 +710,10 @@ def test_selection_is_logged_only_when_the_item_changes(conn, monkeypatch):
 
 def test_messages_of_a_torn_down_connection_are_dropped(conn, monkeypatch):
     monkeypatch.setattr(conn, "_notify_ui", lambda *topics: None)
-    msg = {"Set": {"playlistChange": {"user": "bob", "files": ["a.mkv"]}}, "List": {"room": {"bob": {}}}}
+    msg = {
+        "Set": {"playlistChange": {"user": "bob", "files": ["a.mkv"]}},
+        "List": {"room": {"bob": {}}},
+    }
     generation = conn._conn_generation
     conn._teardown_connection()
     log = conn.get_log()
@@ -688,7 +763,13 @@ def test_switch_room_restarts_threads_and_subscribes(monkeypatch, stub):
 
     c.switch_room("room")
     assert c.running
-    assert sorted(t.name for t in IdleThread.started) == ["syncplay-list", "syncplay-load", "syncplay-mpv", "syncplay-proc", "syncplay-recv"]
+    assert sorted(t.name for t in IdleThread.started) == [
+        "syncplay-list",
+        "syncplay-load",
+        "syncplay-mpv",
+        "syncplay-proc",
+        "syncplay-recv",
+    ]
     assert subscriptions == [c._mpv_events.put]
 
     c.switch_room("other")
@@ -708,8 +789,11 @@ def test_switch_room_restarts_threads_and_subscribes(monkeypatch, stub):
 def test_eof_advance_opens_the_next_file_at_zero(conn, monkeypatch):
     loads: list[tuple[str, bool, float | None, bool]] = []
     monkeypatch.setattr(
-        conn, "_request_mpv_load",
-        lambda: loads.append((conn.current_item, conn._start_at_zero, conn._room_pos, conn._room_paused)),
+        conn,
+        "_request_mpv_load",
+        lambda: loads.append(
+            (conn.current_item, conn._start_at_zero, conn._room_pos, conn._room_paused)
+        ),
     )
     monkeypatch.setattr(conn, "_notify_ui", lambda *topics: None)
     conn.playlist = ["a.mkv", "b.mkv"]
@@ -760,13 +844,19 @@ def scripted_sockets(monkeypatch) -> type[ScriptedSocket]:
 def test_hello_error_retries_on_a_new_connection(conn, scripted_sockets, monkeypatch):
     monkeypatch.setattr(conn, "_notify_ui", lambda *topics: None)
     conn.connection = None
-    scripted_sockets.replies = [{"Error": {"message": "name taken"}}, {"Hello": {"username": "me_"}}]
+    scripted_sockets.replies = [
+        {"Error": {"message": "name taken"}},
+        {"Hello": {"username": "me_"}},
+    ]
 
     conn._connect_and_hello()
 
     first, second = scripted_sockets.instances
     assert first.closed and not second.closed
-    assert [m["Hello"]["username"] for m in first.sent + second.sent if "Hello" in m] == ["me", "me_"]
+    assert [m["Hello"]["username"] for m in first.sent + second.sent if "Hello" in m] == [
+        "me",
+        "me_",
+    ]
     assert conn.connection is second
     assert conn.name == "me_"
 
@@ -784,7 +874,9 @@ def test_hello_recv_failure_is_not_a_success(conn, scripted_sockets, monkeypatch
     assert conn.name == "me"
 
 
-def test_a_lost_connection_and_its_recovery_show_on_the_osd(conn, scripted_sockets, osd, monkeypatch):
+def test_a_lost_connection_and_its_recovery_show_on_the_osd(
+    conn, scripted_sockets, osd, monkeypatch
+):
     monkeypatch.setattr(conn, "_notify_ui", lambda *topics: None)
     conn.running = True
 
@@ -795,7 +887,10 @@ def test_a_lost_connection_and_its_recovery_show_on_the_osd(conn, scripted_socke
     conn._connect_and_hello()
     conn._connect_and_hello()  # a later connect is no recovery
 
-    assert osd == ["Lost the connection to the Syncplay server, reconnecting", "Reconnected to room room"]
+    assert osd == [
+        "Lost the connection to the Syncplay server, reconnecting",
+        "Reconnected to room room",
+    ]
 
 
 def test_server_errors_show_their_message_on_the_osd(conn, osd, monkeypatch):
@@ -808,7 +903,8 @@ def test_server_errors_show_their_message_on_the_osd(conn, osd, monkeypatch):
 
 def test_sample_ignores_an_mpv_without_a_file(conn, monkeypatch):
     monkeypatch.setattr(
-        mpv_ipc, "get_playback_state",
+        mpv_ipc,
+        "get_playback_state",
         lambda **kwargs: {"available": True, "paused": False, "position": 0.0, "path": None},
     )
 
@@ -817,7 +913,12 @@ def test_sample_ignores_an_mpv_without_a_file(conn, monkeypatch):
 
 def test_restarted_mpv_does_not_seek_the_room_to_zero(conn, stub, monkeypatch):
     def playback_state(**kwargs) -> dict[str, Any]:
-        return {"available": True, "paused": stub.fresh["pause"], "position": stub.position(), "path": "/a.mkv"}
+        return {
+            "available": True,
+            "paused": stub.fresh["pause"],
+            "position": stub.position(),
+            "path": "/a.mkv",
+        }
 
     monkeypatch.setattr(mpv_ipc, "get_playback_state", playback_state)
     monkeypatch.setattr(conn, "_notify_ui", lambda *topics: None)
@@ -864,7 +965,6 @@ def test_room_switch_during_hello_drops_the_new_connection(conn, scripted_socket
     assert conn.connection is None
 
 
-
 def test_server_switch_during_hello_drops_the_new_connection(conn, scripted_sockets, monkeypatch):
     monkeypatch.setattr(conn, "_notify_ui", lambda *topics: None)
     conn.connection = None
@@ -886,6 +986,7 @@ def test_server_switch_during_hello_drops_the_new_connection(conn, scripted_sock
     assert sock.closed
     assert conn.connection is None
 
+
 @pytest.fixture
 def loads(conn, monkeypatch) -> dict[str, list]:
     """Record media path resolutions and ``load_file`` calls of ``_mpv_load_current``."""
@@ -894,7 +995,9 @@ def loads(conn, monkeypatch) -> dict[str, list]:
         conn, "_resolve_media_path", lambda item: calls["resolved"].append(item) or f"/media/{item}"
     )
     monkeypatch.setattr(
-        mpv_ipc, "load_file", lambda path, **kw: calls["loaded"].append((path, kw["start"], kw["pause"]))
+        mpv_ipc,
+        "load_file",
+        lambda path, **kw: calls["loaded"].append((path, kw["start"], kw["pause"])),
     )
     # Discards the post-load meta thread and the select warmup.
     monkeypatch.setattr(syncplay_client.threading, "Thread", IdleThread)
@@ -932,7 +1035,9 @@ def test_a_peer_switch_opens_at_zero_despite_the_previous_files_head(conn, loads
     conn.playlist_index, conn.current_item = 0, "a.mkv"
     conn._process_message({"Set": {"playlistIndex": {"user": "bob", "index": 1}}})
     # Until bob's doSeek lands, the server reports the end of a.mkv.
-    conn._ingest_room_playstate({"position": 1419.0, "paused": True, "setBy": "bob", "doSeek": False})
+    conn._ingest_room_playstate(
+        {"position": 1419.0, "paused": True, "setBy": "bob", "doSeek": False}
+    )
 
     conn._mpv_load_current()
 
@@ -975,7 +1080,9 @@ def test_a_late_join_reply_echoes_the_room_head_as_of_the_reply(conn, monkeypatc
 
 def test_a_late_load_opens_at_the_room_head_as_of_the_load(conn, loads):
     conn._process_message({"Set": {"playlistIndex": {"user": "bob", "index": 1}}})
-    conn._ingest_room_playstate({"position": 50.0, "paused": False, "setBy": "bob", "doSeek": False})
+    conn._ingest_room_playstate(
+        {"position": 50.0, "paused": False, "setBy": "bob", "doSeek": False}
+    )
     conn._room_pos_mono -= 3.0  # the media walk of the loader took 3s
 
     conn._mpv_load_current()

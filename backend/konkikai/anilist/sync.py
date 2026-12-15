@@ -195,9 +195,7 @@ def _mark_request(body: dict[str, Any]) -> tuple[int, int]:
         raise _MarkRefused(400, "no_episode")
     resolved = targets.match_source(source)
     if _match_unavailable(resolved):
-        raise _MarkRefused(
-            503, "match_unavailable", rateLimited=bool(resolved.get("rateLimited"))
-        )
+        raise _MarkRefused(503, "match_unavailable", rateLimited=bool(resolved.get("rateLimited")))
     # Also None when the redirect failed: the series itself may be the wrong show.
     target = targets.progress_target(resolved, episode)
     if target is None:
@@ -234,9 +232,7 @@ def _store_login(sess: dict[str, Any]) -> dict[str, Any]:
     """Store a fresh login of this browser; a remote login holds its account on."""
     browser = client_identity.client_key()
     local = is_local_request()
-    sessions.set_browser(
-        browser, {**sess, "local": local, "device": _request_device_label()}
-    )
+    sessions.set_browser(browser, {**sess, "local": local, "device": _request_device_label()})
     tab = _tab_id()
     if not local and tab:
         sessions.hold(sess["user_id"], browser, tab)
@@ -391,10 +387,7 @@ def _graphql(
             # MediaList missing for user → data.MediaList is null; still usable
             not_found_only = all(
                 isinstance(e, dict)
-                and (
-                    e.get("status") == 404
-                    or "not found" in str(e.get("message", "")).lower()
-                )
+                and (e.get("status") == 404 or "not found" in str(e.get("message", "")).lower())
                 for e in errs
             )
             if not_found_only and data.get("data") is not None:
@@ -423,9 +416,7 @@ def _graphql(
                 f" retry_after={retry_after}" if retry_after else "",
             )
             return None
-        if token and (
-            e.code == 401 or (e.code == 400 and _rejects_token(_body_errors(body_raw)))
-        ):
+        if token and (e.code == 401 or (e.code == 400 and _rejects_token(_body_errors(body_raw)))):
             logger.warning("AniList rejected the access token during %s (HTTP %s)", lookup, e.code)
             raise TokenRejected(token) from None
         # 404: AniList often returns this for MediaList misses with
@@ -445,7 +436,7 @@ def _graphql(
                 try:
                     uid = int((variables or {}).get("userId") or 0)
                     mid = int((variables or {}).get("mediaId") or 0)
-                except (TypeError, ValueError):
+                except TypeError, ValueError:
                     uid, mid = 0, 0
                 if uid and mid:
                     key = (uid, mid)
@@ -661,9 +652,7 @@ def _cover(media: dict[str, Any] | None) -> str | None:
     return None
 
 
-def _cover_for_media_id(
-    media_id: int, list_entry: dict[str, Any] | None = None
-) -> str | None:
+def _cover_for_media_id(media_id: int, list_entry: dict[str, Any] | None = None) -> str | None:
     """Cover for a media id (list entry → catalog → GraphQL Media)."""
     if list_entry and isinstance(list_entry.get("media"), dict):
         c = _cover(list_entry["media"])
@@ -750,7 +739,7 @@ def _has_score(entry: dict[str, Any] | None) -> bool:
     score = entry.get("score")
     try:
         return score is not None and float(score) > 0
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         return False
 
 
@@ -822,7 +811,7 @@ def try_update_progress(*, client_key: str, source: str, episode: int) -> dict[s
 
     try:
         user_id = int(auth["user_id"])
-    except (KeyError, TypeError, ValueError):
+    except KeyError, TypeError, ValueError:
         return {"ok": False, "error": "bad_session"}
 
     reported_as = _basename(source) or source
@@ -892,7 +881,9 @@ def try_update_progress(*, client_key: str, source: str, episode: int) -> dict[s
             "title": title,
         }
 
-    def _episodes_total(ent: dict[str, Any] | None, media: dict[str, Any] | None = None) -> int | None:
+    def _episodes_total(
+        ent: dict[str, Any] | None, media: dict[str, Any] | None = None
+    ) -> int | None:
         for obj in (ent,):
             if obj and isinstance(obj.get("media"), dict):
                 te = obj["media"].get("episodes")
@@ -983,9 +974,7 @@ def try_update_progress(*, client_key: str, source: str, episode: int) -> dict[s
     try:
         from konkikai.anilist import resolve as anilist_resolve
 
-        anilist_resolve.invalidate_watching_list_cache(
-            str(auth.get("username") or "") or None
-        )
+        anilist_resolve.invalidate_watching_list_cache(str(auth.get("username") or "") or None)
     except Exception:
         pass
 
@@ -1037,7 +1026,6 @@ def _room_log(msg: str) -> None:
     sc.add_log_line(msg)
 
 
-
 # --- Server-side playtime tracking (works while phones sleep) -----------------
 # Playback is on the host (mpv); clients only remote-control. Accumulate real
 # Playing time here and push AniList updates for every logged-in session.
@@ -1084,7 +1072,7 @@ def watch_enabled() -> bool:
     """Whether the watch tracker reports progress; an unreadable ``config.toml`` pauses it."""
     try:
         return read_watch_settings().enabled
-    except (OSError, config.ConfigError):
+    except OSError, config.ConfigError:
         return False
 
 
@@ -1271,7 +1259,7 @@ def _watch_tick() -> None:
             continue
         try:
             uid = int(sess["user_id"])
-        except (KeyError, TypeError, ValueError):
+        except KeyError, TypeError, ValueError:
             uid = -1
         if uid in seen_users:
             continue
@@ -1327,7 +1315,11 @@ def _watch_loop() -> None:
             _watch_tick()
         except Exception as e:
             logutil.rate_limit.warning(
-                "anilist-watch-tick", "AniList watch tick error: %s", e, exc_info=True, logger=logger
+                "anilist-watch-tick",
+                "AniList watch tick error: %s",
+                e,
+                exc_info=True,
+                logger=logger,
             )
         time.sleep(2.0)
 
@@ -1339,7 +1331,6 @@ def start_watch_tracker() -> None:
     _watch_thread_started = True
     th = threading.Thread(target=_watch_loop, name="anilist-watch", daemon=True)
     th.start()
-
 
 
 def _list_status(media_id: int, entry: dict[str, Any] | None) -> dict[str, Any]:
@@ -1442,7 +1433,9 @@ def register_anilist_sync(app: Flask) -> None:
                 viewer = _viewer_from_token(str(sess["access_token"]))
                 if viewer:
                     opts = viewer.get("mediaListOptions") or {}
-                    fmt = (opts.get("scoreFormat") if isinstance(opts, dict) else None) or "POINT_100"
+                    fmt = (
+                        opts.get("scoreFormat") if isinstance(opts, dict) else None
+                    ) or "POINT_100"
                     sess["score_format"] = fmt
                     sessions.update_browser(browser, score_format=fmt)
             except TokenRejected as e:
@@ -1508,7 +1501,9 @@ def register_anilist_sync(app: Flask) -> None:
         code = (body.get("code") or "").strip()
         client_id = (body.get("client_id") or body.get("clientId") or "").strip()
         client_secret = (body.get("client_secret") or body.get("clientSecret") or "").strip()
-        redirect_uri = (body.get("redirect_uri") or body.get("redirectUri") or OAUTH_PIN_REDIRECT).strip()
+        redirect_uri = (
+            body.get("redirect_uri") or body.get("redirectUri") or OAUTH_PIN_REDIRECT
+        ).strip()
         if not code or not client_id or not client_secret:
             return jsonify(
                 {
@@ -1652,7 +1647,9 @@ def register_anilist_sync(app: Flask) -> None:
         return jsonify(
             {
                 "ok": True,
-                "accounts": sessions.accounts_overview(current_browser=client_identity.client_key()),
+                "accounts": sessions.accounts_overview(
+                    current_browser=client_identity.client_key()
+                ),
             }
         )
 
@@ -1730,7 +1727,7 @@ def register_anilist_sync(app: Flask) -> None:
         for x in raw_ids:
             try:
                 mid = int(x)
-            except (TypeError, ValueError):
+            except TypeError, ValueError:
                 continue
             if mid < 1 or mid in ids:
                 continue
@@ -1741,7 +1738,7 @@ def register_anilist_sync(app: Flask) -> None:
             return jsonify({"ok": False, "error": "mediaIds must be a list"}), 400
         try:
             user_id = int(sess["user_id"])
-        except (KeyError, TypeError, ValueError):
+        except KeyError, TypeError, ValueError:
             return jsonify({"ok": False, "error": "bad_session"}), 401
         token = str(sess.get("access_token") or "")
         if not token:
@@ -1773,7 +1770,7 @@ def register_anilist_sync(app: Flask) -> None:
             return jsonify({"ok": False, "error": "not_logged_in"}), 401
         try:
             user_id = int(sess["user_id"])
-        except (KeyError, TypeError, ValueError):
+        except KeyError, TypeError, ValueError:
             return jsonify({"ok": False, "error": "bad_session"}), 401
         token = str(sess.get("access_token") or "")
         n_list = 0
@@ -1793,6 +1790,7 @@ def register_anilist_sync(app: Flask) -> None:
 
         ingest = {"entries": 0, "media": 0}
         if token:
+
             def _gql(query, variables, token=None):
                 return _graphql(query, variables, token=token)
 
@@ -1847,17 +1845,20 @@ def register_anilist_sync(app: Flask) -> None:
         body = json_object()
         try:
             media_id = int(body.get("mediaId"))
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             return jsonify({"ok": False, "error": "bad_mediaId"}), 400
         try:
             score_in = float(body.get("score"))
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             return jsonify({"ok": False, "error": "bad_score"}), 400
         if score_in < 0 or score_in > 100:
             return jsonify({"ok": False, "error": "score out of range"}), 400
         # Prefer format from body (frontend may pass it); else session
         score_format = (
-            (body.get("scoreFormat") or body.get("score_format") or sess.get("score_format") or "POINT_100")
+            body.get("scoreFormat")
+            or body.get("score_format")
+            or sess.get("score_format")
+            or "POINT_100"
         )
         score = _ui_score_to_api(score_in, str(score_format))
         token = str(sess.get("access_token") or "")
@@ -1877,12 +1878,11 @@ def register_anilist_sync(app: Flask) -> None:
         if isinstance(saved, dict) and saved.get("score") is not None:
             try:
                 confirmed = float(saved["score"])
-            except (TypeError, ValueError):
+            except TypeError, ValueError:
                 confirmed = None
         if confirmed is not None and abs(confirmed - score) > 0.05:
             logger.warning(
-                "AniList score mismatch media=%s ui=%s sent=%s got=%s format=%s "
-                "(got_as_ui≈%s)",
+                "AniList score mismatch media=%s ui=%s sent=%s got=%s format=%s (got_as_ui≈%s)",
                 media_id,
                 score_in,
                 score,
@@ -1892,7 +1892,7 @@ def register_anilist_sync(app: Flask) -> None:
             )
         try:
             _store_saved_entry(int(sess["user_id"]), media_id, saved)
-        except (KeyError, TypeError, ValueError):
+        except KeyError, TypeError, ValueError:
             pass
         return jsonify(
             {

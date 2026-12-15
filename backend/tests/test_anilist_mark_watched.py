@@ -32,7 +32,11 @@ YOUTUBE_SRC = "https://www.youtube.com/watch?v=x"
 
 
 def _headers(browser: str) -> dict[str, str]:
-    return {"X-Client-Id": browser, "X-Tab-Id": f"tab-{browser}", "X-Client-Device": "Pixel 8 - Chrome"}
+    return {
+        "X-Client-Id": browser,
+        "X-Tab-Id": f"tab-{browser}",
+        "X-Client-Device": "Pixel 8 - Chrome",
+    }
 
 
 def _entry(status: str, progress: int, episodes: int | None = 12, repeat: int = 0) -> dict:
@@ -360,7 +364,9 @@ def rezero_relations(monkeypatch):
 @pytest.fixture
 def resolved(monkeypatch):
     """`_resolve` answers `state.result` for every title and records the titles."""
-    state = SimpleNamespace(result={"id": 108632, "mode": "exact", "title": "Re:Zero 2nd Season"}, titles=[])
+    state = SimpleNamespace(
+        result={"id": 108632, "mode": "exact", "title": "Re:Zero 2nd Season"}, titles=[]
+    )
 
     def resolve(title):
         state.titles.append(title)
@@ -395,7 +401,12 @@ def test_mark_watched_by_source_needs_an_episode(client, anilist, resolved):
     [("[Kumo] Unknown Show - 05 (1080p).mkv", True), (YOUTUBE_SRC, False)],
 )
 def test_mark_watched_by_source_without_a_match(client, anilist, resolved, source, asks_anilist):
-    resolved.result = {"id": None, "mode": "search", "title": None, "url": "https://anilist.co/search"}
+    resolved.result = {
+        "id": None,
+        "mode": "search",
+        "title": None,
+        "url": "https://anilist.co/search",
+    }
 
     response = _mark(client, {"source": source})
 
@@ -477,7 +488,9 @@ def _media(mid: int, romaji: str, english: str | None = None) -> dict:
 
 SEARCHABLE = [
     *rezero_media.FRANCHISE,
-    _media(108465, "Mushoku Tensei: Isekai Ittara Honki Dasu", "Mushoku Tensei: Jobless Reincarnation"),
+    _media(
+        108465, "Mushoku Tensei: Isekai Ittara Honki Dasu", "Mushoku Tensei: Jobless Reincarnation"
+    ),
     _media(
         146065,
         "Mushoku Tensei: Isekai Ittara Honki Dasu 2nd Season",
@@ -530,8 +543,12 @@ def anilist_search(monkeypatch, rezero_relations):
 
     monkeypatch.setattr(anilist_resolve, "_graphql", graphql)
     monkeypatch.setattr(anilist_sync, "_cover_for_media_id", lambda media_id, list_entry=None: None)
-    monkeypatch.setattr(anilist_overrides.events, "get_hub", lambda: SimpleNamespace(notify=lambda *t: None))
-    anilist_overrides.set_override("Oshi no Ko S2", {"id": MAPPED_OSHI_ID, "title": "Oshi no Ko 2nd Season"})
+    monkeypatch.setattr(
+        anilist_overrides.events, "get_hub", lambda: SimpleNamespace(notify=lambda *t: None)
+    )
+    anilist_overrides.set_override(
+        "Oshi no Ko S2", {"id": MAPPED_OSHI_ID, "title": "Oshi no Ko 2nd Season"}
+    )
 
 
 def _list_entry(media_id: int, progress: int) -> dict:

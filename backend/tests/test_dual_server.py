@@ -117,8 +117,12 @@ def test_lan_toggle_is_rejected_from_lan_clients(monkeypatch):
 
     dual = DualServer(app=server.app)
     monkeypatch.setattr(server, "dual_server", dual)
-    monkeypatch.setattr(dual, "start_lan", lambda: pytest.fail("LAN client started the LAN listener"))
-    monkeypatch.setattr(dual, "stop_lan", lambda: pytest.fail("LAN client stopped the LAN listener"))
+    monkeypatch.setattr(
+        dual, "start_lan", lambda: pytest.fail("LAN client started the LAN listener")
+    )
+    monkeypatch.setattr(
+        dual, "stop_lan", lambda: pytest.fail("LAN client stopped the LAN listener")
+    )
     client = server.app.test_client()
 
     for enabled in (True, False):

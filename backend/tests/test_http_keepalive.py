@@ -59,7 +59,9 @@ def server():
 
 def _post(server, path: str) -> urllib.request.Request:
     url = f"http://127.0.0.1:{server.server_address[1]}{path}"
-    return urllib.request.Request(url, data=b"{}", headers={"Content-Type": "application/json"}, method="POST")
+    return urllib.request.Request(
+        url, data=b"{}", headers={"Content-Type": "application/json"}, method="POST"
+    )
 
 
 def test_two_requests_share_one_connection(server):

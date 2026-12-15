@@ -88,12 +88,9 @@ def plan_list_update(
     status = _status(entry)
     final = total is not None and episode == total
     repeating = choice == "rewatch" or (
-        choice is None
-        and (status == "REPEATING" or rewatches_movie(entry, episode, total=total))
+        choice is None and (status == "REPEATING" or rewatches_movie(entry, episode, total=total))
     )
-    fresh_start = (
-        choice is None and not repeating and episode == 1 and _progress(entry) == 0
-    )
+    fresh_start = choice is None and not repeating and episode == 1 and _progress(entry) == 0
 
     plan: dict[str, Any] = {"progress": episode}
 

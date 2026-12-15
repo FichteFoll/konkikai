@@ -124,7 +124,11 @@ class LocalChangeGate:
                 return
             exp = lease.expected
             ok = False
-            if tol is not None and isinstance(exp, (int, float)) and isinstance(value, (int, float)):
+            if (
+                tol is not None
+                and isinstance(exp, (int, float))
+                and isinstance(value, (int, float))
+            ):
                 ok = abs(float(value) - float(exp)) <= tol
             else:
                 ok = value == exp

@@ -25,7 +25,10 @@ CONTROL_ROUTES = [
     ("error", "body"),
     [
         (RuntimeError("property unavailable"), {"error": "property unavailable"}),
-        (FileNotFoundError("no mpv IPC socket"), {"error": "mpv IPC socket not found", "available": False}),
+        (
+            FileNotFoundError("no mpv IPC socket"),
+            {"error": "mpv IPC socket not found", "available": False},
+        ),
     ],
     ids=["mpv-error", "no-socket"],
 )
@@ -81,7 +84,9 @@ def test_thumbnail_route_reads_the_cached_path_and_allows_browser_caching(monkey
     monkeypatch.setattr(mpv_ipc, "get_playback_state", forbidden_state)
     monkeypatch.setattr(thumbnail, "generate", lambda path: b"webp:" + path.encode())
 
-    response = server.app.test_client().get(f"/thumb/{server.generate_thumbnail_hash('/media/ep01.mkv')}.webp")
+    response = server.app.test_client().get(
+        f"/thumb/{server.generate_thumbnail_hash('/media/ep01.mkv')}.webp"
+    )
 
     assert response.status_code == 200
     assert response.data == b"webp:/media/ep01.mkv"

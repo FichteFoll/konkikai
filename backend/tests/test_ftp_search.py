@@ -58,8 +58,14 @@ class _GrowingCurl:
     or, with `until_killed`, keeps running without writing until `kill()`.
     """
 
-    def __init__(self, chunks: int = 3, *, chunk: bytes = b"x" * 8, returncode: int = 0,
-                 until_killed: bool = False):
+    def __init__(
+        self,
+        chunks: int = 3,
+        *,
+        chunk: bytes = b"x" * 8,
+        returncode: int = 0,
+        until_killed: bool = False,
+    ):
         self.chunks = chunks
         self.chunk = chunk
         self.returncode_after = returncode
@@ -155,10 +161,12 @@ def downloads(tmp_path, monkeypatch):
     states: list[list[tuple]] = []
 
     def record_states() -> None:
-        states.append([
-            (i["path"], i["status"], i["bytes"], i["total"])
-            for i in ftp_search.downloads_snapshot()["items"]
-        ])
+        states.append(
+            [
+                (i["path"], i["status"], i["bytes"], i["total"])
+                for i in ftp_search.downloads_snapshot()["items"]
+            ]
+        )
 
     monkeypatch.setenv("FTP_DOWNLOAD_DIR", str(tmp_path))
     monkeypatch.setattr(ftp_search, "_ftp_host", lambda: "host")
@@ -240,7 +248,11 @@ def test_queued_download_gets_its_remote_size(downloads, monkeypatch):
     _join_threads("ftp-size-")
 
     second = ftp_search.downloads_snapshot()["items"][1]
-    assert (second["path"], second["status"], second["total"]) == ("/dir/Show - 02.mkv", "queued", None)
+    assert (second["path"], second["status"], second["total"]) == (
+        "/dir/Show - 02.mkv",
+        "queued",
+        None,
+    )
 
 
 def test_download_snapshot_lists_entries_without_local_paths(downloads, monkeypatch):
@@ -255,10 +267,24 @@ def test_download_snapshot_lists_entries_without_local_paths(downloads, monkeypa
     assert snapshot == {
         "configured": True,
         "items": [
-            {"path": "/dir/Show - 01.mkv", "name": "Show - 01.mkv", "status": "queued",
-             "bytes": 0, "total": None, "error": None, "retryable": False},
-            {"path": "/dir/Show - 02.mkv", "name": "Show - 02.mkv", "status": "done",
-             "bytes": 8, "total": 8, "error": None, "retryable": False},
+            {
+                "path": "/dir/Show - 01.mkv",
+                "name": "Show - 01.mkv",
+                "status": "queued",
+                "bytes": 0,
+                "total": None,
+                "error": None,
+                "retryable": False,
+            },
+            {
+                "path": "/dir/Show - 02.mkv",
+                "name": "Show - 02.mkv",
+                "status": "done",
+                "bytes": 8,
+                "total": 8,
+                "error": None,
+                "retryable": False,
+            },
         ],
     }
     assert str(downloads.dir) not in json.dumps(snapshot)
@@ -289,7 +315,9 @@ def test_download_snapshot_lists_entries_without_local_paths(downloads, monkeypa
         ("https://[::1]:443", {}, ("::1", 22)),
     ],
 )
-def test_sftp_endpoint_prefers_the_env_port_and_ignores_web_ports(monkeypatch, ftp_host, env, expected):
+def test_sftp_endpoint_prefers_the_env_port_and_ignores_web_ports(
+    monkeypatch, ftp_host, env, expected
+):
     monkeypatch.delenv("SFTP_PORT", raising=False)
     monkeypatch.delenv("FTP_PORT", raising=False)
     for key, value in env.items():
@@ -316,7 +344,10 @@ def test_local_failure_reports_its_reason_without_the_local_path(downloads, monk
     assert item["error"] == "Permission denied"
     assert str(downloads.dir) not in item["error"]
     assert _published() == [
-        ("download_failed", {"name": "Show - 01.mkv", "path": "/dir/Show - 01.mkv", "error": "Permission denied"}),
+        (
+            "download_failed",
+            {"name": "Show - 01.mkv", "path": "/dir/Show - 01.mkv", "error": "Permission denied"},
+        ),
     ]
 
 
@@ -388,12 +419,14 @@ def test_aborting_through_the_queue_marks_the_entry_aborted(downloads, monkeypat
     assert item["error"] is None
     assert ftp_search._stops == {}
 
-    expected = iter([
-        lambda s: s == (path, "queued", 0, None),
-        lambda s: s == (path, "downloading", 0, None),
-        lambda s: s[1] == "downloading" and s[2] > 0,
-        lambda s: s[1] == "aborted",
-    ])
+    expected = iter(
+        [
+            lambda s: s == (path, "queued", 0, None),
+            lambda s: s == (path, "downloading", 0, None),
+            lambda s: s[1] == "downloading" and s[2] > 0,
+            lambda s: s[1] == "aborted",
+        ]
+    )
     step = next(expected)
     for [state] in downloads.states:
         if step(state):
@@ -416,7 +449,10 @@ def test_cancelling_a_queued_download_removes_it(downloads):
 def test_clearing_finished_keeps_queued_and_active(downloads):
     for status in ("queued", "downloading", "done", "error", "aborted"):
         ftp_search._downloads[f"/dir/{status}.mkv"] = {
-            "status": status, "name": f"{status}.mkv", "bytes": 0, "total": None,
+            "status": status,
+            "name": f"{status}.mkv",
+            "bytes": 0,
+            "total": None,
         }
 
     assert ftp_search.clear_finished_downloads() == 3
@@ -433,7 +469,9 @@ def test_download_routes_cancel_and_clear(downloads):
     client = server.app.test_client()
 
     def listed():
-        return [(i["path"], i["status"]) for i in client.get("/api/ftp/downloads").get_json()["items"]]
+        return [
+            (i["path"], i["status"]) for i in client.get("/api/ftp/downloads").get_json()["items"]
+        ]
 
     ftp_search.start_download("/dir/Show - 01.mkv")
     assert listed() == [("/dir/Show - 01.mkv", "queued")]
@@ -446,7 +484,10 @@ def test_download_routes_cancel_and_clear(downloads):
     assert (response.status_code, response.get_json()) == (404, {"ok": False, "error": "not_found"})
 
     response = client.post("/api/ftp/download/cancel", json={})
-    assert (response.status_code, response.get_json()) == (400, {"ok": False, "error": "path required"})
+    assert (response.status_code, response.get_json()) == (
+        400,
+        {"ok": False, "error": "path required"},
+    )
 
     (downloads.dir / "Show - 02.mkv").write_bytes(b"complete")
     ftp_search.start_download("/dir/Show - 02.mkv")
@@ -490,7 +531,9 @@ def _start_running(path: str) -> None:
     _wait_for(lambda: _status(path) == "downloading" and ftp_search._downloads[path]["bytes"] > 0)
 
 
-def test_dragging_a_queued_download_into_a_running_slot_displaces_the_last_running(downloads, scheduler):
+def test_dragging_a_queued_download_into_a_running_slot_displaces_the_last_running(
+    downloads, scheduler
+):
     a, b = "/dir/Show - 01.mkv", "/dir/Show - 02.mkv"
     dest_a = downloads.dir / "Show - 01.mkv"
     _start_running(a)
@@ -582,7 +625,10 @@ def test_shutdown_stops_downloads_and_keeps_partials(downloads, scheduler):
     after = downloads.states[recorded:]
     assert after
     assert all(status != "error" for state in after for _path, status, *_rest in state)
-    assert ftp_search.start_download("/dir/Show - 04.mkv") == {"ok": False, "error": "shutting_down"}
+    assert ftp_search.start_download("/dir/Show - 04.mkv") == {
+        "ok": False,
+        "error": "shutting_down",
+    }
 
 
 def test_abort_overrides_a_pending_displacement():
@@ -737,7 +783,11 @@ def test_aborting_a_paused_download_deletes_its_partial(downloads):
     dest.write_bytes(b"partial")
     ftp_search._incomplete_marker(dest).touch()
     ftp_search._downloads[path] = {
-        "status": "paused", "name": dest.name, "local_path": str(dest), "bytes": 7, "total": None,
+        "status": "paused",
+        "name": dest.name,
+        "local_path": str(dest),
+        "bytes": 7,
+        "total": None,
     }
     ftp_search._order.append(path)
 
@@ -764,7 +814,10 @@ def test_snapshot_lists_the_queue_in_order(downloads):
 
     items = ftp_search.downloads_snapshot()["items"]
     assert [(i["path"], i["status"]) for i in items] == [
-        (b, "queued"), (c, "queued"), (a, "queued"), (done, "done"),
+        (b, "queued"),
+        (c, "queued"),
+        (a, "queued"),
+        (done, "done"),
     ]
     assert [s[0] for s in downloads.states[-1]] == [b, c, a, done]
 
@@ -778,7 +831,9 @@ def test_pause_resume_move_routes(downloads):
         return response.status_code, response.get_json()
 
     def listed():
-        return [(i["path"], i["status"]) for i in client.get("/api/ftp/downloads").get_json()["items"]]
+        return [
+            (i["path"], i["status"]) for i in client.get("/api/ftp/downloads").get_json()["items"]
+        ]
 
     ftp_search.start_download(a)
     ftp_search.start_download(b)
@@ -803,7 +858,10 @@ def test_pause_resume_move_routes(downloads):
     assert post("/api/ftp/download/resume", {"path": a}) == (200, {"ok": True, "status": "queued"})
     assert listed() == [(a, "queued"), (b, "queued")]
 
-    assert post("/api/ftp/download/move", {"path": b, "index": 0}) == (200, {"ok": True, "index": 0})
+    assert post("/api/ftp/download/move", {"path": b, "index": 0}) == (
+        200,
+        {"ok": True, "index": 0},
+    )
     assert listed() == [(b, "queued"), (a, "queued")]
 
 
@@ -813,14 +871,19 @@ def test_marker_records_the_remote_path(downloads, monkeypatch):
     with pytest.raises(RuntimeError, match="kept partial"):
         ftp_search._ftp_download("dir//Show - 01.mkv", dest)
 
-    assert ftp_search._incomplete_marker(dest).read_text(encoding="utf-8").strip() == "/dir/Show - 01.mkv"
+    assert (
+        ftp_search._incomplete_marker(dest).read_text(encoding="utf-8").strip()
+        == "/dir/Show - 01.mkv"
+    )
 
 
 def _partial(downloads, name: str = "Show - 01.mkv", remote: str = "/dir/Show - 01.mkv"):
     """A partial file in the download directory whose marker holds `remote`."""
     dest = downloads.dir / name
     dest.write_bytes(b"partial")
-    ftp_search._incomplete_marker(dest).write_text(remote + "\n" if remote else "", encoding="utf-8")
+    ftp_search._incomplete_marker(dest).write_text(
+        remote + "\n" if remote else "", encoding="utf-8"
+    )
     return dest
 
 
@@ -901,7 +964,12 @@ def test_playing_a_partial_without_remote_path_reports_a_failure(downloads):
     assert str(downloads.dir) not in json.dumps(item)
     assert ftp_search._order == []
     assert downloads.states
-    expected = [("download_failed", {"name": "Show - 01.mkv", "path": "Show - 01.mkv", "error": item["error"]})]
+    expected = [
+        (
+            "download_failed",
+            {"name": "Show - 01.mkv", "path": "Show - 01.mkv", "error": item["error"]},
+        )
+    ]
     assert _published() == expected
 
     ftp_search.resume_partial_for_playback(str(partial))
@@ -975,7 +1043,9 @@ def test_startup_lists_partials_as_paused(downloads):
     _partial(downloads, "A - 01.mkv", "/dir//A - 01.mkv")
     _partial(downloads, "Old - 01.mkv", remote="")
     (downloads.dir / "Done - 01.mkv").write_bytes(b"complete")
-    ftp_search._incomplete_marker(downloads.dir / "Gone - 01.mkv").write_text("/dir/Gone - 01.mkv\n")
+    ftp_search._incomplete_marker(downloads.dir / "Gone - 01.mkv").write_text(
+        "/dir/Gone - 01.mkv\n"
+    )
     ftp_search.start_download("/dir/B - 01.mkv")
 
     assert ftp_search.discover_partials() == 1
@@ -1044,7 +1114,9 @@ def test_broken_config_yields_the_default_download_dir(tmp_path, monkeypatch, ca
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
 
     with caplog.at_level("WARNING", logger="konkikai.media.ftp"):
-        assert ftp_search._download_dir() == (tmp_path / "home" / "Downloads" / "konkikai").resolve()
+        assert (
+            ftp_search._download_dir() == (tmp_path / "home" / "Downloads" / "konkikai").resolve()
+        )
     assert "using the default" in caplog.text
 
 
@@ -1063,7 +1135,12 @@ def test_resolve_search_script_prefers_frozen_exe_dir_over_cwd(tmp_path, monkeyp
     (exe_dir / "pcs_search.py").write_text("exe\n", encoding="utf-8")
     (cwd / "pcs_search.py").write_text("cwd\n", encoding="utf-8")
     monkeypatch.chdir(cwd)
-    monkeypatch.setattr(ftp_search.sys if hasattr(ftp_search, "sys") else __import__("sys"), "frozen", True, raising=False)
+    monkeypatch.setattr(
+        ftp_search.sys if hasattr(ftp_search, "sys") else __import__("sys"),
+        "frozen",
+        True,
+        raising=False,
+    )
     import sys
 
     monkeypatch.setattr(sys, "frozen", True, raising=False)
@@ -1103,7 +1180,9 @@ def test_search_script_argv_frozen_uses_path_python(tmp_path, monkeypatch):
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     monkeypatch.setattr(sys, "platform", "win32")
     monkeypatch.setattr(sys, "executable", str(tmp_path / "konkikai.exe"))
-    monkeypatch.setattr(ftp_search, "_python_for_search_script", lambda: str(tmp_path / "python.exe"))
+    monkeypatch.setattr(
+        ftp_search, "_python_for_search_script", lambda: str(tmp_path / "python.exe")
+    )
     argv = ftp_search._search_script_argv(str(script))
     assert argv == [str(tmp_path / "python.exe"), str(script)]
 

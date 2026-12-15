@@ -39,7 +39,12 @@ FULL_MEDIA = {
     "episodes": 13,
     "seasonYear": 2024,
     "description": "First line.<br><br>Second <i>line</i> &amp; more.",
-    "title": {"romaji": "Oshi no Ko 2", "english": "Oshi no Ko Season 2", "native": None, "userPreferred": "Oshi no Ko 2"},
+    "title": {
+        "romaji": "Oshi no Ko 2",
+        "english": "Oshi no Ko Season 2",
+        "native": None,
+        "userPreferred": "Oshi no Ko 2",
+    },
     "coverImage": {"large": "https://img/large.jpg", "medium": "https://img/medium.jpg"},
 }
 
@@ -98,8 +103,13 @@ def test_failure_with_a_partly_drained_bucket_is_unavailable(anilist, monkeypatc
 def test_search_page_two_maps_cards(anilist):
     client, calls, answers = anilist
     long_synopsis = "word " * 200
-    other = {**FULL_MEDIA, "id": 2, "coverImage": {"medium": "https://img/m.jpg"}, "episodes": None,
-             "description": long_synopsis}
+    other = {
+        **FULL_MEDIA,
+        "id": 2,
+        "coverImage": {"medium": "https://img/m.jpg"},
+        "episodes": None,
+        "description": long_synopsis,
+    }
     answers.append(_page(FULL_MEDIA, other, has_next=True))
     catalog_before = dict(anilist_catalog._catalog)
 

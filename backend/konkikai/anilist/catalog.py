@@ -1,4 +1,3 @@
-
 """Long-lived AniList media catalog + high-confidence title→id map.
 
 Populated from every user's MediaListCollection and from successful GraphQL
@@ -273,7 +272,7 @@ def _load() -> None:
                 misses = data.get("misses") or {}
                 if isinstance(misses, dict):
                     _misses = {str(k): v for k, v in misses.items() if isinstance(v, dict)}
-        except (OSError, UnicodeDecodeError, json.JSONDecodeError, TypeError):
+        except OSError, UnicodeDecodeError, json.JSONDecodeError, TypeError:
             _catalog = {}
             _title_map = {}
             _misses = {}
@@ -461,9 +460,7 @@ def is_weak_match(result: dict[str, Any]) -> bool:
 def _similar_length(choices: list[str], folded_query: str) -> list[str]:
     """Choices WRatio compares as a whole with the query, not by substring."""
     n = len(folded_query)
-    return [
-        c for c in choices if max(n, len(c)) < _PARTIAL_LENGTH_RATIO * min(n, len(c))
-    ]
+    return [c for c in choices if max(n, len(c)) < _PARTIAL_LENGTH_RATIO * min(n, len(c))]
 
 
 def _entry_names(entry: dict[str, Any]) -> list[str]:
@@ -495,8 +492,10 @@ def _fuzzy_choices(season: int, part: int | None) -> dict[str, int]:
     global _choices_memo_key
     with _lock:
         memo_key = (_catalog, _catalog_rev)
-        if _choices_memo_key is None or _choices_memo_key[0] is not memo_key[0] or (
-            _choices_memo_key[1] != memo_key[1]
+        if (
+            _choices_memo_key is None
+            or _choices_memo_key[0] is not memo_key[0]
+            or (_choices_memo_key[1] != memo_key[1])
         ):
             _choices_memo.clear()
             _choices_memo_key = memo_key
@@ -682,9 +681,7 @@ def ingest_user_lists(user_id: int, token: str, graphql_fn) -> dict[str, Any]:
             # Keep a usable MediaList-shaped row for progress cache
             list_rows[mid] = {
                 "status": ent.get("status"),
-                "progress": ent.get("progress")
-                if isinstance(ent.get("progress"), int)
-                else 0,
+                "progress": ent.get("progress") if isinstance(ent.get("progress"), int) else 0,
                 "media": media,
             }
     if n_entries:

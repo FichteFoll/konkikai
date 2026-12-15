@@ -193,7 +193,7 @@ def episode_of(source: str) -> int | None:
                     n = int(val[0])
                     if n >= 1:
                         return n
-                except (TypeError, ValueError):
+                except TypeError, ValueError:
                     pass
     # Minimal fallback when aniparse is unavailable
     stem = re.sub(r"\.[^.]+$", "", _basename(source))

@@ -58,9 +58,7 @@ def _read_mappings(path: Path) -> dict[str, dict[str, Any]]:
         if not isinstance(entry, dict):
             continue
         # Positive AniList id, or an explicit unmatched (null id) mapping.
-        if _valid_id(entry.get("id")) or (
-            entry.get("id") is None and entry.get("unmatched")
-        ):
+        if _valid_id(entry.get("id")) or (entry.get("id") is None and entry.get("unmatched")):
             out[str(key)] = entry
     return out
 

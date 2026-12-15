@@ -54,13 +54,17 @@ class RateLimitedLog:
             log = logging.getLogger(log)
         log.log(level, msg, *args, **kwargs)
 
-    def warning(self, key: str, msg: str, *args: Any, interval_s: float = 60.0, **kwargs: Any) -> None:
+    def warning(
+        self, key: str, msg: str, *args: Any, interval_s: float = 60.0, **kwargs: Any
+    ) -> None:
         self.log(logging.WARNING, key, msg, *args, interval_s=interval_s, **kwargs)
 
     def info(self, key: str, msg: str, *args: Any, interval_s: float = 30.0, **kwargs: Any) -> None:
         self.log(logging.INFO, key, msg, *args, interval_s=interval_s, **kwargs)
 
-    def debug(self, key: str, msg: str, *args: Any, interval_s: float = 10.0, **kwargs: Any) -> None:
+    def debug(
+        self, key: str, msg: str, *args: Any, interval_s: float = 10.0, **kwargs: Any
+    ) -> None:
         self.log(logging.DEBUG, key, msg, *args, interval_s=interval_s, **kwargs)
 
 
@@ -111,7 +115,7 @@ def client_ip_from_request(request) -> str:
                 second = int(ip.split(".")[1])
                 if 16 <= second <= 31:
                     return True
-            except (IndexError, ValueError):
+            except IndexError, ValueError:
                 pass
         if ip.startswith("fd") or ip.startswith("fe80:"):
             return True
@@ -255,11 +259,7 @@ class ClientSessions:
         if now - self._last_sweep < SESSION_SWEEP_S:
             return
         self._last_sweep = now
-        gone = [
-            k
-            for k, s in self._sessions.items()
-            if now - s["seen"] >= self._idle_s
-        ]
+        gone = [k for k, s in self._sessions.items() if now - s["seen"] >= self._idle_s]
         for k in gone:
             s = self._sessions.pop(k)
             # Wall time since first poll, not only last-touch delta.
@@ -274,7 +274,6 @@ class ClientSessions:
     def sweep(self) -> None:
         with self._lock:
             self._sweep_locked(time.monotonic())
-
 
 
 def fmt_duration(seconds: float) -> str:

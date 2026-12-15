@@ -164,7 +164,13 @@ def test_open_url_requires_url(client, capture_open):
 
 def test_open_url_rejects_non_http(client, capture_open):
     seen, _ = capture_open
-    for bad in ("file:///etc/passwd", "javascript:alert(1)", "ftp://x", "not-a-url", "https:///path"):
+    for bad in (
+        "file:///etc/passwd",
+        "javascript:alert(1)",
+        "ftp://x",
+        "not-a-url",
+        "https:///path",
+    ):
         res = client.post(
             "/api/open_url",
             json={"url": bad},

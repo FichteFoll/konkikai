@@ -18,9 +18,12 @@ DEFAULT_SYNCPLAY_PORT = "8999"
 
 def _only_trusted_is_set(text: str) -> bool:
     """Whether `onlySwitchToTrustedDomains` has a value on its line, the only place the reader looks."""
-    return re.search(
-        r"^[ \t]*onlySwitchToTrustedDomains[ \t]*=[ \t]*\S", text, re.IGNORECASE | re.MULTILINE
-    ) is not None
+    return (
+        re.search(
+            r"^[ \t]*onlySwitchToTrustedDomains[ \t]*=[ \t]*\S", text, re.IGNORECASE | re.MULTILINE
+        )
+        is not None
+    )
 
 
 def _trusted_domains_is_set(text: str) -> bool:
@@ -47,7 +50,9 @@ def _server(ini_path: Path, text: str) -> str | None:
     try:
         host, port_number = config.parse_server_address(f"{host}:{port}")
     except ValueError:
-        logger.warning("%s: skipping invalid [server_data] host %r and port %r", ini_path, host, port)
+        logger.warning(
+            "%s: skipping invalid [server_data] host %r and port %r", ini_path, host, port
+        )
         return None
     return f"{host}:{port_number}"
 

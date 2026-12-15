@@ -186,7 +186,11 @@ def open_pipe(path: str, *, timeout: float | None = 5.0) -> "WinPipe":
             wait_ms = max(1, int((deadline - time.monotonic()) * 1000))
         if not kernel32.WaitNamedPipeW(path, wait_ms):
             err = ctypes.get_last_error()
-            if err in (0, ERROR_SEM_TIMEOUT) and deadline is not None and time.monotonic() < deadline:
+            if (
+                err in (0, ERROR_SEM_TIMEOUT)
+                and deadline is not None
+                and time.monotonic() < deadline
+            ):
                 continue
             raise OSError(err, f"WaitNamedPipeW({path!r}) failed with Win32 error {err}")
 

@@ -34,21 +34,21 @@ _now = time.monotonic  # tests monkeypatch it
 
 @dataclass(frozen=True)
 class LibraryFile:
-    name: str      # basename as on disk
-    path: Path     # absolute path under the root, symlinks not resolved
-    root: int      # index into Snapshot.roots
-    rel: str       # path relative to the root, "/" separators
-    hidden: bool   # the name or a directory between root and file starts with "."
+    name: str  # basename as on disk
+    path: Path  # absolute path under the root, symlinks not resolved
+    root: int  # index into Snapshot.roots
+    rel: str  # path relative to the root, "/" separators
+    hidden: bool  # the name or a directory between root and file starts with "."
     symlink: bool  # the file itself is a symlink (to a regular file)
-    video: bool    # browser._is_video_filename(name)
+    video: bool  # browser._is_video_filename(name)
 
 
 @dataclass(frozen=True)
 class Snapshot:
-    roots: tuple[Path, ...]                          # browser._load_roots() at build time
-    files: tuple[LibraryFile, ...]                   # walk order, roots in order
-    by_name: Mapping[str, tuple[LibraryFile, ...]]   # key: name.lower()
-    built_at: float                                  # _now() when the walk started
+    roots: tuple[Path, ...]  # browser._load_roots() at build time
+    files: tuple[LibraryFile, ...]  # walk order, roots in order
+    by_name: Mapping[str, tuple[LibraryFile, ...]]  # key: name.lower()
+    built_at: float  # _now() when the walk started
 
 
 _build_lock = threading.Lock()
@@ -81,7 +81,9 @@ def snapshot(max_age_s: float | None = None) -> Snapshot:
         return current
     with _build_lock:
         current = _valid_snapshot(roots)
-        if current is not None and (current.built_at >= asked_at or not _older_than(current, max_age_s)):
+        if current is not None and (
+            current.built_at >= asked_at or not _older_than(current, max_age_s)
+        ):
             return current
         return _rebuild(roots, _rebuild_reason(roots, max_age_s))
 

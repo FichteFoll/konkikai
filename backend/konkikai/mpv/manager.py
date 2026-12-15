@@ -292,7 +292,9 @@ class MpvManager:
             args.append(load_file)
             self._last_file = load_file
 
-        logger.info("Starting mpv binary=%s ipc=%s extra args=%s", binary, self.ipc_endpoint, runtime_extra)
+        logger.info(
+            "Starting mpv binary=%s ipc=%s extra args=%s", binary, self.ipc_endpoint, runtime_extra
+        )
         popen_kwargs: dict[str, Any] = {
             "stdin": subprocess.DEVNULL,
             "stdout": subprocess.DEVNULL,
@@ -375,7 +377,7 @@ class MpvManager:
                 proc.terminate()
             else:
                 os.killpg(proc.pid, signal.SIGTERM)
-        except (ProcessLookupError, OSError):
+        except ProcessLookupError, OSError:
             try:
                 proc.terminate()
             except OSError:
@@ -389,7 +391,7 @@ class MpvManager:
                     proc.kill()
                 else:
                     os.killpg(proc.pid, signal.SIGKILL)
-            except (ProcessLookupError, OSError):
+            except ProcessLookupError, OSError:
                 try:
                     proc.kill()
                 except OSError:

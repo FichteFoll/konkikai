@@ -70,11 +70,16 @@ def test_unknown_basename_is_missing(client):
 def test_repeated_checks_with_a_missing_name_list_the_root_once(client, root_listings):
     names = ["[Grp] Show - 01.mkv", "[Grp] Show - 02.mkv"]
     for _ in range(2):
-        assert _available(client, names) == {"[Grp] Show - 01.mkv": True, "[Grp] Show - 02.mkv": False}
+        assert _available(client, names) == {
+            "[Grp] Show - 01.mkv": True,
+            "[Grp] Show - 02.mkv": False,
+        }
     assert len(root_listings) == 1, root_listings
 
 
-def test_file_added_after_index_build_is_found_after_the_miss_refresh(client, tmp_path, clock, root_listings):
+def test_file_added_after_index_build_is_found_after_the_miss_refresh(
+    client, tmp_path, clock, root_listings
+):
     assert _available(client, ["Late.mkv"]) == {"Late.mkv": False}
     (tmp_path / "media" / "Late.mkv").touch()
     assert _available(client, ["Late.mkv"]) == {"Late.mkv": False}
@@ -191,7 +196,16 @@ def test_search_skips_hidden_and_symlinked_entries_and_sorts_by_name(client, tmp
 
     body = _search(client, "show")
 
-    assert [r["name"] for r in body["results"]] == ["[Grp] Show - 01.mkv", "show - A.mkv", "Show - b.mkv"]
-    assert body["results"][0] == {"name": "[Grp] Show - 01.mkv", "type": "file", "root": 0, "rel": "sub/[Grp] Show - 01.mkv"}
+    assert [r["name"] for r in body["results"]] == [
+        "[Grp] Show - 01.mkv",
+        "show - A.mkv",
+        "Show - b.mkv",
+    ]
+    assert body["results"][0] == {
+        "name": "[Grp] Show - 01.mkv",
+        "type": "file",
+        "root": 0,
+        "rel": "sub/[Grp] Show - 01.mkv",
+    }
     assert body["truncated"] is False
     assert body["scanned"] == 3

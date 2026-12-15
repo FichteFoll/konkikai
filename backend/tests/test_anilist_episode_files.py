@@ -131,7 +131,9 @@ def _post_media_episodes():
     )
 
 
-def test_consecutive_media_episodes_requests_list_the_root_once(monkeypatch, media_root, root_listings):
+def test_consecutive_media_episodes_requests_list_the_root_once(
+    monkeypatch, media_root, root_listings
+):
     (media_root / "Show Title - 01.mkv").touch()
     (media_root / "Show Title - 02.mkv").touch()
     monkeypatch.setattr(anilist_resolve, "_file_resolves_to_media", lambda name, media_id: True)

@@ -10,7 +10,15 @@ from konkikai.media import ftp
 
 @pytest.mark.parametrize(
     ("value", "expected"),
-    [(None, False), ("", False), ("0", False), ("off", False), ("1", True), (" Yes ", True), ("on", True)],
+    [
+        (None, False),
+        ("", False),
+        ("0", False),
+        ("off", False),
+        ("1", True),
+        (" Yes ", True),
+        ("on", True),
+    ],
 )
 def test_lan_enabled_by_env(monkeypatch, value, expected):
     if value is None:

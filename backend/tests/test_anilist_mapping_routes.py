@@ -66,7 +66,10 @@ def anilist(monkeypatch):
     hub = Hub()
     monkeypatch.setattr(events, "get_hub", lambda: hub)
 
-    state: dict[str, Any] = {"media": {OSHI_S2["id"]: OSHI_S2, FRIEREN["id"]: FRIEREN}, "down": False}
+    state: dict[str, Any] = {
+        "media": {OSHI_S2["id"]: OSHI_S2, FRIEREN["id"]: FRIEREN},
+        "down": False,
+    }
 
     def search(q):
         return [AUTOMATIC] if anilist_catalog._fold(q).startswith("oshi no ko") else []
@@ -79,7 +82,11 @@ def anilist(monkeypatch):
         if state["down"]:
             return None
         known = state["media"].get(variables["id"])
-        return {"data": {"Page": {"pageInfo": {"hasNextPage": False}, "media": [known] if known else []}}}
+        return {
+            "data": {
+                "Page": {"pageInfo": {"hasNextPage": False}, "media": [known] if known else []}
+            }
+        }
 
     monkeypatch.setattr(anilist_resolve, "_graphql_search", search)
     monkeypatch.setattr(anilist_resolve, "_graphql_search_batch", search_batch)
@@ -180,7 +187,9 @@ def test_mapping_null_media_id_marks_the_show_unmatched(anilist, client):
 
 def test_mapping_of_a_low_confidence_file_name_covers_the_whole_show(anilist, client):
     response = client.post(
-        "/api/anilist/mapping", json={"source": "Frieren - 05.mkv", "mediaId": 154587}, environ_base=LAN
+        "/api/anilist/mapping",
+        json={"source": "Frieren - 05.mkv", "mediaId": 154587},
+        environ_base=LAN,
     )
 
     assert response.status_code == 200
@@ -216,7 +225,6 @@ def test_unreachable_anilist_is_a_503(anilist, client):
     assert anilist_overrides.get_override(anilist_overrides.series_key(SRC)) is None
 
 
-
 def _fail_saves(monkeypatch):
     def save(mappings):
         raise OSError("No space left on device")
@@ -248,6 +256,7 @@ def test_failed_save_of_a_clear_is_a_json_error(anilist, client, monkeypatch):
     assert response.json == {"ok": False, "error": "save_failed"}
     assert anilist_overrides.get_override(anilist_overrides.series_key(SRC))["id"] == 166531
 
+
 @pytest.mark.parametrize(
     "body",
     [
@@ -271,7 +280,8 @@ def test_set_mapping_rejects_bad_requests(anilist, client, body):
 
 
 @pytest.mark.parametrize(
-    "query", [{}, {"source": ""}, {"source": "a" * 1001}, {"source": "https://youtu.be/dQw4w9WgXcQ"}]
+    "query",
+    [{}, {"source": ""}, {"source": "a" * 1001}, {"source": "https://youtu.be/dQw4w9WgXcQ"}],
 )
 def test_get_mapping_rejects_bad_sources(anilist, client, query):
     response = client.get("/api/anilist/mapping", query_string=query, environ_base=LAN)

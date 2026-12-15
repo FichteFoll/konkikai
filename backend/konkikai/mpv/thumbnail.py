@@ -45,7 +45,9 @@ def get_ffprobe(infile):
     proc = _run(cmd)
     if proc.returncode != 0:
         err = (proc.stderr or b"").decode("utf-8", "replace").strip()
-        raise subprocess.CalledProcessError(proc.returncode, cmd, output=proc.stdout, stderr=proc.stderr)
+        raise subprocess.CalledProcessError(
+            proc.returncode, cmd, output=proc.stdout, stderr=proc.stderr
+        )
     return json.loads(proc.stdout.decode("utf-8", "replace"))
 
 
@@ -66,21 +68,37 @@ def get_video_streams(ffprobe):
 
 def get_pic_attachments(ffprobe):
     for s in ffprobe["streams"]:
-        if s["codec_type"] == "attachment" and s.get("tags", {}).get("mimetype", "").startswith("image"):
+        if s["codec_type"] == "attachment" and s.get("tags", {}).get("mimetype", "").startswith(
+            "image"
+        ):
             yield int(s["index"])
 
 
 def thumbnail_from_videostream(infile, idx, skip_nonkey=True, first_frame_only=False):
-    cmd = [
-        "ffmpeg", "-hide_banner", "-loglevel", "error",
-        ] + (["-skip_frame", "nokey", "-err_detect", "explode", "-xerror"] if skip_nonkey else []) + [
-        "-i", infile, "-map", f"0:{idx}",
-        "-vf", f"{'' if first_frame_only else 'trim=0:180,thumbnail,'}scale=trunc({THUMBSIZE}*min(1\\,dar)/2)*2:trunc({THUMBSIZE}/max(1\\,dar)/2)*2:flags=lanczos,setsar=1,format=yuv420p",
-        "-f", "image2pipe",
-        "-c:v", "libwebp",
-        "-frames:v", "1",
-        "-"
-    ]
+    cmd = (
+        [
+            "ffmpeg",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+        ]
+        + (["-skip_frame", "nokey", "-err_detect", "explode", "-xerror"] if skip_nonkey else [])
+        + [
+            "-i",
+            infile,
+            "-map",
+            f"0:{idx}",
+            "-vf",
+            f"{'' if first_frame_only else 'trim=0:180,thumbnail,'}scale=trunc({THUMBSIZE}*min(1\\,dar)/2)*2:trunc({THUMBSIZE}/max(1\\,dar)/2)*2:flags=lanczos,setsar=1,format=yuv420p",
+            "-f",
+            "image2pipe",
+            "-c:v",
+            "libwebp",
+            "-frames:v",
+            "1",
+            "-",
+        ]
+    )
     proc = _run_fallback(cmd)
     if proc is None:
         # Decoding every frame instead of keyframes only would be slower still
@@ -89,7 +107,9 @@ def thumbnail_from_videostream(infile, idx, skip_nonkey=True, first_frame_only=F
         return proc.stdout
     # skipping nonkey frames does not work on all videos
     if skip_nonkey:
-        return thumbnail_from_videostream(infile, idx, skip_nonkey=False, first_frame_only=first_frame_only)
+        return thumbnail_from_videostream(
+            infile, idx, skip_nonkey=False, first_frame_only=first_frame_only
+        )
     return None
 
 
@@ -97,8 +117,17 @@ def thumbnail_from_attachment(infile, idx):
     with tempfile.TemporaryDirectory() as tmpdirname:
         tmpfile = os.path.join(tmpdirname, "tmp")
         cmd = [
-            "ffmpeg", "-hide_banner", "-loglevel", "error",
-            f"-dump_attachment:{idx}", tmpfile, "-i", infile, "-f", "ffmetadata", "-",
+            "ffmpeg",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            f"-dump_attachment:{idx}",
+            tmpfile,
+            "-i",
+            infile,
+            "-f",
+            "ffmetadata",
+            "-",
         ]
         proc = _run_fallback(cmd)
         if proc is None or proc.returncode != 0 or not os.path.exists(tmpfile):
@@ -110,7 +139,7 @@ def _generate_thumbnail(url):
     if not url:
         return None
     if url.startswith("file://"):
-        infile = urllib.parse.unquote(url[len("file://"):])
+        infile = urllib.parse.unquote(url[len("file://") :])
     else:
         infile = url
 
@@ -123,7 +152,11 @@ def _generate_thumbnail(url):
     except Exception as e:
         err = ""
         if isinstance(e, subprocess.CalledProcessError) and e.stderr:
-            err = e.stderr.decode("utf-8", "replace") if isinstance(e.stderr, (bytes, bytearray)) else str(e.stderr)
+            err = (
+                e.stderr.decode("utf-8", "replace")
+                if isinstance(e.stderr, (bytes, bytearray))
+                else str(e.stderr)
+            )
             last_stderr = e.stderr if isinstance(e.stderr, (bytes, bytearray)) else err.encode()
         logger.warning(
             "thumbnail failed (ffprobe) for %s: %s%s",
@@ -146,7 +179,11 @@ def _generate_thumbnail(url):
             logger.debug("thumbnail ok (video stream %s) %s", idx, short)
             return blob
 
-    raise Exception(f"thumbnail generation failed for {url}" + (f" ({infile})" if url != infile else "") + " (no usable stream)")
+    raise Exception(
+        f"thumbnail generation failed for {url}"
+        + (f" ({infile})" if url != infile else "")
+        + " (no usable stream)"
+    )
 
 
 def _cached(url):
@@ -180,6 +217,7 @@ def generate(url):
 
 if __name__ == "__main__":
     import sys
+
     url, outfile = sys.argv[1], sys.argv[2]
     if blob := generate(url):
         with open(outfile, "wb") as f:

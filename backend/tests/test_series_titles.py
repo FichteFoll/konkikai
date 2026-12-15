@@ -27,7 +27,10 @@ def _stored_titles(path: Path) -> list[str]:
 def test_save_stores_and_installs_the_cleaned_titles(toml: Path):
     rev = series_titles.revision()
 
-    assert series_titles.save([" Mob Psycho 100 ", "", "Beyblade X"]) == ["Mob Psycho 100", "Beyblade X"]
+    assert series_titles.save([" Mob Psycho 100 ", "", "Beyblade X"]) == [
+        "Mob Psycho 100",
+        "Beyblade X",
+    ]
 
     assert _stored_titles(toml) == ["Mob Psycho 100", "Beyblade X"]
     assert series_titles.configured()[1] == ("Mob Psycho 100", "Beyblade X")
@@ -106,7 +109,9 @@ def test_add_drops_invalid_hand_edited_titles_instead_of_failing(toml: Path):
 
 def test_a_duplicate_add_installs_titles_added_to_the_file_by_hand(toml: Path):
     rev = series_titles.revision()
-    toml.write_text('[media]\nseries_titles = ["Beyblade X", " Mob Psycho 100 "]\n', encoding="utf-8")
+    toml.write_text(
+        '[media]\nseries_titles = ["Beyblade X", " Mob Psycho 100 "]\n', encoding="utf-8"
+    )
     before = toml.read_bytes()
 
     assert series_titles.add("mob psycho 100") == (["Beyblade X", "Mob Psycho 100"], False)
@@ -134,7 +139,9 @@ def test_titles_are_loaded_from_the_config_skipping_invalid_ones(toml: Path):
     assert series_titles.configured()[1] == ("Beyblade X", "Mob Psycho 100")
 
 
-aniparse_required = pytest.mark.skipif(not parse.ANIPARSE_AVAILABLE, reason="aniparse not installed")
+aniparse_required = pytest.mark.skipif(
+    not parse.ANIPARSE_AVAILABLE, reason="aniparse not installed"
+)
 
 
 @aniparse_required

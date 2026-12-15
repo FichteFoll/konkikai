@@ -49,7 +49,10 @@ def _stored_titles(toml: Path) -> list[str] | None:
 def test_get_returns_no_titles_by_default(client):
     http, _, _ = client
 
-    assert http.get("/api/series_titles", environ_base=LOCAL).get_json() == {"ok": True, "titles": []}
+    assert http.get("/api/series_titles", environ_base=LOCAL).get_json() == {
+        "ok": True,
+        "titles": [],
+    }
 
 
 def test_saved_titles_are_cleaned_and_read_back(client, forgotten):
@@ -105,7 +108,9 @@ def test_an_invalid_title_is_rejected_and_nothing_is_written(client, forgotten):
     http, toml, hub = client
     before = toml.read_bytes()
 
-    response = http.post("/api/series_titles", json={"titles": ["", "ok", "a\nb"]}, environ_base=LOCAL)
+    response = http.post(
+        "/api/series_titles", json={"titles": ["", "ok", "a\nb"]}, environ_base=LOCAL
+    )
 
     assert response.status_code == 400
     assert response.get_json() == {
@@ -127,7 +132,11 @@ def test_lan_can_add_a_title(client, forgotten):
     response = http.post("/api/series_titles/add", json={"title": " Beyblade X "}, environ_base=LAN)
 
     assert response.status_code == 200
-    assert response.get_json() == {"ok": True, "titles": ["Mob Psycho 100", "Beyblade X"], "added": True}
+    assert response.get_json() == {
+        "ok": True,
+        "titles": ["Mob Psycho 100", "Beyblade X"],
+        "added": True,
+    }
     assert _stored_titles(toml) == ["Mob Psycho 100", "Beyblade X"]
     assert hub.notified == ["parsing"]
     assert forgotten, "the playing episode must sync again under the new titles"
@@ -160,7 +169,11 @@ def test_a_duplicate_add_after_a_hand_edit_installs_the_file_and_notifies(client
 
     response = http.post("/api/series_titles/add", json={"title": "beyblade x"}, environ_base=LAN)
 
-    assert response.get_json() == {"ok": True, "titles": ["Mob Psycho 100", "Beyblade X"], "added": False}
+    assert response.get_json() == {
+        "ok": True,
+        "titles": ["Mob Psycho 100", "Beyblade X"],
+        "added": False,
+    }
     assert series_titles.revision() > rev
     assert hub.notified == ["parsing"]
     assert forgotten, "the playing episode must sync again under the installed titles"

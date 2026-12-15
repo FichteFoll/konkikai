@@ -281,7 +281,7 @@ def register_audio_devices(app: Flask) -> None:
         try:
             raw = body.get("volume", body.get("percent"))
             percent = int(float(raw))
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             return jsonify({"ok": False, "error": "invalid volume"}), 400
         try:
             set_to = _set_sink_volume(name, percent)

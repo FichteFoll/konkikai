@@ -138,6 +138,7 @@ def test_failed_save_changes_nothing_and_leaves_no_temp_file(hub):
     assert hub.notified == []
     assert not _store_path().with_suffix(".tmp").exists()
 
+
 def test_malformed_store_loads_as_empty():
     _store_path().write_text("{not json", encoding="utf-8")
 

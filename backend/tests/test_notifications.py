@@ -14,7 +14,12 @@ from konkikai.web.notifications import ANILIST_TTL_S, DOWNLOAD_TTL_S
 
 NOW = 1_763_112_345.678
 FAILED = {"name": "a.mkv", "path": "/remote/a.mkv", "error": "curl failed"}
-PROGRESS = {"kind": "progress", "message": "AniList: Show -> ep 3", "mediaId": 42, "username": "user"}
+PROGRESS = {
+    "kind": "progress",
+    "message": "AniList: Show -> ep 3",
+    "mediaId": 42,
+    "username": "user",
+}
 
 
 class _Clock:
@@ -64,10 +69,17 @@ def _log_path() -> Path:
 
 def test_entries_are_visible_by_audience(clock, hub):
     notifications.publish("download_failed", FAILED, ttl_s=DOWNLOAD_TTL_S)
-    notifications.publish("anilist_progress", PROGRESS, ttl_s=ANILIST_TTL_S, account=1, hint_unbound=True)
+    notifications.publish(
+        "anilist_progress", PROGRESS, ttl_s=ANILIST_TTL_S, account=1, hint_unbound=True
+    )
     notifications.publish("anilist_rewatch_prompt", {"mediaId": 42}, ttl_s=ANILIST_TTL_S, account=1)
     notifications.publish(
-        "anilist_progress", PROGRESS, ttl_s=ANILIST_TTL_S, account=1, hint_unbound=True, exclude_browser="b1"
+        "anilist_progress",
+        PROGRESS,
+        ttl_s=ANILIST_TTL_S,
+        account=1,
+        hint_unbound=True,
+        exclude_browser="b1",
     )
 
     assert _kinds(notifications.read("b1", 1, after=0)) == [
@@ -96,7 +108,13 @@ def test_entry_carries_its_contract_fields(clock, hub):
     assert notifications.read(None, None, after=0) == {
         "seq": seq,
         "entries": [
-            {"seq": seq, "kind": "download_failed", "audience": "all", "created": NOW, "payload": FAILED}
+            {
+                "seq": seq,
+                "kind": "download_failed",
+                "audience": "all",
+                "created": NOW,
+                "payload": FAILED,
+            }
         ],
     }
     assert seq == int(NOW * 1000)
@@ -105,7 +123,9 @@ def test_entry_carries_its_contract_fields(clock, hub):
 def test_read_returns_entries_after_the_cursor(clock, hub):
     first = notifications.publish("download_failed", FAILED, ttl_s=DOWNLOAD_TTL_S)
     clock.now += 1
-    second = notifications.publish("download_resumed", {"name": "b.mkv", "path": "/remote/b.mkv"}, ttl_s=DOWNLOAD_TTL_S)
+    second = notifications.publish(
+        "download_resumed", {"name": "b.mkv", "path": "/remote/b.mkv"}, ttl_s=DOWNLOAD_TTL_S
+    )
 
     page = notifications.read(None, None, after=first)
 
@@ -123,7 +143,9 @@ def test_read_without_cursor_returns_only_the_latest_seq(clock, hub):
 
 
 def test_seq_covers_entries_hidden_from_the_caller(clock, hub):
-    seq = notifications.publish("anilist_rewatch_prompt", {"mediaId": 42}, ttl_s=ANILIST_TTL_S, account=1)
+    seq = notifications.publish(
+        "anilist_rewatch_prompt", {"mediaId": 42}, ttl_s=ANILIST_TTL_S, account=1
+    )
 
     assert notifications.read("b9", None, after=0) == {"seq": seq, "entries": []}
 
@@ -143,7 +165,9 @@ def test_entries_expire_after_their_ttl(clock, hub, kind, ttl_s):
 
 def test_a_download_entry_is_gone_after_30_minutes_while_anilist_stays(clock, hub):
     notifications.publish("download_failed", FAILED, ttl_s=DOWNLOAD_TTL_S)
-    notifications.publish("anilist_progress", PROGRESS, ttl_s=ANILIST_TTL_S, account=1, persist=True)
+    notifications.publish(
+        "anilist_progress", PROGRESS, ttl_s=ANILIST_TTL_S, account=1, persist=True
+    )
 
     clock.now = NOW + 31 * 60
 
@@ -160,9 +184,16 @@ def test_seq_increases_within_one_millisecond(clock, hub):
 def test_persisted_entries_survive_a_restart(clock, hub, monkeypatch):
     notifications.publish("download_failed", FAILED, ttl_s=DOWNLOAD_TTL_S)
     persisted = notifications.publish(
-        "anilist_progress", PROGRESS, ttl_s=ANILIST_TTL_S, account=1, hint_unbound=True, persist=True
+        "anilist_progress",
+        PROGRESS,
+        ttl_s=ANILIST_TTL_S,
+        account=1,
+        hint_unbound=True,
+        persist=True,
     )
-    last = notifications.publish("download_resumed", {"name": "b.mkv", "path": "/remote/b.mkv"}, ttl_s=DOWNLOAD_TTL_S)
+    last = notifications.publish(
+        "download_resumed", {"name": "b.mkv", "path": "/remote/b.mkv"}, ttl_s=DOWNLOAD_TTL_S
+    )
 
     stored = json.loads(_log_path().read_text(encoding="utf-8"))
     assert stored["version"] == 1
@@ -179,9 +210,15 @@ def test_persisted_entries_survive_a_restart(clock, hub, monkeypatch):
     assert notifications.publish("download_failed", FAILED, ttl_s=DOWNLOAD_TTL_S) > last
 
 
-def test_seq_restored_from_the_file_keeps_increasing_within_one_millisecond(clock, hub, monkeypatch):
-    persisted = notifications.publish("anilist_progress", PROGRESS, ttl_s=ANILIST_TTL_S, account=1, persist=True)
-    notifications.publish("anilist_progress", PROGRESS, ttl_s=ANILIST_TTL_S, account=1, persist=True)
+def test_seq_restored_from_the_file_keeps_increasing_within_one_millisecond(
+    clock, hub, monkeypatch
+):
+    persisted = notifications.publish(
+        "anilist_progress", PROGRESS, ttl_s=ANILIST_TTL_S, account=1, persist=True
+    )
+    notifications.publish(
+        "anilist_progress", PROGRESS, ttl_s=ANILIST_TTL_S, account=1, persist=True
+    )
     newest = notifications.latest_seq()
     assert newest == persisted + 1
 
@@ -192,7 +229,9 @@ def test_seq_restored_from_the_file_keeps_increasing_within_one_millisecond(cloc
 
 
 def test_expired_entries_are_dropped_on_load(clock, hub, monkeypatch):
-    notifications.publish("anilist_progress", PROGRESS, ttl_s=ANILIST_TTL_S, account=1, persist=True)
+    notifications.publish(
+        "anilist_progress", PROGRESS, ttl_s=ANILIST_TTL_S, account=1, persist=True
+    )
 
     _forget_memory(monkeypatch)
     clock.now = NOW + ANILIST_TTL_S + 1
@@ -204,14 +243,17 @@ def test_expired_entries_are_dropped_on_load(clock, hub, monkeypatch):
 def test_the_log_keeps_the_newest_entries(clock, hub, monkeypatch, persist):
     monkeypatch.setattr(notifications, "MAX_ENTRIES", 3)
     seqs = [
-        notifications.publish("download_failed", FAILED, ttl_s=DOWNLOAD_TTL_S, persist=persist) for _ in range(5)
+        notifications.publish("download_failed", FAILED, ttl_s=DOWNLOAD_TTL_S, persist=persist)
+        for _ in range(5)
     ]
 
     assert [e["seq"] for e in notifications.read(None, None, after=0)["entries"]] == seqs[-3:]
 
 
 def test_in_memory_entries_do_not_evict_persisted_ones(clock, hub):
-    persisted = notifications.publish("anilist_progress", PROGRESS, ttl_s=ANILIST_TTL_S, account=1, persist=True)
+    persisted = notifications.publish(
+        "anilist_progress", PROGRESS, ttl_s=ANILIST_TTL_S, account=1, persist=True
+    )
     downloads = [
         notifications.publish("download_failed", FAILED, ttl_s=DOWNLOAD_TTL_S)
         for _ in range(notifications.MAX_ENTRIES + 100)
@@ -219,7 +261,7 @@ def test_in_memory_entries_do_not_evict_persisted_ones(clock, hub):
 
     seqs = [e["seq"] for e in notifications.read("b1", 1, after=0)["entries"]]
 
-    assert seqs == [persisted, *downloads[-notifications.MAX_ENTRIES:]]
+    assert seqs == [persisted, *downloads[-notifications.MAX_ENTRIES :]]
     stored = json.loads(_log_path().read_text(encoding="utf-8"))
     assert [e["seq"] for e in stored["entries"]] == [persisted]
 
@@ -259,9 +301,16 @@ def test_publish_swallows_a_failure_to_record_the_entry(clock, hub, monkeypatch,
 
 
 def test_route_reads_with_the_cursor_and_the_browser_binding(clock, hub):
-    anilist_sessions.set_browser("b1", {"user_id": 1, "username": "user", "access_token": "t", "local": False})
+    anilist_sessions.set_browser(
+        "b1", {"user_id": 1, "username": "user", "access_token": "t", "local": False}
+    )
     progress = notifications.publish(
-        "anilist_progress", PROGRESS, ttl_s=ANILIST_TTL_S, account=1, hint_unbound=True, persist=True
+        "anilist_progress",
+        PROGRESS,
+        ttl_s=ANILIST_TTL_S,
+        account=1,
+        hint_unbound=True,
+        persist=True,
     )
     failed = notifications.publish("download_failed", FAILED, ttl_s=DOWNLOAD_TTL_S)
     client = server.app.test_client()

@@ -57,7 +57,7 @@ def _open_ipc(path: str, timeout: float):
 
     # Named-pipe paths look like \\.\pipe\NAME (or //./pipe/NAME).
     normalized = path.replace("/", chr(92))
-    pipe_prefix = chr(92) * 2 + '.' + chr(92) + "pipe" + chr(92)
+    pipe_prefix = chr(92) * 2 + "." + chr(92) + "pipe" + chr(92)
     if sys.platform == "win32" or normalized.startswith(pipe_prefix):
         from konkikai.mpv.winpipe import open_pipe
 
@@ -74,9 +74,22 @@ def _open_ipc(path: str, timeout: float):
 
 
 OBSERVED_PROPERTIES = (
-    "pause", "speed", "duration", "path", "media-title", "filename",
-    "eof-reached", "volume", "mute", "track-list", "chapter-list",
-    "chapter", "file-size", "paused-for-cache", "seeking", "idle-active",
+    "pause",
+    "speed",
+    "duration",
+    "path",
+    "media-title",
+    "filename",
+    "eof-reached",
+    "volume",
+    "mute",
+    "track-list",
+    "chapter-list",
+    "chapter",
+    "file-size",
+    "paused-for-cache",
+    "seeking",
+    "idle-active",
 )
 
 _RECONNECT_INTERVAL_S = 0.5
@@ -87,9 +100,11 @@ MpvCommand = list[Any] | dict[str, Any]
 
 @dataclass(frozen=True)
 class MpvEvent:
-    kind: str          # "property" | "event" | "connected" | "disconnected"
-    name: str | None   # property name or mpv event name
-    value: Any = None  # property value (None when mpv sent no "data"); for "event" the raw message dict
+    kind: str  # "property" | "event" | "connected" | "disconnected"
+    name: str | None  # property name or mpv event name
+    value: Any = (
+        None  # property value (None when mpv sent no "data"); for "event" the raw message dict
+    )
 
 
 class _PendingRequest:
@@ -200,7 +215,9 @@ class MpvClient:
         the IPC reader for other clients of this connection.
         """
         # An unregistered request id makes _complete_request ignore the reply.
-        line = (json.dumps({"command": command, "request_id": next(self._request_ids)}) + "\n").encode()
+        line = (
+            json.dumps({"command": command, "request_id": next(self._request_ids)}) + "\n"
+        ).encode()
         with self._send_lock:
             sock = self._sock
             if sock is None:
@@ -279,7 +296,9 @@ class MpvClient:
             try:
                 path = self._provider()
             except Exception:
-                rate_limit.warning("mpv-discovery", "mpv socket discovery failed", exc_info=True, logger=logger)
+                rate_limit.warning(
+                    "mpv-discovery", "mpv socket discovery failed", exc_info=True, logger=logger
+                )
                 return False
             remaining = deadline - time.monotonic()
             if not path or remaining <= 0:
@@ -342,7 +361,12 @@ class MpvClient:
         try:
             msg = json.loads(line)
         except ValueError:
-            rate_limit.warning("mpv-malformed-line", "ignoring malformed mpv IPC line: %r", line[:200], logger=logger)
+            rate_limit.warning(
+                "mpv-malformed-line",
+                "ignoring malformed mpv IPC line: %r",
+                line[:200],
+                logger=logger,
+            )
             return
         if not isinstance(msg, dict):
             return
@@ -366,7 +390,9 @@ class MpvClient:
         reason = msg.get("reason")
         path = self.get("path")
         if reason == "error":
-            logger.warning("mpv could not play %s: %s", path, msg.get("file_error") or "unknown error")
+            logger.warning(
+                "mpv could not play %s: %s", path, msg.get("file_error") or "unknown error"
+            )
         else:
             logger.debug("mpv end-file reason=%s path=%s", reason, path)
 

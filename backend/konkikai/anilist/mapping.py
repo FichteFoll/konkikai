@@ -90,7 +90,9 @@ def graphql_failure() -> dict[str, Any]:
     }
 
 
-def fetch_media_page(query: str, variables: dict[str, Any]) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+def fetch_media_page(
+    query: str, variables: dict[str, Any]
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
     """Run a `Page` query; returns `(page, None)` or `(None, graphql_failure())`."""
     if anilist_resolve.is_rate_limited():
         return None, graphql_failure()
@@ -100,7 +102,12 @@ def fetch_media_page(query: str, variables: dict[str, Any]) -> tuple[dict[str, A
     page = (payload.get("data") or {}).get("Page")
     if not isinstance(page, dict):
         # AniList answered, so the busy local bucket says nothing about the cause.
-        return None, {"ok": False, "error": "unavailable", "rateLimited": False, "rateLimitedFor": 0.0}
+        return None, {
+            "ok": False,
+            "error": "unavailable",
+            "rateLimited": False,
+            "rateLimitedFor": 0.0,
+        }
     return page, None
 
 
@@ -177,7 +184,9 @@ def _save_failed(error: OSError):
 
 
 def _bad_source():
-    return _bad_request(f"source must have 1 to {targets.MAX_SOURCE_LENGTH} characters and name a series")
+    return _bad_request(
+        f"source must have 1 to {targets.MAX_SOURCE_LENGTH} characters and name a series"
+    )
 
 
 def _positive_int(raw: str, upper: int | None = None) -> int | None:
@@ -187,7 +196,6 @@ def _positive_int(raw: str, upper: int | None = None) -> int | None:
     if value < 1 or (upper is not None and value > upper):
         return None
     return value
-
 
 
 def register_anilist_mapping(app: Flask) -> None:
@@ -232,7 +240,6 @@ def register_anilist_mapping(app: Flask) -> None:
         _cache_put(key, payload)
         return jsonify(payload)
 
-
     @app.get("/api/anilist/media_progress")
     def anilist_media_progress():
         """Progress for one media id: cached CURRENT list first, else one MediaList query."""
@@ -248,9 +255,11 @@ def register_anilist_mapping(app: Flask) -> None:
                 if isinstance(media, dict) and media.get("id") == media_id:
                     try:
                         progress = int(ent.get("progress") or 0)
-                    except (TypeError, ValueError):
+                    except TypeError, ValueError:
                         progress = 0
-                    return jsonify({"ok": True, "progress": max(0, progress), "source": "watching_list"})
+                    return jsonify(
+                        {"ok": True, "progress": max(0, progress), "source": "watching_list"}
+                    )
         # Not on CURRENT / list miss → one targeted lookup (null MediaList → 0).
         payload = anilist_resolve._graphql(
             """
@@ -268,7 +277,7 @@ def register_anilist_mapping(app: Flask) -> None:
         if isinstance(row, dict):
             try:
                 progress = int(row.get("progress") or 0)
-            except (TypeError, ValueError):
+            except TypeError, ValueError:
                 progress = 0
         return jsonify({"ok": True, "progress": max(0, progress), "source": "media_list"})
 
@@ -305,8 +314,14 @@ def register_anilist_mapping(app: Flask) -> None:
             anilist_sync.forget_reported()
             return jsonify({"ok": True, "key": key, "mapping": mapping})
 
-        if not isinstance(media_id, int) or isinstance(media_id, bool) or not 1 <= media_id <= MAX_MEDIA_ID:
-            return _bad_request(f"mediaId must be an integer from 1 to {MAX_MEDIA_ID}, or null to unmatch")
+        if (
+            not isinstance(media_id, int)
+            or isinstance(media_id, bool)
+            or not 1 <= media_id <= MAX_MEDIA_ID
+        ):
+            return _bad_request(
+                f"mediaId must be an integer from 1 to {MAX_MEDIA_ID}, or null to unmatch"
+            )
 
         page, failure = fetch_media_page(MEDIA_BY_ID_QUERY, {"id": media_id})
         if failure is not None:
@@ -315,7 +330,10 @@ def register_anilist_mapping(app: Flask) -> None:
         if media is None:
             return jsonify({"ok": False, "error": "unknown_media"}), 404
 
-        result = {**anilist_resolve._success_result(media, "manual"), "episodes": media.get("episodes")}
+        result = {
+            **anilist_resolve._success_result(media, "manual"),
+            "episodes": media.get("episodes"),
+        }
         try:
             mapping = anilist_overrides.set_override(key, result)
         except ValueError as e:

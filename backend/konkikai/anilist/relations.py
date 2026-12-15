@@ -1,4 +1,3 @@
-
 """erengy/anime-relations — episode redirects across multi-cour / continuous IDs.
 
 Cached under the XDG cache home for 1 week. Used so AniList matching, list
@@ -91,7 +90,11 @@ def _parse_rules(text: str) -> list[tuple[int, int, int, int, int, int]]:
         line = line.strip()
         if not line or line.startswith("#"):
             continue
-        if line.startswith("::") or line.startswith("- version") or line.startswith("- last_modified"):
+        if (
+            line.startswith("::")
+            or line.startswith("- version")
+            or line.startswith("- last_modified")
+        ):
             continue
         m = _RULE_RE.match(line)
         if not m:
@@ -141,7 +144,7 @@ def ensure_loaded(*, force: bool = False) -> None:
             if age < CACHE_TTL:
                 try:
                     text = path.read_text(encoding="utf-8")
-                except (OSError, UnicodeDecodeError):
+                except OSError, UnicodeDecodeError:
                     text = None
         if text is None:
             text = _download()
@@ -154,7 +157,7 @@ def ensure_loaded(*, force: bool = False) -> None:
                 try:
                     text = path.read_text(encoding="utf-8")
                     logger.info("anime-relations using stale cache (download failed)")
-                except (OSError, UnicodeDecodeError):
+                except OSError, UnicodeDecodeError:
                     text = None
         if not text:
             if not _rules:
@@ -172,9 +175,7 @@ def ensure_loaded(*, force: bool = False) -> None:
         )
 
 
-def _map_range(
-    episode: int, src_lo: int, src_hi: int, dst_lo: int, dst_hi: int
-) -> int:
+def _map_range(episode: int, src_lo: int, src_hi: int, dst_lo: int, dst_hi: int) -> int:
     src_span = src_hi - src_lo
     dst_span = dst_hi - dst_lo
     if src_span <= 0:

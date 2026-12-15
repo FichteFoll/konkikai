@@ -67,5 +67,6 @@ def main(argv: list[str] | None = None) -> int:
         backend.stop()
     return 0
 
+
 if __name__ == "__main__":
     sys.exit(main())

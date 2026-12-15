@@ -172,7 +172,9 @@ def _rclone_rc() -> str:
 
 
 def _search_script() -> str:
-    return (os.environ.get("KONKIKAI_SEARCH_SCRIPT") or _settings().get("searchScript") or "").strip()
+    return (
+        os.environ.get("KONKIKAI_SEARCH_SCRIPT") or _settings().get("searchScript") or ""
+    ).strip()
 
 
 def _basename(path: str) -> str:
@@ -203,7 +205,6 @@ def unified_search(q: str) -> dict[str, Any]:
         "count": len(script_hits),
         "source": "script",
     }
-
 
 
 def _parse_sftp_endpoint() -> tuple[str, int]:
@@ -328,8 +329,7 @@ def _sftp_connect():
     auth = _netrc_auth(host)
     if not auth:
         raise RuntimeError(
-            f"No ~/.netrc credentials for {host} "
-            f"(tried host, host:port, sftp://host:port)"
+            f"No ~/.netrc credentials for {host} (tried host, host:port, sftp://host:port)"
         )
     login, password = auth
     timeout = float(os.environ.get("FTP_TIMEOUT") or "300")
@@ -405,7 +405,12 @@ def _open_session(endpoint: tuple[str, int]) -> None:
     try:
         sftp = _sftp_connect()
     except Exception as e:
-        logger.debug("SFTP session to %s:%d failed after %.1f s: %s", *endpoint, time.monotonic() - started, e)
+        logger.debug(
+            "SFTP session to %s:%d failed after %.1f s: %s",
+            *endpoint,
+            time.monotonic() - started,
+            e,
+        )
         raise
     try:
         sftp.get_channel().settimeout(SFTP_OP_TIMEOUT_S)
@@ -525,7 +530,9 @@ def _remote_size(remote_path: str) -> int | None:
         return int(_with_sftp(lambda sftp: sftp.stat(remote)).st_size)
     except Exception as e:
         # A "watching next" batch looks up many sizes at once, which fail together when the server is down.
-        rate_limit.warning("sftp-size", "SFTP size lookup failed for %s: %s", remote_path, e, logger=logger)
+        rate_limit.warning(
+            "sftp-size", "SFTP size lookup failed for %s: %s", remote_path, e, logger=logger
+        )
         return None
 
 
@@ -541,7 +548,9 @@ def _lookup_total_async(remote_path: str, entry: dict[str, Any]) -> None:
         if total is None:
             return
         with _downloads_lock:
-            wrote = _downloads.get(remote_path) is entry and entry.get("status") in _PENDING_STATUSES
+            wrote = (
+                _downloads.get(remote_path) is entry and entry.get("status") in _PENDING_STATUSES
+            )
             if wrote:
                 entry["total"] = total
         if wrote:
@@ -651,7 +660,7 @@ def _rclone_vfs_dir_for_download() -> str | None:
     try:
         mount = Path(mount_raw).expanduser().resolve()
         rel = download.relative_to(mount)
-    except (OSError, ValueError):
+    except OSError, ValueError:
         # Download dir is not under the mount root — not an rclone path we know.
         return None
     return str(rel).replace("\\", "/").strip("/") or None
@@ -668,9 +677,7 @@ def _rclone_vfs_refresh_download(local_path: Path | None = None) -> None:
         return
     remote_dir = _rclone_vfs_dir_for_download()
     if not remote_dir:
-        logger.debug(
-            "rclone vfs/refresh skipped — FTP_DOWNLOAD_DIR not under RCLONE_MOUNT_ROOT"
-        )
+        logger.debug("rclone vfs/refresh skipped — FTP_DOWNLOAD_DIR not under RCLONE_MOUNT_ROOT")
         return
 
     rclone = shutil.which("rclone")
@@ -724,7 +731,7 @@ def _incomplete_marker(local_path: Path) -> Path:
 def _marker_remote(marker: Path) -> str | None:
     try:
         return marker.read_text(encoding="utf-8").strip() or None
-    except (OSError, UnicodeDecodeError):
+    except OSError, UnicodeDecodeError:
         return None
 
 
@@ -813,8 +820,7 @@ def _ftp_download(
         fd, netrc_path = tempfile.mkstemp(prefix="konkikai_sftp_", text=True)
         with os.fdopen(fd, "w") as fh:
             fh.write(
-                f"machine {host} login {_netrc_quote(login)} "
-                f"password {_netrc_quote(password)}\n"
+                f"machine {host} login {_netrc_quote(login)} password {_netrc_quote(password)}\n"
             )
         os.chmod(netrc_path, 0o600)
 
@@ -902,7 +908,9 @@ def _ftp_download(
         else:
             if proc.poll() is None:
                 logger.info(
-                    "SFTP no data after %.0f s, curl keeps trying: %s", FIRST_DATA_WAIT_S, local_path.name
+                    "SFTP no data after %.0f s, curl keeps trying: %s",
+                    FIRST_DATA_WAIT_S,
+                    local_path.name,
                 )
 
         while proc.poll() is None:
@@ -960,7 +968,6 @@ def _ftp_download(
                 pass
 
 
-
 def _public_error(e: Exception) -> str:
     """Error text for the snapshot, which LAN clients receive: an `OSError` names a local path."""
     if isinstance(e, OSError):
@@ -996,12 +1003,19 @@ def _place(remote_path: str, index: int) -> int:
 def _leaving(remote_path: str, entry: dict[str, Any]) -> bool:
     """Whether a running entry is already stopping for a reason other than a displacement."""
     stop = _stops.get(remote_path)
-    return entry.get("status") == "downloading" and stop is not None and stop.reason not in (None, "displace")
+    return (
+        entry.get("status") == "downloading"
+        and stop is not None
+        and stop.reason not in (None, "displace")
+    )
 
 
 def _queued_count(paths: list[str] | None = None) -> int:
     """Waiting entries among `paths`, by default the whole queue; call it under `_downloads_lock`."""
-    return sum((_downloads.get(path) or {}).get("status") == "queued" for path in (_order if paths is None else paths))
+    return sum(
+        (_downloads.get(path) or {}).get("status") == "queued"
+        for path in (_order if paths is None else paths)
+    )
 
 
 def _pump_download_queue() -> None:
@@ -1026,7 +1040,12 @@ def _pump_download_queue() -> None:
         for path in _order:
             stop = _stops.get(path)
             entry = _downloads.get(path) or {}
-            if entry.get("status") == "downloading" and path not in wanted and stop and stop.reason is None:
+            if (
+                entry.get("status") == "downloading"
+                and path not in wanted
+                and stop
+                and stop.reason is None
+            ):
                 stop.request("displace")
         for path in wanted:
             if _download_active >= MAX_CONCURRENT_DOWNLOADS:
@@ -1147,7 +1166,13 @@ def _run_download(
                 _leave_order(path)
             _drop_stop(path, stop)
         if reason in ("abort", "shutdown"):
-            logger.info("Download stopped (%s) after it failed (%s) %s: %s", reason, e, progress_note(), path)
+            logger.info(
+                "Download stopped (%s) after it failed (%s) %s: %s",
+                reason,
+                e,
+                progress_note(),
+                path,
+            )
         else:
             logger.warning("Download failed %s: %s: %s", progress_note(), path, e)
     finally:
@@ -1464,7 +1489,9 @@ def resume_partial_for_playback(path: str) -> None:
         body, _status = resume_partial(local_path, to_front=True)
         error = body.get("error")
         if error == "outside_download_dir":
-            logger.warning("Not resuming partial file outside the download directory: %s", local_path)
+            logger.warning(
+                "Not resuming partial file outside the download directory: %s", local_path
+            )
         elif error == "remote_unknown":
             logger.warning("Cannot resume partial file without remote path: %s", local_path)
             _record_unknown_remote(local_path)
@@ -1487,7 +1514,10 @@ def on_mpv_path(path: object) -> None:
         return
     # Off the mpv dispatch thread: a stat on an rclone mount can block.
     threading.Thread(
-        target=resume_partial_for_playback, args=(selected,), name="ftp-resume", daemon=True,
+        target=resume_partial_for_playback,
+        args=(selected,),
+        name="ftp-resume",
+        daemon=True,
     ).start()
 
 
@@ -1499,7 +1529,11 @@ def shutdown_downloads(timeout: float = 5.0) -> None:
     global _shutting_down
     with _downloads_lock:
         _shutting_down = True
-        dropped = [path for path in _order if (_downloads.get(path) or {}).get("status") in ("queued", "paused")]
+        dropped = [
+            path
+            for path in _order
+            if (_downloads.get(path) or {}).get("status") in ("queued", "paused")
+        ]
         for path in dropped:
             _leave_order(path)
             _downloads.pop(path, None)
@@ -1522,7 +1556,9 @@ def shutdown_downloads(timeout: float = 5.0) -> None:
 
 def clear_finished_downloads() -> int:
     with _downloads_lock:
-        finished = [path for path, entry in _downloads.items() if entry.get("status") in _FINISHED_STATUSES]
+        finished = [
+            path for path, entry in _downloads.items() if entry.get("status") in _FINISHED_STATUSES
+        ]
         for path in finished:
             del _downloads[path]
     if finished:
@@ -1756,6 +1792,7 @@ def _search_script_argv(script_path: str) -> list[str] | None:
 def search_via_script(query: str, *, limit: int = 50) -> list[dict[str, Any]]:
     """Run configured searchScript with query; expect one result path per stdout line."""
     import time
+
     script = _search_script()
     if not script:
         return []

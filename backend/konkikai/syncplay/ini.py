@@ -58,11 +58,9 @@ def parse_media_search_directories(raw: str) -> list[str]:
             value = ast.literal_eval(raw)
             if isinstance(value, (list, tuple)):
                 return [str(p).strip() for p in value if str(p).strip()]
-        except (SyntaxError, ValueError):
+        except SyntaxError, ValueError:
             pass
-    if (raw.startswith('"') and raw.endswith('"')) or (
-        raw.startswith("'") and raw.endswith("'")
-    ):
+    if (raw.startswith('"') and raw.endswith('"')) or (raw.startswith("'") and raw.endswith("'")):
         raw = raw[1:-1].strip()
         if raw:
             return [raw]
@@ -125,9 +123,7 @@ def read_player_path(path: Path | None = None) -> str:
 
 # --- server list (publicServers) and room list (roomList) ---
 
-_PUBLIC_SERVERS_RE = re.compile(
-    r"^(\s*)publicServers(\s*)=(\s*)(.*)$", re.IGNORECASE
-)
+_PUBLIC_SERVERS_RE = re.compile(r"^(\s*)publicServers(\s*)=(\s*)(.*)$", re.IGNORECASE)
 
 
 def _parse_list_value(raw: str) -> list[str]:
@@ -236,12 +232,8 @@ def read_room_list(path: Path | None = None, *, include_current: bool = True) ->
 
 # --- trusted domains (onlySwitchToTrustedDomains, trustedDomains) ---
 
-_ONLY_TRUSTED_RE = re.compile(
-    r"^(\s*)onlySwitchToTrustedDomains(\s*)=(\s*)(.*)$", re.IGNORECASE
-)
-_TRUSTED_DOMAINS_RE = re.compile(
-    r"^(\s*)trustedDomains(\s*)=(\s*)(.*)$", re.IGNORECASE
-)
+_ONLY_TRUSTED_RE = re.compile(r"^(\s*)onlySwitchToTrustedDomains(\s*)=(\s*)(.*)$", re.IGNORECASE)
+_TRUSTED_DOMAINS_RE = re.compile(r"^(\s*)trustedDomains(\s*)=(\s*)(.*)$", re.IGNORECASE)
 
 
 def read_trusted_domains(path: Path | None = None) -> dict[str, Any]:

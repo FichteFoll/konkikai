@@ -98,9 +98,7 @@ def ensure_self_signed_cert(
         from cryptography.hazmat.primitives.asymmetric import rsa
         from cryptography.x509.oid import NameOID
     except ImportError as e:
-        raise RuntimeError(
-            "cryptography package required to generate LAN HTTPS certificate"
-        ) from e
+        raise RuntimeError("cryptography package required to generate LAN HTTPS certificate") from e
 
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     subject = issuer = x509.Name(
@@ -156,9 +154,7 @@ def ensure_self_signed_cert(
     logger.info(
         "Generated LAN cert %s (SAN: %s)",
         cert_path,
-        ", ".join(
-            n.value if isinstance(n, x509.DNSName) else str(n.value) for n in san_names
-        ),
+        ", ".join(n.value if isinstance(n, x509.DNSName) else str(n.value) for n in san_names),
     )
     return cert_path, key_path
 
