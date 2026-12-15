@@ -1,14 +1,14 @@
 """
 On-demand AniList title → URL resolve for konkikai.
 
-    from anilist_resolve import register_anilist_resolve
+    from konkikai.anilist.resolve import register_anilist_resolve
     register_anilist_resolve(app)
 
 GET /api/anilist_resolve?source=<playlist source>
   → the series match of `targets.match_source`: {
       "url": "https://anilist.co/anime/… | https://anilist.co/search/anime?search=…" | null,
       "mode": "single" | "exact" | "search" | "manual" | "unmatched"
-            | "catalog_key" | "catalog_map" | "catalog_fuzz"
+            | "catalog_key" | "catalog_map" | "catalog_fuzz" | "catalog_weak"
             | "rate_limited" | "unavailable",
       "id": <int|null>,
       "title": <matched title|null>,

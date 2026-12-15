@@ -1,0 +1,321 @@
+# Media internals
+
+How the backend finds media files, parses their names,
+picks download candidates, downloads over SFTP,
+and fetches thumbnails, IMDb links and URL titles.
+The user-facing side is described in [Adding media](../adding-media.md)
+and [Downloads](../downloads.md),
+name parsing from the user's side in [File names](../file-names.md),
+and every setting and environment variable named here in [Configuration](../configuration.md).
+
+Modules named here live in `backend/konkikai/media/`
+unless a path says otherwise.
+
+## Media index
+
+The media roots are the existing directories of `media.directories`,
+resolved and without duplicates (`browser._load_roots`).
+`library.py` keeps one shared index of every regular file under them,
+symlinks to files and hidden files included;
+readers filter by the `hidden`, `symlink` and `video` flags of each `LibraryFile`.
+It is the only code that walks a root,
+since walking a large or rclone-mounted library is expensive.
+
+The index is rebuilt when the roots change,
+after `library.invalidate()`,
+or when a reader asks for a snapshot younger than a given age.
+`library.lookup` finds files by base name;
+a name the index does not know, or whose file is gone,
+makes it walk again if the index is older than `MISS_REFRESH_S` (30 s),
+so a file copied in by hand shows up within that time.
+One walk runs at a time,
+and a walk slower than `SLOW_WALK_S` (5 s) is logged at INFO.
+An unreadable root, such as an rclone mount that is down,
+empties its part of the index and is warned about at most every 10 minutes
+(a bare literal in `library._walk`).
+
+Code that creates or deletes files under a root calls `invalidate()`,
+for example the downloads when a file gets its first bytes, completes, or is deleted.
+`browser.request_rescan` rebuilds the index in a background thread,
+at most once per `_BASENAME_RESCAN_MIN_INTERVAL` (600 s) unless forced;
+`POST /api/media/rescan` and `media/warmup.py` request it.
+
+`POST /api/media/available` tells the playlist which entries exist:
+an existing absolute path, or a base name found in the index
+(the same rules mpv's file resolution uses).
+URLs, `user@host` names and separators count as present.
+An available file whose base name has an `.incomplete` marker in the download directory
+is also reported as partial.
+
+## Browsing and search
+
+- `GET /api/media/list` lists one directory of a root.
+  Client paths are confined to the root:
+  `..`, absolute paths and symlink escapes are refused (`browser._safe_join`).
+  Hidden entries and symlinks are left out,
+  directories come before files, both sorted case-insensitively,
+  and the list is cut to `MAX_ENTRIES` (500) after sorting, with `truncated` set.
+- `GET /api/media/search` matches a case-insensitive substring of the base name,
+  at least 2 characters,
+  against the video files of the index that are neither hidden nor symlinks,
+  using a snapshot no older than `MISS_REFRESH_S`.
+  It returns at most `MAX_SEARCH_RESULTS` (400) hits.
+  Video files are those with an extension in `browser._VIDEO_EXT`.
+- `GET /api/ftp/list` lists one SFTP directory, without hidden entries,
+  directories first, cut to 2000 entries (a bare literal in `ftp._list_sftp_dir`).
+  Listings are cached per host, port and directory for `LIST_CACHE_TTL_S` (600 s);
+  `refresh=1` discards the whole cache first.
+- `GET /api/ftp/search` runs the search script (`ftp.unified_search`)
+  with the whitespace-normalised query, at least 2 characters.
+  The script's contract is described in [Downloads](../downloads.md).
+
+SFTP browsing and the size lookups of queued downloads share one paramiko session
+(`ftp._with_sftp`), used by one operation at a time.
+It is closed after `SFTP_IDLE_TIMEOUT_S` (60 s) without use,
+each operation times out after `SFTP_OP_TIMEOUT_S` (30 s),
+and a dropped connection is reopened once per operation.
+Its banner and authentication timeouts come from `FTP_TIMEOUT`
+(`ftp._sftp_connect`; see [Configuration](../configuration.md)).
+The SFTP endpoint, port and `~/.netrc` lookup are in `ftp._parse_sftp_endpoint`
+and `ftp._netrc_auth`.
+
+## Parse pipeline
+
+`parse.py` reads release file names with aniparse.
+Every name is reduced to its base name first,
+for URLs the last segment of the URL path.
+Then:
+
+1. The file name rules rewrite it (`name_rules.apply`).
+2. aniparse parses the result with the configured series titles.
+3. When that finds no episode,
+   it is parsed again with the titles and synonyms of the AniList catalog added
+   (`series_titles.derived`),
+   and that result is used if it has an episode.
+
+Results stay keyed by the original base name.
+`GET /api/parse_media?name=` parses one name,
+`POST /api/parse_media` with `names` parses up to `MAX_BATCH` (200) names
+and sets `truncated` when it got more.
+Without aniparse installed both answer 501 with `available: false`.
+The frontend makes the display decisions (series title, episode label).
+
+Caches:
+
+- `name_rules._apply_cached` keeps up to 8192 rewritten names,
+  `parse._parse_name` and `parse._parse_fallback` up to 2048 parse results each
+  (bare `lru_cache` sizes),
+  keyed by the rewritten name and the revisions of the titles in use.
+- One `aniparse.Aniparse` instance is built per revision of the configured titles,
+  and one per revision pair for the fallback,
+  so the titles are indexed once rather than per parse.
+
+The rules and the configured titles are loaded from `config.toml` on first use
+and replaced when they are saved from the app or a series title is added.
+Each change gets a new revision, which starts at the clock in milliseconds,
+so a restart is a change as well.
+The catalog has a names revision that grows whenever its titles or synonyms change.
+`parse.revision()` sums them up;
+it is the value of the `parsing` event topic (`web/server.py`),
+which the catalog notifies when its names changed
+and the settings routes when the rules or titles changed,
+so clients parse their playlist again.
+A change of the rules or titles also forgets the AniList episodes already handled,
+as the playing file may now belong to another show.
+
+Other consumers of `parse._parse_cached` are the AniList series key
+and episode (`anilist/catalog.py`, `anilist/targets.py`)
+and the download candidates below.
+
+## Download picker candidates
+
+`candidates.py` answers `GET /api/media/episode-candidates?name=`,
+the files of the same episode as a playlist entry:
+
+- The entry's identity is an `EpisodeKey`:
+  the series words of the aniparse title as `anilist/catalog.py` `title_key` folds them,
+  the season (from aniparse, else from the title), the part (1 when unmarked)
+  and the episode number, `None` for entries without one, such as movies.
+- A file matches when its own key is equal.
+  A cheap prefilter (`_prefilter`) first checks
+  that the series words occur in the rewritten file name.
+  An entry without a parsable title matches its exact file name only.
+- Local candidates are the video files of the index that are not hidden,
+  symlinks included, since mpv plays them.
+  A file in the download directory with an `.incomplete` marker is partial
+  and carries its remote path from the marker.
+  A complete copy wins over a partial file of the same name.
+- Remote candidates are the matching video files among the search script's hits.
+  The query is the entry's name without extension, bracketed tags,
+  a `(year)`, release tokens such as `1080p`, and a trailing `S1`
+  (`_search_query`, ported from the frontend's `lookupQueryFromFilename`),
+  or the show title for entries without an episode,
+  or the plain name for entries without a parsable title.
+  A failed search is reported in `remote_error`, keeping the local candidates.
+- Order (`_order`): the exact file name first,
+  then complete local files, then partial files, then remote-only files,
+  each group by name, case-insensitively.
+
+## Downloads
+
+`ftp.py` keeps the download list (`_downloads`, keyed by the normalised remote path)
+and one priority-ordered queue of pending downloads (`_order`).
+
+### Queue
+
+- The first `MAX_CONCURRENT_DOWNLOADS` (2) queue entries that are not paused run
+  (`_pump_download_queue`).
+- A running download pushed out of that range by a move, a resume or a new entry
+  at the front is *displaced*: curl is stopped, the partial file is kept,
+  and the entry goes back to `queued` until it is in range again.
+- Pausing a queued entry holds it; pausing a running one stops curl and keeps the partial.
+  Both keep their place.
+- Cancelling a queued entry removes it and leaves any partial file on disk.
+  Cancelling a running or paused entry aborts it,
+  which deletes the partial file and its marker.
+- Queueing a path again resumes it when paused and moves it when an index is given.
+  Queueing a path whose complete file already exists
+  answers "Already downloaded" without downloading.
+- Every queued download looks up its remote size in the background,
+  at most two at a time (`_size_lookup_slots`).
+- A failed download keeps its non-empty partial file and is `retryable`:
+  queueing it again resumes from the partial file.
+
+The list is pushed to every tab as the `downloads` event topic
+and is readable through `GET /api/ftp/downloads`;
+it never contains local paths, as LAN clients receive it too.
+
+### curl
+
+`_ftp_download` runs curl rather than paramiko,
+since paramiko transfers aborted after a few megabytes on the SFTP server used:
+
+```text
+curl -sS -k --netrc-file <tmp> --connect-timeout 30 --max-time <FTP_TIMEOUT or 0>
+     -C - -o <download dir>/<name> sftp://<host>:<port>/<path>
+```
+
+- The credentials go into a temporary netrc file with mode 600,
+  quoted for curl 7.84 and later, and deleted afterwards,
+  so the password never appears on the command line.
+- `-k` skips the host key check.
+- `--max-time` comes from `FTP_TIMEOUT` (see [Configuration](../configuration.md)).
+- `-C -` resumes from the size of an existing partial file.
+- curl writes directly to the final file name,
+  so mpv can play the file while it grows.
+
+Before curl starts, a hidden marker `.<name>.incomplete` is written next to the file,
+holding the normalised remote path
+(markers of older versions are empty and cannot be resumed).
+Once a new file has its first bytes,
+the media index is invalidated and the rclone refresh below is requested,
+so the playlist finds the growing file at once;
+a resumed partial file gets the refresh right away.
+When no data arrives within `FIRST_DATA_WAIT_S` (120 s),
+curl keeps trying and the refresh waits until it is done.
+While curl runs, the entry's size is updated every `PROGRESS_INTERVAL_S` (1 s).
+On success the marker is removed;
+on failure an empty file and its marker are removed, a non-empty one is kept.
+
+### Startup, shutdown and playback
+
+- At startup `discover_partials` runs in a thread (`backend.py`)
+  and lists every partial file in the download directory whose marker holds a remote path
+  as a paused download, in name order.
+- At shutdown `shutdown_downloads` drops queued and paused entries,
+  kills running curl processes, keeps their partial files,
+  and waits at most 5 s for the workers.
+- When mpv starts playing a partial file from the download directory
+  (`on_mpv_path`, fed by mpv's `path` property in `web/server.py`),
+  its download is resumed at the top of the queue (`resume_partial_for_playback`).
+  A partial file whose marker lacks the remote path
+  is listed as a failed download that cannot be resumed.
+  `POST /api/ftp/partial/resume` resumes a partial file by name.
+
+### Notifications
+
+Failed downloads (`download_failed`) and downloads resumed by playback (`download_resumed`)
+are published to the notification log in `backend/konkikai/web/notifications.py`
+for every browser,
+kept in memory for `DOWNLOAD_TTL_S` (30 minutes) and not persisted.
+A download stopped by an abort or a shutdown announces no failure.
+
+### rclone refresh
+
+When the download directory is on an rclone mount,
+mpv and the media index would not see a new file
+until rclone's directory cache expires.
+`_rclone_vfs_refresh_download` therefore runs
+
+```text
+rclone rc vfs/refresh dir=<dir> recursive=true _async=true --rc-addr=<address>
+```
+
+with the download directory relative to `RCLONE_MOUNT_ROOT`
+and the rc address from `ftp._rclone_rc`
+(`ftp._rclone_vfs_dir_for_download`;
+see [Configuration](../configuration.md) for `RCLONE_MOUNT_ROOT` and `RCLONE_RC_ADDR`).
+It is skipped when the download directory is not under the mount root
+or `rclone` is not on `PATH`,
+times out after 15 s,
+and a failure is only logged.
+
+## Thumbnails
+
+`backend/konkikai/mpv/thumbnail.py` renders the now-playing thumbnail
+served as `/thumb/<hash>.webp` (`web/server.py`),
+where the hash is the URL-safe base64 MD5 of mpv's current `path`;
+a request for an older hash is redirected to the current one.
+It needs `ffprobe` and `ffmpeg` on `PATH`.
+The first usable source wins:
+an image attachment (cover art), then an attached picture stream,
+then a video stream, using ffmpeg's `thumbnail` filter over the first 180 s
+on key frames only, retried on all frames when that fails.
+The result is a WebP of `THUMBSIZE` (512) pixels on the longer side.
+Each ffmpeg step times out after `TIMEOUT` (60 s),
+one generation runs at a time,
+and the last `CACHE_SIZE` (5) thumbnails are kept in memory.
+Without a thumbnail the route answers 204.
+
+## IMDb links
+
+`imdb.py` answers `GET /api/imdb_resolve?title=` with an IMDb title URL,
+or IMDb's search page when no unique hit is found.
+It asks the suggestion endpoint of IMDb's website (`SUGGEST_URL`, 6 s timeout)
+with query variants built like the AniList ones
+(season suffix, folded diacritics, no punctuation, shorter prefixes),
+and picks an exact folded title (preferring TV series among equal names),
+a unique containment, or a single hit.
+Answers are cached for `TTL_SUCCESS` (6 hours) when found,
+`TTL_SEARCH` (30 minutes) when not,
+and `TTL_ERROR` (45 s) when IMDb could not be reached,
+at most `_CACHE_MAX` (1024) titles.
+
+## URL titles
+
+`resolve_title.py` answers `GET /api/resolve_title?url=` with the title `yt-dlp`
+(or `youtube-dl`) reports for a URL,
+using `yt-dlp -J --no-download --no-warnings --skip-download --no-playlist`
+with a 45 s timeout.
+Only `http` and `https` URLs on the hosts of `ALLOWED_HOST_SUFFIXES`
+and their subdomains are accepted,
+so local paths and arbitrary URLs never reach yt-dlp;
+credentials are dropped from the URL.
+Titles are cached for up to 512 URLs;
+timeouts and failed runs are not cached, so they are retried.
+Without yt-dlp the route answers 501.
+URLs on these hosts are never matched to AniList (`anilist/targets.py` `is_unmatchable`).
+The frontend keeps its own host list, `RESOLVABLE_HOST_RULES` in
+`frontend/src/lib/player/format.ts`, to decide which URLs to ask about.
+
+## Audio devices
+
+`backend/konkikai/mpv/audio_devices.py` lists and switches the system's output devices
+through `pactl` (PulseAudio or PipeWire), so it works on Linux only;
+on Windows and without a reachable `pactl` the routes report `available: false`.
+`GET /api/audio/sinks` lists the sinks with their volume and mute state,
+`POST /api/audio/default_sink` sets the default sink
+and moves every playing stream onto it unless `move_streams` is false,
+and `POST /api/audio/sink_volume` and `POST /api/audio/sink_mute`
+set a sink's volume (clamped to 0 to 150 %) and mute state.
+Each `pactl` call times out after 8 s (12 s for listing the sinks).

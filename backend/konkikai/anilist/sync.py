@@ -714,7 +714,7 @@ def _progress_toast(
     *,
     already_scored: bool,
 ) -> dict[str, Any]:
-    """The toast announcing a progress write; completing an unscored show asks for a score."""
+    """The toast announcing a progress write; completing an unscored show sets `needsScore`."""
     title = _media_title(media)
     completed = status == "COMPLETED"
     if completed:
@@ -836,7 +836,6 @@ def try_update_progress(*, client_key: str, source: str, episode: int) -> dict[s
 
     if current_progress != episode - 1:
         # Permanent for this file: do not re-query AniList every 2s.
-        # (Cour/part mismatches need relations — out of scope for now.)
         _mark_reported(user_id, reported_as, source_episode, generation)
         return {
             "ok": True,
@@ -994,7 +993,7 @@ def _room_log(msg: str) -> None:
 
 # --- Server-side playtime tracking (works while phones sleep) -----------------
 # Playback is on the host (mpv); clients only remote-control. Accumulate real
-# Playing time here and push AniList updates for every logged-in session.
+# Playing time here and push AniList updates for every account with enabled updates.
 
 _watch_lock = threading.Lock()
 _watch_source: str | None = None
