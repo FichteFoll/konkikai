@@ -402,6 +402,9 @@ def test_import_syncplay_updates_live_original_name(
     class FakeSp:
         original_name = "stale"
 
+        def rename(self, name: str) -> None:
+            self.original_name = name
+
     fake = FakeSp()
     monkeypatch.setattr(server, "_sp", lambda: fake)
     response = server.app.test_client().post("/api/import_syncplay", json={}, environ_base=LOCAL)

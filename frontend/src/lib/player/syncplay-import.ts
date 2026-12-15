@@ -21,7 +21,7 @@ export async function importSyncplaySettings(): Promise<void> {
     const detail: SyncplaySettingsImported = { server: r.server ?? "", room: r.room ?? "" };
     window.dispatchEvent(new CustomEvent(SYNCPLAY_SETTINGS_IMPORTED, { detail }));
     toast.success(
-      "Imported the settings from Syncplay. Room and name apply on the next join, the mpv path on the next start.",
+      "Imported the settings from Syncplay. The name applies now, the room on the next join, the mpv path on the next start.",
     );
   } catch {
     toast.error("Import failed");

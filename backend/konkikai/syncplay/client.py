@@ -423,9 +423,11 @@ class SyncplayConnection:
         server = self.server
         if not (room or "").strip():
             raise ConnectionError("no room configured")
-        candidates = [self.name]
-        if not self.name.endswith("_"):
-            candidates.append(self.name + "_")
+        # Start from the configured name: self.name may still carry an earlier fallback.
+        name = self.original_name
+        candidates = [name]
+        if not name.endswith("_"):
+            candidates.append(name + "_")
         last_err = None
         for uname in candidates:
             hello = {
@@ -2647,6 +2649,18 @@ class SyncplayConnection:
             logger.warning("switch_room teardown: %s", e)
         self.start()
         return {"ok": True, "room": room, "connected": True, "previous": old, "server": new_server}
+
+    def rename(self, name: str) -> None:
+        """Join as `name` from now on, rejoining the current room when the name changed."""
+        with self.lock:
+            changed = name != self.original_name
+            self.original_name = name
+            room = self.room
+        # Syncplay has no rename message: a new name needs a new Hello.
+        if not changed or not self.running or not (room or "").strip():
+            return
+        self._log_line(f"Rejoining as {name!r}")
+        self.switch_room(room)
 
     def get_playlist(self):
         with self.lock:

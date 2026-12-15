@@ -889,7 +889,7 @@ def set_syncplay_name():
     """
     Set the Syncplay display name persisted in config.toml.
     Body: { "name": "..." }. Empty becomes the default.
-    Takes effect on the next join or reconnect.
+    Rejoins the current room under the new name.
     """
     if not is_local_request():
         return _host_only("Syncplay name")
@@ -906,8 +906,7 @@ def set_syncplay_name():
         return _save_failed(e)
     sp = _sp()
     if sp is not None:
-        # Keep the preferred name for the next Hello; the live room nick stays until reconnect.
-        sp.original_name = name
+        sp.rename(name)
     return jsonify({"ok": True, "name": name})
 
 
@@ -961,8 +960,7 @@ def api_import_syncplay():
     settings = config.read_syncplay()
     sp = _sp()
     if sp is not None:
-        # Preferred name for the next Hello; live room nick stays until reconnect.
-        sp.original_name = settings.name
+        sp.rename(settings.name)
     return jsonify(
         {
             "ok": True,

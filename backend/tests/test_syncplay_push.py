@@ -878,6 +878,45 @@ def test_hello_error_retries_on_a_new_connection(conn, scripted_sockets, monkeyp
     assert conn.name == "me_"
 
 
+def test_hello_uses_the_configured_name_not_an_earlier_fallback(
+    conn, scripted_sockets, monkeypatch
+):
+    monkeypatch.setattr(conn, "_notify_ui", lambda *topics: None)
+    conn.connection = None
+    conn.name = "old_"
+    conn.original_name = "new"
+    scripted_sockets.replies = [{"Hello": {"username": "new"}}]
+
+    conn._connect_and_hello()
+
+    (sock,) = scripted_sockets.instances
+    assert [m["Hello"]["username"] for m in sock.sent if "Hello" in m] == ["new"]
+    assert conn.name == "new"
+
+
+def test_rename_rejoins_the_current_room(conn, monkeypatch):
+    switches: list[str | None] = []
+    monkeypatch.setattr(conn, "switch_room", lambda room, server=None: switches.append(room))
+    conn.running = True
+
+    conn.rename("me")  # unchanged
+    conn.rename("other")
+
+    assert conn.original_name == "other"
+    assert switches == ["room"]
+
+
+def test_rename_while_offline_only_stores_the_name(conn, monkeypatch):
+    switches: list[str | None] = []
+    monkeypatch.setattr(conn, "switch_room", lambda room, server=None: switches.append(room))
+    conn.running = False
+
+    conn.rename("other")
+
+    assert conn.original_name == "other"
+    assert switches == []
+
+
 def test_hello_recv_failure_is_not_a_success(conn, scripted_sockets, monkeypatch):
     monkeypatch.setattr(conn, "_notify_ui", lambda *topics: None)
     conn.connection = None
