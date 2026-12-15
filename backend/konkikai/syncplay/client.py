@@ -198,6 +198,13 @@ class SyncplayConnection:
         self._advertised_file: str | None = None
         # Missing file last reported at info level; repeats go to debug.
         self._missing_advertise_logged: str | None = None
+        # Resolution, deferral and warmup arming repeat on every ping or mpv event;
+        # their debug lines are written only when the outcome changes.
+        self._resolve_logged: tuple[str, str] | None = None
+        self._deferred_advertise_logged: str | None = None
+        self._warmup_logged_deadline: float | None = None
+        # Item whose post-load thread will advertise it once mpv knows its metadata.
+        self._post_load_item: str | None = None
         self._ready_advertised = False
         self._ready_sent_once = False
         # Last reported playhead, extrapolated with the wall clock while playing.
@@ -773,7 +780,9 @@ class SyncplayConnection:
             if meta_dirty:
                 self._meta_dirty = False
             adv = self._advertised_file
-        if item and (meta_dirty or item != adv):
+        # The post-load thread advertises a loading item; retrying here meanwhile
+        # would only re-resolve the file and defer again on every message.
+        if item and item != self._post_load_item and (meta_dirty or item != adv):
             self._advertise_file_and_ready(item, force=False)
 
     def _is_stale(self, generation: int | None) -> bool:
@@ -1124,12 +1133,16 @@ class SyncplayConnection:
             logger.debug("advertise deferred — no playlistIndex yet")
             return
         # Never claim a file we cannot open locally (still "red" / not downloaded)
+        resolved = path_or_name
         if path_or_name:
             if self._is_separator_line(path_or_name):
                 return
             if path_or_name == self._untrusted_blocked:
                 return
-            if "://" not in path_or_name and not self._resolve_media_path(path_or_name):
+            resolved = (
+                path_or_name if "://" in path_or_name else self._resolve_media_path(path_or_name)
+            )
+            if not resolved:
                 base = self._basename(path_or_name)
                 # Called on every ping; the room log line below is written once per file.
                 if base == self._missing_advertise_logged:
@@ -1145,10 +1158,6 @@ class SyncplayConnection:
             return
         # Learn mpv's metadata before advertising so the room does not see 12h/1GB.
         # Bind the probe to this file so a slow load cannot leak the previous episode.
-        if path_or_name and "://" not in path_or_name:
-            resolved = self._resolve_media_path(path_or_name) or path_or_name
-        else:
-            resolved = path_or_name
         if (
             self._ps_duration is None
             or self._ps_duration <= 0
@@ -1172,8 +1181,11 @@ class SyncplayConnection:
         # Do not spam the room with fallback duration=60; wait for
         # demuxer meta (async post-load) unless force + we still have nothing.
         if not (self._ps_duration and self._ps_duration > 1):
-            logger.debug("advertise deferred — no real duration yet for %r", name)
+            if self._deferred_advertise_logged != name:
+                self._deferred_advertise_logged = name
+                logger.debug("advertise deferred — no real duration yet for %r", name)
             return
+        self._deferred_advertise_logged = None
         duration = round(self._effective_duration())
         duration = max(duration, 1)
         size = int(self._effective_size())
@@ -1503,7 +1515,7 @@ class SyncplayConnection:
         if timing is None:
             return
         delay, position = timing
-        logger.debug("next-item warmup in %.0f s", max(delay, 0.0))
+        self._log_warmup_delay(delay)
         if delay <= 0:
             # maybe_prepare_next may walk the media directories: keep it off the mpv event thread.
             threading.Thread(
@@ -1514,6 +1526,17 @@ class SyncplayConnection:
             ).start()
             return
         self._start_warmup_timer(delay, generation)
+
+    # Re-arms that move the warmup by less than this are not logged again.
+    _WARMUP_LOG_TOLERANCE_S = 5.0
+
+    def _log_warmup_delay(self, delay: float) -> None:
+        deadline = time.monotonic() + delay
+        last = self._warmup_logged_deadline
+        if last is not None and abs(deadline - last) < self._WARMUP_LOG_TOLERANCE_S:
+            return
+        self._warmup_logged_deadline = deadline
+        logger.debug("next-item warmup in %.0f s", max(delay, 0.0))
 
     def _start_warmup_timer(self, delay: float, generation: int) -> None:
         with self._warmup_lock:
@@ -2341,6 +2364,7 @@ class SyncplayConnection:
                 start_zero,
             )
             load_started = time.monotonic()
+            self._post_load_item = item
             mpv_ipc.load_file(path, replace=True, start=start, pause=True)
             load_s = time.monotonic() - load_started
             # Opening a file on a network share or rclone mount may take many seconds.
@@ -2366,6 +2390,7 @@ class SyncplayConnection:
                         self._leases.open(POSITION, 0.0, reason="file-start-zero", ttl_s=5.0)
         except Exception as e:
             logger.warning("mpv loadfile failed: %s (path=%r)", e, path)
+            self._end_post_load(item)
             return
 
         def _finish_meta() -> None:
@@ -2394,8 +2419,16 @@ class SyncplayConnection:
                     )
             except Exception as e:
                 logger.warning("post-load meta/advertise failed: %s", e)
+            finally:
+                self._end_post_load(item)
 
         threading.Thread(target=_finish_meta, name="mpv-load-meta", daemon=True).start()
+
+    def _end_post_load(self, item: str) -> None:
+        """Hand advertising back to the message loop, unless a newer load took over."""
+        with self._load_lock:
+            if self._post_load_item == item:
+                self._post_load_item = None
 
     # Seconds between looks for a missing current item, e.g. one being downloaded.
     _FILE_WAIT_POLL_S = 2.0
@@ -2512,7 +2545,7 @@ class SyncplayConnection:
             return s
         # Absolute local path (POSIX /, Windows drive letter or UNC \\server\share).
         if Path(s).is_absolute() and Path(s).is_file():
-            logger.debug("media resolve %r: existing absolute path", s)
+            self._log_resolution(s, s, "existing absolute path")
             return s
         base = self._basename(s)
         try:
@@ -2520,14 +2553,20 @@ class SyncplayConnection:
 
             hit = find_basename_path(base)
             if hit:
-                logger.debug("media resolve %r: media index → %s", base, hit)
+                self._log_resolution(base, hit, "media index")
                 return hit
         except Exception as e:
             logger.warning("media resolve failed: %s", e)
         if Path(s).is_file():
-            logger.debug("media resolve %r: relative to the working directory", s)
+            self._log_resolution(s, s, "relative to the working directory")
             return s
         return None
+
+    def _log_resolution(self, name: str, path: str, source: str) -> None:
+        if self._resolve_logged == (name, path):
+            return
+        self._resolve_logged = (name, path)
+        logger.debug("media resolve %r: %s → %s", name, source, path)
 
     def _sample_mpv(self) -> tuple[float, bool] | None:
         """Return (position, paused) from managed mpv, or None if unavailable.
