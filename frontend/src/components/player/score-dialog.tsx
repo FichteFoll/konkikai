@@ -4,10 +4,12 @@ import { Frown, Loader2, Meh, Smile, Star, type LucideIcon } from "lucide-react"
 import { toast } from "sonner";
 import {
   formatScore,
+  isLoginError,
   normalizeScoreFormat,
   parseScoreInput,
   scoreControl,
   scoreDecimals,
+  scoreErrorMessage,
   type ScoreFormat,
 } from "@/lib/player/anilist-score";
 import { konkikaiApi } from "@/lib/player/api";
@@ -21,7 +23,10 @@ import { cn } from "@/lib/utils";
 
 type Loaded = { format: ScoreFormat; score: number };
 
-type Load = { state: "loading" } | { state: "failed" } | { state: "ready"; loaded: Loaded };
+type Load =
+  | { state: "loading" }
+  | { state: "failed"; loginNeeded: boolean }
+  | { state: "ready"; loaded: Loaded };
 
 const SMILEY_ICONS: LucideIcon[] = [Frown, Meh, Smile];
 
@@ -42,8 +47,9 @@ function ScoreDialogContent({ request }: { request: ScoreDialogRequest }) {
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [loadCount, setLoadCount] = useState(0);
   const [saving, setSaving] = useState(false);
-  // A save's reply only acts while its request is still the open one
-  const isCurrent = () => useScoreDialogRequest.getState().request === request;
+  // A save's reply only acts while the dialog is still open for its show
+  const isCurrent = () =>
+    useScoreDialogRequest.getState().request?.mediaId === request.mediaId;
   const dismiss = () => {
     if (!saving) closeScoreDialog();
   };
@@ -55,14 +61,14 @@ function ScoreDialogContent({ request }: { request: ScoreDialogRequest }) {
       (res) => {
         if (cancelled) return;
         if (!res.ok) {
-          setLoad({ state: "failed" });
+          setLoad({ state: "failed", loginNeeded: isLoginError(res.error) });
           return;
         }
         const format = normalizeScoreFormat(res.scoreFormat);
         setLoad({ state: "ready", loaded: { format, score: res.score } });
       },
       () => {
-        if (!cancelled) setLoad({ state: "failed" });
+        if (!cancelled) setLoad({ state: "failed", loginNeeded: false });
       },
     );
     return () => {
@@ -96,7 +102,7 @@ function ScoreDialogContent({ request }: { request: ScoreDialogRequest }) {
       if (isCurrent()) reload();
       return;
     }
-    toast.error(res.error || "Could not save score");
+    toast.error(scoreErrorMessage(res.error));
   };
 
   return createPortal(
@@ -135,11 +141,15 @@ function ScoreDialogContent({ request }: { request: ScoreDialogRequest }) {
                 Loading score
               </p>
             ) : (
-              <p className="mt-3 text-sm text-destructive">Could not load the score from AniList</p>
+              <p className="mt-3 text-sm text-destructive">
+                {load.loginNeeded
+                  ? "Log in to AniList again to score this show"
+                  : "Could not load the score from AniList"}
+              </p>
             )}
             <div className="mt-4 flex justify-end gap-2">
               <CancelButton onClick={dismiss} />
-              {load.state === "failed" ? (
+              {load.state === "failed" && !load.loginNeeded ? (
                 <button
                   type="button"
                   className="rounded-lg bg-foreground px-3 py-2 text-sm font-medium text-background"
@@ -187,17 +197,21 @@ function ScorePicker({
   const initial = loaded.score > 0 ? loaded.score : null;
   const [value, setValue] = useState<number | null>(initial);
   const [text, setText] = useState(initial === null ? "" : initial.toFixed(decimals));
+  // The slider keeps the last valid value while the text is being edited into another one
+  const [sliderValue, setSliderValue] = useState(initial ?? 0);
   const [error, setError] = useState<string | null>(null);
   const canSave = !busy && value !== null && value !== loaded.score;
 
   const select = (next: number) => {
     setValue(next);
+    setSliderValue(next);
     setText(next.toFixed(decimals));
     setError(null);
   };
 
   const clear = () => {
     setValue(null);
+    setSliderValue(0);
     setText("");
     setError(null);
   };
@@ -206,6 +220,7 @@ function ScorePicker({
     setText(raw);
     const parsed = parseScoreInput(raw, format);
     setValue(parsed.ok ? parsed.value : null);
+    if (parsed.ok) setSliderValue(parsed.value);
     setError(parsed.ok || !raw.trim() ? null : parsed.error);
   };
 
@@ -293,7 +308,7 @@ function ScorePicker({
             min={0}
             max={control.max}
             step={control.step}
-            value={value ?? 0}
+            value={sliderValue}
             aria-label="Score"
             className="w-full accent-primary"
             onChange={(e) => {

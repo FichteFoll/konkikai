@@ -3,8 +3,10 @@ import assert from "node:assert/strict";
 import {
   formatScore,
   normalizeScoreFormat,
+  isLoginError,
   parseScoreInput,
   scoreControl,
+  scoreErrorMessage,
 } from "./anilist-score.ts";
 
 describe("normalizeScoreFormat", () => {
@@ -95,5 +97,26 @@ describe("formatScore", () => {
     assert.equal(formatScore(8, "POINT_10"), "8/10");
     assert.equal(formatScore(7.5, "POINT_10_DECIMAL"), "7.5/10");
     assert.equal(formatScore(85, "POINT_100"), "85/100");
+  });
+});
+
+describe("scoreErrorMessage", () => {
+  it("explains the backend's error codes", () => {
+    assert.equal(scoreErrorMessage("bad_score"), "AniList does not accept that score");
+    assert.equal(scoreErrorMessage("login_expired"), "Log in to AniList again");
+    assert.equal(scoreErrorMessage("not_logged_in"), "Log in to AniList again");
+    assert.equal(scoreErrorMessage("update_failed"), "AniList did not save the score, try again");
+    assert.equal(scoreErrorMessage("list_unavailable"), "AniList is unavailable, try again");
+  });
+
+  it("falls back to a generic message", () => {
+    assert.equal(scoreErrorMessage("bad_mediaId"), "Could not save score");
+    assert.equal(scoreErrorMessage(undefined), "Could not save score");
+  });
+
+  it("tells login errors apart", () => {
+    assert.equal(isLoginError("login_expired"), true);
+    assert.equal(isLoginError("not_logged_in"), true);
+    assert.equal(isLoginError("list_unavailable"), false);
   });
 });

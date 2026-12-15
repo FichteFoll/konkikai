@@ -30,6 +30,8 @@ def anilist(monkeypatch):
     """Stub AniList: the viewer's score format, MediaList and the score mutation."""
     state = SimpleNamespace(
         score_format="POINT_10",
+        viewer_reachable=True,
+        token_rejected=False,
         media_list=None,
         saved=None,
         sent=[],
@@ -43,16 +45,19 @@ def anilist(monkeypatch):
             return {"SaveMediaListEntry": state.saved}
         raise AssertionError(f"unexpected AniList query {query[:40]!r}")
 
-    monkeypatch.setattr(
-        anilist_sync,
-        "_viewer_from_token",
-        lambda token: {
+    def viewer(token):
+        if state.token_rejected:
+            raise anilist_sync.TokenRejected(token)
+        if not state.viewer_reachable:
+            return None
+        return {
             "id": USER_ID,
             "name": "fichte",
             "avatar": {"medium": None},
             "mediaListOptions": {"scoreFormat": state.score_format},
-        },
-    )
+        }
+
+    monkeypatch.setattr(anilist_sync, "_viewer_from_token", viewer)
     monkeypatch.setattr(anilist_sync, "_graphql", graphql)
     monkeypatch.setattr(anilist_sync, "_list_cache", {})
     monkeypatch.setattr(anilist_sync, "_cover_for_media_id", lambda mid, entry=None: None)
@@ -60,8 +65,7 @@ def anilist(monkeypatch):
     return state
 
 
-@pytest.fixture
-def client(anilist):
+def _login(anilist):
     client = server.app.test_client()
     response = client.post(
         "/api/anilist/auth/login",
@@ -73,13 +77,22 @@ def client(anilist):
     return client
 
 
-def _get_score(client, media_id):
-    response = client.get(
+@pytest.fixture
+def client(anilist):
+    return _login(anilist)
+
+
+def _get_score_response(client, media_id):
+    return client.get(
         "/api/anilist/score",
         query_string={"mediaId": media_id},
         headers=REMOTE,
         environ_base=REMOTE_ENV,
     )
+
+
+def _get_score(client, media_id):
+    response = _get_score_response(client, media_id)
     assert response.status_code == 200
     return response.get_json()
 
@@ -162,6 +175,38 @@ def test_get_answers_the_native_score_in_the_refreshed_format(client, anilist):
 
     assert _get_score(client, 10)["score"] == 0
 
+    anilist.media_list = {"MediaList": {"id": 5, "status": "CURRENT", "score": None}}
+
+    assert _get_score(client, 10)["score"] == 0
+
+
+def test_score_format_falls_back_to_the_session_when_anilist_is_unreachable(client, anilist):
+    _use_format(anilist, "POINT_5")
+    anilist.viewer_reachable = False
+    anilist.media_list = {"MediaList": {"id": 5, "status": "CURRENT", "score": 4}}
+    anilist.saved = _saved_entry(3)
+
+    assert _get_score(client, 10)["scoreFormat"] == "POINT_5"
+    response = _post_score(client, {"mediaId": 10, "score": 3, "scoreFormat": "POINT_5"})
+    assert response.status_code == 200
+    assert anilist.sent == [{"mediaId": 10, "score": 3}]
+
+
+def test_a_rejected_token_answers_login_expired(client, anilist):
+    anilist.token_rejected = True
+
+    response = _get_score_response(client, 10)
+    assert response.status_code == 401
+    assert response.get_json() == {"ok": False, "error": "login_expired"}
+
+    anilist.token_rejected = False
+    client = _login(anilist)
+    anilist.token_rejected = True
+    response = _post_score(client, {"mediaId": 10, "score": 8, "scoreFormat": "POINT_10"})
+    assert response.status_code == 401
+    assert response.get_json() == {"ok": False, "error": "login_expired"}
+    assert anilist.sent == []
+
 
 def test_get_refuses_a_bad_media_id_and_answers_list_failures(client, anilist):
     response = client.get(
@@ -232,4 +277,17 @@ def test_post_refuses_an_invalid_score(client, anilist):
     assert out_of_range.get_json() == {"ok": False, "error": "bad_score"}
     assert missing.status_code == 400
     assert missing.get_json() == {"ok": False, "error": "bad_score"}
+    assert anilist.sent == []
+
+
+def test_post_refuses_a_missing_or_unknown_format(client, anilist):
+    # On a POINT_100 account, where both would otherwise fall back to the account's format
+    _use_format(anilist, "POINT_100")
+
+    missing = _post_score(client, {"mediaId": 10, "score": 8})
+    unknown = _post_score(client, {"mediaId": 10, "score": 8, "scoreFormat": "BOGUS"})
+
+    for response in (missing, unknown):
+        assert response.status_code == 400
+        assert response.get_json() == {"ok": False, "error": "bad_scoreFormat"}
     assert anilist.sent == []

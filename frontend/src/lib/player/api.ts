@@ -418,8 +418,25 @@ export type AnilistScoreSaveResult =
   | { ok: false; error: "score_format_changed"; scoreFormat: string }
   | {
       ok: false;
-      error: "bad_mediaId" | "bad_score" | "not_logged_in" | "login_expired" | "update_failed";
+      error:
+        | "bad_mediaId"
+        | "bad_score"
+        | "bad_scoreFormat"
+        | "not_logged_in"
+        | "login_expired"
+        | "update_failed";
     };
+
+/** Like `getJson`, but a 4xx/5xx response with a JSON body is returned, not thrown. */
+async function getJsonResult<T>(
+  path: string,
+  query?: Record<string, string | number | undefined>,
+): Promise<T> {
+  const res = await fetch(url(path, query), {
+    headers: { Accept: "application/json", ...clientIdentityHeaders() },
+  });
+  return res.json() as Promise<T>;
+}
 
 /** Like `postJson`, but a 4xx/5xx response with a JSON body is returned, not thrown. */
 async function postJsonResult<T>(path: string, body: unknown): Promise<T> {
@@ -925,7 +942,7 @@ export const konkikaiApi = {
 
   /** The show's current score in the account's score format, refreshed from AniList. */
   anilistScoreGet: (mediaId: number) =>
-    getJson<AnilistScoreResult>("/api/anilist/score", { mediaId }),
+    getJsonResult<AnilistScoreResult>("/api/anilist/score", { mediaId }),
   /** Saves a native score of `scoreFormat`; 0 removes the score. */
   anilistScore: (mediaId: number, score: number, scoreFormat: ScoreFormat) =>
     postJsonResult<AnilistScoreSaveResult>("/api/anilist/score", {

@@ -25,10 +25,17 @@ _DECIMALS = {"POINT_10_DECIMAL": 1}
 _PRECISION_TOLERANCE = 1e-9
 
 
+def known_format(fmt: object) -> str | None:
+    """The canonical name of a score format, or None when it is missing or unknown."""
+    if not isinstance(fmt, str):
+        return None
+    name = fmt.upper().replace("-", "_")
+    return name if name in _MAX_SCORE else None
+
+
 def normalize_format(fmt: str | None) -> str:
     """The canonical name of a score format; unknown or missing ones become `POINT_100`."""
-    name = (fmt or "").upper().replace("-", "_")
-    return name if name in _MAX_SCORE else DEFAULT_FORMAT
+    return known_format(fmt) or DEFAULT_FORMAT
 
 
 def validate_score(score: object, fmt: str) -> float:

@@ -53,7 +53,7 @@ from konkikai.anilist import catalog as anilist_catalog
 from konkikai.anilist import list_update, sessions, targets, user_lists
 from konkikai.anilist import relations as anime_relations
 from konkikai.anilist import resolve as anilist_resolve
-from konkikai.anilist.scores import normalize_format, validate_score
+from konkikai.anilist.scores import known_format, normalize_format, validate_score
 from konkikai.web import client_identity, notifications
 from konkikai.web.dual_server import is_local_request
 from konkikai.web.request_body import json_object
@@ -1399,9 +1399,9 @@ def register_anilist_sync(app: Flask) -> None:
                 viewer = _viewer_from_token(str(sess["access_token"]))
                 if viewer:
                     opts = viewer.get("mediaListOptions") or {}
-                    fmt = (
+                    fmt = normalize_format(
                         opts.get("scoreFormat") if isinstance(opts, dict) else None
-                    ) or "POINT_100"
+                    )
                     sess["score_format"] = fmt
                     sessions.update_browser(browser, score_format=fmt)
             except TokenRejected as e:
@@ -1417,7 +1417,7 @@ def register_anilist_sync(app: Flask) -> None:
                 "username": sess.get("username"),
                 "userId": sess.get("user_id"),
                 "avatar": sess.get("avatar"),
-                "scoreFormat": sess.get("score_format") or "POINT_100",
+                "scoreFormat": normalize_format(sess.get("score_format")),
                 "rateLimited": rl > 0,
                 "rateLimitedFor": round(rl, 1),
                 "sync": sessions.sync_state(sess["user_id"], tab_id=_tab_id()),
@@ -1519,8 +1519,9 @@ def register_anilist_sync(app: Flask) -> None:
             "user_id": int(viewer["id"]),
             "username": str(viewer["name"]),
             "avatar": ((viewer.get("avatar") or {}).get("medium")),
-            "score_format": (opts.get("scoreFormat") if isinstance(opts, dict) else None)
-            or "POINT_100",
+            "score_format": normalize_format(
+                opts.get("scoreFormat") if isinstance(opts, dict) else None
+            ),
             "saved_at": time.time(),
         }
         sync_state = _store_login(sess)
@@ -1557,8 +1558,9 @@ def register_anilist_sync(app: Flask) -> None:
             "user_id": int(viewer["id"]),
             "username": str(viewer["name"]),
             "avatar": ((viewer.get("avatar") or {}).get("medium")),
-            "score_format": (opts.get("scoreFormat") if isinstance(opts, dict) else None)
-            or "POINT_100",
+            "score_format": normalize_format(
+                opts.get("scoreFormat") if isinstance(opts, dict) else None
+            ),
             "saved_at": time.time(),
         }
         sync_state = _store_login(sess)
@@ -1823,7 +1825,9 @@ def register_anilist_sync(app: Flask) -> None:
             )
         except ListFetchError:
             return jsonify({"ok": False, "error": "list_unavailable"}), 502
-        score = (entry or {}).get("score") or 0
+        score = (entry or {}).get("score")
+        if isinstance(score, bool) or not isinstance(score, int | float):
+            score = 0
         return jsonify({"ok": True, "mediaId": media_id, "scoreFormat": fmt, "score": score})
 
     @app.post("/api/anilist/score")
@@ -1837,7 +1841,9 @@ def register_anilist_sync(app: Flask) -> None:
             media_id = int(body.get("mediaId"))
         except TypeError, ValueError:
             return jsonify({"ok": False, "error": "bad_mediaId"}), 400
-        requested_format = normalize_format(body.get("scoreFormat"))
+        requested_format = known_format(body.get("scoreFormat"))
+        if requested_format is None:
+            return jsonify({"ok": False, "error": "bad_scoreFormat"}), 400
         fmt = _refresh_score_format(sess)
         # Refused rather than stored in another scale, e.g. 8 as 8/100.
         if requested_format != fmt:

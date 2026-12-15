@@ -69,3 +69,21 @@ export function formatScore(score: number, format: ScoreFormat): string {
   if (format === "POINT_3") return SMILEYS[Math.round(score) - 1] ?? String(score);
   return `${score}/${scoreControl(format).max}`;
 }
+
+const SCORE_ERROR_MESSAGES: Record<string, string> = {
+  bad_score: "AniList does not accept that score",
+  login_expired: "Log in to AniList again",
+  not_logged_in: "Log in to AniList again",
+  update_failed: "AniList did not save the score, try again",
+  list_unavailable: "AniList is unavailable, try again",
+};
+
+/** A readable message for an error code of the score routes. */
+export function scoreErrorMessage(error: string | undefined): string {
+  return (error && SCORE_ERROR_MESSAGES[error]) || "Could not save score";
+}
+
+/** Whether an error code of the score routes means that logging in again is needed. */
+export function isLoginError(error: string | undefined): boolean {
+  return error === "login_expired" || error === "not_logged_in";
+}
