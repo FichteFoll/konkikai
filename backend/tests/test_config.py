@@ -240,7 +240,7 @@ def test_empty_room_removes_the_key(toml: Path):
     assert "room" not in toml.read_text(encoding="utf-8")
 
 
-LINE_BREAKS = ["a\nb", "a\r\n[syncplay]", "a\rb", "a b"]
+LINE_BREAKS = ["a\nb", "a\r\n[syncplay]", "a\rb", "a\u2028b"]
 
 
 @pytest.mark.parametrize("value", LINE_BREAKS)

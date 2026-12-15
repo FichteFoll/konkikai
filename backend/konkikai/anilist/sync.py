@@ -238,22 +238,22 @@ def _store_login(sess: dict[str, Any]) -> dict[str, Any]:
 
 
 def _ui_score_to_api(score_in: float, score_format: str | None) -> float:
-    """Map UI score (prompt is 1–10) to the value SaveMediaListEntry expects.
+    """Map UI score (prompt is 1-10) to the value SaveMediaListEntry expects.
 
     Empirically, POINT_10 / POINT_10_DECIMAL accounts do *not* accept the
-    historical 0–100 storage scale on mutation: sending 60 for a 6/10 was
+    historical 0-100 storage scale on mutation: sending 60 for a 6/10 was
     stored as 10/10 (clamped to the format max). Send the native format value
-    instead. POINT_100* still uses 0–100.
+    instead. POINT_100* still uses 0-100.
     """
     fmt = (score_format or "POINT_100").upper().replace("-", "_")
     s = float(score_in)
     if fmt in ("POINT_10", "POINT_10_DECIMAL"):
-        # Native 0–10 (decimals allowed for POINT_10_DECIMAL)
+        # Native 0-10 (decimals allowed for POINT_10_DECIMAL)
         if s > 10.0:
-            # Caller accidentally passed 0–100; convert down
+            # Caller accidentally passed 0-100; convert down
             s = s / 10.0
         return max(0.0, min(10.0, s))
-    # Always scale the 1–10 UI value: passing small values through as native
+    # Always scale the 1-10 UI value: passing small values through as native
     # made the mapping non-monotonic (6/10 → 3 stars, but 5/10 → 5 stars).
     # Both formats are whole stars/smileys; 0 means "no score", so a positive
     # score stays at least 1.
@@ -263,14 +263,14 @@ def _ui_score_to_api(score_in: float, score_format: str | None) -> float:
     if fmt == "POINT_3":
         s = s / 10.0 * 3.0 if s <= 10.0 else s / 100.0 * 3.0
         return max(1.0, min(3.0, float(round(s)))) if s > 0 else 0.0
-    # POINT_100 / POINT_100_DECIMAL: API uses 0–100
+    # POINT_100 / POINT_100_DECIMAL: API uses 0-100
     if 0 < s <= 10:
         return max(0.0, min(100.0, s * 10.0))
     return max(0.0, min(100.0, s))
 
 
 def _api_score_to_ui(score: float, score_format: str | None) -> float:
-    """Normalize AniList's returned score for a 1–10 UI display."""
+    """Normalize AniList's returned score for a 1-10 UI display."""
     fmt = (score_format or "POINT_100").upper().replace("-", "_")
     s = float(score)
     if fmt in ("POINT_10", "POINT_10_DECIMAL"):
@@ -279,7 +279,7 @@ def _api_score_to_ui(score: float, score_format: str | None) -> float:
         return max(0.0, min(10.0, s * 2.0 if s <= 5.0 else s / 10.0))
     if fmt == "POINT_3":
         return max(0.0, min(10.0, (s / 3.0) * 10.0 if s <= 3.0 else s / 10.0))
-    # 0–100 storage
+    # 0-100 storage
     return max(0.0, min(10.0, s / 10.0 if s > 10.0 else s))
 
 
@@ -1832,7 +1832,7 @@ def register_anilist_sync(app: Flask) -> None:
 
     @app.post("/api/anilist/score")
     def anilist_score():
-        """Set MediaList score (UI 1–10; mutation uses account scoreFormat scale)."""
+        """Set MediaList score (UI 1-10; mutation uses account scoreFormat scale)."""
         sess = _get_session()
         if not sess:
             return jsonify({"ok": False, "error": "not_logged_in"}), 401

@@ -85,6 +85,9 @@ ignore = [
     "pytest-raises-too-broad",
 ]
 
+# Title normalisation maps fullwidth and other colon and bracket look-alikes.
+allowed-confusables = ["：", "∶", "ː", "（", "）"]
+
 [tool.ruff.lint.per-file-ignores]
 # Fixtures and monkeypatched callables must accept parameters they do not use.
 "tests/**" = [

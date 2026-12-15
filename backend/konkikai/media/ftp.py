@@ -767,7 +767,7 @@ def _ftp_download(
     and once more with the final size on success.
     A set `stop` kills curl and raises `DownloadStopped`, as does `shutdown_downloads`;
     only the reason ``"abort"`` deletes the partial file and its marker.
-    curl is used instead of paramiko get: the SFTP server with paramiko aborts ~1–2MB
+    curl is used instead of paramiko get: the SFTP server with paramiko aborts ~1-2MB
     with [Errno 9] Bad file descriptor.
     """
     import subprocess

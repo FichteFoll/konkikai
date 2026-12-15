@@ -34,7 +34,7 @@ def _unavailable_message() -> str:
     if _IS_WINDOWS:
         return (
             "System audio device control is not yet implemented on Windows "
-            "(pactl is Linux-only). Use the OS sound settings or mpv’s "
+            "(pactl is Linux-only). Use the OS sound settings or mpv's "
             "audio-device property for now."
         )
     return "pactl unavailable (PulseAudio/PipeWire not reachable)"
