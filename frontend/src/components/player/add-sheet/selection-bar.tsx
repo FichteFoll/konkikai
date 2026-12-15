@@ -7,7 +7,7 @@ export function SelectionBar({
   onAdd,
 }: {
   count: number;
-  /** "Queue" when the playlist has a separator, else "Next". */
+  /** "Queue" when a marker follows the playing row, else "Next". */
   queueLabel: string;
   onAdd: (queue: boolean) => void;
 }) {

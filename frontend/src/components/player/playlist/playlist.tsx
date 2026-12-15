@@ -304,7 +304,7 @@ export const Playlist = memo(function Playlist({
     });
   }, []);
 
-  /** Left swipe: play next, or the whole selection when multi-selecting. */
+  /** "Play next / queue" swipe action: this row, or the whole selection on a selected row. */
   const swipePlayNext = useCallback(
     (id: string) => {
       // play-next reorders rows; without this the scrollport jumps under the finger.
@@ -341,7 +341,7 @@ export const Playlist = memo(function Playlist({
     [preserveScroll, onSharedSwipeOffset, exitSelect],
   );
 
-  /** Right swipe: select or deselect this row only, never the whole group. */
+  /** "Select" swipe action: select or deselect this row only, never the whole group. */
   const swipeToggleSelect = useCallback(
     (id: string) => {
       if (!latestRef.current.selecting) enterSelect(id);
