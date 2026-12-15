@@ -83,6 +83,8 @@ ignore = [
     "exception-class-without-error-suffix",
     # Tests of rejected inputs check the outcome rather than each input's message.
     "pytest-raises-too-broad",
+    # Loop variables are normalised in place, as in `line = line.strip()`.
+    "redefined-for-or-with-target",
 ]
 
 # Title normalisation maps fullwidth and other colon and bracket look-alikes.
