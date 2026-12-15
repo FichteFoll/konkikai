@@ -77,6 +77,12 @@ ignore = [
     "raise-exception-with-message",
     # Module-level state is shared deliberately between the routes and background threads.
     "global-statement",
+    # Returning at the end of a `try` block reads better than an extra `else` block.
+    "try-consider-else",
+    # Exceptions such as `DownloadStopped` signal outcomes rather than errors.
+    "exception-class-without-error-suffix",
+    # Tests of rejected inputs check the outcome rather than each input's message.
+    "pytest-raises-too-broad",
 ]
 
 [tool.ruff.lint.per-file-ignores]
