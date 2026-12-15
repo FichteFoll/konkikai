@@ -17,6 +17,7 @@ dependencies = [
 [dependency-groups]
 dev = [
     "pytest>=9.2",
+    "ruff>=0.17.7",
 ]
 
 [project.scripts]
@@ -28,3 +29,60 @@ build-backend = "hatchling.build"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+# Selecting and suppressing individual rules by name requires preview mode.
+# Preview rules within the selected groups stay disabled unless selected explicitly.
+preview = true
+explicit-preview-rules = true
+select = [
+    "F",     # Pyflakes: undefined names, unused imports and variables
+    "E",     # pycodestyle errors
+    "W",     # pycodestyle warnings
+    "I",     # isort: import sorting
+    "UP",    # pyupgrade: syntax of newer Python versions
+    "B",     # flake8-bugbear: likely bugs and design problems
+    "C4",    # flake8-comprehensions: simpler comprehensions and collection calls
+    "SIM",   # flake8-simplify: simpler control flow and expressions
+    "PIE",   # flake8-pie: unnecessary statements and calls
+    "RET",   # flake8-return: return statement consistency
+    "PTH",   # flake8-use-pathlib: pathlib instead of os.path
+    "FURB",  # refurb: modern idioms
+    "PERF",  # Perflint: performance anti-patterns
+    "RUF",   # Ruff-specific rules
+    "LOG",   # flake8-logging: logging module misuse
+    "G",     # flake8-logging-format: lazy logging arguments instead of formatted messages
+    "T20",   # flake8-print: leftover print calls
+    "ISC",   # flake8-implicit-str-concat: accidental implicit string concatenation
+    "FLY",   # flynt: f-strings instead of static joins
+    "DTZ",   # flake8-datetimez: naive datetime objects
+    "A",     # flake8-builtins: shadowed builtins
+    "ASYNC", # flake8-async: blocking calls in async code
+    "PT",    # flake8-pytest-style: pytest conventions
+    "N",     # pep8-naming: naming conventions
+    "TRY",   # tryceratops: exception handling anti-patterns
+    "ARG",   # flake8-unused-arguments: unused parameters
+    "PGH",   # pygrep-hooks: blanket type-ignore and noqa comments
+    "ERA",   # eradicate: commented-out code
+    "PLE",   # Pylint errors
+    "PLW",   # Pylint warnings
+]
+ignore = [
+    # The formatter wraps code, and the remaining long strings and comments are fine.
+    "line-too-long",
+    # Exception messages are written where the exception is raised.
+    "raise-exception-with-message",
+    # Module-level state is shared deliberately between the routes and background threads.
+    "global-statement",
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Fixtures and monkeypatched callables must accept parameters they do not use.
+"tests/**" = [
+    "unused-function-parameter",
+    "unused-lambda-parameter",
+    "unused-method-parameter",
+]
