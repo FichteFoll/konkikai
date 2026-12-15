@@ -1,4 +1,5 @@
 import type { MarkWatchedChoice } from "@/lib/player/anilist-mark";
+import type { ScoreFormat } from "@/lib/player/anilist-score";
 import type { AnilistTitleNames } from "@/lib/player/anilist-title-language";
 import type { DownloadsPayload } from "@/lib/player/downloads";
 import type { EpisodeCandidatesPayload } from "@/lib/player/episode-candidates";
@@ -400,6 +401,24 @@ export type AnilistMarkWatchedResult =
   | {
       ok: false;
       error: "not_logged_in" | "bad_mediaId" | "bad_episode" | "bad_choice" | "update_failed";
+    };
+
+export type AnilistScoreResult =
+  | { ok: true; mediaId: number; scoreFormat: string; score: number }
+  | { ok: false; error: "bad_mediaId" | "not_logged_in" | "login_expired" | "list_unavailable" };
+
+export type AnilistScoreSaveResult =
+  | {
+      ok: true;
+      mediaId: number;
+      score: number;
+      scoreFormat: string;
+      status: string | null;
+    }
+  | { ok: false; error: "score_format_changed"; scoreFormat: string }
+  | {
+      ok: false;
+      error: "bad_mediaId" | "bad_score" | "not_logged_in" | "login_expired" | "update_failed";
     };
 
 /** Like `postJson`, but a 4xx/5xx response with a JSON body is returned, not thrown. */
@@ -904,18 +923,16 @@ export const konkikaiApi = {
 
   anilistLogout: () => postJson<{ ok?: boolean }>("/api/anilist/auth/logout", {}),
 
-  anilistScore: (mediaId: number, score: number) =>
-    postJson<{
-      ok?: boolean;
-      mediaId?: number;
-      score?: number;
-      scoreUi?: number;
-      scoreFormat?: string;
-      scoreConfirmed?: number;
-      scoreConfirmedUi?: number;
-      status?: string | null;
-      error?: string;
-    }>("/api/anilist/score", { mediaId, score }),
+  /** The show's current score in the account's score format, refreshed from AniList. */
+  anilistScoreGet: (mediaId: number) =>
+    getJson<AnilistScoreResult>("/api/anilist/score", { mediaId }),
+  /** Saves a native score of `scoreFormat`; 0 removes the score. */
+  anilistScore: (mediaId: number, score: number, scoreFormat: ScoreFormat) =>
+    postJsonResult<AnilistScoreSaveResult>("/api/anilist/score", {
+      mediaId,
+      score,
+      scoreFormat,
+    }),
 
   /** Series match, backend-parsed episode and progress target of playlist sources. */
   anilistMatchBatch: (sources: string[]) =>
