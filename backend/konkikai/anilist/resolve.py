@@ -55,7 +55,7 @@ logger = logging.getLogger(__name__)
 try:
     from konkikai import logutil
 except ImportError:  # pragma: no cover
-    logutil = None  # type: ignore
+    logutil = None  # type: ignore[assignment]
 
 ANILIST_GRAPHQL = "https://graphql.anilist.co"
 SEARCH_PAGE = "https://anilist.co/search/anime"
@@ -607,20 +607,21 @@ def _graphql_search_batch(
         variables: dict[str, Any] = {}
         alias_blocks: list[str] = []
         for i, s in enumerate(chunk):
-            variables["s%d" % i] = s
+            variables[f"s{i}"] = s
             alias_blocks.append(
                 "\n".join(
                     [
-                        "  m%d: Page(page: 1, perPage: %d) {" % (i, int(per_page)),
-                        "    media(search: $s%d, type: ANIME, sort: SEARCH_MATCH) {" % i,
+                        f"  m{i}: Page(page: 1, perPage: {int(per_page)}) {{",
+                        f"    media(search: $s{i}, type: ANIME, sort: SEARCH_MATCH) {{",
                         media_sel,
                         "    }",
                         "  }",
                     ]
                 )
             )
-        var_defs = ", ".join("$s%d: String!" % i for i in range(len(chunk)))
-        query = "query (%s) {\n%s\n}" % (var_defs, "\n".join(alias_blocks))
+        var_defs = ", ".join(f"$s{i}: String!" for i in range(len(chunk)))
+        aliases = "\n".join(alias_blocks)
+        query = f"query ({var_defs}) {{\n{aliases}\n}}"
         body = json.dumps({"query": query, "variables": variables}).encode("utf-8")
         req = urllib.request.Request(
             ANILIST_GRAPHQL,
@@ -678,7 +679,7 @@ def _graphql_search_batch(
                 )
         data = payload.get("data") or {}
         for i, s in enumerate(chunk):
-            block = data.get("m%d" % i)
+            block = data.get(f"m{i}")
             if not isinstance(block, dict):
                 # Failed alias (errors with no data): unknown, not "no match"
                 out[s] = None

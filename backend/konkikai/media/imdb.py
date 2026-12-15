@@ -35,7 +35,7 @@ logger = logging.getLogger(__name__)
 try:
     from konkikai import logutil
 except ImportError:  # pragma: no cover
-    logutil = None  # type: ignore
+    logutil = None  # type: ignore[assignment]
 
 SUGGEST_URL = "https://v3.sg.media-imdb.com/suggestion/x/{query}.json"
 FIND_URL = "https://www.imdb.com/find/"

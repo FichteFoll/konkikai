@@ -41,7 +41,7 @@ try:
 
     ANIPARSE_AVAILABLE = True
 except ImportError:  # pragma: no cover
-    _aniparse = None  # type: ignore
+    _aniparse = None  # type: ignore[assignment]
     ANIPARSE_AVAILABLE = False
 
 # Hard cap so a huge Syncplay list cannot DoS the process in one request

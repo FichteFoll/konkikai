@@ -28,14 +28,14 @@ try:
 
     _HAS_FUZZ = True
 except ImportError:  # pragma: no cover
-    fuzz = None  # type: ignore
-    process = None  # type: ignore
+    fuzz = None  # type: ignore[assignment]
+    process = None  # type: ignore[assignment]
     _HAS_FUZZ = False
 
 try:
     from konkikai.media import parse as _parse_media
 except Exception:  # pragma: no cover
-    _parse_media = None  # type: ignore
+    _parse_media = None  # type: ignore[assignment]
 
 # High confidence — prefer miss over wrong show (S1 vs S2 is especially costly)
 FUZZ_MIN = 88
