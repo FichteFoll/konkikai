@@ -15,7 +15,7 @@ which the backend serves itself.
 
 A single build serves two audiences:
 the host UI on the loopback listener
-and the client UI for phones and laptops on the LAN HTTPS listener.
+and the remote UI for phones and laptops on the LAN HTTPS listener.
 `/api/capabilities` reports which one is active,
 and the UI renders conditionally on it.
 
@@ -38,7 +38,8 @@ with the controls (including the playlist button) pinned to the bottom of the vi
 In the wide column only the panel's tab content scrolls.
 The host UI has none of these.
 
-See `SETUP.md` for setup and LAN details.
+See [`CONTRIBUTING.md`](../CONTRIBUTING.md) for the development setup
+and [`docs/interface.md`](../docs/interface.md) for the UI as users see it.
 
 ## File layout
 

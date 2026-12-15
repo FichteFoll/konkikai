@@ -6,25 +6,57 @@ joins a Syncplay room as a regular client that reports mpv's real state,
 and exposes an HTTP API plus Server-Sent Events to the web UI.
 The web UI is a React single-page app served by the backend.
 
+Read [`CONTRIBUTING.md`](CONTRIBUTING.md) before changing anything:
+it holds the development setup, the checks and the conventions.
+
 ## Repository layout
 
 | Path | Role |
 |------|------|
 | `backend/` | Flask backend: Syncplay protocol, mpv ownership, HTTP listeners, AniList, media browsing (see `backend/AGENTS.md`) |
 | `frontend/` | React SPA, talks to the backend via `/api` and `/thumb` (see `frontend/AGENTS.md`) |
-
-## Development
-
-`mise run dev` starts Flask on `127.0.0.1:5000`
-and Vite on `127.0.0.1:5173`,
-which proxies `/api` and `/thumb` to Flask.
-In production, Flask serves the built SPA from `KONKIKAI_WWW`.
-`mise run test` runs both test suites,
-`mise run lint` runs ruff on the backend
-and the frontend checks.
+| `docs/` | user guides and reference pages, `docs/internals/` for contributors (index in `docs/README.md`) |
+| `scripts/` | Windows launcher and package build, the doc link checker |
 
 One process, two listeners sharing the same state:
 loopback HTTP for the host UI (requests tagged local),
 and an optional LAN HTTPS listener on `:8080` with a self-signed certificate,
 toggled from the UI.
 `/api/capabilities` tells the frontend which of the two it is talking to.
+
+## Docs to update
+
+A change of behaviour updates the page that owns it, in the same commit.
+Other pages link to the owner instead of repeating it.
+Backend paths below are relative to `backend/konkikai/`,
+frontend paths to `frontend/src/`,
+and `player/` stands for `frontend/src/components/player/`.
+
+| Change in | Update |
+|-----------|--------|
+| `config.toml` keys, CLI flags, environment variables, file locations, Syncplay import (`config.py`, `__main__.py`, `paths.py`, `syncplay_import.py`) | `docs/configuration.md` |
+| title parsing, series titles, name rules (`media/parse.py`, `media/series_titles.py`, `media/name_rules.py`) | `docs/file-names.md`, `docs/internals/media.md` |
+| Windows launcher, packaging, release workflow (`scripts/`, `packaging/windows/`, `.github/workflows/`) | `docs/windows.md`, `CONTRIBUTING.md` |
+| layouts, header, connection overlay, first-run import prompt, settings sheet (`player/app-shell.tsx`, `player/connection-overlay.tsx`, `player/local-room-panel.tsx`, `player/syncplay-import-prompt.tsx`, `player/confirm-dialog.tsx`, `player/audio-settings.tsx`, `player/settings/`) | `docs/interface.md` |
+| now playing, transport, seek bar, volume, info panel, media session, keyboard shortcuts (`player/now-playing.tsx`, `player/transport.tsx`, `player/seek-bar.tsx`, `player/volume-control.tsx`, `player/thumbnail.tsx`, `player/track-selects.tsx`, `player/media-session-audio.tsx`, `player/info-panel/`, `lib/player/use-keyboard-shortcuts.ts`) | `docs/playback.md` |
+| playlist rows, markers, selection, gestures, row menu (`player/playlist/`, `player/playlist-header.tsx`, `player/playlist-sheet.tsx`, `player/marker-dialog.tsx`, `player/media-links-menu.tsx`, `lib/player/playlist-*`) | `docs/playlist.md` |
+| the add sheet (`player/add-sheet/`, `lib/player/add-sheet-*`) | `docs/adding-media.md` |
+| join control, room users, room log (`player/room-join-control.tsx`, `player/room-users.tsx`, `player/room-sync-status.tsx`) | `docs/rooms.md`, `docs/interface.md` |
+| Syncplay behaviour (`syncplay/`, `media/warmup.py`) | `docs/rooms.md`, `docs/internals/syncplay.md` |
+| listeners, certificate, LAN route restrictions (`web/dual_server.py`, `web/server.py`) | `docs/lan-clients.md`, `docs/internals/architecture.md` |
+| process model, SSE topics, frontend state flow (`backend.py`, `web/events.py`, `lib/player/store.ts`, `lib/player/event-stream.ts`, `lib/player/backend-sync.ts`) | `docs/internals/architecture.md` |
+| mpv process, IPC and lifecycle (`mpv/manager.py`, `mpv/client.py`, `mpv/ipc.py`, `mpv/winpipe.py`) | `docs/internals/architecture.md`, and `docs/playback.md` or `docs/configuration.md` where users notice it |
+| thumbnails and audio devices (`mpv/thumbnail.py`, `mpv/audio_devices.py`) | `docs/internals/media.md`, `docs/playback.md`, `docs/interface.md` |
+| AniList login, progress sync, matching, scores, notifications (`anilist/`, `web/notifications.py`, `player/anilist/`, `player/anilist-menu.tsx`, `player/anilist-accounts.tsx`, `player/anilist-token-field.tsx`, `player/anilist-icon.tsx`, `player/score-dialog.tsx`) | `docs/anilist.md`, `docs/internals/anilist.md` |
+| SFTP, search script, downloads, candidates, media index (`media/`, `player/download-queue.tsx`, `player/downloads-button.tsx`) | `docs/downloads.md`, `docs/internals/media.md` |
+| visible UI changes | screenshots, `mise run screenshots` (see `CONTRIBUTING.md`) |
+| a new page or a page's scope | `docs/README.md` and the "Docs to update" table here |
+
+## Project skill
+
+`syncplay-upstream-check` (`.claude/skills/syncplay-upstream-check/SKILL.md`)
+reviews the Syncplay releases since `SYNCPLAY_COMPAT_VERSION`
+(`backend/konkikai/syncplay/client.py`)
+and bumps that constant when nothing blocks it.
+Use it when a server's MOTD calls the client outdated
+or a new Syncplay release is out.

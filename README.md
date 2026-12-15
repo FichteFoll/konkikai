@@ -5,180 +5,152 @@
   </picture>
 </h1>
 
-A standalone Syncplay client with a web UI:
-a Flask backend that owns an mpv process,
-and a React frontend to control it from a browser.
+konkikai is a [Syncplay](https://syncplay.pl) client for watching anime together.
+It joins a Syncplay room, plays the room's videos in mpv,
+and lets you run everything from a browser:
+the room, the shared playlist, your AniList list and downloads,
+on the computer that plays the video
+and from phones and laptops on the same network.
 It runs on Linux and Windows.
+
+<table>
+  <tr>
+    <td><img src="docs/images/host.png" alt="The host UI with the room, its log and the shared playlist" width="600"></td>
+    <td><img src="docs/images/remote-phone.png" alt="The remote UI on a phone, with the current episode and the playback controls" width="220"></td>
+  </tr>
+  <tr>
+    <td>The host UI, in the browser on the computer that runs konkikai</td>
+    <td>The remote UI on a phone</td>
+  </tr>
+</table>
+
+Each screenshot shows the light theme in its top-left half
+and the dark theme in its bottom-right half.
+See [The interface](docs/interface.md) for all views.
+
+## Features
+
+- **A Syncplay client that owns mpv.**
+  konkikai starts mpv, joins a room like the official Syncplay client,
+  and keeps mpv in sync with everyone else in it,
+  whether they use Syncplay or konkikai.
+  See [Rooms and sync](docs/rooms.md) and [Playback](docs/playback.md).
+- **A shared playlist with sections.**
+  Add, reorder, queue and group the room's videos,
+  with markers that split the playlist into named sections.
+  See [The playlist](docs/playlist.md) and [Adding media](docs/adding-media.md).
+- **Phones and laptops as remotes.**
+  Start the LAN listener,
+  and every device on the network can control playback,
+  including from the lock screen.
+  See [LAN clients](docs/lan-clients.md).
+- **AniList progress and matching.**
+  Everyone logged in gets their AniList progress updated while watching,
+  and the playlist shows which episode comes next on your list.
+  See [AniList](docs/anilist.md).
+- **Your library and SFTP downloads.**
+  Browse local media directories and an SFTP server,
+  find episodes with your own search script,
+  and download them in a queue that can be paused and resumed.
+  See [Downloads](docs/downloads.md).
+- **Syncplay settings import.**
+  On the first start, konkikai offers to take over
+  the server, rooms, name and other settings of an installed Syncplay client.
+  See [Rooms and sync](docs/rooms.md#importing-from-syncplay).
+- **Linux and Windows.**
+  Run it from a checkout on Linux,
+  or from the portable package on Windows.
+
+## Installation
+
+### Windows
+
+Each [GitHub Release](https://github.com/FichteFoll/konkikai/releases)
+carries a portable package, `konkikai-windows-<tag>.zip`.
+Unpack it and run `konkikai.exe`,
+which opens konkikai in Edge or Chrome.
+mpv is not included:
+put `mpv.exe` next to `konkikai.exe` or on `PATH`.
+See [Windows](docs/windows.md) for the details and known gaps.
+
+### Linux
+
+There is no package yet;
+konkikai runs from a checkout of this repository.
+
+Requirements:
+
+- [git](https://git-scm.com/), [mise](https://mise.jdx.dev/) and [mpv](https://mpv.io/)
+- optional: `ffmpeg` for video thumbnails,
+  `pactl` (PulseAudio or PipeWire) to choose the audio output,
+  `curl` and credentials in `~/.netrc` for SFTP downloads,
+  and `yt-dlp` for the titles of video URLs
+
+mise installs Python, Node and the dependencies:
+
+```bash
+git clone https://github.com/FichteFoll/konkikai.git
+cd konkikai
+mise trust          # allow the checkout's mise.toml, which defines the environment and tasks
+mise install        # Python, uv and Node
+mise run install    # backend and frontend dependencies
+mise run serve      # build the web UI and start konkikai
+```
+
+Then open `http://127.0.0.1:5000` in a browser.
+If port 5000 is taken, konkikai picks another one
+and logs the address it is using ("Loopback ready at ...").
+konkikai does not open a browser by itself on Linux.
+Closing mpv stops konkikai.
+
+To update, run `git pull` and then `mise run serve`,
+which installs changed dependencies and rebuilds the web UI.
+Run `mise install` first when the Python or Node version in `mise.toml` changed.
+
+## Usage
+
+1. **Set up the server.**
+   On the first start, accept the offer to import your Syncplay settings,
+   or open the settings, "Room",
+   and enter your "Username" and your server under "Saved servers".
+   See [Rooms and sync](docs/rooms.md).
+2. **Join a room.**
+   Pick the server and room and press "Join".
+   konkikai opens the room's current video in mpv,
+   paused at the room's position, and plays along with the room.
+3. **Add media.**
+   Press "Add" in the playlist header
+   to add files from your media directories, a path or a URL.
+   See [Adding media](docs/adding-media.md).
+4. **Use your phone as a remote.**
+   Press "LAN :8080 off" to start the LAN listener,
+   then open `https://<your-computer's-address>:8080/` on the phone
+   and accept the certificate warning.
+   See [LAN clients](docs/lan-clients.md).
+5. **Log in to AniList.**
+   Open the AniList menu in the header and log in,
+   so that your progress is updated while you watch.
+   See [AniList](docs/anilist.md).
+
+[The interface](docs/interface.md) explains the views and the settings,
+[Playback](docs/playback.md) the controls and keyboard shortcuts.
+
+## Configuration
+
+Every setting can be changed in the app's settings.
+konkikai stores them in `config.toml`;
+the [configuration reference](docs/configuration.md) describes the file,
+command-line flags, environment variables and where konkikai keeps its files.
+
+## More
+
+- [Documentation](docs/README.md): all guides and reference pages
+- [Contributing](CONTRIBUTING.md): development setup, checks and conventions
+
+## The name
 
 The name 今期会 (*konkikai*) joins 今期 (*konki*), this anime season,
 with 会 (*kai*), a gathering,
 as a pun on 同期会 (*dōkikai*), where 同期 means synchronization.
 The logo's wheel holds the four seasons, one quarter per anime cour,
 and the favicon highlights the current one.
-
-## Windows
-
-Each GitHub Release carries a portable package, `konkikai-windows-<tag>.zip`.
-Unpack it and run `konkikai.exe`,
-which opens the UI in Edge or Chrome in app mode.
-mpv is not bundled:
-put `mpv.exe` next to `konkikai.exe`, on `PATH`,
-or set its location under Settings, Library,
-or import it from Syncplay.
-System audio device control is not available on Windows.
-See `WINDOWS.md` for running from a checkout, building the package,
-and the remaining gaps.
-
-## Development
-
-Requires [mise](https://mise.jdx.dev/).
-Python dependencies are declared in `backend/pyproject.toml` and locked in `backend/uv.lock`,
-npm dependencies in `frontend/package.json`.
-
-```bash
-mise install          # Python, uv, Node
-mise run install      # uv sync into backend/.venv, npm ci in frontend/
-mise run dev          # Flask on 127.0.0.1:5000 + Vite dev server on http://127.0.0.1:5173
-mise run serve        # build the SPA and serve it from Flask on http://127.0.0.1:5000
-mise run test
-mise run lint
-```
-
-Both tasks open the host UI on loopback.
-The LAN button in the UI starts the client UI on `https://<lan-ip>:8080`,
-with a self-signed certificate stored in `certs/` (see [Files](#files)).
-Set `KONKIKAI_LAN=1` (or pass `--lan`) to start it right away,
-for example in `mise.local.toml` under `[env]`.
-In `dev`, LAN clients get the last SPA build (`mise run build`) without live reload.
-The loopback is plain HTTP because browsers treat it as a secure context,
-while LAN addresses need HTTPS for Wake Lock, the clipboard and media controls.
-`dev` and `serve` both bind :5000, so run only one at a time.
-See `frontend/SETUP.md` for LAN client setup.
-
-## Configuration
-
-konkikai reads and writes `$XDG_CONFIG_HOME/konkikai/config.toml`
-(`XDG_CONFIG_HOME` defaults to `~/.config`),
-or `%APPDATA%\konkikai\config.toml` on Windows.
-Set `KONKIKAI_CONFIG` to use another path.
-Saving settings from the UI edits the file in place and keeps your comments.
-Missing keys mean the default, and defaults are never written.
-The example shows every key with its default or a sample value:
-
-```toml
-[syncplay]
-server = "syncplay.pl:8999"        # "host:port"
-name = "Anonymous"
-room = "default"
-saved_servers = ["host:port"]
-saved_rooms = ["room"]
-only_switch_to_trusted_domains = true
-trusted_domains = ["youtube.com", "youtu.be"]
-
-[media]
-directories = ["/path"]            # unset: the effective download directory
-series_titles = ["Example Show X"]  # series names aniparse gets wrong, see below
-name_rules = ['s/^(Example Show X) (\d+) - .*?(v\d+)?\.mkv$/$1 - $2$3.mkv/']  # rewrite file names before aniparse, see below
-
-[downloads]
-ftp_host = ""
-download_dir = "~/Downloads/konkikai"
-rclone_rc_addr = "127.0.0.1:5572"
-search_script = ""
-
-[mpv]
-path = ""                          # empty: next to konkikai.exe, then PATH
-args = ""                          # extra command-line arguments
-
-[anilist]
-sync = true
-position_percent = 50.0            # 0 < value <= 100
-played_percent = 25.0              # 0 < value <= 100
-```
-
-Downloads go to `~/Downloads/konkikai` unless configured otherwise.
-That directory is also the media directory while `media.directories` is not set.
-
-`media.series_titles` lists series names that aniparse gets wrong.
-They help aniparse find where the series title ends,
-for example in `Example Show X 15 - The Long Night v2.mkv`,
-which aniparse otherwise reads as one title without an episode.
-A title must match the start of the name after a release group,
-spelled as there, but case does not matter.
-Edit the titles in the Library tab of the settings,
-or use "Correct series title" in the "Fix AniList match" dialog,
-which LAN clients can use as well.
-The titles and synonyms of the shows known from AniList are used automatically,
-but only for names in which no episode is found otherwise.
-Saved titles take effect at once,
-hand edits on the next start.
-Try series titles first,
-and use name rules for formats that they cannot fix.
-
-`media.name_rules` rewrites file names before aniparse parses them,
-for names it cannot handle even with series titles.
-Each rule is `s/pattern/replacement/flags`,
-applied in order, each to the output of the previous one.
-The pattern is a Python regular expression,
-and any character other than letters, digits, whitespace and backslashes
-can replace `/` as the delimiter.
-The replacement refers to groups with `$1`, `${1}` or `${name}`,
-to the whole match with `$0`,
-and writes a literal `$` as `$$`.
-A backslash before the delimiter escapes it,
-and other backslashes in the replacement are literal.
-The flags are `g` (replace every match, not only the first)
-and `i` (ignore case).
-Use TOML literal strings (single quotes),
-so that backslashes need no escaping.
-The example in the configuration above drops the episode title
-from `Example Show X 15 - The Long Night v2.mkv`,
-which becomes `Example Show X - 15v2.mkv`.
-A rewritten name should keep a ` - ` or a version suffix
-between title and episode number,
-as aniparse may read a bare number after a title
-such as `Example Show X 15` as part of the title.
-Rules saved from the UI take effect at once,
-hand edits on the next start.
-
-These environment variables override the file:
-
-| Variable | Overrides |
-|----------|-----------|
-| `FTP_HOST` or `SFTP_HOST` (the latter wins) | `downloads.ftp_host` |
-| `FTP_DOWNLOAD_DIR` | `downloads.download_dir` |
-| `RCLONE_RC_ADDR` | `downloads.rclone_rc_addr` (empty disables the refresh) |
-| `KONKIKAI_SEARCH_SCRIPT` | `downloads.search_script` |
-
-### Files
-
-konkikai keeps its files in the XDG directory their nature calls for,
-each under a `konkikai` subdirectory
-(`XDG_CACHE_HOME`, `XDG_DATA_HOME` and `XDG_STATE_HOME`
-default to `~/.cache`, `~/.local/share` and `~/.local/state`):
-
-| File | Contents | Location |
-|------|----------|----------|
-| `config.toml` | configuration | `$XDG_CONFIG_HOME/konkikai` |
-| `anime-relations.txt` | download of erengy/anime-relations, refetched weekly | `$XDG_CACHE_HOME/konkikai` |
-| `anilist_catalog.json` | AniList catalog and title map | `$XDG_CACHE_HOME/konkikai` |
-| `anilist_sessions.json` | AniList tokens per browser | `$XDG_DATA_HOME/konkikai` |
-| `anilist_overrides.json` | manual title mappings | `$XDG_DATA_HOME/konkikai` |
-| `certs/` | LAN listener certificate | `$XDG_DATA_HOME/konkikai/certs` |
-| `notifications.json` | AniList notification log | `$XDG_STATE_HOME/konkikai` |
-| `loopback_port` | last loopback port | `$XDG_STATE_HOME/konkikai` |
-
-On Windows, `config.toml` lives in `%APPDATA%\konkikai`
-and all other files in `%LOCALAPPDATA%\konkikai`,
-so that certificates and tokens do not roam.
-The cache may be deleted at any time.
-
-### Importing from Syncplay
-
-On the first start without a `config.toml`,
-the host UI offers to import Syncplay's settings
-from `~/.config/syncplay.ini` (`%APPDATA%\syncplay.ini` on Windows):
-server, name, room, saved servers and rooms, trusted domains,
-media directories and the mpv path.
-Settings, Room, Import from Syncplay repeats it at any time
-and overwrites only these keys.

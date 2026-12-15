@@ -50,9 +50,13 @@ dir = "frontend"
 depends = ["install:frontend"]
 run = "npm run lint && npm run typecheck"
 
+[tasks."lint:docs"]
+description = "Check relative links in the Markdown docs"
+run = "python3 scripts/check-doc-links.py"
+
 [tasks.lint]
-description = "Lint the backend and frontend"
-depends = ["lint:backend", "lint:frontend"]
+description = "Lint the backend, the frontend and the docs"
+depends = ["lint:backend", "lint:frontend", "lint:docs"]
 
 [tasks.build]
 description = "Build the static SPA into frontend/dist-spa/ for Flask to serve"

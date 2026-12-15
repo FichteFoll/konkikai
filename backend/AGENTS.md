@@ -5,7 +5,8 @@ It spawns and owns an mpv process,
 joins a Syncplay room as a regular client that reports mpv's real state,
 and exposes an HTTP API plus Server-Sent Events to the web UI.
 
-See the repository root `AGENTS.md` for the overall picture.
+See the repository root `AGENTS.md` for the overall picture
+and [`docs/internals/`](../docs/README.md#internals) for how the backend works.
 
 One process, two listeners sharing the same state:
 loopback HTTP for the host UI (requests tagged local),
