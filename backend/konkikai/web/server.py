@@ -97,7 +97,7 @@ def _mpv_thumbnail_route(path: str | None) -> str | None:
     return app.url_map.bind("").build("get_thumbnail", {"hash_": generate_thumbnail_hash(path)})
 
 
-# Optional static frontend (PKGBUILD installs dist/ here).
+# Static frontend files, served from the directory `_www_root` finds.
 # Explicit types: on Windows, mimetypes.guess_type(".js") is often text/plain,
 # which makes <script type="module"> fail strict MIME checks (black UI).
 _STATIC_MIME = {
