@@ -9,6 +9,7 @@ import { Check, GripVertical, ListPlus, Play, Plus, Trash2 } from "lucide-react"
 import { AnilistIcon } from "@/components/player/anilist-icon";
 import { MediaLinksMenu } from "@/components/player/media-links-menu";
 import type { PathAdd } from "@/lib/player/playlist-edits";
+import { openScoreDialog } from "@/lib/player/score-dialog-request";
 import { MarkerLine } from "@/components/player/playlist/marker-rows";
 import { SWIPE_THRESHOLD, useRowGestures } from "@/components/player/playlist/use-row-gestures";
 import {
@@ -37,6 +38,7 @@ const RowMenu = memo(function RowMenu({
   onFixMatch,
   markWatchedEpisode,
   onMarkWatched,
+  onScore,
   onRemove,
   onResetSwipe,
   onAddPath,
@@ -63,6 +65,7 @@ const RowMenu = memo(function RowMenu({
   onFixMatch?: () => void;
   markWatchedEpisode?: number;
   onMarkWatched?: () => void;
+  onScore?: () => void;
   onRemove: () => void;
   onResetSwipe: () => void;
   onAddPath?: (path: string) => PathAdd;
@@ -93,6 +96,7 @@ const RowMenu = memo(function RowMenu({
       onFixMatch={onFixMatch}
       markWatchedEpisode={markWatchedEpisode}
       onMarkWatched={onMarkWatched}
+      onScore={onScore}
       editLabel={isSection ? "Rename group" : undefined}
       onRemove={onRemove}
       onResetSwipe={onResetSwipe}
@@ -191,6 +195,7 @@ export const PlaylistRow = memo(function PlaylistRow({
   onSharedSwipeOffset,
   anilistUsername = "",
   anilistMediaId = null,
+  scoreMediaId = null,
   anilistNextFollows = false,
   anilistNextEpisode = null,
   anilistCoverUrl = null,
@@ -245,6 +250,8 @@ export const PlaylistRow = memo(function PlaylistRow({
   anilistUsername?: string;
   /** Matched AniList media id, so that the menu opens this season instead of a title search. */
   anilistMediaId?: number | null;
+  /** AniList media id this row's menu scores; unset when there is nothing to score. */
+  scoreMediaId?: number | null;
   /** The episode after the AniList progress is the one after this row. */
   anilistNextFollows?: boolean;
   /** The episode after the AniList progress of this row's show, when known. */
@@ -293,6 +300,9 @@ export const PlaylistRow = memo(function PlaylistRow({
   const handleEdit = useCallback(() => onEdit(item), [onEdit, item]);
   const handleFixMatch = useCallback(() => onFixMatch(item), [onFixMatch, item]);
   const handleMarkWatched = useCallback(() => onMarkWatched(item), [onMarkWatched, item]);
+  const handleScore = useCallback(() => {
+    if (scoreMediaId != null) openScoreDialog({ mediaId: scoreMediaId, title: displayTitle });
+  }, [scoreMediaId, displayTitle]);
   const handleDownload = useCallback(() => onDownload(item), [onDownload, item]);
   const handleRemove = useCallback(() => onRemove(item.id), [onRemove, item.id]);
   const handleAddPath = useCallback(
@@ -554,6 +564,7 @@ export const PlaylistRow = memo(function PlaylistRow({
               onFixMatch={marker ? undefined : handleFixMatch}
               markWatchedEpisode={markWatchedEpisode}
               onMarkWatched={marker || markWatchedEpisode == null ? undefined : handleMarkWatched}
+              onScore={marker || scoreMediaId == null ? undefined : handleScore}
               onRemove={handleRemove}
               onResetSwipe={resetSwipe}
               anilistUsername={anilistUsername}

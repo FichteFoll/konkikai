@@ -8,6 +8,7 @@ import {
   Pencil,
   SeparatorHorizontal,
   ShieldPlus,
+  Star,
   Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -50,6 +51,7 @@ function MediaLinksMenuInner({
   onFixMatch,
   markWatchedEpisode,
   onMarkWatched,
+  onScore,
   editLabel = "Edit path",
   onRemove,
   onResetSwipe,
@@ -92,6 +94,8 @@ function MediaLinksMenuInner({
   markWatchedEpisode?: number;
   /** Set this row's AniList progress to `markWatchedEpisode`. */
   onMarkWatched?: () => void;
+  /** Open the dialog that sets this entry's AniList score. */
+  onScore?: () => void;
   editLabel?: string;
   onRemove?: () => void;
   onResetSwipe?: () => void;
@@ -260,6 +264,12 @@ function MediaLinksMenuInner({
               <DropdownMenuItem onSelect={onMarkWatched} className="gap-2">
                 <CheckCheck className="size-3.5 shrink-0" />
                 Mark ep {markWatchedEpisode} watched
+              </DropdownMenuItem>
+            ) : null}
+            {onScore ? (
+              <DropdownMenuItem onSelect={onScore} className="gap-2">
+                <Star className="size-3.5 shrink-0" />
+                Score
               </DropdownMenuItem>
             ) : null}
           </>
