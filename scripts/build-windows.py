@@ -2,7 +2,7 @@
 """Build the Windows onedir package (run on Windows).
 
 Steps:
-  1. npm ci && npm run build in frontend/ (unless --skip-frontend)
+  1. npm ci && npm run build in frontend/ (unless --skip-frontend finds a build)
   2. pip install -e backend + pyinstaller
   3. pyinstaller packaging/windows/konkikai.spec
 

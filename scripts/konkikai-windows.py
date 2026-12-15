@@ -4,8 +4,9 @@
 Prerequisites (advanced users):
   - Python 3.11+ with backend deps installed (``pip install -e backend``
     or a venv from backend/pyproject.toml)
-  - ``mpv.exe`` on PATH, or next to this script / the working directory
-  - A built frontend: either ``frontend/dist`` (Vite build) or set
+  - ``mpv.exe`` on PATH, in the repository root or next to this script
+    (or an ``mpv`` folder in either), or set under Settings, Library
+  - A built frontend: ``frontend/dist-spa`` (``npm run build``) or set
     ``KONKIKAI_WWW`` to a folder that contains index.html
 
 Starts the backend (which owns mpv), opens Edge/Chrome in app mode against

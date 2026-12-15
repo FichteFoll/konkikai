@@ -56,7 +56,7 @@ class Backend:
         self._syncplay = None
 
     def _start_loopback_sticky(self) -> int:
-        """Prefer the last successful loopback port so Chromium keeps its origin.
+        """Without an explicit port, prefer the last successful one so Chromium keeps its origin.
 
         Random ports each launch wipe origin-scoped localStorage (client id,
         theme, AniList UI prefs). Fall back to an ephemeral port if the sticky
