@@ -123,7 +123,9 @@ def test_sparse_media_falls_back_and_nulls(anilist):
     }
     assert media["episodes"] is None
     assert media["nextAiring"] is None
-    assert media["genres"] == [] and media["synonyms"] == [] and media["studios"] == []
+    assert media["genres"] == []
+    assert media["synonyms"] == []
+    assert media["studios"] == []
     assert media["synopsis"] == ""
 
 

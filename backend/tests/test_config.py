@@ -522,9 +522,9 @@ def test_integer_percent_reads_as_a_number(toml: Path):
 
 def test_boolean_percent_is_rejected(toml: Path):
     toml.write_text("[anilist]\nposition_percent = true\n", encoding="utf-8")
-    with pytest.raises(ConfigError, match="anilist.position_percent"):
+    with pytest.raises(ConfigError, match=r"anilist\.position_percent"):
         read_watch_settings(toml)
-    with pytest.raises(ConfigError, match="anilist.position_percent"):
+    with pytest.raises(ConfigError, match=r"anilist\.position_percent"):
         read_app_settings(toml)
 
 
@@ -563,7 +563,7 @@ def test_invalid_toml_raises_and_is_not_overwritten(toml: Path):
 
 
 WRITERS = pytest.mark.parametrize(
-    "write, expected",
+    ("write", "expected"),
     [
         (lambda path: write_media_directories(["/m"], path), "/m"),
         (lambda path: write_room("lock-room", path), "lock-room"),

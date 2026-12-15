@@ -375,7 +375,8 @@ def test_warmup_fires_near_end_or_arms_timer(conn, stub, monkeypatch, inline_thr
 
     assert len(prepared) == 1
     assert len(timers) == 1
-    assert timers[0].started and timers[0].daemon
+    assert timers[0].started
+    assert timers[0].daemon
     assert timers[0].interval == pytest.approx(1000 - 900 - media_warmup.PREPARE_NEXT_S)
 
     stub.set("time-pos", 976.0)
@@ -421,7 +422,8 @@ def test_warmup_timer_rearms_when_media_clock_lags(conn, stub, monkeypatch, inli
     stub.set("pause", True)
     stub.set("time-pos", 950.0)
     timers[2].function()
-    assert prepared == [] and len(timers) == 3
+    assert prepared == []
+    assert len(timers) == 3
 
     # A timer cancelled by stop() does not re-arm when its callback still runs.
     stub.set("pause", False)
@@ -429,7 +431,9 @@ def test_warmup_timer_rearms_when_media_clock_lags(conn, stub, monkeypatch, inli
     assert len(timers) == 4
     conn.stop()
     timers[3].function()
-    assert timers[3].cancelled and len(timers) == 4 and prepared == []
+    assert timers[3].cancelled
+    assert len(timers) == 4
+    assert prepared == []
 
 
 def test_file_meta_waits_for_the_loaded_path(conn, stub):
@@ -759,7 +763,8 @@ def test_switch_room_restarts_threads_and_subscribes(monkeypatch, stub):
     monkeypatch.setattr(c, "_notify_ui", lambda *topics: None)
 
     c.start()
-    assert IdleThread.started == [] and subscriptions == []
+    assert IdleThread.started == []
+    assert subscriptions == []
 
     c.switch_room("room")
     assert c.running
@@ -852,7 +857,8 @@ def test_hello_error_retries_on_a_new_connection(conn, scripted_sockets, monkeyp
     conn._connect_and_hello()
 
     first, second = scripted_sockets.instances
-    assert first.closed and not second.closed
+    assert first.closed
+    assert not second.closed
     assert [m["Hello"]["username"] for m in first.sent + second.sent if "Hello" in m] == [
         "me",
         "me_",

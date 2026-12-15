@@ -230,7 +230,8 @@ def test_open_url_accepts_uppercase_scheme(client, capture_open):
     )
     assert res.status_code == 200
     assert event.wait(1.0)
-    assert seen and seen[0][0] == "HTTPS://example.com/x"
+    assert seen
+    assert seen[0][0] == "HTTPS://example.com/x"
 
 
 def test_open_url_reports_browser_failure(client, monkeypatch):

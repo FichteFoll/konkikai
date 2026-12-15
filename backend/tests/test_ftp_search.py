@@ -765,7 +765,8 @@ def test_a_download_invalidates_the_media_index_once_its_file_has_data(downloads
     _join_threads("ftp-dl-")
 
     [(status, size), *rest] = invalidated
-    assert status == "downloading" and size > 0, invalidated
+    assert status == "downloading", invalidated
+    assert size > 0, invalidated
     assert [s for s, _size in rest] == ["done"], invalidated
 
 

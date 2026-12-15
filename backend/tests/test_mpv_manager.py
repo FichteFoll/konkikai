@@ -20,7 +20,7 @@ def test_start_without_mpv_binary_raises(tmp_path, monkeypatch):
     monkeypatch.setenv("PATH", str(tmp_path))
     monkeypatch.setattr("konkikai.mpv.manager.extra_args_from_config", list)
 
-    with pytest.raises(MpvStartError, match="not found|could not start"):
+    with pytest.raises(MpvStartError, match=r"not found|could not start"):
         MpvManager(socket_path=tmp_path / "mpv.sock").start()
 
 

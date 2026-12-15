@@ -124,7 +124,7 @@ def test_a_duplicate_add_installs_titles_added_to_the_file_by_hand(toml: Path):
 def test_add_rejects_an_invalid_title(toml: Path):
     before = toml.read_bytes()
 
-    with pytest.raises(ValueError, match="^empty title$"):
+    with pytest.raises(ValueError, match=r"^empty title$"):
         series_titles.add(" ")
 
     assert toml.read_bytes() == before

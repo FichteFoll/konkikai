@@ -92,7 +92,8 @@ def test_host_allowlist_concept():
     with urllib.request.urlopen(url, timeout=2) as r:
         assert r.status == 200
     dual.shutdown()
-    assert results and results[0] is True
+    assert results
+    assert results[0] is True
 
 
 def test_loopback_listener_on_given_port():

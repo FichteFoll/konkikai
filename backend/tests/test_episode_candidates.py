@@ -31,7 +31,8 @@ def test_episode_key_matching():
     assert candidates._prefilter(key, underscored)
 
     movie = candidates.episode_key("Movie Title (2020).mkv")
-    assert movie is not None and movie.episode is None
+    assert movie is not None
+    assert movie.episode is None
     assert candidates.episode_key("[Grp] Movie Title [1080p].mkv") == movie
     assert candidates.episode_key("Movie Title - 01.mkv") != movie
     # A title of only a season marker folds to an empty series, which would match every show.
