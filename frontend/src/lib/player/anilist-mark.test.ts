@@ -7,7 +7,22 @@ import {
   markWatchedErrorMessage,
   markWatchedQuestion,
   markWatchedTarget,
+  scoreTarget,
 } from "./anilist-mark.ts";
+
+describe("scoreTarget", () => {
+  it("offers the show of a matched row on the list", () => {
+    assert.equal(scoreTarget({ matched: true, mediaId: 42, inList: true }), 42);
+  });
+
+  it("offers nothing for an unmatched row or a show not on the list", () => {
+    assert.equal(scoreTarget(undefined), null);
+    assert.equal(scoreTarget({ matched: false, mediaId: 42, inList: true }), null);
+    assert.equal(scoreTarget({ matched: true, inList: true }), null);
+    assert.equal(scoreTarget({ matched: true, mediaId: 42, inList: false }), null);
+    assert.equal(scoreTarget({ matched: true, mediaId: 42 }), null);
+  });
+});
 
 describe("markWatchedTarget", () => {
   it("offers nothing for an unmatched row", () => {

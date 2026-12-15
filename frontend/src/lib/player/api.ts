@@ -1,4 +1,5 @@
 import type { MarkWatchedChoice } from "@/lib/player/anilist-mark";
+import type { ScoreFormat } from "@/lib/player/anilist-score";
 import type { AnilistTitleNames } from "@/lib/player/anilist-title-language";
 import type { DownloadsPayload } from "@/lib/player/downloads";
 import type { EpisodeCandidatesPayload } from "@/lib/player/episode-candidates";
@@ -401,6 +402,41 @@ export type AnilistMarkWatchedResult =
       ok: false;
       error: "not_logged_in" | "bad_mediaId" | "bad_episode" | "bad_choice" | "update_failed";
     };
+
+export type AnilistScoreResult =
+  | { ok: true; mediaId: number; scoreFormat: string; score: number }
+  | { ok: false; error: "bad_mediaId" | "not_logged_in" | "login_expired" | "list_unavailable" };
+
+export type AnilistScoreSaveResult =
+  | {
+      ok: true;
+      mediaId: number;
+      score: number;
+      scoreFormat: string;
+      status: string | null;
+    }
+  | { ok: false; error: "score_format_changed"; scoreFormat: string }
+  | {
+      ok: false;
+      error:
+        | "bad_mediaId"
+        | "bad_score"
+        | "bad_scoreFormat"
+        | "not_logged_in"
+        | "login_expired"
+        | "update_failed";
+    };
+
+/** Like `getJson`, but a 4xx/5xx response with a JSON body is returned, not thrown. */
+async function getJsonResult<T>(
+  path: string,
+  query?: Record<string, string | number | undefined>,
+): Promise<T> {
+  const res = await fetch(url(path, query), {
+    headers: { Accept: "application/json", ...clientIdentityHeaders() },
+  });
+  return res.json() as Promise<T>;
+}
 
 /** Like `postJson`, but a 4xx/5xx response with a JSON body is returned, not thrown. */
 async function postJsonResult<T>(path: string, body: unknown): Promise<T> {
@@ -904,18 +940,16 @@ export const konkikaiApi = {
 
   anilistLogout: () => postJson<{ ok?: boolean }>("/api/anilist/auth/logout", {}),
 
-  anilistScore: (mediaId: number, score: number) =>
-    postJson<{
-      ok?: boolean;
-      mediaId?: number;
-      score?: number;
-      scoreUi?: number;
-      scoreFormat?: string;
-      scoreConfirmed?: number;
-      scoreConfirmedUi?: number;
-      status?: string | null;
-      error?: string;
-    }>("/api/anilist/score", { mediaId, score }),
+  /** The show's current score in the account's score format, refreshed from AniList. */
+  anilistScoreGet: (mediaId: number) =>
+    getJsonResult<AnilistScoreResult>("/api/anilist/score", { mediaId }),
+  /** Saves a native score of `scoreFormat`; 0 removes the score. */
+  anilistScore: (mediaId: number, score: number, scoreFormat: ScoreFormat) =>
+    postJsonResult<AnilistScoreSaveResult>("/api/anilist/score", {
+      mediaId,
+      score,
+      scoreFormat,
+    }),
 
   /** Series match, backend-parsed episode and progress target of playlist sources. */
   anilistMatchBatch: (sources: string[]) =>
@@ -997,7 +1031,7 @@ export const konkikaiApi = {
   anilistMarkSourceWatched: (source: string, choice?: MarkWatchedChoice) =>
     postJsonResult<AnilistMarkWatchedResult>("/api/anilist/mark_watched", { source, choice }),
 
-  /** MediaList progress/status for many media ids (requires login). */
+  /** MediaList progress/status/score for many media ids (requires login). */
   anilistListStatus: (mediaIds: number[], opts?: { bypassCache?: boolean }) =>
     postJson<{
       ok?: boolean;
@@ -1007,9 +1041,12 @@ export const konkikaiApi = {
           inList: boolean;
           progress: number | null;
           status: string | null;
+          /** In `scoreFormat`; 0 when unscored, null when not on the list. */
+          score: number | null;
           episodes?: number | null;
         }
       >;
+      scoreFormat: string;
       rateLimited?: boolean;
       rateLimitedFor?: number;
       /** Seconds until list status is worth requesting again; set only when some ids lack one. */

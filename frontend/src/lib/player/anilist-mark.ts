@@ -36,6 +36,15 @@ export function markWatchedTarget(info: MarkWatchedRowInfo | undefined): number 
 }
 
 /**
+ * The show a row's menu can score, or null.
+ * Only shows already on the list: saving a score adds a missing show to it.
+ */
+export function scoreTarget(info: MarkWatchedRowInfo | undefined): number | null {
+  if (!info?.matched || !info.inList || typeof info.mediaId !== "number") return null;
+  return info.mediaId;
+}
+
+/**
  * Whether the episode after the AniList progress is the one after this row,
  * which "Add episode N+1" already adds.
  * False when the row's show, target episode or list status is unknown.

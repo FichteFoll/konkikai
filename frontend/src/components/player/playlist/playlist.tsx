@@ -31,6 +31,7 @@ import {
   anilistNextEpisode,
   anilistNextFollowsRow,
   markWatchedTarget,
+  scoreTarget,
   type MarkWatchedChoice,
 } from "@/lib/player/anilist-mark";
 import {
@@ -57,6 +58,7 @@ import {
 } from "@/lib/player/playlist-markers";
 import { addEpisodeAfter, openAnilistPage } from "@/lib/player/row-lookups";
 import type { PathAdd } from "@/lib/player/playlist-edits";
+import { openScoreDialog } from "@/lib/player/score-dialog-request";
 import { usePlayerStore } from "@/lib/player/store";
 import { domainOf, trustDomain } from "@/lib/player/trusted-domains";
 import type { SwipeActionId } from "@/lib/player/swipe-actions";
@@ -528,6 +530,7 @@ export const Playlist = memo(function Playlist({
               queueAction={queueActions[index]}
               anilistUsername={anilistUsername}
               anilistMediaId={info?.mediaId ?? null}
+              scoreMediaId={anilistLoggedIn ? scoreTarget(info) : null}
               anilistNextFollows={anilistLoggedIn && anilistNextFollowsRow(info)}
               anilistNextEpisode={anilistLoggedIn ? anilistNextEpisode(info) : null}
               anilistCoverUrl={info?.coverImage ?? null}
@@ -658,6 +661,11 @@ export const Playlist = memo(function Playlist({
               key={`cm-${menuItem.id}-${menuMissing ? "miss" : menuPartial ? "partial" : "ok"}`}
               item={menuItem}
               info={anilistInfo[menuItem.source]}
+              title={displayTitle(
+                menuItem.title,
+                anilistInfo[menuItem.source]?.names,
+                anilistTitleLanguage,
+              )}
               anilistUsername={anilistUsername}
               anilistLoggedIn={anilistLoggedIn}
               onAddAfterRow={onAddAfterRow}
@@ -685,6 +693,7 @@ export const Playlist = memo(function Playlist({
 function CurrentItemMenu({
   item,
   info,
+  title,
   anilistUsername,
   anilistLoggedIn,
   onAddAfterRow,
@@ -699,6 +708,8 @@ function CurrentItemMenu({
 }: {
   item: MediaItem;
   info: AnilistRowInfo | undefined;
+  /** Title shown for the item: the parsed title or the matched AniList name. */
+  title: string;
   anilistUsername: string;
   anilistLoggedIn: boolean;
   onAddAfterRow?: (id: string, path: string) => PathAdd;
@@ -712,6 +723,7 @@ function CurrentItemMenu({
   onTrustDomain?: (domain: string) => void;
 }) {
   const markWatchedEpisode = anilistLoggedIn ? markWatchedTarget(info) : null;
+  const scoreMediaId = anilistLoggedIn ? scoreTarget(info) : null;
   const untrustedDomain = untrusted ? domainOf(item.source) : null;
   return (
     <MediaLinksMenu
@@ -727,6 +739,9 @@ function CurrentItemMenu({
       onFixMatch={() => onFixMatch(item)}
       markWatchedEpisode={markWatchedEpisode ?? undefined}
       onMarkWatched={markWatchedEpisode == null ? undefined : () => onMarkWatched(item)}
+      onScore={
+        scoreMediaId == null ? undefined : () => openScoreDialog({ mediaId: scoreMediaId, title })
+      }
       missingLocal={missingLocal}
       sftpConfigured={sftpConfigured}
       partialLocal={partialLocal && !missingLocal}

@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { toast } from "sonner";
 import { markWatchedErrorMessage } from "@/lib/player/anilist-mark";
 import { konkikaiApi, type AnilistMarkWatchedResult } from "@/lib/player/api";
+import { openScoreDialog } from "@/lib/player/score-dialog-request";
 
 const ANILIST_LOGIN_KEY = "konkikai-anilist-logged-in";
 const ANILIST_USER_KEY = "konkikai-anilist-username";
@@ -125,7 +126,7 @@ function pumpAnilistToasts() {
     toast(text, {
       duration: scoreToastMs,
       icon,
-      description: "Tap Score to rate 1–10",
+      description: "Tap Score to rate this show",
       action: {
         label: "Score",
         onClick: () => {
@@ -134,59 +135,7 @@ function pumpAnilistToasts() {
             title: payload.title,
             mediaId: payload.mediaId,
           });
-          const raw = window.prompt(
-            `Score for ${payload.title || "this show"} (1–10, empty to skip)`,
-            "",
-          );
-          if (raw == null) {
-            console.debug("[anilist] score prompt cancelled", {
-              title: payload.title,
-              mediaId: payload.mediaId,
-            });
-            return;
-          }
-          if (!String(raw).trim()) {
-            console.debug("[anilist] score prompt skipped (empty)", {
-              title: payload.title,
-              mediaId: payload.mediaId,
-            });
-            return;
-          }
-          const n = Number(String(raw).trim().replace(",", "."));
-          if (!Number.isFinite(n) || n < 1 || n > 10) {
-            toast.error("Score must be 1–10");
-            console.debug("[anilist] score prompt invalid", { raw, title: payload.title });
-            return;
-          }
-          console.debug("[anilist] score submit", {
-            title: payload.title,
-            mediaId: payload.mediaId,
-            score: n,
-          });
-          void konkikaiApi.anilistScore(payload.mediaId!, n).then(
-            (res) => {
-              if (res.ok) {
-                const ui = res.scoreUi ?? n;
-                console.debug("[anilist] score saved", {
-                  title: payload.title,
-                  mediaId: payload.mediaId,
-                  scoreUi: ui,
-                  scoreConfirmed: res.scoreConfirmed,
-                });
-                toast.success(`Scored ${ui}/10`);
-              } else {
-                console.debug("[anilist] score save failed", {
-                  title: payload.title,
-                  error: res.error,
-                });
-                toast.error(res.error || "Could not save score");
-              }
-            },
-            (err) => {
-              console.debug("[anilist] score save error", err);
-              toast.error("Could not save score");
-            },
-          );
+          openScoreDialog({ mediaId: payload.mediaId!, title: payload.title || "this show" });
         },
       },
       onDismiss: () => {

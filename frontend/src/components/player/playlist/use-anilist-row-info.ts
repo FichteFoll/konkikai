@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { isPageHidden, subscribeTopic } from "@/lib/player/event-stream";
 import { konkikaiApi } from "@/lib/player/api";
+import { normalizeScoreFormat, type ScoreFormat } from "@/lib/player/anilist-score";
 import type { AnilistTitleNames } from "@/lib/player/anilist-title-language";
 import type { MediaItem } from "@/lib/player/types";
 
@@ -37,6 +38,9 @@ export type AnilistRowInfo = {
   inList?: boolean;
   progress?: number | null;
   status?: string | null;
+  /** The user's score in `scoreFormat`; 0 when unscored. */
+  score?: number | null;
+  scoreFormat?: ScoreFormat;
   /** Total episodes on AniList, null when unknown. */
   episodes?: number | null;
   /** The backend deferred the lookup; it is retried. */
@@ -48,7 +52,10 @@ export type AnilistRowInfo = {
 };
 
 /** The fields of a row that the list status pass sets. */
-type ListStatusFields = Pick<AnilistRowInfo, "inList" | "progress" | "status" | "episodes">;
+type ListStatusFields = Pick<
+  AnilistRowInfo,
+  "inList" | "progress" | "status" | "score" | "scoreFormat" | "episodes"
+>;
 
 type ProgressDetail = {
   mediaId?: number;
@@ -400,6 +407,7 @@ export function useAnilistRowInfo(items: MediaItem[], anilistLoggedIn: boolean) 
           statusRetryAfter = statusRes.retryAfter;
         }
         const statusPatch: Record<string, ListStatusFields> = {};
+        const scoreFormat = normalizeScoreFormat(statusRes.scoreFormat);
         for (const [midStr, info] of Object.entries(statusRes.results || {})) {
           const mid = Number(midStr);
           for (const source of sourceByMedia.get(mid) || []) {
@@ -407,6 +415,8 @@ export function useAnilistRowInfo(items: MediaItem[], anilistLoggedIn: boolean) 
               inList: info.inList,
               progress: info.progress,
               status: info.status,
+              score: info.score,
+              scoreFormat,
               episodes: info.episodes,
             };
           }

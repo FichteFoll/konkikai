@@ -16,6 +16,7 @@ import { PlaylistHeader } from "@/components/player/playlist-header";
 import { PlaylistSheet } from "@/components/player/playlist-sheet";
 import { useAnilistRowInfo } from "@/components/player/playlist/use-anilist-row-info";
 import type { PlaylistSelectionChange } from "@/components/player/playlist/use-playlist-selection";
+import { ScoreDialog } from "@/components/player/score-dialog";
 import { SettingsSheet } from "@/components/player/settings/settings-sheet";
 import { SyncplayImportPrompt } from "@/components/player/syncplay-import-prompt";
 import { Button } from "@/components/ui/button";
@@ -410,6 +411,7 @@ export function AppShell() {
       </div>
       {!backendOnline ? <ConnectionOverlay stopped={backendStopped} isLocal={isLocal} /> : null}
       {isLocal ? <SyncplayImportPrompt /> : null}
+      <ScoreDialog />
     </>
   );
 }

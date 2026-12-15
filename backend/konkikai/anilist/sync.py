@@ -53,6 +53,7 @@ from konkikai.anilist import catalog as anilist_catalog
 from konkikai.anilist import list_update, sessions, targets, user_lists
 from konkikai.anilist import relations as anime_relations
 from konkikai.anilist import resolve as anilist_resolve
+from konkikai.anilist.scores import known_format, normalize_format, validate_score
 from konkikai.web import client_identity, notifications
 from konkikai.web.dual_server import is_local_request
 from konkikai.web.request_body import json_object
@@ -235,52 +236,6 @@ def _store_login(sess: dict[str, Any]) -> dict[str, Any]:
     if not local and tab:
         sessions.hold(sess["user_id"], browser, tab)
     return sessions.sync_state(sess["user_id"], tab_id=tab)
-
-
-def _ui_score_to_api(score_in: float, score_format: str | None) -> float:
-    """Map UI score (prompt is 1-10) to the value SaveMediaListEntry expects.
-
-    Empirically, POINT_10 / POINT_10_DECIMAL accounts do *not* accept the
-    historical 0-100 storage scale on mutation: sending 60 for a 6/10 was
-    stored as 10/10 (clamped to the format max). Send the native format value
-    instead. POINT_100* still uses 0-100.
-    """
-    fmt = (score_format or "POINT_100").upper().replace("-", "_")
-    s = float(score_in)
-    if fmt in ("POINT_10", "POINT_10_DECIMAL"):
-        # Native 0-10 (decimals allowed for POINT_10_DECIMAL)
-        if s > 10.0:
-            # Caller accidentally passed 0-100; convert down
-            s = s / 10.0
-        return max(0.0, min(10.0, s))
-    # Always scale the 1-10 UI value: passing small values through as native
-    # made the mapping non-monotonic (6/10 → 3 stars, but 5/10 → 5 stars).
-    # Both formats are whole stars/smileys; 0 means "no score", so a positive
-    # score stays at least 1.
-    if fmt == "POINT_5":
-        s = s / 2.0 if s <= 10.0 else s / 20.0
-        return max(1.0, min(5.0, float(round(s)))) if s > 0 else 0.0
-    if fmt == "POINT_3":
-        s = s / 10.0 * 3.0 if s <= 10.0 else s / 100.0 * 3.0
-        return max(1.0, min(3.0, float(round(s)))) if s > 0 else 0.0
-    # POINT_100 / POINT_100_DECIMAL: API uses 0-100
-    if 0 < s <= 10:
-        return max(0.0, min(100.0, s * 10.0))
-    return max(0.0, min(100.0, s))
-
-
-def _api_score_to_ui(score: float, score_format: str | None) -> float:
-    """Normalize AniList's returned score for a 1-10 UI display."""
-    fmt = (score_format or "POINT_100").upper().replace("-", "_")
-    s = float(score)
-    if fmt in ("POINT_10", "POINT_10_DECIMAL"):
-        return max(0.0, min(10.0, s if s <= 10.0 else s / 10.0))
-    if fmt == "POINT_5":
-        return max(0.0, min(10.0, s * 2.0 if s <= 5.0 else s / 10.0))
-    if fmt == "POINT_3":
-        return max(0.0, min(10.0, (s / 3.0) * 10.0 if s <= 3.0 else s / 10.0))
-    # 0-100 storage
-    return max(0.0, min(10.0, s / 10.0 if s > 10.0 else s))
 
 
 class TokenRejected(Exception):
@@ -698,6 +653,20 @@ def _login_viewer(token: str) -> dict[str, Any] | None:
         return _viewer_from_token(token)
     except TokenRejected:
         return None
+
+
+def _refresh_score_format(sess: dict[str, Any]) -> str:
+    """The account's score format, read fresh from AniList and stored in this browser's session.
+
+    Falls back to the stored format when AniList could not be asked.
+    """
+    viewer = _viewer_from_token(str(sess["access_token"]))
+    if viewer is None:
+        return normalize_format(sess.get("score_format"))
+    opts = viewer.get("mediaListOptions")
+    fmt = normalize_format(opts.get("scoreFormat") if isinstance(opts, dict) else None)
+    sessions.update_browser(client_identity.client_key(), score_format=fmt)
+    return fmt
 
 
 def _today() -> date:
@@ -1334,6 +1303,7 @@ def _list_status(media_id: int, entry: dict[str, Any] | None) -> dict[str, Any]:
             "inList": False,
             "progress": None,
             "status": None,
+            "score": None,
             "episodes": None,
             "coverImage": _cover_for_media_id(media_id, None),
         }
@@ -1344,6 +1314,7 @@ def _list_status(media_id: int, entry: dict[str, Any] | None) -> dict[str, Any]:
         "inList": True,
         "progress": int(prog) if isinstance(prog, int) else 0,
         "status": entry.get("status"),
+        "score": entry.get("score") or 0,
         "episodes": episodes if isinstance(episodes, int) else None,
         "coverImage": _cover_for_media_id(media_id, entry),
     }
@@ -1428,9 +1399,9 @@ def register_anilist_sync(app: Flask) -> None:
                 viewer = _viewer_from_token(str(sess["access_token"]))
                 if viewer:
                     opts = viewer.get("mediaListOptions") or {}
-                    fmt = (
+                    fmt = normalize_format(
                         opts.get("scoreFormat") if isinstance(opts, dict) else None
-                    ) or "POINT_100"
+                    )
                     sess["score_format"] = fmt
                     sessions.update_browser(browser, score_format=fmt)
             except TokenRejected as e:
@@ -1446,7 +1417,7 @@ def register_anilist_sync(app: Flask) -> None:
                 "username": sess.get("username"),
                 "userId": sess.get("user_id"),
                 "avatar": sess.get("avatar"),
-                "scoreFormat": sess.get("score_format") or "POINT_100",
+                "scoreFormat": normalize_format(sess.get("score_format")),
                 "rateLimited": rl > 0,
                 "rateLimitedFor": round(rl, 1),
                 "sync": sessions.sync_state(sess["user_id"], tab_id=_tab_id()),
@@ -1548,8 +1519,9 @@ def register_anilist_sync(app: Flask) -> None:
             "user_id": int(viewer["id"]),
             "username": str(viewer["name"]),
             "avatar": ((viewer.get("avatar") or {}).get("medium")),
-            "score_format": (opts.get("scoreFormat") if isinstance(opts, dict) else None)
-            or "POINT_100",
+            "score_format": normalize_format(
+                opts.get("scoreFormat") if isinstance(opts, dict) else None
+            ),
             "saved_at": time.time(),
         }
         sync_state = _store_login(sess)
@@ -1586,8 +1558,9 @@ def register_anilist_sync(app: Flask) -> None:
             "user_id": int(viewer["id"]),
             "username": str(viewer["name"]),
             "avatar": ((viewer.get("avatar") or {}).get("medium")),
-            "score_format": (opts.get("scoreFormat") if isinstance(opts, dict) else None)
-            or "POINT_100",
+            "score_format": normalize_format(
+                opts.get("scoreFormat") if isinstance(opts, dict) else None
+            ),
             "saved_at": time.time(),
         }
         sync_state = _store_login(sess)
@@ -1710,7 +1683,10 @@ def register_anilist_sync(app: Flask) -> None:
 
     @app.post("/api/anilist/list_status")
     def anilist_list_status():
-        """Batch MediaList progress/status for media ids (logged-in client only)."""
+        """Batch MediaList progress/status/score for media ids (logged-in client only).
+
+        Scores are in ``scoreFormat``, the account's format as last stored in the session.
+        """
         sess = _get_session()
         if not sess:
             return jsonify({"ok": False, "error": "not_logged_in"}), 401
@@ -1751,6 +1727,7 @@ def register_anilist_sync(app: Flask) -> None:
             {
                 "ok": True,
                 "results": {str(mid): row for mid, row in status_map.items()},
+                "scoreFormat": normalize_format(sess.get("score_format")),
                 "rateLimited": anilist_resolve.is_rate_limited(),
                 "rateLimitedFor": round(anilist_resolve.rate_limited_remaining(), 1),
                 "retryAfter": retry_after,
@@ -1831,9 +1808,31 @@ def register_anilist_sync(app: Flask) -> None:
             }
         )
 
+    @app.get("/api/anilist/score")
+    def anilist_score_get():
+        """A show's score in the account's native score format, 0 when it has none."""
+        sess = _get_session()
+        if not sess:
+            return jsonify({"ok": False, "error": "not_logged_in"}), 401
+        try:
+            media_id = int(request.args.get("mediaId", ""))
+        except ValueError:
+            return jsonify({"ok": False, "error": "bad_mediaId"}), 400
+        fmt = _refresh_score_format(sess)
+        try:
+            entry = get_user_media_list(
+                int(sess["user_id"]), media_id, str(sess["access_token"]), bypass_cache=True
+            )
+        except ListFetchError:
+            return jsonify({"ok": False, "error": "list_unavailable"}), 502
+        score = (entry or {}).get("score")
+        if isinstance(score, bool) or not isinstance(score, int | float):
+            score = 0
+        return jsonify({"ok": True, "mediaId": media_id, "scoreFormat": fmt, "score": score})
+
     @app.post("/api/anilist/score")
     def anilist_score():
-        """Set MediaList score (UI 1-10; mutation uses account scoreFormat scale)."""
+        """Set a show's score, given in the account's native score format; 0 removes it."""
         sess = _get_session()
         if not sess:
             return jsonify({"ok": False, "error": "not_logged_in"}), 401
@@ -1842,29 +1841,25 @@ def register_anilist_sync(app: Flask) -> None:
             media_id = int(body.get("mediaId"))
         except TypeError, ValueError:
             return jsonify({"ok": False, "error": "bad_mediaId"}), 400
+        requested_format = known_format(body.get("scoreFormat"))
+        if requested_format is None:
+            return jsonify({"ok": False, "error": "bad_scoreFormat"}), 400
+        fmt = _refresh_score_format(sess)
+        # Refused rather than stored in another scale, e.g. 8 as 8/100.
+        if requested_format != fmt:
+            return jsonify({"ok": False, "error": "score_format_changed", "scoreFormat": fmt}), 409
         try:
-            score_in = float(body.get("score"))
-        except TypeError, ValueError:
+            score = validate_score(body.get("score"), fmt)
+        except ValueError:
             return jsonify({"ok": False, "error": "bad_score"}), 400
-        if score_in < 0 or score_in > 100:
-            return jsonify({"ok": False, "error": "score out of range"}), 400
-        # Prefer format from body (frontend may pass it); else session
-        score_format = (
-            body.get("scoreFormat")
-            or body.get("score_format")
-            or sess.get("score_format")
-            or "POINT_100"
-        )
-        score = _ui_score_to_api(score_in, str(score_format))
-        token = str(sess.get("access_token") or "")
         logger.info(
-            "AniList score save media=%s ui=%s format=%s api=%s user=%s",
+            "AniList score save media=%s score=%s format=%s user=%s",
             media_id,
-            score_in,
-            score_format,
             score,
+            fmt,
             sess.get("username"),
         )
+        token = str(sess["access_token"])
         data = _graphql(SAVE_SCORE, {"mediaId": media_id, "score": score}, token=token)
         if not data or not data.get("SaveMediaListEntry"):
             return jsonify({"ok": False, "error": "update_failed"}), 502
@@ -1877,13 +1872,11 @@ def register_anilist_sync(app: Flask) -> None:
                 confirmed = None
         if confirmed is not None and abs(confirmed - score) > 0.05:
             logger.warning(
-                "AniList score mismatch media=%s ui=%s sent=%s got=%s format=%s (got_as_ui≈%s)",
+                "AniList score mismatch media=%s sent=%s got=%s format=%s",
                 media_id,
-                score_in,
                 score,
                 confirmed,
-                score_format,
-                _api_score_to_ui(confirmed, str(score_format)),
+                fmt,
             )
         with contextlib.suppress(KeyError, TypeError, ValueError):
             _store_saved_entry(int(sess["user_id"]), media_id, saved)
@@ -1891,15 +1884,8 @@ def register_anilist_sync(app: Flask) -> None:
             {
                 "ok": True,
                 "mediaId": media_id,
-                "score": score,
-                "scoreUi": score_in,
-                "scoreFormat": score_format,
-                "scoreConfirmed": confirmed,
-                "scoreConfirmedUi": (
-                    _api_score_to_ui(confirmed, str(score_format))
-                    if confirmed is not None
-                    else None
-                ),
+                "score": confirmed if confirmed is not None else score,
+                "scoreFormat": fmt,
                 "status": saved.get("status") if isinstance(saved, dict) else None,
             }
         )

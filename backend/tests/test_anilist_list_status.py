@@ -19,12 +19,12 @@ REMOTE_ENV = {ENV_KEY: "lan"}
 USER_ID = 1
 
 
-def _entry(media_id, progress, status, episodes):
+def _entry(media_id, progress, status, episodes, score=0):
     return {
         "mediaId": media_id,
         "status": status,
         "progress": progress,
-        "score": 0,
+        "score": score,
         "media": {"id": media_id, "episodes": episodes},
     }
 
@@ -37,7 +37,9 @@ def _collection(*entries):
 def anilist(monkeypatch):
     """Stub AniList: the collection (counting fetches), MediaList and the score mutation."""
     state = SimpleNamespace(
-        collection=_collection(_entry(10, 3, "CURRENT", 12), _entry(11, 0, "PLANNING", None)),
+        collection=_collection(
+            _entry(10, 3, "CURRENT", 12, score=8), _entry(11, 0, "PLANNING", None)
+        ),
         collection_calls=0,
         media_list=None,
         saved=None,
@@ -101,11 +103,13 @@ def test_list_status_answers_every_id_from_one_collection_fetch(client, anilist)
     body = _list_status(client, [10, 11, 12])
 
     assert body["retryAfter"] is None
+    assert body["scoreFormat"] == "POINT_10"
     assert body["results"] == {
         "10": {
             "inList": True,
             "progress": 3,
             "status": "CURRENT",
+            "score": 8,
             "episodes": 12,
             "coverImage": None,
         },
@@ -113,6 +117,7 @@ def test_list_status_answers_every_id_from_one_collection_fetch(client, anilist)
             "inList": True,
             "progress": 0,
             "status": "PLANNING",
+            "score": 0,
             "episodes": None,
             "coverImage": None,
         },
@@ -120,6 +125,7 @@ def test_list_status_answers_every_id_from_one_collection_fetch(client, anilist)
             "inList": False,
             "progress": None,
             "status": None,
+            "score": None,
             "episodes": None,
             "coverImage": None,
         },
@@ -148,6 +154,7 @@ def test_list_status_answers_the_ids_as_given(client, anilist, monkeypatch):
             "inList": True,
             "progress": 13,
             "status": "COMPLETED",
+            "score": 0,
             "episodes": 13,
             "coverImage": None,
         },
@@ -193,13 +200,14 @@ def test_score_and_per_show_fetch_patch_the_cached_rows(client, anilist):
         "id": 5,
         "status": "CURRENT",
         "progress": 4,
-        "score": 8,
+        "score": 7,
         "media": {"id": 10, "episodes": 12},
     }
 
-    _post(client, "/api/anilist/score", {"mediaId": 10, "score": 8})
+    _post(client, "/api/anilist/score", {"mediaId": 10, "score": 7, "scoreFormat": "POINT_10"})
 
     assert _cached_rows()[10]["progress"] == 4
+    assert _cached_rows()[10]["score"] == 7
     assert user_lists.revision() > rev
 
     anilist.media_list = {"MediaList": None}

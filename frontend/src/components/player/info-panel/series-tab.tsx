@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
-import { ExternalLink } from "lucide-react";
+import { ExternalLink, Pencil } from "lucide-react";
 import { AnilistMappingDialog } from "@/components/player/playlist/anilist-mapping-dialog";
 import type { AnilistRowInfo } from "@/components/player/playlist/use-anilist-row-info";
 import { Button } from "@/components/ui/button";
 import type { AnilistMediaDetails } from "@/lib/player/api";
 import { anilistFormatLabel } from "@/lib/player/anilist-ref";
+import { formatScore } from "@/lib/player/anilist-score";
 import { displayTitle } from "@/lib/player/anilist-title-language";
 import { openExternalSync } from "@/lib/player/open-external";
+import { openScoreDialog } from "@/lib/player/score-dialog-request";
 import {
   airingStatusLabel,
   detailsTitle,
@@ -170,6 +172,7 @@ function SeriesFacts({
   info: AnilistRowInfo;
   anilistLoggedIn: boolean;
 }) {
+  const language = usePlayerStore((s) => s.anilistTitleLanguage);
   const nextAiring = details.nextAiring;
   const now = useClock(nextAiring !== null, 60_000);
   const total = details.episodes ?? info.episodes;
@@ -180,8 +183,8 @@ function SeriesFacts({
   ]
     .filter(Boolean)
     .join(" · ");
-  const progress =
-    anilistLoggedIn && info.inList ? listProgressLabel(info.progress, total, info.status) : "";
+  const onList = anilistLoggedIn && info.inList;
+  const progress = onList ? listProgressLabel(info.progress, total, info.status) : "";
 
   const openOnAnilist = (event: MouseEvent<HTMLAnchorElement>) => {
     event.preventDefault();
@@ -193,7 +196,18 @@ function SeriesFacts({
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-sm">
         <Fact label="Episode">{episode}</Fact>
         <Fact label="Progress">{progress}</Fact>
-        <Fact label="Score">{details.averageScore != null && `${details.averageScore}%`}</Fact>
+        <Fact label="Your score">
+          {onList && info.mediaId != null && (
+            <OwnScore
+              info={info}
+              mediaId={info.mediaId}
+              title={detailsTitle(details.title, language)}
+            />
+          )}
+        </Fact>
+        <Fact label="Average score">
+          {details.averageScore != null && `${details.averageScore}%`}
+        </Fact>
         <Fact label="Studio">{details.studios.join(", ")}</Fact>
         <Fact label="Genres">
           {details.genres.length > 0 && (
@@ -219,6 +233,31 @@ function SeriesFacts({
         <ExternalLink className="size-4" aria-hidden />
       </a>
     </>
+  );
+}
+
+/** The user's own score in their format, opening the score dialog to change it. */
+function OwnScore({
+  info,
+  mediaId,
+  title,
+}: {
+  info: AnilistRowInfo;
+  mediaId: number;
+  title: string;
+}) {
+  const label =
+    info.score && info.scoreFormat ? formatScore(info.score, info.scoreFormat) : "Not scored";
+  return (
+    <button
+      type="button"
+      className="inline-flex items-center gap-1.5 underline-offset-4 hover:underline"
+      aria-label={`Your score: ${label}. Change it`}
+      onClick={() => openScoreDialog({ mediaId, title })}
+    >
+      {label}
+      <Pencil className="size-3.5 text-muted-foreground" aria-hidden />
+    </button>
   );
 }
 

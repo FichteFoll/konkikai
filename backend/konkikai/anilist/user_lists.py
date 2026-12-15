@@ -1,7 +1,7 @@
 """
 Each AniList user's anime list, cached as one shared collection.
 
-The playlist's list status (on list, progress, status) for every show of a
+The playlist's list status (on list, progress, status, score) for every show of a
 user comes from a single ``MediaListCollection`` request instead of one
 ``MediaList`` request per show, so a playlist of many shows, opened in several
 tabs or devices, costs one request per user and freshness window. Concurrent
@@ -65,10 +65,13 @@ _rev = 0
 
 def _normalize(entry: dict[str, Any]) -> dict[str, Any]:
     progress = entry.get("progress")
+    score = entry.get("score")
     media = entry.get("media")
     return {
         "status": entry.get("status"),
         "progress": progress if isinstance(progress, int) else 0,
+        # In the account's own score format; 0 means "no score".
+        "score": score if isinstance(score, int | float) and not isinstance(score, bool) else 0,
         "media": media if isinstance(media, dict) else None,
     }
 
@@ -107,7 +110,9 @@ def _differs(old: dict[int, dict[str, Any]], new: dict[int, dict[str, Any]]) -> 
     if old.keys() != new.keys():
         return True
     return any(
-        old[mid]["status"] != row["status"] or old[mid]["progress"] != row["progress"]
+        old[mid]["status"] != row["status"]
+        or old[mid]["progress"] != row["progress"]
+        or old[mid]["score"] != row["score"]
         for mid, row in new.items()
     )
 

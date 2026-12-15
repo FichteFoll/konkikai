@@ -607,6 +607,7 @@ def test_list_status_batch_skips_failed_fetches(progress, monkeypatch):
             "inList": False,
             "progress": None,
             "status": None,
+            "score": None,
             "episodes": None,
             "coverImage": None,
         }
@@ -622,6 +623,7 @@ def test_list_status_batch_skips_failed_fetches(progress, monkeypatch):
                             "mediaId": 42,
                             "progress": 3,
                             "status": "CURRENT",
+                            "score": 6,
                             "media": {"id": 42, "episodes": 12},
                         }
                     ]
@@ -631,7 +633,14 @@ def test_list_status_batch_skips_failed_fetches(progress, monkeypatch):
     }
     _forget_user_lists()
     assert anilist_sync.fetch_list_status_batch(1, "t", [42]) == {
-        42: {"inList": True, "progress": 3, "status": "CURRENT", "episodes": 12, "coverImage": None}
+        42: {
+            "inList": True,
+            "progress": 3,
+            "status": "CURRENT",
+            "score": 6,
+            "episodes": 12,
+            "coverImage": None,
+        }
     }
 
 
@@ -649,6 +658,7 @@ def test_list_status_batch_fetches_covers_outside_list_lock(monkeypatch):
             "inList": False,
             "progress": None,
             "status": None,
+            "score": None,
             "episodes": None,
             "coverImage": "https://img/7",
         },
@@ -656,6 +666,7 @@ def test_list_status_batch_fetches_covers_outside_list_lock(monkeypatch):
             "inList": True,
             "progress": 3,
             "status": "CURRENT",
+            "score": 0,
             "episodes": None,
             "coverImage": "https://img/8",
         },

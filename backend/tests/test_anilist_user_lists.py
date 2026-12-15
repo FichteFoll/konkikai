@@ -16,12 +16,14 @@ TOKEN = "tok"
 WAIT_S = 5.0
 
 
-def _entry(media_id: int, progress: int, status: str = "CURRENT") -> dict[str, Any]:
+def _entry(
+    media_id: int, progress: int, status: str = "CURRENT", score: float = 0
+) -> dict[str, Any]:
     return {
         "mediaId": media_id,
         "status": status,
         "progress": progress,
-        "score": 0,
+        "score": score,
         "media": {"id": media_id, "episodes": 12, "coverImage": {"medium": f"m{media_id}"}},
     }
 
@@ -30,10 +32,11 @@ def _collection(*entries: dict[str, Any]) -> dict[str, Any]:
     return {"MediaListCollection": {"lists": [{"entries": list(entries)}]}}
 
 
-def _row(media_id: int, progress: int, status: str = "CURRENT") -> dict[str, Any]:
+def _row(media_id: int, progress: int, status: str = "CURRENT", score: float = 0) -> dict[str, Any]:
     return {
         "status": status,
         "progress": progress,
+        "score": score,
         "media": {"id": media_id, "episodes": 12, "coverImage": {"medium": f"m{media_id}"}},
     }
 
@@ -221,8 +224,8 @@ def test_empty_collection_is_a_successful_empty_list():
 
 
 def test_collection_entries_are_normalized_and_keyed_by_media_id():
-    odd = {"status": "PAUSED", "progress": None, "media": {"id": 9}}
-    no_media = {"mediaId": 4, "status": "COMPLETED", "progress": 12, "media": "x"}
+    odd = {"status": "PAUSED", "progress": None, "score": None, "media": {"id": 9}}
+    no_media = {"mediaId": 4, "status": "COMPLETED", "progress": 12, "score": 7.5, "media": "x"}
     gql = Graphql(
         {
             "MediaListCollection": {
@@ -236,8 +239,8 @@ def test_collection_entries_are_normalized_and_keyed_by_media_id():
     )
 
     assert user_lists.rows(UID, TOKEN, gql) == {
-        9: {"status": "PAUSED", "progress": 0, "media": {"id": 9}},
-        4: {"status": "COMPLETED", "progress": 12, "media": None},
+        9: {"status": "PAUSED", "progress": 0, "score": 0, "media": {"id": 9}},
+        4: {"status": "COMPLETED", "progress": 12, "score": 7.5, "media": None},
     }
 
 
@@ -272,7 +275,6 @@ def test_revision_ignores_identical_patches_and_refetches(clock, hub):
     notified = len(hub.notified)
 
     user_lists.patch(UID, 1, _entry(1, 3))
-    user_lists.patch(UID, 1, {**_entry(1, 3), "score": 80})
     clock.now += user_lists.MAX_AGE_S + 1
     user_lists.rows(UID, TOKEN, gql)
 
@@ -281,11 +283,22 @@ def test_revision_ignores_identical_patches_and_refetches(clock, hub):
     assert len(hub.notified) == notified
 
 
+def test_a_changed_score_advances_the_revision(hub):
+    gql = Graphql(_collection(_entry(1, 3)))
+    user_lists.rows(UID, TOKEN, gql)
+    rev = user_lists.revision()
+
+    user_lists.patch(UID, 1, _entry(1, 3, score=80))
+
+    assert user_lists._lists[UID][1] == {1: _row(1, 3, score=80)}
+    assert user_lists.revision() == rev + 1
+
+
 def test_seed_stores_normalized_rows():
     user_lists.seed(UID, {1: {"status": "CURRENT", "progress": 2, "media": {"id": 1}}})
 
     assert user_lists.rows(UID, TOKEN, Graphql()) == {
-        1: {"status": "CURRENT", "progress": 2, "media": {"id": 1}}
+        1: {"status": "CURRENT", "progress": 2, "score": 0, "media": {"id": 1}}
     }
     assert user_lists.revision() == 1
 
