@@ -6,7 +6,7 @@ import { getDisplayPosition } from "@/lib/player/player-runtime";
 import { usePlayerStore } from "@/lib/player/store";
 import { useClock } from "@/lib/player/use-clock";
 
-/** Min gap between live seeks while dragging. ~40ms — fine on LAN/mpv. */
+/** Pause in the drag after which a live seek is sent; each movement restarts it. */
 const LIVE_SEEK_MS = 40;
 
 export function SeekBar({
