@@ -68,9 +68,9 @@ or with an environment variable (see [configuration](configuration.md)).
   and is used when it is a file.
   A relative value is resolved like a command:
   next to `konkikai.exe` in the Windows package first,
-  then on `PATH`;
-  on Windows, that search includes the working directory,
-  and a value with a directory part is taken relative to the working directory.
+  then on `PATH`.
+  A value with a directory part is taken relative to the working directory,
+  and on Windows the search for a bare name includes the working directory too.
 - **Arguments**: the script gets the query as its only argument.
   Runs of whitespace in the query are collapsed to one space,
   and queries shorter than 2 characters are not run.

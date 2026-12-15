@@ -71,8 +71,8 @@ The search script lists files on the SFTP server for the add sheet's search;
 see [Downloads](downloads.md) for what it receives and must print.
 On Windows:
 
-- Where a relative name is looked up is described under
-  [`downloads.search_script`](configuration.md#downloads).
+- Where a relative name is looked up is described in the
+  [search script contract](downloads.md#contract).
 - A `.py` script needs Python on `PATH` (`python`, `python3` or `py`),
   since `konkikai.exe` is not a Python interpreter.
 - A `.ps1` script runs with `powershell.exe -NoProfile -ExecutionPolicy Bypass -File`.

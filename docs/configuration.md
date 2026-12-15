@@ -161,8 +161,8 @@ and the download queue work.
   An empty value in the file means the default;
   only an empty `RCLONE_RC_ADDR` variable disables the refresh.
 - `search_script`: a program that searches the SFTP server's catalog.
-  An absolute path (`~` is expanded) or a name looked up on `PATH`;
-  in the Windows package, a relative name is looked up next to `konkikai.exe` first.
+  Best an absolute path (`~` is expanded);
+  see [Downloads](downloads.md#contract) for how a relative value is looked up.
   Unset, search is off.
 
 ## `[mpv]`
