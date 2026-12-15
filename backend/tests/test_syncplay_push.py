@@ -146,6 +146,17 @@ def test_local_seek_is_pushed_with_do_seek(conn, stub):
     assert states[0]["ignoringOnTheFly"] == {"client": 1}
 
 
+def test_local_seek_shows_where_it_came_from_in_log_and_osd(conn, stub, osd):
+    stub.set("time-pos", 3725.0)
+
+    conn._on_mpv_event(MpvEvent("event", "playback-restart", {"event": "playback-restart"}))
+
+    # The pre-seek head is extrapolated with the wall clock, so the distance may be off by 0.1s.
+    assert len(osd) == 1
+    assert re.fullmatch(r"me seeked from 01:40 to 1:02:05 \(\+362\d\.\ds\)", osd[0])
+    assert conn._log_lines[-1].split("] ", 1)[1] == osd[0]
+
+
 def test_queued_mpv_events_are_pushed_once_the_lock_is_free(conn, stub):
     conn.running = True
     worker = threading.Thread(target=conn._mpv_event_loop, daemon=True)

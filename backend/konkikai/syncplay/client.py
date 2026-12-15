@@ -1401,13 +1401,15 @@ class SyncplayConnection:
 
     def _detect_local_intent(
         self, pos: float, paused: bool, *, other_name: str | None, do_seek: bool
-    ) -> tuple[bool, bool]:
-        """Compare an mpv sample with the last report; return (local_pause, local_seek).
+    ) -> tuple[bool, float | None]:
+        """Compare an mpv sample with the last report; return (local_pause, seek_from).
 
+        ``seek_from`` is the position extrapolated from the last report when the
+        sample is a local seek, else ``None``.
         Opens the matching leases and marks the next State as a state change.
         """
         local_pause = False
-        local_seek = False
+        seek_from = None
         if self._last_reported_paused is not None and paused != self._last_reported_paused:
             self._leases.open(PAUSE, paused, reason="local-pause")
             local_pause = True
@@ -1420,9 +1422,9 @@ class SyncplayConnection:
                 expected += max(0.0, rate) * (time.monotonic() - self._ps_mono)
             if abs(pos - expected) > 1.5 and not (other_name and do_seek):
                 self._leases.open(POSITION, pos, reason="local-seek", ttl_s=3.0)
-                local_seek = True
+                seek_from = expected
                 self._pending_state_change = True
-        return local_pause, local_seek
+        return local_pause, seek_from
 
     _LOCAL_INTENT_TRIGGERS = frozenset({("property", "pause"), ("event", "playback-restart")})
     _WARMUP_TRIGGERS = frozenset(
@@ -1593,9 +1595,10 @@ class SyncplayConnection:
                 return
             if time.monotonic() < float(self._suppress_local_seek_until or 0):
                 return
-            local_pause, local_seek = self._detect_local_intent(
+            local_pause, seek_from = self._detect_local_intent(
                 pos, paused, other_name=None, do_seek=False
             )
+            local_seek = seek_from is not None
             if not (local_pause or local_seek):
                 return
             out_ps = self._owned_state_out(pos, paused, force_do_seek=local_seek)
@@ -1618,13 +1621,16 @@ class SyncplayConnection:
         logger.debug("local %s pushed pos=%s", what, fmt_duration(pos))
         if local_pause:
             self._record_pause(self.name if paused else None, pos)
-        self._log_line(
-            f"{self.name} seeked to {fmt_duration(pos)}"
-            if local_seek
-            else f"{self.name} paused at {fmt_duration(pos)}"
-            if paused
-            else f"{self.name} unpaused"
-        )
+        if seek_from is not None:
+            # Shown like a peer's jump, so that viewers can follow and undo it.
+            self._log_and_show(
+                f"{self.name} seeked from {fmt_duration(seek_from)} to {fmt_duration(pos)}"
+                f" ({pos - seek_from:+.1f}s)"
+            )
+        else:
+            self._log_line(
+                f"{self.name} paused at {fmt_duration(pos)}" if paused else f"{self.name} unpaused"
+            )
 
     def _handle_ping_owned_player(self, playstate: dict, received: float | None = None) -> dict:
         """
@@ -1671,9 +1677,10 @@ class SyncplayConnection:
         if can_send and time.monotonic() >= float(
             getattr(self, "_suppress_local_seek_until", 0) or 0
         ):
-            _, local_seek = self._detect_local_intent(
+            _, seek_from = self._detect_local_intent(
                 pos, paused, other_name=other_name, do_seek=do_seek
             )
+            local_seek = seek_from is not None
 
         # Close position lease only when *room* has caught up (inbound), not local echo
         if aged is not None and self._leases.is_open(POSITION):
