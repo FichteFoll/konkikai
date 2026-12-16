@@ -28,3 +28,4 @@ For contributors; see also [CONTRIBUTING.md](../CONTRIBUTING.md).
 - [Syncplay internals](internals/syncplay.md): Hello and features, reconnects, joining, drift correction, leases, playlist operations, file matching and end of file
 - [AniList internals](internals/anilist.md): sessions and holds, the watch tracker, write rules, title resolution, caches and scores
 - [Media internals](internals/media.md): the media index, the parse pipeline, download candidates, download internals, thumbnails, IMDb and URL titles
+- [Windows development and packaging](internals/windows.md): running from a checkout on Windows, building the portable package and releasing it

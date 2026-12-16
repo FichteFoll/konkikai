@@ -3,7 +3,7 @@
 konkikai runs on Windows from a portable package.
 This page covers the package;
 running from a checkout and building the package
-are described in [CONTRIBUTING.md](../CONTRIBUTING.md).
+are described in [Windows development and packaging](internals/windows.md).
 
 ## Install
 

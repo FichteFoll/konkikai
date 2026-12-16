@@ -6,8 +6,10 @@ joins a Syncplay room as a regular client that reports mpv's real state,
 and exposes an HTTP API plus Server-Sent Events to the web UI.
 The web UI is a React single-page app served by the backend.
 
-Read [`CONTRIBUTING.md`](CONTRIBUTING.md) before changing anything:
-it holds the development setup, the checks and the conventions.
+Before changing anything, read the first three sections of [`CONTRIBUTING.md`](CONTRIBUTING.md):
+the conventions, the documentation rules, and the checks and tasks.
+Read its other sections, such as the development server or screenshots,
+only when a task needs them.
 
 ## Repository layout
 
@@ -36,7 +38,7 @@ and `player/` stands for `frontend/src/components/player/`.
 |-----------|--------|
 | `config.toml` keys, CLI flags, environment variables, file locations, Syncplay import (`config.py`, `__main__.py`, `paths.py`, `syncplay_import.py`) | `docs/configuration.md` |
 | title parsing, series titles, name rules (`media/parse.py`, `media/series_titles.py`, `media/name_rules.py`) | `docs/file-names.md`, `docs/internals/media.md` |
-| Windows launcher, packaging, release workflow (`scripts/`, `packaging/windows/`, `.github/workflows/`) | `docs/windows.md`, `CONTRIBUTING.md` |
+| Windows launcher, packaging, release workflow (`scripts/`, `packaging/windows/`, `.github/workflows/`) | `docs/windows.md`, `docs/internals/windows.md` |
 | layouts, header, connection overlay, first-run import prompt, settings sheet (`player/app-shell.tsx`, `player/connection-overlay.tsx`, `player/local-room-panel.tsx`, `player/syncplay-import-prompt.tsx`, `player/confirm-dialog.tsx`, `player/audio-settings.tsx`, `player/settings/`) | `docs/interface.md` |
 | now playing, transport, seek bar, volume, info panel, media session, keyboard shortcuts (`player/now-playing.tsx`, `player/transport.tsx`, `player/seek-bar.tsx`, `player/volume-control.tsx`, `player/thumbnail.tsx`, `player/track-selects.tsx`, `player/media-session-audio.tsx`, `player/info-panel/`, `lib/player/use-keyboard-shortcuts.ts`) | `docs/playback.md` |
 | playlist rows, markers, selection, gestures, row menu (`player/playlist/`, `player/playlist-header.tsx`, `player/playlist-sheet.tsx`, `player/marker-dialog.tsx`, `player/media-links-menu.tsx`, `lib/player/playlist-*`) | `docs/playlist.md` |

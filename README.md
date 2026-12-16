@@ -24,8 +24,6 @@ It runs on Linux and Windows.
   </tr>
 </table>
 
-Each screenshot shows the light theme in its top-left half
-and the dark theme in its bottom-right half.
 See [The interface](docs/interface.md) for all views.
 
 ## Features
