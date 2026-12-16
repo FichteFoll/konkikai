@@ -14,8 +14,10 @@ with the server as `host`, `host:port` or `sftp://host:port`.
 See [configuration](configuration.md) for the default port.
 Environment variables can override the host and the port,
 see [configuration](configuration.md).
-Set the host in the settings even then:
-the UI shows its download features only while that setting is filled in.
+
+> [!IMPORTANT]
+> Set the host in the settings even when an environment variable overrides it:
+> the UI shows its download features only while that setting is filled in.
 
 konkikai reads the login from `.netrc` in your home directory
 (`%USERPROFILE%\.netrc` on Windows).
@@ -30,7 +32,9 @@ machine sftp://files.example.org:22 login alice password secret
 On Linux, make the file readable only by you (`chmod 600 ~/.netrc`):
 Python's `netrc` module, which konkikai reads it with,
 refuses a file that other users can read.
-konkikai does not verify the server's host key.
+
+> [!WARNING]
+> konkikai does not verify the server's host key.
 
 Downloads run `curl`, which must be on `PATH`
 and support SFTP: `curl -V` lists `sftp` among its protocols.

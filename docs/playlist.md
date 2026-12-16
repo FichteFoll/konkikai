@@ -234,8 +234,10 @@ and the list scrolls when you drag near its top or bottom edge.
 Dragging files from a file manager onto the playlist
 outlines the playlist and opens a gap where the files will go.
 Dropping inserts their file names there.
-Only the names are added, the files are not uploaded,
-so they must be in the media directories of the machine running konkikai.
+
+> [!NOTE]
+> Only the names are added, the files are not uploaded,
+> so they must be in the media directories of the machine running konkikai.
 
 ## Swipes
 

@@ -7,7 +7,7 @@ an HTTPS server on port 8080 that is off until you start it.
 The host UI itself is only reachable from the host,
 on the loopback address `127.0.0.1`.
 
-> **Warning:**
+> [!WARNING]
 > The LAN listener has no authentication.
 > While it runs, anyone who can reach port 8080 on the host
 > can control playback, edit the room's playlist, join and leave rooms,

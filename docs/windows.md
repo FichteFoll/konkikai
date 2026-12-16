@@ -19,9 +19,11 @@ Closing that window stops konkikai and mpv.
 
 ## mpv
 
-mpv is not bundled.
-Put `mpv.exe` next to `konkikai.exe` or on `PATH`,
-or set its location under Settings, Library, "mpv binary".
+> [!IMPORTANT]
+> mpv is not bundled.
+> Put `mpv.exe` next to `konkikai.exe` or on `PATH`,
+> or set its location under Settings, Library, "mpv binary".
+
 "Import from Syncplay" also takes over the mpv path
 that the official Syncplay client uses, see [Configuration](configuration.md#importing-from-syncplay).
 

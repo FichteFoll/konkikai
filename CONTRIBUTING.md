@@ -57,9 +57,11 @@ Closing mpv stops both.
 `mise run serve` instead builds the web UI once
 and serves it from Flask on `http://127.0.0.1:5000`,
 as a user's installation does.
-`dev` and `serve` both bind port 5000, so run only one at a time.
-If port 5000 is taken, Flask moves to a free port,
-which the Vite proxy does not follow.
+
+> [!NOTE]
+> `dev` and `serve` both bind port 5000, so run only one at a time.
+> If port 5000 is taken, Flask moves to a free port,
+> which the Vite proxy does not follow.
 
 The loopback listener is plain HTTP,
 which browsers treat as a secure context,
@@ -160,6 +162,10 @@ extend the fixtures in `frontend/doc-screenshots/fixtures.ts`.
 
 ## Conventions
 
+> [!CAUTION]
+> Never run `npm run format` or `prettier --write` on existing frontend files:
+> the code is not prettier-formatted, so this would reformat many unrelated files.
+
 - Commit subjects complete the sentence "If applied, this commit will ...",
   in the imperative and without a conventional-commit prefix,
   for example "Rejoin the room when the Syncplay name changes".
@@ -170,8 +176,7 @@ extend the fixtures in `frontend/doc-screenshots/fixtures.ts`.
   Rules are referred to by name, not by code;
   see [Linting in `backend/AGENTS.md`](backend/AGENTS.md#linting).
 - Frontend: the code is not formatted with prettier.
-  Never run `npm run format` or `prettier --write` on existing files;
-  format by hand to match the surrounding code.
+  Format by hand to match the surrounding code;
   `mise run lint:frontend` is the check.
 - Docs: write Markdown with semantic line breaks
   (a line break after each sentence and clause)
@@ -179,6 +184,9 @@ extend the fixtures in `frontend/doc-screenshots/fixtures.ts`.
   so no em dashes, smart quotes or arrows.
   Call the two variants of the web UI the "host UI" and the "remote UI",
   and quote the UI's own labels.
+  Put warnings and important asides in GitHub alerts
+  (`> [!NOTE]`, `> [!TIP]`, `> [!IMPORTANT]`, `> [!WARNING]`, `> [!CAUTION]`),
+  and keep them rare so they stand out.
 
 ## Documentation
 

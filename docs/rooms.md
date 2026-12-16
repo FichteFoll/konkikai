@@ -29,8 +29,10 @@ Both may join and leave rooms.
 
 Joining stores the room and server as the active ones,
 so the next start of konkikai joins them again.
-After "Leave", the next start joins the room named `default`,
-as when no room was ever set.
+
+> [!NOTE]
+> After "Leave", the next start joins the room named `default`,
+> as when no room was ever set.
 
 The saved lists are edited in the host UI under Settings, "Room",
 as "Saved rooms" and "Saved servers", one entry per line,

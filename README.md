@@ -69,9 +69,11 @@ Each [GitHub Release](https://github.com/FichteFoll/konkikai/releases)
 carries a portable package, `konkikai-windows-<tag>.zip`.
 Unpack it and run `konkikai.exe`,
 which opens konkikai in Edge or Chrome.
-mpv is not included:
-put `mpv.exe` next to `konkikai.exe` or on `PATH`.
 See [Windows](docs/windows.md) for the details and known gaps.
+
+> [!IMPORTANT]
+> mpv is not included:
+> put `mpv.exe` next to `konkikai.exe` or on `PATH`.
 
 ### Linux
 
@@ -131,6 +133,11 @@ Run `mise install` first when the Python or Node version in `mise.toml` changed.
    Open the AniList menu in the header and log in,
    so that your progress is updated while you watch.
    See [AniList](docs/anilist.md).
+
+> [!WARNING]
+> The LAN listener has no authentication:
+> while it runs, anyone on your network can control playback and edit the playlist.
+> See [LAN clients](docs/lan-clients.md) before you start it.
 
 [The interface](docs/interface.md) explains the views and the settings,
 [Playback](docs/playback.md) the controls and keyboard shortcuts.

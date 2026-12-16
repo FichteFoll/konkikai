@@ -13,8 +13,10 @@ Most names are read correctly without help.
 For the others, there are two settings in the Library tab of the settings,
 which only the host UI shows:
 series titles, and file name rules.
-Try series titles first,
-and use name rules only for names that series titles cannot fix.
+
+> [!TIP]
+> Try series titles first,
+> and use name rules only for names that series titles cannot fix.
 
 ## How a name is read
 
