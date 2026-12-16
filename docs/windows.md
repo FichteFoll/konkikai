@@ -1,0 +1,84 @@
+# Windows
+
+konkikai runs on Windows from a portable package.
+This page covers the package;
+running from a checkout and building the package
+are described in [Windows development and packaging](internals/windows.md).
+
+## Install
+
+Each GitHub Release carries a portable package, `konkikai-windows-<tag>.zip`.
+Unpack it anywhere and run `konkikai.exe`.
+There is no installer and no Start menu entry.
+
+`konkikai.exe` opens the host UI in Microsoft Edge or Google Chrome in app mode,
+a window without the browser's tabs and address bar,
+with a browser profile of its own.
+One of the two browsers must be installed.
+Closing that window stops konkikai and mpv.
+
+## mpv
+
+> [!IMPORTANT]
+> mpv is not bundled.
+> Put `mpv.exe` next to `konkikai.exe` or on `PATH`,
+> or set its location under Settings, Library, "mpv binary".
+
+"Import from Syncplay" also takes over the mpv path
+that the official Syncplay client uses, see [Configuration](configuration.md#importing-from-syncplay).
+
+When mpv is not found, the UI still opens,
+so that you can set the path under Settings, Library;
+then restart konkikai.
+See [Configuration](configuration.md#mpv) for the exact lookup order,
+what happens when a set path is wrong,
+mpv arguments and how they combine with your own `mpv.conf`.
+
+## Files
+
+`config.toml` lives in `%APPDATA%\konkikai`,
+everything else in `%LOCALAPPDATA%\konkikai`,
+including the profile of the app-mode browser window.
+konkikai writes its log to `konkikai.log` next to `konkikai.exe`,
+replaced on every start.
+See [Configuration](configuration.md#files) for the full list.
+
+## Known gaps
+
+- The "Audio output" settings tab cannot list or switch audio devices on Windows;
+  it shows that system audio control is unavailable.
+  Choose the device in mpv or in Windows instead.
+- There is no installer, no Start menu entry and no bundled mpv.
+
+## Troubleshooting
+
+- **The window stays black, or the browser console reports a module script MIME error.**
+  The browser got no usable web UI.
+  The package ships the web UI inside its folder,
+  so unpack the whole zip again
+  instead of copying `konkikai.exe` alone.
+  konkikai itself serves JavaScript as `text/javascript`,
+  because Windows often registers `.js` as `text/plain`,
+  which the browser refuses for module scripts.
+- **Nothing opens.**
+  Look for "Edge/Chrome not found" in `konkikai.log`
+  and install Edge or Chrome, or add it to `PATH`.
+- **mpv does not start.**
+  `konkikai.log` says why.
+  Set the mpv binary under Settings, Library, and restart konkikai.
+
+## Search scripts on Windows
+
+The search script lists files on the SFTP server for the add sheet's search;
+see [Downloads](downloads.md) for what it receives and must print.
+On Windows:
+
+- Where a relative name is looked up is described in the
+  [search script contract](downloads.md#contract).
+- A `.py` script needs Python on `PATH` (`python`, `python3` or `py`),
+  since `konkikai.exe` is not a Python interpreter.
+- A `.ps1` script runs with `powershell.exe -NoProfile -ExecutionPolicy Bypass -File`.
+- `.bat` and `.cmd` scripts are refused,
+  because characters in the search query could inject commands into `cmd.exe`.
+  Use a `.py` or `.ps1` script instead.
+- Any other file, such as an `.exe`, is run directly.

@@ -32,7 +32,7 @@ type AddSheetProps = {
   onAdd: (value: string) => MediaItem | null;
   anilistUsername?: string;
   anilistLoggedIn?: boolean;
-  /** The logged-in AniList account, used by the AniList tab. */
+  /** The logged-in AniList account, used by the AniList tabs. */
   anilistAccountName?: string;
   anilistAccountStatus?: AnilistAccountStatus;
   /** Loads the AniList status again, offered when it failed. */

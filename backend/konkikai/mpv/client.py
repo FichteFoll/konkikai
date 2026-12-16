@@ -1,7 +1,8 @@
 """
 Persistent mpv JSON IPC client with property observers.
 
-One Unix socket connection to mpv (https://mpv.io/manual/stable/#json-ipc)
+One connection to mpv (https://mpv.io/manual/stable/#json-ipc),
+a Unix socket or a named pipe on Windows,
 observes ``OBSERVED_PROPERTIES`` with ``observe_property``, keeps their last
 values in a cache and hands every property change and mpv event to
 subscribers. Commands share the connection and are matched to their replies

@@ -230,7 +230,7 @@ class SyncplayConnection:
         return self._connected and self.connection is not None
 
     def _advance_after_eof(self) -> None:
-        """Idempotent next-item: only if room index still matches the index we finished.
+        """Select the next item after an EOF, unless the playlist index changed within 5 s.
 
         Separators are a hard stop: do not select them and do not walk past them.
         Always open the new item at 0:00 (doSeek), never at the previous file's head.
@@ -1247,7 +1247,7 @@ class SyncplayConnection:
 
     # Syncplay-style player-relative thresholds (seconds). Local mpv is authority;
     # we only nudge when both sides are playing and drift is meaningful.
-    _OWNED_JUMP_S = 6.0  # hard seek if |Δ| exceeds this
+    _OWNED_JUMP_S = 6.0  # hard seek if |Δ| is at or above this
     _OWNED_SLOWDOWN_S = 2.5  # we're ahead → slow down (Syncplay-ish)
     _OWNED_SPEEDUP_S = 2.5  # we're behind → speed up
     _OWNED_RATE_SLOW = 0.96

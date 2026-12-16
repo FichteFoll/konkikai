@@ -6,7 +6,7 @@ Optional aniparse integration for konkikai.
 
 GET  /api/parse_media?name=<basename>
 POST /api/parse_media  JSON { "names": ["a.mkv", "b.mkv", ...] }
-  - Local filenames only (URLs rejected).
+  - Names are reduced to their basename; a URL to the last segment of its path.
   - If aniparse is missing → 501 { "available": false }.
   - Batch response: { available, results: { "<basename>": { name, parsed, confidence } } }
 

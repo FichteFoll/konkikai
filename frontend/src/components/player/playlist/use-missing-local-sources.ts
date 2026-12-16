@@ -67,8 +67,9 @@ export function useMissingLocalSources(items: MediaItem[], currentId: string | n
     check();
     const onAvail = () => check();
     window.addEventListener("konkikai-media-available", onAvail);
-    // Availability check only — full media-dir rescan is throttled to 10min
-    // server-side and force-triggered on switch to a missing item.
+    // Availability check only: a name the server's media index does not know
+    // refreshes it at most every 30 s (`MISS_REFRESH_S`), and switching to a
+    // missing item forces a full media-dir rescan server-side.
     // currentId re-runs the check on every switch, so a row that mpv just
     // opened turns white right away.
     const id = window.setInterval(() => {

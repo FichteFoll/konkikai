@@ -21,4 +21,5 @@ def init_syncplay(*, force: bool = False):
     return syncplay_connection
 
 
-# Do NOT auto-start at import — konkikai.__main__ / the launcher set env and mpv first, then call init_syncplay().
+# Do NOT auto-start at import: `Backend.start` starts mpv first, then calls init_syncplay(),
+# and joining a room from the UI calls it when there is no connection yet.

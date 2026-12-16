@@ -1,0 +1,143 @@
+# The interface
+
+konkikai serves one web UI in two variants,
+depending on where the browser that opens it runs.
+
+- The **host UI** is what a browser on the computer running konkikai sees,
+  through the loopback address (`http://127.0.0.1:5000` by default).
+  mpv plays on that computer,
+  so the host UI manages the room, the playlist and the settings,
+  but has no playback controls of its own.
+- The **remote UI** is what phones, tablets and laptops on the local network see,
+  through the LAN listener on port 8080.
+  It adds a now-playing view with the transport, the seek bar and the volume,
+  so the device works as a remote control for mpv on the host.
+  See [LAN clients](lan-clients.md) for starting the listener,
+  the certificate, and what LAN clients may change.
+
+Each screenshot below shows the light theme in its top-left half
+and the dark theme in its bottom-right half, split along the diagonal.
+
+## Host UI
+
+<img src="images/host.png" alt="The host UI: room panel and log on the left, playlist on the right" width="720">
+
+On wide windows the host UI has two columns.
+The left column holds, from top to bottom:
+
+- a note that playback is controlled in mpv,
+- the room join control and the "LAN :8080 off" / "LAN :8080 on" button
+  that starts and stops the LAN listener
+  (see [Rooms](rooms.md) and [LAN clients](lan-clients.md)),
+- the server's message of the day,
+  which can be dismissed and comes back when the server sends a different one,
+- "Users in room", with each user's file, its length and size, and whether they play or pause;
+  file names, lengths and sizes that differ from yours are shown in red,
+- the AniList accounts logged in on this konkikai (see [AniList](anilist.md)),
+- the "Log" of the room, with a status line of the latest Syncplay ping below it.
+
+The playlist fills the right column (see [Playlist](playlist.md)).
+
+Below 768 px width, everything is stacked in one column:
+the room panel, then the playlist, then the AniList accounts and the log.
+
+Play, pause and seek in mpv's own window,
+or with the [keyboard shortcuts](playback.md#keyboard-shortcuts),
+which work in the host UI as well.
+
+## Remote UI
+
+The remote UI switches between two layouts at a page width of 768 px.
+
+### Wide layout
+
+<img src="images/remote-wide.png" alt="The wide remote UI: now playing on the left, playlist on the right" width="720">
+
+From 768 px on, the now-playing view fills the left column
+and the playlist the right one.
+The now-playing column fits the window's height:
+when space runs short, the thumbnail shrinks first, then disappears,
+and only then is the info panel hidden.
+The info panel sits below the controls and has no "Up next" tab,
+since the playlist is next to it.
+See [Playback](playback.md) for the now-playing view.
+
+### Narrow layout
+
+<img src="images/remote-phone.png" alt="The narrow remote UI on a phone: now playing, info panel and controls" width="260">
+
+Below 768 px, as on phones, the now-playing view is one page that scrolls as a whole:
+the thumbnail, the title, the info panel,
+and the controls pinned to the bottom of the screen within thumb reach.
+
+The playlist is a full-screen sheet.
+The button at the end of the volume row, showing the number of playlist items, opens it.
+The sheet closes by:
+
+- the chevron button in its header ("Close playlist"),
+- swiping its header down,
+- Escape,
+- the browser's back button or back gesture.
+
+The filter shortcut, Ctrl+F or Cmd+F, opens the sheet as well.
+
+## Header
+
+Both variants share the header with the konkikai title and up to three buttons:
+
+- the AniList menu, for logging in and switching progress updates for your account
+  (see [AniList](anilist.md)),
+- the downloads button, shown only when an SFTP host is set in Settings, Library;
+  its ring shows the progress of the download queue (see [Downloads](downloads.md)),
+- Settings, which opens the settings sheet.
+
+## Connection overlay
+
+When the backend cannot be reached,
+a dark overlay with a spinner covers the page and blocks all input:
+
+- "Reconnecting to backend..." appears after three failed status requests in a row,
+  for example while the network is down.
+- "konkikai has stopped" appears when konkikai announced its shutdown,
+  for example because mpv was closed on the host.
+
+The page keeps trying and removes the overlay by itself once konkikai answers again.
+
+## Importing from Syncplay on first start
+
+When the host UI opens while a Syncplay `syncplay.ini` exists and konkikai has no `config.toml` yet,
+it asks "Import Syncplay settings?".
+Declining is not remembered:
+the question returns whenever the host UI is opened again, until `config.toml` exists.
+The same import is available later under Settings, Room, "Import from Syncplay".
+See [Configuration](configuration.md) for what the import takes over.
+
+## Settings
+
+The settings sheet slides up from the bottom.
+Its tabs group the settings by whom they affect;
+each tab names that scope at its top.
+
+- **This device** (both variants), stored in this browser only:
+  theme (System, Light, Dark), seek step, swipe actions for playlist rows,
+  lock-screen or system media controls, keep screen on (remote UI only),
+  and system notifications for AniList updates and failed downloads.
+  See [Playback](playback.md), [Playlist](playlist.md) and [AniList](anilist.md).
+- **Room** (both variants), shared by everyone using this konkikai:
+  in the remote UI only the room join control;
+  in the host UI also the username, the active server, saved rooms and servers,
+  trusted domains and "Import from Syncplay".
+  See [Rooms](rooms.md).
+- **Library** (host UI only), settings of the host computer:
+  media directories, series titles, file name rules, the search script,
+  SFTP downloads, the mpv binary and arguments, and the rclone address.
+  See [Configuration](configuration.md), [File names](file-names.md)
+  and [Downloads](downloads.md).
+- **AniList** (both variants):
+  your account, which is logged in per browser,
+  the title language, the progress rule, which applies to everyone,
+  and, in the host UI only, "Update AniList from playback".
+  See [AniList](anilist.md).
+- **Audio output** (both variants), the host computer's playback devices:
+  pick the default device and set each device's volume.
+  This uses `pactl` and is only available on Linux.

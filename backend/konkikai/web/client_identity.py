@@ -10,7 +10,7 @@ def client_key() -> str:
     cid = (request.headers.get("X-Client-Id") or "").strip()
     if cid:
         return cid
-    # Fallback: remote + UA hash-ish so anonymous still gets a bucket
+    # Fallback: the first-hop address, so anonymous requests still share a bucket
     remote = request.headers.get("X-Forwarded-For", request.remote_addr or "unknown")
     if isinstance(remote, str) and "," in remote:
         remote = remote.split(",")[0].strip()

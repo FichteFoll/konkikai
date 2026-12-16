@@ -33,8 +33,9 @@ function ImdbIcon({ className }: { className?: string }) {
 }
 
 /**
- * AniList / IMDb / optional Add next episode — shared by playlist rows and add dialog.
- * Does not include Edit path (or Rename group) / Remove.
+ * Row menu shared by playlist rows, the current item's menu and add-sheet files:
+ * AniList and IMDb lookups and next-episode adds, plus matching, marking, scoring,
+ * downloads, trusting the domain, markers, editing and removal when their handlers are given.
  */
 function MediaLinksMenuInner({
   label,

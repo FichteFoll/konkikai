@@ -1,7 +1,8 @@
 """Long-lived AniList media catalog + high-confidence title→id map.
 
-Populated from every user's MediaListCollection and from successful GraphQL
-resolves. Matching prefers this catalog (rapidfuzz) so playlist colors, links,
+Populated from successful GraphQL resolves, from media fetched for covers, and
+from a user's whole MediaListCollection when they reload their lists (cache
+flush). Matching prefers this catalog (rapidfuzz) so playlist colors, links,
 and progress updates agree on the same media id.
 """
 

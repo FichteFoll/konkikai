@@ -1,0 +1,419 @@
+# Syncplay internals
+
+How konkikai's Syncplay client behaves,
+with the constant or function behind each value.
+Unless noted otherwise, names refer to `SyncplayConnection`
+in `backend/konkikai/syncplay/client.py`.
+The user's view of the same behaviour is in [rooms](../rooms.md)
+and [playlist](../playlist.md).
+
+konkikai is a regular Syncplay client
+that reports the real state of the mpv it owns.
+Unlike the official client it has no player-relative "follow the room" mode:
+the local mpv is the authority for what this client reports,
+and room changes reach mpv only through the rules below.
+
+## Threads
+
+The protocol is line-delimited JSON over TCP (`JsonProtocolConnection`).
+`start()` runs these threads:
+
+- `syncplay-recv`: connects, reads messages
+  and answers every `State` ping right away on this thread,
+  because a late reply gets the client dropped by the server.
+  All other messages go to a queue.
+- `syncplay-proc`: handles the queued messages (`_process_message`).
+- `syncplay-load`: loads the current item into mpv (`_mpv_load_current`).
+  Resolving a path can walk the media directories,
+  and opening a file on a network share can take many seconds,
+  so neither may run on the ping path.
+  Requests are coalesced: a burst of them loads once.
+- `syncplay-mpv`: handles mpv events from the mpv client (`_on_mpv_event`).
+- `syncplay-list`: requests the user `List` every 15 s
+  (a literal in `_list_refresh_loop`), so departed users leave the UI.
+
+Seeks to the room head (`_request_join_seek`), EOF advances,
+waits for missing files and next-item warmups run on short-lived threads of their own.
+`_mpv_state_lock` serialises the reported baseline with the mpv writes it describes,
+and IPC calls on the ping path use short timeouts.
+
+Messages carry the connection generation they were received in;
+a teardown bumps `_conn_generation`,
+and messages of an old connection are dropped.
+
+## Hello and features
+
+`_connect_and_hello` sends:
+
+- `username`: the configured name.
+  If the server answers the Hello with an `Error`, for example because the name is taken,
+  and the name does not already end in `_`,
+  it retries once with a trailing `_`, as the official client does.
+  The fallback is only used for that connection;
+  every reconnect starts from the configured name (`original_name`).
+- `version`: `"1.2.255"`, the protocol version field the official client sends.
+- `realversion`: `SYNCPLAY_COMPAT_VERSION` (see below).
+- `features`: `_CLIENT_FEATURES`,
+  with `sharedPlaylists` and `readiness` on,
+  which shared playlists and the ready state need,
+  `featureList` on,
+  and `chat`, `managedRooms`, `persistentRooms` and `setOthersReadiness` off;
+  `uiMode` is `"konkikai"`.
+
+After the Hello it requests the user `List`.
+The MOTD of the server's Hello is kept in `motd`
+and shown in the host UI's room panel (`local-room-panel.tsx`).
+Incoming chat messages only go to the room log;
+konkikai cannot send any.
+
+Syncplay has no rename message:
+`rename()` rejoins the current room with a new Hello
+when the configured name changed (`POST /api/syncplay_name`, the Syncplay import).
+`switch_room()` tears the connection down and starts again;
+an empty room disconnects and stays offline.
+
+### The compat version
+
+`SYNCPLAY_COMPAT_VERSION` (`"1.7.6"`) is the official client release
+whose protocol konkikai was last reviewed against.
+Servers compare `realversion` with their own threshold
+and announce in the MOTD that the client is outdated once they move past it.
+The constant is bumped only after reviewing the upstream changes since that release,
+never just to silence the MOTD.
+The project skill [`syncplay-upstream-check`](../../.claude/skills/syncplay-upstream-check/SKILL.md)
+does that review and bumps the constant when nothing blocks it.
+
+## Reconnects
+
+- The socket has a read timeout of `_RECV_TIMEOUT_S` (1 s),
+  so the receive loop never blocks for long, and TCP keepalive on.
+- The server sends `State` every second.
+  After `_SERVER_SILENCE_S` (12.5 s) without any data,
+  as after a system suspend,
+  `JsonProtocolConnection.recv` raises and the client reconnects,
+  even if the server's FIN or RST never arrived.
+  On Linux the silence is measured with `CLOCK_BOOTTIME` (`_clock`),
+  which keeps counting during a suspend.
+- A failed connection is retried after `_reconnect_delay(attempt)`:
+  `_RECONNECT_MIN_S` (1 s) doubled per attempt, capped at `_RECONNECT_MAX_S` (30 s),
+  so 1, 2, 4, 8, 16, then 30 s.
+- Losing an established connection is logged and shown on the mpv OSD once
+  ("Lost the connection to the Syncplay server, reconnecting",
+  `_note_connection_lost`);
+  the next successful Hello shows "Reconnected to room ...".
+- A teardown clears the users, MOTD, playlist and current item,
+  which the new connection receives again from the server.
+
+## Joining and the join gate
+
+A joining client must not pull the room to its own position,
+for example to 0:00 of a freshly opened file.
+
+- When the room selects an item while this client has none (a join),
+  `_set_current_from_playlist` sets `_awaiting_room_head`,
+  and the load waits until a `State` brings the room's playhead
+  (`_ingest_room_playstate` then requests it).
+- The file is opened paused at the room head
+  (`_room_head_now`, the last head advanced by the time since its ping while the room plays).
+  The room head itself is the server's position
+  plus the estimated one-way delay while playing (`_room_head`).
+  The delay is an exponential moving average, 0.7 old and 0.3 new,
+  of half the server's `serverRtt`, capped at 1 s,
+  ignoring round trips over 5 s (literals in `_update_fwd_delay`).
+- `_seek_to_room_locked` then pauses mpv,
+  seeks when it is more than 0.5 s off,
+  and restores the room's pause state.
+  It counts as done (`_join_synced`) when mpv lands within 3 s of the target.
+  Until then, ping replies echo the room's own head and pause state,
+  and never carry `doSeek`.
+- `_can_send_modifications` keeps local pauses and seeks from reaching the room
+  until the first room `State` was seen,
+  the join seek is done,
+  and mpv is within 2 s of the room head
+  (a literal in `_can_send_modifications`; "mpv aligned with room head" in the log).
+  While mpv is not aligned, the ping path re-requests the seek
+  about every third second (`_handle_ping_owned_player`).
+- Reports of a local seek are suppressed for 3 s after a `loadfile`
+  (`_mpv_load_current`) and for 2 s after a seek to the room head (`_seek_to_room_locked`),
+  through `_suppress_local_seek_until`,
+  so that the jump of opening or seeking is not read as the user's.
+- When mpv disconnects (closed or restarted),
+  `_on_mpv_event` resets the join state,
+  so that whatever mpv reports next is not taken for a local seek.
+
+## Advertising the file and the ready state
+
+`_advertise_file_and_ready` sends `Set.file` with the name, duration and size,
+then the ready state.
+It advertises only:
+
+- once the room has selected an item (`playlist_index` is set),
+  or after a local switch,
+  so that it never announces the first entry by mistake right after joining;
+- a file that is present locally or a URL;
+  a missing file is not advertised
+  (logged once as "Not advertising missing file");
+  neither are separators and URLs refused for their domain;
+- with a real duration from mpv (over 1 s).
+  `_mpv_load_current` loads the file on the loader thread
+  and a `mpv-load-meta` thread waits up to 5 s for mpv's duration and size,
+  then advertises.
+  Duration and size are tagged with the path they belong to (`_ps_meta_path`),
+  so the previous episode's values are never sent for a new file.
+
+`_syncplay_filename` sends local files by their base name
+and network paths and URLs as they are, as the official client does.
+
+The ready state (`_advertise_ready`) is sent with `manuallyInitiated` true.
+It stays not ready after a Hello
+until a ping reply finds mpv playing (`_allow_autoplay_ready`),
+whether this client or a peer started playback;
+from then on the client reports ready for the rest of the connection.
+
+## Drift correction
+
+The local mpv reports its own position.
+Room positions are applied only when another user set the room state
+(`setBy` is someone else).
+Class attributes of `SyncplayConnection`, used in `_handle_ping_owned_player`:
+
+| Constant | Value | Meaning |
+|----------|-------|---------|
+| `_OWNED_JUMP_S` | 6.0 s | drift at which mpv seeks to the room head |
+| `_OWNED_SLOWDOWN_S` | 2.5 s | ahead by this much: slow down |
+| `_OWNED_SPEEDUP_S` | 2.5 s | behind by this much: speed up |
+| `_OWNED_RATE_SLOW` | 0.96 | speed while slowing down |
+| `_OWNED_RATE_FAST` | 1.04 | speed while speeding up |
+| `_OWNED_NUDGE_HITS` | 2 | consecutive pings in the same direction before the speed changes |
+| `_MANUAL_RATE_BACKOFF_S` | 120 s | no speed nudges after a manual speed change |
+
+On each ping, while both this client and the room play
+and no position lease is open (see below):
+
+- drift of `_OWNED_JUMP_S` or more seeks mpv to the room head
+  ("jump due to time difference with ...")
+  and resets the speed to 1, unless the nudges are paused (see below);
+- drift of `_OWNED_SLOWDOWN_S` or `_OWNED_SPEEDUP_S` or more,
+  seen on `_OWNED_NUDGE_HITS` pings in a row,
+  sets the speed to `_OWNED_RATE_SLOW` or `_OWNED_RATE_FAST`
+  ("slowing down" / "speeding up due to time difference with ...");
+- smaller drift resets the speed to 1.
+
+A speed change in mpv that konkikai did not make (`_note_speed_change`)
+pauses the nudges for `_MANUAL_RATE_BACKOFF_S`
+and says so on the OSD;
+during that time only drift beyond `_OWNED_JUMP_S` is corrected, by seeking.
+
+A peer's seek (`doSeek` with a `setBy` other than this client)
+is applied right away ("<user> jumped from ... to ..."),
+and the speed is reset to 1.
+A peer's pause or unpause, or one forced by the server's `ignoringOnTheFly`,
+is applied when it differs from mpv's state
+and no pause lease blocks it (see below)
+("<user> paused at ...", "<user> unpaused").
+These messages go to the room log and the mpv OSD (`_log_and_show`).
+
+`ignoringOnTheFly` is handled like the official client
+(`_parse_ignoring_on_the_fly`, `_build_state_message`):
+a server value is bounced once,
+and the client counter is repeated until the server acknowledges it.
+
+## Local intent and leases
+
+A pause or seek made in mpv must reach the room
+and must not be undone by a room state that was sent before the room saw it.
+
+- `_detect_local_intent` compares an mpv sample with the last reported state.
+  A changed pause state is a local pause;
+  a position more than 1.5 s away from the extrapolated last report is a local seek.
+- `_push_local_change` sends a `State` right away
+  on mpv's `pause` property change and `playback-restart` event
+  (`_LOCAL_INTENT_TRIGGERS`), as the official client does,
+  with `doSeek` for a seek.
+  A local seek is logged and shown on the OSD
+  ("<name> seeked from ... to ... (+x s)").
+- Each local change opens a lease in `syncplay/local_leases.py` `LocalChangeGate`:
+  `PAUSE` with the default TTL from `_DEFAULT_TTL` (2.0 s),
+  `POSITION` with 3.0 s for a local seek (`_detect_local_intent`)
+  and 5.0 s after opening a file at 0:00 (`_mpv_load_current`).
+  `_DEFAULT_TTL` also lists `SPEED` and `PLAYLIST`, which no caller opens at base.
+- While a lease is open, passive room updates of its domain are ignored
+  (`should_apply_inbound` with `forced=False`).
+  Forced updates, a peer's `doSeek` or a server-forced pause, apply and close the lease.
+- A lease also closes when the room converges to the expected value
+  (within 1.5 s for the position, `note_convergence`)
+  or when its TTL expires.
+
+## Playlist operations and markers
+
+The frontend changes the shared playlist with operations
+(`POST /api/syncplay_playlist` with `ops`, `apply_playlist_ops`)
+instead of sending a full list,
+so that concurrent edits of two clients do not overwrite each other:
+
+- `add` (`paths`, optional `at`; paths already in the list are skipped),
+- `remove` (`paths`),
+- `move_paths` (`paths`, `to` as an index in the list without the moved paths),
+- `replace` (`old`, `new`),
+- `set` (`files`, a full replacement kept as an escape hatch).
+
+They apply to the client's current copy of the room's list;
+the result is normalised,
+the current item is kept by path (`_rebind_playlist_index_locked`),
+and `playlistChange` and `playlistIndex` are sent to the room.
+
+`normalize_playlist` runs on every outgoing list and every incoming `playlistChange`:
+
+1. `unique_playlist_first_wins` drops later duplicates,
+   as the official client's playlist widget does.
+2. `close_sections` (`syncplay/playlist_markers.py`) adds a closing marker
+   to every section that ends implicitly, at the next marker or the end of the list.
+   A separator is a line starting with 10 or more hyphens (`_MARKER_RE`),
+   a section starts with `-----[name]-----` and ends with `-----[/name]-----` (`_SECTION_RE`).
+3. `name_section_ends` renames closing markers after the section they close,
+   since the frontend matches them by position
+   and a rename in another client leaves the old name behind.
+
+New closing markers get `_PADDING` (25) hyphens on each side,
+and more where needed so that no two markers have the same number of hyphens,
+since some Syncplay clients treat such markers as duplicates.
+When normalisation changed an incoming list,
+konkikai publishes the normalised list back to the room.
+The marker syntax from the user's side is in [playlist](../playlist.md).
+
+Incoming changes are logged against the last list the room confirmed
+(`_log_playlist_change`, `syncplay/playlist_diff.py` `diff_playlists`):
+moves are the entries outside a longest common subsequence,
+so a dragged entry is one move.
+Changes by other users also go to the OSD.
+
+## Selecting an item
+
+- **Picked in this client** (`set_playlist_index`):
+  separators cannot be selected.
+  The item opens paused at 0:00 and the next ping reply announces `doSeek`,
+  pulling the room to 0:00.
+  An item picked in this client opens even on an untrusted domain.
+- **Picked by a peer**:
+  the item opens at 0:00 without `doSeek`.
+  Until the peer's seek or report arrives,
+  the server still reports the previous file's position;
+  while `_hold_room_pos_at_zero` is set,
+  room positions over 2 s are ignored until then,
+  unless they come from a peer's seek
+  (a literal in `_ingest_room_playstate` and again in `_handle_ping_owned_player`).
+- **On join**: see the join gate above.
+
+When the room's `playlistIndex` brings a new file (`_set_current_from_playlist`),
+konkikai also starts preparing it in the background
+(`media/warmup.py` `prepare_playlist_item` with reason `select`).
+
+## File matching
+
+The room users panel compares each user's file with this client's,
+using Syncplay's own rules in `syncplay/file_match.py`
+(`get_room_users` sets `file_matches`, `size_matches` and `duration_matches`):
+
+- names ignore case and the characters in `_STRIP_RE`,
+  and the hidden name `HIDDEN_FILENAME` matches anything;
+- names and sizes also match their hashed form,
+  the first 12 hex digits of the SHA-256 (`_hash`), as sent in Syncplay's privacy modes;
+- a size of 0 or an unknown length matches anything;
+- lengths match when their rounded values differ by less than
+  `_DURATION_THRESHOLD` (2.5 s).
+
+To open an item, `_resolve_media_path` takes URLs and network paths as they are,
+an existing absolute path as it is,
+and otherwise looks the base name up in the shared media index
+(`media/browser.py` `find_basename_path`, see [media internals](media.md)).
+
+## End of file
+
+mpv runs with `--keep-open=yes`, so it stops on the last frame
+and reports `eof-reached`.
+`_maybe_advance_on_eof` starts `_advance_after_eof` once per end of file,
+and only once mpv is aligned with the room.
+The advance:
+
+- does nothing within 5 s of a playlist index change
+  (a literal in `_advance_after_eof`),
+  so that a selection that just happened is not skipped;
+- stops at the end of the playlist ("End of playlist"),
+  before a separator without selecting it ("End of section (separator)"),
+  and before a URL on an untrusted domain,
+  as the official client does;
+- otherwise selects the next entry,
+  opens it paused at 0:00,
+  and sends `playlistIndex`;
+  the reply announces `doSeek`, so the room waits paused at 0:00 of the next item.
+
+## Trusted domains
+
+`syncplay/trusted_domains.py` mirrors the official client's
+`_isURITrustableAndTrusted`.
+Only `http` and `https` URLs are ever trusted (`TRUSTABLE_WEB_PROTOCOLS`);
+with "only switch to trusted domains" off, all of them are.
+Otherwise an entry `domain[/path prefix]` matches the host name
+with or without `www.`,
+and `*` matches one label of the host name.
+`DEFAULT_TRUSTED_DOMAINS` (`youtube.com`, `youtu.be`)
+applies while `config.toml` has no list.
+
+When the room switches to an untrusted URL,
+`_refuse_untrusted_url` logs it and shows it on the OSD instead of opening it,
+and the URL is not advertised.
+Saving the trusted domains calls `retry_untrusted_load`,
+which opens the refused URL if the new list covers it.
+The settings themselves are described in [rooms](../rooms.md)
+and [configuration](../configuration.md).
+
+## Missing files
+
+When the current item has no file under the media directories:
+
+- `_mpv_load_current` records it as `_unavailable_item`
+  and requests a forced rescan of the media directories
+  (`prepare_playlist_item` with reason `load-miss`).
+- The first ping reply after that pauses a playing room once
+  (`_pause_room_for_unavailable_item`),
+  logged as "<name> paused at ...: ... is not available here".
+  Without it, the reply would echo the room head and the room would play on without us.
+  A peer unpausing afterwards is not overridden.
+- `_start_file_wait` logs "... was not found in the media directories"
+  and starts a thread that looks for the file
+  every `_FILE_WAIT_POLL_S` (2 s) while the item stays current.
+  It loads the file once it has `_FILE_WAIT_MIN_BYTES` (32 MiB),
+  enough for mpv to read the container headers and the fonts Matroska stores first,
+  or, when it is smaller and no `.incomplete` marker of a konkikai download exists,
+  once its size has not changed for `_FILE_WAIT_SETTLE_S` (10 s).
+  konkikai's own downloads appear in the media index as soon as they have data;
+  files copied by other means are found within `library.MISS_REFRESH_S` (30 s, `media/library.py`).
+
+The download side is described in [downloads](../downloads.md).
+
+## Next-item warmup
+
+`_arm_warmup_timer` schedules a warmup of the next entry
+`PREPARE_NEXT_S` (25 s, `media/warmup.py`) before the end of the current one,
+measured in wall-clock time at the current speed.
+It is re-armed on pause, speed, duration, `playback-restart` and `file-loaded`
+(`_WARMUP_TRIGGERS`),
+not armed while paused,
+and re-checked against the real position when the timer fires,
+re-arming at least `_WARMUP_REARM_MIN_S` (0.5 s) later if playback lagged.
+`media/warmup.py` `maybe_prepare_next` skips the last entry, separators and URLs.
+`prepare_playlist_item` warms the disk cache for a local file,
+hinting its first `_WARM_BYTES` (32 MiB) with `posix_fadvise`
+and reading its first `_READ_CHUNK` (4 MiB),
+or requests a rescan when the file is missing,
+and refreshes the AniList lists of the accounts receiving updates.
+A call with the same item and reason as the previous call within 10 s is skipped
+(a literal in `prepare_playlist_item`).
+
+## Room log
+
+`_log_line` keeps the last 200 lines (`_log_max`) with a timestamp
+and also writes them to the backend log.
+The `room` event topic carries the last 80 of them (`_room_payload(80)` in `web/server.py`),
+`GET /api/room` the last `log_limit`, 100 by default.
+`_log_and_show` additionally shows a line on the mpv OSD.

@@ -28,10 +28,12 @@ and readable via ``GET /api/ftp/downloads``.
 
 Env:
   FTP_PORT / SFTP_PORT SFTP port (default 22)
-  FTP_TIMEOUT          socket timeout seconds (default 90)
+  FTP_TIMEOUT          seconds; SFTP session banner and auth timeout (browsing, size lookups;
+                       default 300)
+                       and curl --max-time for downloads (default 0, unlimited)
   FTP_DOWNLOAD_DIR     local download root (default ~/Downloads/konkikai)
   RCLONE_RC_ADDR       rclone rc address (default 127.0.0.1:5572); empty disables
-  RCLONE_MOUNT_ROOT    local mount root used to map FTP_DOWNLOAD_DIR → vfs dir
+  RCLONE_MOUNT_ROOT    local mount root used to map the download directory → vfs dir
                        (default /data → /data/Downloads/konkikai becomes
                        Downloads/konkikai)
 
@@ -644,7 +646,7 @@ def _list_sftp_dir(target: str) -> dict[str, Any]:
 
 
 def _rclone_vfs_dir_for_download() -> str | None:
-    """Map FTP_DOWNLOAD_DIR to the rclone VFS path (same folder, mount-relative).
+    """Map the download directory to the rclone VFS path (same folder, mount-relative).
 
     /data/Downloads/konkikai with mount root /data → Downloads/konkikai
     """
@@ -665,7 +667,7 @@ def _rclone_vfs_dir_for_download() -> str | None:
 def _rclone_vfs_refresh_download() -> None:
     """Ask rclone to refresh the download dir so a *growing* file is visible.
 
-    VFS dir is derived from FTP_DOWNLOAD_DIR relative to RCLONE_MOUNT_ROOT.
+    VFS dir is derived from the download directory relative to RCLONE_MOUNT_ROOT.
     Failures are soft — non-rclone mounts and a down rc are fine.
     """
     rc_addr = _rclone_rc()
@@ -1689,11 +1691,12 @@ def register_ftp_search(app: Flask) -> None:
 
 
 def _resolve_search_script(script: str) -> str | None:
-    """Locate searchScript without preferring cwd.
+    """Locate searchScript.
 
     Order: absolute/expanded path if it is a file; else next to a frozen
-    executable (portable layout); else PATH. Cwd is not searched — same
-    rationale as mpv binary lookup.
+    executable (portable layout); else ``shutil.which``, which resolves a
+    value with a directory part against the cwd and, on Windows, also
+    searches the cwd for a bare name.
     """
     import shutil
     import sys
