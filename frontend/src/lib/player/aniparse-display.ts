@@ -1,5 +1,5 @@
 import type { ParseDisplay } from "./api.ts";
-import { formatEpisodeLabel, extractEpisode } from "./format.ts";
+import { formatEpisodeLabel } from "./format.ts";
 
 export type DisplayFields = {
   /**
@@ -40,15 +40,4 @@ export function displayFromBackend(
 
 export function joinSubParts(parts: string[]): string {
   return parts.filter(Boolean).join(", ");
-}
-
-/** Local regex fallback until the backend has read the name, or when aniparse is unavailable. */
-export function displayFromRegex(basename: string): DisplayFields {
-  const episodeLabel = extractEpisode(basename);
-  // Episode only on the second line — do not surface parsed years as subtitles.
-  return {
-    title: null,
-    episodeLabel,
-    subParts: [],
-  };
 }

@@ -38,7 +38,7 @@ type AniparseDisplay = {
   subtitle?: string;
   year?: string;
 };
-/** `display: null` puts a forced row back to the regex display of its path. */
+/** `display: null` puts a forced row back to the bare file name. */
 type AniparseUpdate = { forced: boolean; display: AniparseDisplay | null };
 
 function rowPatcher(store: PlayerStoreApi): RowPatcher {

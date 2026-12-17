@@ -1082,7 +1082,7 @@ export const konkikaiApi = {
     getJson<{ title: string | null; url: string }>("/api/resolve_title", { url }),
 
   /**
-   * Optional aniparse on the server. 501 / available:false → use local regex.
+   * Optional aniparse on the server. 501 / available:false: the row keeps its bare file name.
    * Pass a basename only — never URLs with credentials.
    */
   parseMedia: (name: string) =>
