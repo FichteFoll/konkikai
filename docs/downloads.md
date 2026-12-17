@@ -86,7 +86,9 @@ or with an environment variable (see [configuration](configuration.md)).
   release tags such as `1080p` or `x265`,
   and a trailing `S1`,
   with dots and underscores turned into spaces;
-  for an entry without an episode number, such as a movie, it passes the show's title.
+  for an entry with neither an episode number nor a special or OVA, OAD or ONA type,
+  such as a movie,
+  it passes the show's title.
 - **Output**: one path on the SFTP server per line on standard output,
   for example `/anime/Example Show X/Example Show X - 05.mkv`.
   Blank lines are skipped and surrounding whitespace is trimmed.
@@ -215,8 +217,12 @@ which lists the files of the same episode:
 local files in the media directories
 and the results of the search script,
 with the same series, season and episode as the row.
-An entry without an episode number, such as a movie,
-lists files of the same show without one.
+An entry with neither an episode number nor a special or OVA, OAD or ONA type,
+such as a movie,
+lists files of the same show with neither.
+A special, such as `NCED 2` or `SP 1`, lists only the same special,
+and an OVA, OAD or ONA file only files of the same type and episode
+(see [File names](file-names.md#special-episodes)).
 The tags tell what picking a file does:
 
 - "playlist file": the file the row names; listed first.

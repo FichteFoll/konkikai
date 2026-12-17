@@ -153,8 +153,12 @@ the files of the same episode as a playlist entry:
 
 - The entry's identity is an `EpisodeKey`:
   the series words of the aniparse title as `anilist/catalog.py` `title_key` folds them,
-  the season (from aniparse, else from the title), the part (1 when unmarked)
-  and the episode number, `None` for entries without one, such as movies.
+  the season (from aniparse, else from the title), the part (1 when unmarked),
+  the episode number (`parse.regular_episode`),
+  `None` for entries without one, such as movies and specials,
+  and the kind (`parse.episode_kind`), `None` for regular episodes.
+  The kind is casefolded and a leading `SP` is written as `Special`,
+  so `SP 1` and `Special 1` are the same special.
 - A file matches when its own key is equal.
   A cheap prefilter (`_prefilter`) first checks
   that the series words occur in the rewritten file name.
@@ -168,7 +172,7 @@ the files of the same episode as a playlist entry:
   The query is the entry's name without extension, bracketed tags,
   a `(year)`, release tokens such as `1080p`, and a trailing `S1`
   (`_search_query`, ported from the frontend's `lookupQueryFromFilename`),
-  or the show title for entries without an episode,
+  or the show title for entries with neither episode nor kind,
   or the plain name for entries without a parsable title.
   A failed search is reported in `remote_error`, keeping the local candidates.
 - Order (`_order`): the exact file name first,
