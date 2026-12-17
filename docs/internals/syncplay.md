@@ -404,6 +404,9 @@ It is re-armed on pause, speed, duration, `playback-restart` and `file-loaded`
 not armed while paused,
 and re-checked against the real position when the timer fires,
 re-arming at least `_WARMUP_REARM_MIN_S` (0.5 s) later if playback lagged.
+A warmup that is already due also waits `_WARMUP_REARM_MIN_S`,
+so that a burst of mpv events, such as the pause, unpause and restart of a seek,
+prepares the next entry once.
 `media/warmup.py` `maybe_prepare_next` skips the last entry, separators and URLs.
 `prepare_playlist_item` warms the disk cache for a local file,
 hinting its first `_WARM_BYTES` (32 MiB) with `posix_fadvise`

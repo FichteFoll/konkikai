@@ -369,7 +369,12 @@ def test_warmup_fires_near_end_or_arms_timer(conn, stub, monkeypatch, inline_thr
     stub.set("time-pos", 990.0)
 
     conn._on_mpv_event(MpvEvent("property", "pause", False))
+    conn._on_mpv_event(MpvEvent("event", "playback-restart", None))
 
+    assert prepared == []
+    assert [t.cancelled for t in timers] == [True, False]
+    assert timers[1].interval == syncplay_client.SyncplayConnection._WARMUP_REARM_MIN_S
+    timers[1].function()
     assert prepared == [
         {
             "playlist": ["a.mkv", "b.mkv"],
@@ -379,23 +384,22 @@ def test_warmup_fires_near_end_or_arms_timer(conn, stub, monkeypatch, inline_thr
             "paused": False,
         }
     ]
-    assert timers == []
 
     stub.set("time-pos", 900.0)
     conn._on_mpv_event(MpvEvent("property", "pause", False))
 
     assert len(prepared) == 1
-    assert len(timers) == 1
-    assert timers[0].started
-    assert timers[0].daemon
-    assert timers[0].interval == pytest.approx(1000 - 900 - media_warmup.PREPARE_NEXT_S)
+    assert len(timers) == 3
+    assert timers[2].started
+    assert timers[2].daemon
+    assert timers[2].interval == pytest.approx(1000 - 900 - media_warmup.PREPARE_NEXT_S)
 
     stub.set("time-pos", 976.0)
-    timers[0].function()
+    timers[2].function()
     assert prepared[-1]["position"] == 976.0
 
     conn._on_mpv_event(MpvEvent("disconnected", None))
-    assert timers[0].cancelled
+    assert timers[2].cancelled
 
 
 def test_warmup_timer_rearms_when_media_clock_lags(conn, stub, monkeypatch, inline_threads):

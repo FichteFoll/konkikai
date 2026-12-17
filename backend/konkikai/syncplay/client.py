@@ -1486,7 +1486,8 @@ class SyncplayConnection:
             self._eof_handled = True
         threading.Thread(target=self._advance_after_eof, name="syncplay-eof", daemon=True).start()
 
-    # Floor for re-arming, so a position stuck just outside the window cannot spin the timer.
+    # Floor for arming, so a position stuck just outside the window cannot spin the timer
+    # and a burst of mpv events prepares only once.
     _WARMUP_REARM_MIN_S = 0.5
 
     def _cancel_warmup_timer(self) -> None:
@@ -1518,18 +1519,12 @@ class SyncplayConnection:
         timing = self._warmup_delay()
         if timing is None:
             return
-        delay, position = timing
+        delay, _ = timing
         self._log_warmup_delay(delay)
-        if delay <= 0:
-            # maybe_prepare_next may walk the media directories: keep it off the mpv event thread.
-            threading.Thread(
-                target=self._prepare_next_item,
-                kwargs={"position": position},
-                name="syncplay-warmup",
-                daemon=True,
-            ).start()
-            return
-        self._start_warmup_timer(delay, generation)
+        # Even when due, go through a cancellable timer: mpv events come in bursts
+        # (a seek pauses, unpauses and restarts playback), and only the last arm should
+        # prepare. The timer thread also keeps the media directory walk off the event thread.
+        self._start_warmup_timer(max(delay, self._WARMUP_REARM_MIN_S), generation)
 
     # Re-arms that move the warmup by less than this are not logged again.
     _WARMUP_LOG_TOLERANCE_S = 5.0
