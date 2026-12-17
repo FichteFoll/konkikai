@@ -356,7 +356,7 @@ export function listStatus(mediaIds: number[]): Payload<"anilistListStatus"> {
   return { ok: true, results, scoreFormat: "POINT_10" };
 }
 
-/** The `parsed` dict of aniparse for the files of the playlist. */
+/** The display fields the backend reads from the file names of the playlist. */
 export function parseBatch(names: string[]): Payload<"parseMediaBatch"> {
   const results: NonNullable<Payload<"parseMediaBatch">["results"]> = {};
   for (const name of names) {
@@ -364,8 +364,7 @@ export function parseBatch(names: string[]): Payload<"parseMediaBatch"> {
     if (!e) continue;
     results[name] = {
       name,
-      parsed: { series: [{ title: e.show.title, episode: [{ number: e.episode }] }] },
-      confidence: 0.92,
+      display: { title: e.show.title, episode: e.episode, episodeTitle: null, year: null },
     };
   }
   return { available: true, results, count: Object.keys(results).length };

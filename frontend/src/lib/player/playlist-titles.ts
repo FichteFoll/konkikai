@@ -1,4 +1,4 @@
-import { displayFromAniparse, joinSubParts } from "./aniparse-display";
+import { displayFromBackend, joinSubParts } from "./aniparse-display";
 import { konkikaiApi } from "./api";
 import { isNetworkMediaPath, isResolvableVideoUrl, mediaBasename } from "./format";
 import { pathToMediaItem } from "./playlist-items";
@@ -32,7 +32,12 @@ const forcedSources = new Set<string>();
 /** A forced pass was requested while a batch was in flight, whose results predate it. */
 let reparseAfterBatch = false;
 
-type AniparseDisplay = { title: string | null; episodeLabel?: string; subtitle?: string };
+type AniparseDisplay = {
+  title: string | null;
+  episodeLabel?: string;
+  subtitle?: string;
+  year?: string;
+};
 /** `display: null` puts a forced row back to the regex display of its path. */
 type AniparseUpdate = { forced: boolean; display: AniparseDisplay | null };
 
@@ -99,6 +104,7 @@ function applyAniparseUpdate(row: MediaItem, update: AniparseUpdate): MediaItem 
         episodeLabel: d.episodeLabel ?? base.episodeLabel,
         subtitle: d.subtitle,
         artist: d.subtitle || base.artist || "",
+        year: d.year ?? base.year,
       }
     : {
         ...row,
@@ -106,12 +112,14 @@ function applyAniparseUpdate(row: MediaItem, update: AniparseUpdate): MediaItem 
         episodeLabel: base.episodeLabel,
         subtitle: base.subtitle,
         artist: base.artist,
+        year: base.year,
       };
   const unchanged =
     next.title === row.title
     && next.episodeLabel === row.episodeLabel
     && next.subtitle === row.subtitle
-    && next.artist === row.artist;
+    && next.artist === row.artist
+    && next.year === row.year;
   return unchanged ? undefined : next;
 }
 
@@ -190,17 +198,7 @@ async function enrichPlaylistWithAniparse(
           // Done even without a usable parse, so the server is not asked every cycle.
           aniparseDone.add(key);
           forcedSources.delete(key);
-          const entry = results[basename];
-          const disp = entry
-            ? displayFromAniparse(
-                {
-                  available: true,
-                  parsed: entry.parsed,
-                  confidence: entry.confidence,
-                },
-                basename,
-              )
-            : null;
+          const disp = displayFromBackend(results[basename]?.display);
           if (!disp || (!disp.title && !disp.episodeLabel && disp.subParts.length === 0)) {
             if (forced) allUpdates.set(key, { forced, display: null });
             continue;
@@ -211,6 +209,7 @@ async function enrichPlaylistWithAniparse(
               title: disp.title,
               episodeLabel: disp.episodeLabel,
               subtitle: joinSubParts(disp.subParts) || undefined,
+              year: disp.year,
             },
           });
         }

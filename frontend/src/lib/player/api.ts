@@ -177,6 +177,17 @@ export function refreshClientDeviceHint(): void {
   }
 }
 
+/**
+ * What `/api/parse_media` read from a file name, after the file name rules,
+ * ready to show; `null` when the parse has nothing to show.
+ */
+export type ParseDisplay = {
+  title: string | null;
+  episode: number | null;
+  episodeTitle: string | null;
+  year: number | null;
+};
+
 type ClientIdentity = {
   clientId?: string;
   tabId?: string;
@@ -1078,8 +1089,7 @@ export const konkikaiApi = {
     getJson<{
       available: boolean;
       name?: string;
-      parsed?: Record<string, unknown> | null;
-      confidence?: number | null;
+      display?: ParseDisplay | null;
       error?: string;
     }>("/api/parse_media", { name }),
 
@@ -1097,8 +1107,7 @@ export const konkikaiApi = {
         string,
         {
           name?: string;
-          parsed?: Record<string, unknown> | null;
-          confidence?: number | null;
+          display?: ParseDisplay | null;
         }
       >;
       count?: number;
