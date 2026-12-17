@@ -102,9 +102,17 @@ Without aniparse installed both answer 501 with `available: false`.
 Each result carries the aniparse result (`parsed`), its `confidence`,
 and `display`, the fields the UI shows:
 `title` (the series title with its year, and its season from 2 on),
-`episode`, `episodeTitle` (unless it repeats the title) and `year`,
+`episode`, `episodeTitle` (unless it repeats the title), `year`
+and `kind`,
 each `null` when unknown,
 or `display: null` when the parse has nothing to show.
+`kind` names a special episode (`episode_kind`, such as `NCED 2`, `SP 1` or `Episode 12.5`),
+the type of an OVA, OAD or ONA file,
+or the content type a regular episode is tagged with, such as `NCOP` of `03 (NCOP)`.
+`is_special` accepts an `sp` or `special` type,
+a content type without a whole episode number,
+and an episode number that is not a whole number from 1;
+for those, `episode`, `episode_number` and `targets.episode_of` are `None`.
 `display_of` builds it from the same parse result as `episode_number`,
 so the UI follows the file name rules and series titles,
 and its episode always matches the AniList progress.

@@ -41,6 +41,39 @@ whatever aniparse's confidence in it,
 so the file name rules and series titles apply there too.
 See [Playlist](playlist.md#rows) for what a row shows.
 
+## Special episodes
+
+Some files belong to a show without being one of its episodes.
+konkikai reads these as special episodes:
+
+- creditless openings and endings, previews
+  and the other extras aniparse recognises, such as `NCOP` or `NCED 02`,
+- `SP` and `Special` episodes, such as `SP01` or `Special 2`,
+- episode 0 and fractional episodes, such as `00` or `12.5`.
+
+The playlist shows the kind of a special episode, such as `NCED 2`, `SP 1` or `Episode 12.5`,
+instead of an episode number
+(see [Playlist](playlist.md#rows)).
+A special episode never counts as an episode:
+it writes no AniList progress
+and is never picked as the next episode.
+
+OVA, OAD and ONA files stay episodes,
+as AniList lists them as shows of their own,
+and the playlist shows their type next to the episode number.
+An episode number with a tag, such as `03 (NCOP)` or `01 [OP Edit]`,
+stays an episode too
+and the playlist shows the tag.
+
+aniparse does not recognise every special episode,
+for example `Extra 01`.
+A [file name rule](#file-name-rules) can rewrite such names
+into a form it does recognise:
+
+```text
+s/ - Extra (\d+)/ - SP$1/
+```
+
 ## Series titles
 
 `media.series_titles` lists series names that the parser gets wrong,

@@ -18,6 +18,8 @@ results stay keyed by the original basename.
 
 The backend builds the display fields (`display_of`) from the same parse result
 as `episode_number`, so the UI shows what everything else reads.
+`display` carries the kind of a special episode (NCOP, SP 1, Episode 12.5),
+and a special never gets an episode (`is_special`).
 """
 
 from __future__ import annotations
@@ -185,19 +187,105 @@ def _parse_with(parser: Any, name: str) -> dict[str, Any] | None:
 
 
 def episode_number(name: str) -> int | None:
-    """The first episode number aniparse reads from the first series of a file name, if any."""
-    return _first_episode(_parse_cached(_basename(name)))
+    """The regular episode aniparse reads from the first series of a file name, if any."""
+    return regular_episode(_parse_cached(_basename(name)))
+
+
+def regular_episode(parsed: dict[str, Any] | None) -> int | None:
+    """The first episode number of the first series, `None` for a special."""
+    if is_special(parsed):
+        return None
+    return _first_episode(parsed)
 
 
 def _first_episode(parsed: dict[str, Any] | None) -> int | None:
-    """The first episode number of the first series of a parse result, if any."""
-    episode = _first_entry(_first_series(parsed), "episode")
-    if episode is None:
+    """The first episode number of the first series of a parse result when it is a whole number from 1."""
+    number = _raw_episode(_first_series(parsed))
+    if number is None or number < 1:
         return None
-    number = episode.get("number")
-    if not isinstance(number, int) or number < 1:
-        return None
+    if isinstance(number, float):
+        return int(number) if number.is_integer() else None
     return number
+
+
+def _raw_episode(series: dict[str, Any]) -> int | float | None:
+    return _number((_first_entry(series, "episode") or {}).get("number"))
+
+
+def _number(value: Any) -> int | float | None:
+    """`value` if it is a number; a bool is an int in Python, but never a number here."""
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return None
+    return value
+
+
+def _content_type(series: dict[str, Any]) -> tuple[str, int | float | None] | None:
+    """The identifier and own number of the first content type (NCOP, NCED 2, Preview 5), if any."""
+    entry = _first_entry(series, "content_type") or {}
+    identifier = _stripped(entry.get("identifier"))
+    if identifier is None:
+        return None
+    return identifier, _number(entry.get("number"))
+
+
+def _type(series: dict[str, Any]) -> str | None:
+    value = _stripped(series.get("type"))
+    return value.lower() if value else None
+
+
+_TYPE_LABELS = {"sp": "SP", "special": "Special", "ova": "OVA", "oad": "OAD", "ona": "ONA"}
+
+
+def is_special(parsed: dict[str, Any] | None) -> bool:
+    """Whether a parse result is a special episode, which never counts as an episode of its series.
+
+    That is an `sp` or `special` type, a content type such as NCOP without a whole episode,
+    or an episode number that is not a whole number from 1, such as 0 or 12.5.
+    A content type next to a whole episode is a tag on a regular episode.
+    """
+    series = _first_series(parsed)
+    if _type(series) in {"sp", "special"}:
+        return True
+    if _first_episode(parsed) is not None:
+        return False
+    return _content_type(series) is not None or _raw_episode(series) is not None
+
+
+def episode_kind(parsed: dict[str, Any] | None) -> str | None:
+    """The kind of a special or of an OVA, OAD or ONA file, such as `NCED 2` or `SP 1`.
+
+    `None` for a regular episode, also for one tagged with a content type.
+    """
+    series = _first_series(parsed)
+    kind = _type(series)
+    raw = _raw_episode(series)
+    if kind in {"sp", "special"}:
+        return _labelled(_TYPE_LABELS[kind], raw)
+    type_label = _TYPE_LABELS[kind] if kind in {"ova", "oad", "ona"} else None
+    if _first_episode(parsed) is not None:
+        return type_label
+    content_type = _content_type(series)
+    if content_type is not None:
+        return _labelled(*content_type)
+    if raw is not None:
+        return _labelled(type_label or "Episode", raw)
+    return type_label
+
+
+def _tag(parsed: dict[str, Any] | None) -> str | None:
+    """The content type of a regular episode, such as `NCOP` of `03 (NCOP)`."""
+    content_type = _content_type(_first_series(parsed))
+    if content_type is None or _first_episode(parsed) is None:
+        return None
+    return content_type[0]
+
+
+def _labelled(label: str, number: int | float | None) -> str:
+    if number is None:
+        return label
+    if isinstance(number, float) and number.is_integer():
+        number = int(number)
+    return f"{label} {number}"
 
 
 def display_of(parsed: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -206,14 +294,18 @@ def display_of(parsed: dict[str, Any] | None) -> dict[str, Any] | None:
     The title is the series title with its year and a season from 2 on,
     as aniparse splits "Pocket Monsters (2023)" into title and year,
     and the year tells remakes apart, as AniList names those entries.
-    The episode is the one `episode_number` reads, so the label matches the AniList progress.
+    The episode is the one `episode_number` reads, so the label matches the AniList progress;
+    a special has none.
+    The kind names a special (`episode_kind`), the type of an OVA, OAD or ONA file,
+    or the tag of a regular episode, such as `NCOP` of `03 (NCOP)`.
     """
     series = _first_series(parsed)
     episode = _first_entry(series, "episode") or {}
     series_title = _stripped(series.get("title"))
     episode_title = _stripped(episode.get("title"))
-    number = _first_episode(parsed)
-    if not series_title and not episode_title and number is None:
+    number = regular_episode(parsed)
+    kind = episode_kind(parsed) or _tag(parsed)
+    if not series_title and not episode_title and number is None and kind is None:
         return None
     year = _first_int(series, "year")
     title = None
@@ -221,7 +313,13 @@ def display_of(parsed: dict[str, Any] | None) -> dict[str, Any] | None:
         title = _with_season(_with_year(series_title, year), _first_int(series, "season"))
         if episode_title in (series_title, title):
             episode_title = None
-    return {"title": title, "episode": number, "episodeTitle": episode_title, "year": year}
+    return {
+        "title": title,
+        "episode": number,
+        "episodeTitle": episode_title,
+        "year": year,
+        "kind": kind,
+    }
 
 
 def _first_series(parsed: dict[str, Any] | None) -> dict[str, Any]:

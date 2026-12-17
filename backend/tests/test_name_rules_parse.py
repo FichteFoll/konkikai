@@ -108,7 +108,13 @@ def test_parse_media_displays_the_rewritten_name_whatever_its_confidence(client)
     http, _, _ = client
     name = "1997 - Serien - 55 - Berserk 01.mkv"
     name_rules.install([r"s/^\d+ - Serien - \d+ - //"])
-    expected = {"title": "Berserk", "episode": 1, "episodeTitle": None, "year": None}
+    expected = {
+        "title": "Berserk",
+        "episode": 1,
+        "episodeTitle": None,
+        "year": None,
+        "kind": None,
+    }
 
     posted = http.post("/api/parse_media", json={"names": [name]}, environ_base=LOCAL).get_json()
     fetched = http.get("/api/parse_media", query_string={"name": name}, environ_base=LOCAL)

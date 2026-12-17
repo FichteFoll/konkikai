@@ -158,6 +158,7 @@ and only when the episode is the next one in sequence:
 the list's progress must be exactly one episode below it.
 A show that is not on the list counts as progress 0,
 so its episode 1 adds it to the list.
+[Special episodes](file-names.md#special-episodes) never write progress.
 konkikai writes nothing, and only logs why, when
 
 - the list is already at or past the episode,
