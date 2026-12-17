@@ -2249,6 +2249,11 @@ class SyncplayConnection:
             if not path and not st.get("duration"):
                 return False
             before = float(st.get("position") or 0.0)
+            # mpv clamps a seek past the end to the end: compare against that, or a
+            # room head beyond this file never counts as landed and every State retries.
+            duration = st.get("duration")
+            if duration and target > duration:
+                target = float(duration)
             with self._mpv_state_lock:
                 paused = bool(self._room_paused)
                 self._last_reported_pos = target

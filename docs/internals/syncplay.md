@@ -124,6 +124,9 @@ for example to 0:00 of a freshly opened file.
   seeks when it is more than 0.5 s off,
   and restores the room's pause state.
   It counts as done (`_join_synced`) when mpv lands within 3 s of the target.
+  A room head past the end of the file targets the file's end,
+  where mpv clamps the seek,
+  so that the seek is not retried on every `State`.
   Until then, ping replies echo the room's own head and pause state,
   and never carry `doSeek`.
 - `_can_send_modifications` keeps local pauses and seeks from reaching the room

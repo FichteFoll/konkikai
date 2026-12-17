@@ -1429,3 +1429,28 @@ def test_a_silent_server_is_dropped_as_after_a_suspend(monkeypatch):
                     conn.recv()
             finally:
                 conn.close()
+
+
+def test_a_room_head_past_the_end_of_the_file_counts_as_landed(conn, stub, mpv_writes, monkeypatch):
+    """mpv clamps the seek to the end, so the join seek must not retry on every State."""
+    monkeypatch.setattr(
+        mpv_ipc,
+        "get_playback_state",
+        lambda **kwargs: {
+            "available": True,
+            "path": "/media/b.mkv",
+            "position": stub.position(),
+            "duration": 1456.0,
+        },
+    )
+    stub.fresh["time-pos"] = 1455.9
+    conn._join_synced = conn._mpv_aligned = False
+    conn._room_pos = 147600.0
+    conn._room_pos_mono = time.monotonic()
+    conn._room_paused = True
+
+    assert conn._maybe_seek_to_room(reason="state")
+
+    assert not any(c[0] == "seek_absolute" for c in mpv_writes)
+    assert conn._join_synced
+    assert conn._mpv_aligned
