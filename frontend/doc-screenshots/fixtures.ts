@@ -364,7 +364,7 @@ export function parseBatch(names: string[]): Payload<"parseMediaBatch"> {
     if (!e) continue;
     results[name] = {
       name,
-      display: { title: e.show.title, episode: e.episode, episodeTitle: null, year: null },
+      display: { title: e.show.title, episode: e.episode, episodeTitle: null, year: null, kind: null },
     };
   }
   return { available: true, results, count: Object.keys(results).length };

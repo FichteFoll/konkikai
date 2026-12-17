@@ -164,9 +164,11 @@ export function isNetworkMediaPath(input: string): boolean {
 }
 
 /**
- * Conservative display parsing.
- * - URLs: domain on subtitle.
- * - Local media: full basename as title; episode and year are read by the backend.
+ * Build the title and subtitle of a playlist entry
+ * before the backend has read its name.
+ * - Video platform URLs: a placeholder title, the host as subtitle.
+ * - Other URLs: the last path segment (or the host) as title, the host as subtitle.
+ * - Local media: the base name as title.
  */
 export function parseMediaInput(input: string): ParsedMedia {
   const source = input.trim();

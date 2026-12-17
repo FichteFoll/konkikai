@@ -180,12 +180,15 @@ export function refreshClientDeviceHint(): void {
 /**
  * What `/api/parse_media` read from a file name, after the file name rules,
  * ready to show; `null` when the parse has nothing to show.
+ * `kind` names a special episode, the OVA, OAD or ONA type,
+ * or the tag of a regular episode.
  */
 export type ParseDisplay = {
   title: string | null;
   episode: number | null;
   episodeTitle: string | null;
   year: number | null;
+  kind: string | null;
 };
 
 type ClientIdentity = {

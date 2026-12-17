@@ -5,14 +5,15 @@ export type DisplayFields = {
   /**
    * Main line:
    * - series title if present
-   * - "?" when we only know episode # / episode title (honest — no fake series)
+   * - "?" when we only know the episode # or kind (honest, no fake series)
    * - null → caller keeps basename
    */
   title: string | null;
   /** EP06 — rendered beside the title, always visible when known */
   episodeLabel?: string;
   /**
-   * Second line: episode title when available (never the series title).
+   * Second line: the kind (NCOP, SP 1, OVA) and the episode title when
+   * available (never the series title).
    */
   subParts: string[];
   /** Year of the series, as the backend read it. */
@@ -29,11 +30,15 @@ export function displayFromBackend(
   display: ParseDisplay | null | undefined,
 ): DisplayFields | null {
   if (!display) return null;
-  const { title, episode, episodeTitle, year } = display;
+  const title = display.title ?? null;
+  const episode = display.episode ?? null;
+  const episodeTitle = display.episodeTitle ?? null;
+  const year = display.year ?? null;
+  const kind = display.kind ?? null;
   return {
-    title: title ?? (episode !== null ? "?" : null),
+    title: title ?? (episode !== null || kind ? "?" : null),
     episodeLabel: episode !== null ? formatEpisodeLabel(episode) : undefined,
-    subParts: episodeTitle ? [episodeTitle] : [],
+    subParts: [kind, episodeTitle].filter((part): part is string => !!part),
     year: year !== null ? String(year) : undefined,
   };
 }

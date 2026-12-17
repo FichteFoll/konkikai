@@ -41,6 +41,12 @@ Until konkikai has read the file name,
 and when aniparse is not installed,
 a row shows its file name without an episode number.
 Hovering the subtitle line shows the raw entry.
+A special episode shows its kind, such as `NCOP` or `SP 1`,
+in the second line instead of an episode number.
+An OVA, OAD or ONA episode,
+or a tagged episode such as `03 (NCOP)`,
+keeps its episode number and shows the type or tag in the second line
+(see [File names](file-names.md#special-episodes)).
 The playing row is highlighted and marked "Now" while it plays.
 When the show is matched on AniList, its cover is faded in at the right edge of the row.
 
