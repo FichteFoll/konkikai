@@ -103,6 +103,22 @@ def test_saved_rules_apply_to_parse_media(aniparse, client, forgotten):
     assert aniparse.received == ["Example Show - 05.mkv"]
 
 
+@pytest.mark.skipif(not parse.ANIPARSE_AVAILABLE, reason="aniparse not installed")
+def test_parse_media_displays_the_rewritten_name_whatever_its_confidence(client):
+    http, _, _ = client
+    name = "1997 - Serien - 55 - Berserk 01.mkv"
+    name_rules.install([r"s/^\d+ - Serien - \d+ - //"])
+    expected = {"title": "Berserk", "episode": 1, "episodeTitle": None, "year": None}
+
+    posted = http.post("/api/parse_media", json={"names": [name]}, environ_base=LOCAL).get_json()
+    fetched = http.get("/api/parse_media", query_string={"name": name}, environ_base=LOCAL)
+
+    entry = posted["results"][name]
+    assert entry["display"] == expected
+    assert entry["confidence"] < 0.45
+    assert fetched.get_json()["display"] == expected
+
+
 def test_an_invalid_rule_is_rejected_and_nothing_is_written(client, forgotten):
     http, toml, hub = client
     before = toml.read_bytes()

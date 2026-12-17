@@ -98,7 +98,18 @@ Results stay keyed by the original base name.
 `POST /api/parse_media` with `names` parses up to `MAX_BATCH` (200) names
 and sets `truncated` when it got more.
 Without aniparse installed both answer 501 with `available: false`.
-The frontend makes the display decisions (series title, episode label).
+
+Each result carries the aniparse result (`parsed`), its `confidence`,
+and `display`, the fields the UI shows:
+`title` (the series title with its year, and its season from 2 on),
+`episode`, `episodeTitle` (unless it repeats the title) and `year`,
+each `null` when unknown,
+or `display: null` when the parse has nothing to show.
+`display_of` builds it from the same parse result as `episode_number`,
+so the UI follows the file name rules and series titles,
+and its episode always matches the AniList progress.
+The frontend only formats it,
+as the `EPnn` label and "?" for an episode without a title.
 
 Caches:
 

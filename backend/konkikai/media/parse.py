@@ -8,7 +8,7 @@ GET  /api/parse_media?name=<basename>
 POST /api/parse_media  JSON { "names": ["a.mkv", "b.mkv", ...] }
   - Names are reduced to their basename; a URL to the last segment of its path.
   - If aniparse is missing → 501 { "available": false }.
-  - Batch response: { available, results: { "<basename>": { name, parsed, confidence } } }
+  - Batch response: { available, results: { "<basename>": { name, parsed, confidence, display } } }
 
 The user's file name rules (`name_rules`) rewrite every name before aniparse sees it,
 and aniparse gets the configured series titles (`series_titles`) with the rewritten name.
@@ -16,12 +16,14 @@ When that finds no episode, the name is parsed again with the titles of the AniL
 added, and that result is used if it has an episode;
 results stay keyed by the original basename.
 
-Frontend owns display decisions (series title, EP label, sub fields).
+The backend builds the display fields (`display_of`) from the same parse result
+as `episode_number`, so the UI shows what everything else reads.
 """
 
 from __future__ import annotations
 
 import logging
+import re
 import threading
 from functools import lru_cache
 from pathlib import Path
@@ -189,18 +191,78 @@ def episode_number(name: str) -> int | None:
 
 def _first_episode(parsed: dict[str, Any] | None) -> int | None:
     """The first episode number of the first series of a parse result, if any."""
-    if not parsed:
+    episode = _first_entry(_first_series(parsed), "episode")
+    if episode is None:
         return None
-    series = parsed.get("series")
-    if not isinstance(series, list) or not series or not isinstance(series[0], dict):
-        return None
-    episodes = series[0].get("episode")
-    if not isinstance(episodes, list) or not episodes or not isinstance(episodes[0], dict):
-        return None
-    number = episodes[0].get("number")
+    number = episode.get("number")
     if not isinstance(number, int) or number < 1:
         return None
     return number
+
+
+def display_of(parsed: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The fields the UI shows for a parse result, or `None` when it has nothing to show.
+
+    The title is the series title with its year and a season from 2 on,
+    as aniparse splits "Pocket Monsters (2023)" into title and year,
+    and the year tells remakes apart, as AniList names those entries.
+    The episode is the one `episode_number` reads, so the label matches the AniList progress.
+    """
+    series = _first_series(parsed)
+    episode = _first_entry(series, "episode") or {}
+    series_title = _stripped(series.get("title"))
+    episode_title = _stripped(episode.get("title"))
+    number = _first_episode(parsed)
+    if not series_title and not episode_title and number is None:
+        return None
+    year = _first_int(series, "year")
+    title = None
+    if series_title:
+        title = _with_season(_with_year(series_title, year), _first_int(series, "season"))
+        if episode_title in (series_title, title):
+            episode_title = None
+    return {"title": title, "episode": number, "episodeTitle": episode_title, "year": year}
+
+
+def _first_series(parsed: dict[str, Any] | None) -> dict[str, Any]:
+    series = (parsed or {}).get("series")
+    if not isinstance(series, list) or not series or not isinstance(series[0], dict):
+        return {}
+    return series[0]
+
+
+def _first_entry(series: dict[str, Any], key: str) -> dict[str, Any] | None:
+    entries = series.get(key)
+    if not isinstance(entries, list) or not entries or not isinstance(entries[0], dict):
+        return None
+    return entries[0]
+
+
+def _first_int(series: dict[str, Any], key: str) -> int | None:
+    """The number of the first `key` entry; a bool is an int in Python, but never a number here."""
+    number = (_first_entry(series, key) or {}).get("number")
+    if not isinstance(number, int) or isinstance(number, bool):
+        return None
+    return number
+
+
+def _stripped(value: Any) -> str | None:
+    if not isinstance(value, str):
+        return None
+    return value.strip() or None
+
+
+def _with_year(title: str, year: int | None) -> str:
+    return title if year is None else f"{title} ({year})"
+
+
+_ENDS_WITH_SEASON = re.compile(r"\bS\d+\s*$", re.IGNORECASE)
+
+
+def _with_season(title: str, season: int | None) -> str:
+    if season is None or season <= 1 or _ENDS_WITH_SEASON.search(title):
+        return title
+    return f"{title} S{season}"
 
 
 def _entry_for(name: str) -> dict[str, Any]:
@@ -209,6 +271,7 @@ def _entry_for(name: str) -> dict[str, Any]:
         "name": name,
         "parsed": parsed,
         "confidence": _confidence(parsed or {}),
+        "display": display_of(parsed),
     }
 
 
