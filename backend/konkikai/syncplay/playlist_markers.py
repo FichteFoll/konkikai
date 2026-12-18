@@ -22,6 +22,11 @@ _NAME_RE = re.compile(r"\[(/?)[^\]]*\]")
 _PADDING = 25
 
 
+def is_marker(line: str) -> bool:
+    """Whether ``line`` is a section marker or a plain separator."""
+    return bool(_MARKER_RE.match(line))
+
+
 def _section_marker(line: str) -> tuple[bool, str] | None:
     """``(is_end, name)`` of a section marker line, else None."""
     m = _SECTION_RE.match(line)

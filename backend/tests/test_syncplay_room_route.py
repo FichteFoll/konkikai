@@ -129,5 +129,5 @@ def test_autoplay_and_hold_routes_and_fields_are_gone(monkeypatch):
     rules = {rule.rule for rule in server.app.url_map.iter_rules()}
     assert "/api/syncplay_autoplay" not in rules
     assert "/api/syncplay_ready_hold" not in rules
-    assert client.get("/api/syncplay_playlist").get_json() == {"playlist": []}
+    assert client.get("/api/syncplay_playlist").get_json() == {"playlist": [], "displays": {}}
     assert client.get("/api/syncplay_current").get_json() == {"current_item": None}

@@ -211,6 +211,7 @@ def test_syncplay_topics_match_their_routes(monkeypatch):
     room = client.get("/api/room?log_limit=80").get_json()
     assert registering.producers["playlist"]() == {**playlist, **current}
     assert registering.producers["playlist"]()["playlist"] == ["a.mkv", "b.mkv"]
+    assert set(registering.producers["playlist"]()["displays"]) == {"a.mkv", "b.mkv"}
     assert registering.producers["room"]() == room
     assert len(room["log"]) == 80
     assert (

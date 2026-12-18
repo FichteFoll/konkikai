@@ -59,6 +59,11 @@ def _normalize_url(raw: str) -> str | None:
     return f"{u.scheme}://{netloc}{u.path or ''}{('?' + u.query) if u.query else ''}"
 
 
+def is_platform_url(raw: str) -> bool:
+    """A URL of a video platform that yt-dlp resolves, as the frontend's `isResolvableVideoUrl`."""
+    return _normalize_url(raw) is not None
+
+
 class _TransientFailure(Exception):
     """yt-dlp failed in a way a later attempt may not (timeout, network)."""
 

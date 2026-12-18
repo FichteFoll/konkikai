@@ -20,6 +20,8 @@ The backend builds the display fields (`display_of`) from the same parse result
 as `episode_number`, so the UI shows what everything else reads.
 `display` carries the kind of a special episode (NCOP, SP 1, Episode 12.5),
 and a special never gets an episode (`is_special`).
+The playlist payload carries these fields for every entry as `displays`
+(`playlist_displays`).
 """
 
 from __future__ import annotations
@@ -35,7 +37,8 @@ from urllib.parse import unquote
 from flask import Flask, jsonify, request
 
 from konkikai.logutil import rate_limit
-from konkikai.media import name_rules, series_titles
+from konkikai.media import name_rules, resolve_title, series_titles
+from konkikai.syncplay import playlist_markers
 from konkikai.web.request_body import json_object
 
 logger = logging.getLogger(__name__)
@@ -319,6 +322,18 @@ def display_of(parsed: dict[str, Any] | None) -> dict[str, Any] | None:
         "episodeTitle": episode_title,
         "year": year,
         "kind": kind,
+    }
+
+
+def playlist_displays(entries: list[str]) -> dict[str, dict[str, Any] | None]:
+    """The display fields of the playlist entries, keyed by entry.
+
+    Platform URLs and markers have no key.
+    """
+    return {
+        entry: display_of(_parse_cached(_basename(entry)))
+        for entry in entries
+        if not resolve_title.is_platform_url(entry) and not playlist_markers.is_marker(entry)
     }
 
 

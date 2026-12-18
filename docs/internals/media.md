@@ -119,6 +119,11 @@ and its episode always matches the AniList progress.
 The frontend only formats it,
 as the `EPnn` label and "?" for an episode without a title.
 
+The `playlist` event and `GET /api/syncplay_playlist` carry `display`
+for every playlist entry as `displays` (`parse.playlist_displays`),
+keyed by the entry as it stands in `playlist`.
+Video platform URLs and section markers get no key.
+
 Caches:
 
 - `name_rules._apply_cached` keeps up to 8192 rewritten names,
@@ -137,8 +142,9 @@ The catalog has a names revision that grows whenever its titles or synonyms chan
 `parse.revision()` sums them up;
 it is the value of the `parsing` event topic (`web/server.py`),
 which the catalog notifies when its names changed
-and the settings routes when the rules or titles changed,
-so clients parse their playlist again.
+and the settings routes when the rules or titles changed.
+The same changes also mark the `playlist` topic,
+which then carries the new display fields.
 A change of the rules or titles also forgets the AniList episodes already handled,
 as the playing file may now belong to another show.
 

@@ -76,6 +76,33 @@ def test_aniparse_receives_the_rewritten_name(aniparse):
     assert aniparse.received == ["Example Show - 05.mkv"]
 
 
+def test_playlist_displays_skip_platform_urls_and_markers(aniparse):
+    display = {
+        "title": "Example Show",
+        "episode": 5,
+        "episodeTitle": None,
+        "year": None,
+        "kind": None,
+    }
+
+    displays = parse.playlist_displays(
+        [
+            "/x/Example Show 05.mkv",
+            "https://www.youtube.com/watch?v=abc",
+            "-------------------------[Friday]-------------------------",
+            "/y/Example Show 05.mkv",
+        ]
+    )
+
+    assert displays == {"/x/Example Show 05.mkv": display, "/y/Example Show 05.mkv": display}
+
+
+def test_playlist_displays_are_null_without_aniparse(monkeypatch):
+    monkeypatch.setattr(parse, "ANIPARSE_AVAILABLE", False)
+
+    assert parse.playlist_displays(["/x/a.mkv"]) == {"/x/a.mkv": None}
+
+
 def test_saved_rules_apply_to_parse_media(aniparse, client, forgotten):
     http, _, hub = client
     rev = name_rules.revision()
@@ -91,6 +118,7 @@ def test_saved_rules_apply_to_parse_media(aniparse, client, forgotten):
         "rules": [EXAMPLE_RULE],
     }
     assert "parsing" in hub.notified
+    assert "playlist" in hub.notified
     assert forgotten, "the playing episode must sync again under the new rules"
     assert name_rules.revision() > rev
 
