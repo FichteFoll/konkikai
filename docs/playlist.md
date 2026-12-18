@@ -37,9 +37,9 @@ Each row shows the title and episode number parsed from the file name
 or the matched AniList title in your chosen title language
 (see [AniList](anilist.md)),
 and below it the rest of the parsed details and the duration once it is known.
-Until konkikai has read the file name,
-and when aniparse is not installed,
-a row shows its file name without an episode number.
+A row added from this page shows its file name without an episode number
+until the backend has sent the updated playlist,
+and always does when aniparse is not installed.
 Hovering the subtitle line shows the raw entry.
 A special episode shows its kind, such as `NCOP` or `SP 1`,
 in the second line instead of an episode number.

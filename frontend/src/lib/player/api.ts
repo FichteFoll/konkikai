@@ -178,8 +178,8 @@ export function refreshClientDeviceHint(): void {
 }
 
 /**
- * What `/api/parse_media` read from a file name, after the file name rules,
- * ready to show; `null` when the parse has nothing to show.
+ * What the backend read from a file name, after the file name rules,
+ * ready to show (`displays` of the playlist payload); `null` when the parse has nothing to show.
  * `kind` names a special episode, the OVA, OAD or ONA type,
  * or the tag of a regular episode.
  */
@@ -674,7 +674,9 @@ export const konkikaiApi = {
     getJson<{ result: string }>(`/api/seek_absolute/${Math.max(0, Math.floor(position))}`),
 
   syncplayPlaylist: () =>
-    getJson<{ playlist: string[] }>("/api/syncplay_playlist"),
+    getJson<{ playlist: string[]; displays?: Record<string, ParseDisplay | null> }>(
+      "/api/syncplay_playlist",
+    ),
 
   syncplayCurrent: () =>
     getJson<{ current_item: string | null }>("/api/syncplay_current"),
@@ -1084,39 +1086,11 @@ export const konkikaiApi = {
   resolveTitle: (url: string) =>
     getJson<{ title: string | null; url: string }>("/api/resolve_title", { url }),
 
-  /**
-   * Optional aniparse on the server. 501 / available:false: the row keeps its bare file name.
-   * Pass a basename only — never URLs with credentials.
-   */
-  parseMedia: (name: string) =>
-    getJson<{
-      available: boolean;
-      name?: string;
-      display?: ParseDisplay | null;
-      error?: string;
-    }>("/api/parse_media", { name }),
-
   /** Local and remote files matching the episode of a playlist entry's file name. */
   episodeCandidates: (name: string) =>
     getJson<EpisodeCandidatesPayload>("/api/media/episode-candidates", {
       name,
     }),
-
-  /** Batch parse — one round-trip for a whole playlist chunk (max 200 server-side). */
-  parseMediaBatch: (names: string[]) =>
-    postJson<{
-      available: boolean;
-      results?: Record<
-        string,
-        {
-          name?: string;
-          display?: ParseDisplay | null;
-        }
-      >;
-      count?: number;
-      truncated?: boolean;
-      error?: string;
-    }>("/api/parse_media", { names }),
 
   /** Next episode files for every CURRENT (watching) show; optional SFTP filename fill-in. */
   anilistWatchingNext: async (body: {

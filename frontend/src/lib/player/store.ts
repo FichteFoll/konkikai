@@ -31,7 +31,7 @@ import {
   patchPlayback,
   type PlayerRuntime,
 } from "./player-runtime";
-import { enrichPlaylistTitles, forgetParsedTitle } from "./playlist-titles";
+import { enrichPlaylistTitles } from "./playlist-titles";
 import {
   grantLocalTrust,
   grantPlaylistIndexTrust,
@@ -462,7 +462,6 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
   removeMany: (ids) => {
     const removal = removeRows(get(), ids);
     if (!removal) return null;
-    removal.removed.forEach(forgetParsedTitle);
     // Hold the rebound index until the server rebinds current-by-path.
     grantPlaylistIndexTrust(removal.next.currentIndex);
     set(removal.next);
@@ -532,9 +531,6 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
       return;
     }
     const prevPath = state.playlistPaths[index]!;
-    // Edited row must re-parse
-    forgetParsedTitle(trimmed);
-    forgetParsedTitle(prevPath);
     set(replacePath(state, index, trimmed));
     void konkikaiApi.applySyncplayPlaylistOps([{ op: "replace", old: prevPath, new: trimmed }]);
     enrichPlaylistTitles(usePlayerStore);
@@ -609,6 +605,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
       ]);
       applyPlaylistPayload(usePlayerStore, {
         playlist: pl.playlist,
+        displays: pl.displays,
         current_item: cur.current_item,
       });
     } catch {

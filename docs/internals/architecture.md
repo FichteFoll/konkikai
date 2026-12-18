@@ -245,8 +245,9 @@ which matters on the LAN listener.
 - `frontend/src/lib/player/backend-sync.ts` starts the sync once per page:
   it fetches the capabilities,
   applies `status`, `playlist` and `chapters` events
-  to the zustand store in `frontend/src/lib/player/store.ts`,
-  and re-parses the playlist titles when the `parsing` revision changes.
+  to the zustand store in `frontend/src/lib/player/store.ts`.
+  The `displays` of a `playlist` event set the title,
+  episode and second line of each row (`playlistFromPayload` in `playlist-items.ts`).
   On a `shutdown` event it sets `backendOnline` false and `backendStopped`,
   which shows the "konkikai has stopped" overlay.
 - The other topics are consumed where they are shown:
@@ -255,7 +256,9 @@ which matters on the LAN listener.
   the downloads button for `downloads`,
   the AniList hooks for `anilist`,
   the notification log for `notifications`,
-  the track selects for `tracks`.
+  the track selects for `tracks`,
+  the AniList row info (`use-anilist-row-info.ts`)
+  and the library settings tab (`library-tab.tsx`) for `parsing`.
 - The consumers of `room`, `sync`, `downloads` and `tracks`
   poll their REST route instead
   while the stream is closed or does not list their topic (`shouldPollTopic`),
