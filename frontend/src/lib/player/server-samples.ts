@@ -1,7 +1,7 @@
 /**
  * Applying server samples from polls and the event stream to the store.
  */
-import { konkikaiApi, type PlayerStatus } from "./api";
+import { konkikaiApi, type ParseDisplay, type PlayerStatus } from "./api";
 import { currentChapterIndex, parseChapters } from "./chapters";
 import { confirmsBackwardSample, type BackwardSample } from "./backward-sample";
 import { streamHasTopic } from "./event-stream";
@@ -13,7 +13,7 @@ import {
   normalizeStatus,
   type PlayerRuntime,
 } from "./player-runtime";
-import { playlistFromPaths } from "./playlist-items";
+import { playlistFromPayload } from "./playlist-items";
 import { enrichPlaylistTitles } from "./playlist-titles";
 import type { PlayerStoreApi } from "./store";
 
@@ -259,6 +259,8 @@ export function applyStatusPayload(store: PlayerStoreApi, snap: PlayerStatus): v
 
 export type PlaylistPayload = {
   playlist?: unknown[];
+  /** The backend's display fields of each entry; platform URLs and markers have no key. */
+  displays?: Record<string, ParseDisplay | null>;
   current_item?: string | null;
 };
 
@@ -278,7 +280,9 @@ export function applyPlaylistPayload(store: PlayerStoreApi, data: PlaylistPayloa
     prev.playlistPaths.length === paths.length &&
     prev.playlistPaths.every((p, i) => p === paths[i]);
 
-  if (pathsEqual) {
+  const playlist = playlistFromPayload(paths, data.displays, prev.playlist);
+
+  if (pathsEqual && playlist === prev.playlist) {
     // Index-only or no-op polls must not rebuild MediaItems.
     if (prev.currentIndex !== currentIndex) {
       store.setState({ currentIndex, backendOnline: true });
@@ -286,14 +290,13 @@ export function applyPlaylistPayload(store: PlayerStoreApi, data: PlaylistPayloa
       store.setState({ backendOnline: true });
     }
   } else {
-    const playlist = playlistFromPaths(paths, prev.playlist);
     store.setState({
       playlistPaths: paths,
       playlist,
       currentIndex,
       backendOnline: true,
     });
-    enrichPlaylistTitles(store);
+    if (!pathsEqual) enrichPlaylistTitles(store);
   }
   notePollSuccess();
 }

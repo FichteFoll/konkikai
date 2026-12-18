@@ -7,8 +7,11 @@ Files of the same episode as a playlist entry, for the frontend's download picke
 GET /api/media/episode-candidates?name=<playlist entry>
   - Lists local files under the media directories and remote search hits
     whose parsed series, season, part and episode equal the entry's.
-    An entry without an episode number, such as a movie,
-    matches files of the same series, season and part without one,
+    A special, such as `NCED 2` or `SP 1`, and an OVA, OAD or ONA episode
+    match files of the same special or kind only,
+    and are searched for by the entry's name.
+    An entry with neither episode nor kind, such as a movie,
+    matches files of the same series, season and part with neither,
     and is searched for by its show title only.
     An entry without a parsable show title matches its exact file name only.
   - 200 { ok: true, name, query, remote_error,
@@ -39,6 +42,7 @@ class EpisodeKey:
     season: int
     part: int
     episode: int | None
+    kind: str | None
 
 
 def _basename(name: str) -> str:
@@ -52,10 +56,18 @@ def _first_number(entries: Any) -> int | None:
     return number if isinstance(number, int) else None
 
 
+def _folded_kind(kind: str | None) -> str | None:
+    """The kind casefolded, with release groups' `SP` and `Special` the same word."""
+    if kind is None:
+        return None
+    return re.sub(r"^sp\b", "special", kind.casefold())
+
+
 def _episode_identity(name: str) -> tuple[EpisodeKey, str] | None:
     """The episode key plus the aniparse series title of a file name.
 
-    The episode is `None` when the name has no episode number.
+    The episode is `None` for names without a regular episode,
+    the kind tells specials and OVA, OAD and ONA files apart.
     """
     parsed = parse._parse_cached(_basename(name))
     if not parsed:
@@ -64,16 +76,17 @@ def _episode_identity(name: str) -> tuple[EpisodeKey, str] | None:
     if not isinstance(series, list) or not series or not isinstance(series[0], dict):
         return None
     title = series[0].get("title")
-    episode = _first_number(series[0].get("episode"))
-    if not isinstance(title, str) or not title or (episode is not None and episode < 1):
+    if not isinstance(title, str) or not title:
         return None
+    episode = parse.regular_episode(parsed)
+    kind = _folded_kind(parse.episode_kind(parsed))
     key = catalog.title_key(title)
     if not key.series:
         return None
     season = _first_number(series[0].get("season"))
     if season is None:
         season = key.season
-    return EpisodeKey(key.series, season, key.part or 1, episode), title
+    return EpisodeKey(key.series, season, key.part or 1, episode, kind), title
 
 
 def episode_key(name: str) -> EpisodeKey | None:
@@ -187,7 +200,7 @@ def _query_and_matcher(name: str, wanted: str) -> tuple[str, Callable[[str], boo
     def matches(fn: str) -> bool:
         return _prefilter(key, fn) and episode_key(fn) == key
 
-    query = _search_query(name) if key.episode is not None else title
+    query = _search_query(name) if key.episode is not None or key.kind is not None else title
     return query, matches
 
 

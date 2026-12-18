@@ -39,6 +39,25 @@ def test_episode_key_matching():
     assert candidates.episode_key("2nd Season - 01.mkv") is None
 
 
+def test_special_episode_keys():
+    f = "[Grp] Frieren - "
+    key = candidates.episode_key
+
+    assert key(f + "SP01.mkv") != key(f + "01.mkv")
+    assert key(f + "SP01.mkv") == key("Frieren - Special 01 [1080p].mkv")
+    assert key(f + "NCED 02.mkv") == key("[Other] Frieren - NCED 02 [1080p].mkv")
+    for other in ("NCED 01.mkv", "NCOP.mkv", "02.mkv"):
+        assert key(f + "NCED 02.mkv") != key(f + other)
+    assert key(f + "NCOP.mkv") != key("[Grp] Frieren.mkv")
+    assert key(f + "00.mkv") is not None
+    assert key(f + "00.mkv") == key("Frieren - 00 [720p].mkv")
+    assert key(f + "12.5.mkv") != key(f + "00.mkv")
+    assert key(f + "12.5.mkv") != key(f + "NCOP.mkv")
+    assert key(f + "OVA 2.mkv") != key(f + "02.mkv")
+    assert key(f + "SP.mkv") != key(f + "SP01.mkv")
+    assert key(f + "03 (NCOP).mkv") == key(f + "03.mkv")
+
+
 def test_episode_candidates_route(tmp_path, monkeypatch):
     media = tmp_path / "media"
     downloads = media / "downloads"
@@ -209,6 +228,23 @@ def test_entry_without_episode_is_searched_by_show_title(tmp_path, monkeypatch):
     assert queries == ["Kimi no Na wa"]
     assert payload["query"] == "Kimi no Na wa"
     assert _flags(payload) == [(other_release, False, False, False)]
+
+
+def test_special_is_searched_by_name_and_matches_only_itself(tmp_path, monkeypatch):
+    f = "[Grp] Frieren - "
+    entry = f + "NCED 02.mkv"
+    same = "[Other] Frieren - NCED 02 [1080p].mkv"
+    hits = (same, f + "NCED 01.mkv", f + "NCOP.mkv", f + "02.mkv", "[Grp] Frieren.mkv")
+    _media_setup(tmp_path, monkeypatch, [tmp_path / "media"], hits)
+    queries = []
+    search = ftp.unified_search
+    monkeypatch.setattr(ftp, "unified_search", lambda q: queries.append(q) or search(q))
+
+    payload = candidates.find_episode_candidates(entry)
+
+    assert queries == ["Frieren - NCED 02"]
+    assert payload["query"] == "Frieren - NCED 02"
+    assert _flags(payload) == [(same, False, False, False)]
 
 
 def test_entry_without_show_title_matches_exact_file_name(tmp_path, monkeypatch):

@@ -140,7 +140,7 @@ def _basename(path: str) -> str:
 
 
 def _aniparse_dict(name: str) -> dict[str, Any] | None:
-    """Use server aniparse (same as /api/parse_media) when available."""
+    """Use server aniparse (the same reading as the playlist's display fields) when available."""
     try:
         base = _basename(name)
         if not base:
@@ -152,32 +152,16 @@ def _aniparse_dict(name: str) -> dict[str, Any] | None:
         return None
 
 
-def _aniparse_first_series(parsed: dict[str, Any]) -> dict[str, Any] | None:
-    """Return the first entry of the nested ``series`` list of newer aniparse output."""
-    series = parsed.get("series")
-    if isinstance(series, list) and series and isinstance(series[0], dict):
-        return series[0]
-    return None
-
-
-def _aniparse_series_episode(parsed: dict[str, Any]) -> int | None:
-    s0 = _aniparse_first_series(parsed)
-    episodes = s0.get("episode") if s0 else None
-    if not isinstance(episodes, list) or not episodes or not isinstance(episodes[0], dict):
-        return None
-    n = episodes[0].get("number")
-    if isinstance(n, int) and n >= 1:
-        return n
-    return None
-
-
 def episode_of(source: str) -> int | None:
     """The episode number of a source; None when there is none or ``is_unmatchable(source)``."""
     if is_unmatchable(source):
         return None
     parsed = _aniparse_dict(source)
+    # A special is no episode of its series, so the regex fallback must not read one either.
+    if parsed and _parse_media.is_special(parsed):
+        return None
     if parsed:
-        episode = _aniparse_series_episode(parsed)
+        episode = _parse_media.regular_episode(parsed)
         if episode is not None:
             return episode
         for key in ("episode_number", "episode", "episodes"):

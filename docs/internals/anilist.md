@@ -106,7 +106,8 @@ Each tick:
    the position is at least `position_percent` of the duration
    and the played time is at least `played_percent` of it.
    A source without a known duration or position never meets it.
-5. Reads the episode with `targets.episode_of`
+5. Reads the episode with `targets.episode_of`,
+   which is `None` for special episodes (`parse.is_special`),
    and calls `try_update_progress` once per enabled account,
    with the browser `pick_browser` chose (`_sync_session_keys`).
 

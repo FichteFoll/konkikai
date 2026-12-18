@@ -93,12 +93,31 @@ Then:
    (`series_titles.derived`),
    and that result is used if it has an episode.
 
-Results stay keyed by the original base name.
-`GET /api/parse_media?name=` parses one name,
-`POST /api/parse_media` with `names` parses up to `MAX_BATCH` (200) names
-and sets `truncated` when it got more.
-Without aniparse installed both answer 501 with `available: false`.
-The frontend makes the display decisions (series title, episode label).
+Each playlist entry's display is `display_of`,
+the fields the UI shows:
+`title` (the series title with its year, and its season from 2 on),
+`episode`, `episodeTitle` (unless it repeats the title), `year`
+and `kind`,
+each `null` when unknown,
+or the whole display `null` when the parse has nothing to show,
+which is every display without aniparse installed.
+`kind` names a special episode (`episode_kind`, such as `NCED 2`, `SP 1` or `Episode 12.5`),
+the type of an OVA, OAD or ONA file,
+or the content type a regular episode is tagged with, such as `NCOP` of `03 (NCOP)`.
+`is_special` accepts an `sp` or `special` type,
+a content type without a whole episode number,
+and an episode number that is not a whole number from 1;
+for those, `episode`, `episode_number` and `targets.episode_of` are `None`.
+`display_of` builds it from the same parse result as `episode_number`,
+so the UI follows the file name rules and series titles,
+and its episode always matches the AniList progress.
+The frontend only formats it,
+as the `EPnn` label and "?" for an episode without a title.
+
+The `playlist` event and `GET /api/syncplay_playlist` carry `display`
+for every playlist entry as `displays` (`parse.playlist_displays`),
+keyed by the entry as it stands in `playlist`.
+Video platform URLs and section markers get no key.
 
 Caches:
 
@@ -118,8 +137,9 @@ The catalog has a names revision that grows whenever its titles or synonyms chan
 `parse.revision()` sums them up;
 it is the value of the `parsing` event topic (`web/server.py`),
 which the catalog notifies when its names changed
-and the settings routes when the rules or titles changed,
-so clients parse their playlist again.
+and the settings routes when the rules or titles changed.
+The same changes also mark the `playlist` topic,
+which then carries the new display fields.
 A change of the rules or titles also forgets the AniList episodes already handled,
 as the playing file may now belong to another show.
 
@@ -134,8 +154,12 @@ the files of the same episode as a playlist entry:
 
 - The entry's identity is an `EpisodeKey`:
   the series words of the aniparse title as `anilist/catalog.py` `title_key` folds them,
-  the season (from aniparse, else from the title), the part (1 when unmarked)
-  and the episode number, `None` for entries without one, such as movies.
+  the season (from aniparse, else from the title), the part (1 when unmarked),
+  the episode number (`parse.regular_episode`),
+  `None` for entries without one, such as movies and specials,
+  and the kind (`parse.episode_kind`), `None` for regular episodes.
+  The kind is casefolded and a leading `SP` is written as `Special`,
+  so `SP 1` and `Special 1` are the same special.
 - A file matches when its own key is equal.
   A cheap prefilter (`_prefilter`) first checks
   that the series words occur in the rewritten file name.
@@ -149,7 +173,7 @@ the files of the same episode as a playlist entry:
   The query is the entry's name without extension, bracketed tags,
   a `(year)`, release tokens such as `1080p`, and a trailing `S1`
   (`_search_query`, ported from the frontend's `lookupQueryFromFilename`),
-  or the show title for entries without an episode,
+  or the show title for entries with neither episode nor kind,
   or the plain name for entries without a parsable title.
   A failed search is reported in `remote_error`, keeping the local candidates.
 - Order (`_order`): the exact file name first,

@@ -7,7 +7,7 @@
  * and dark captures of a view show identical content.
  */
 import type { konkikaiApi } from "../src/lib/player/api.ts";
-import type { AnilistMediaDetails, AnilistAccount } from "../src/lib/player/api.ts";
+import type { AnilistMediaDetails, AnilistAccount, ParseDisplay } from "../src/lib/player/api.ts";
 import type { DownloadsPayload } from "../src/lib/player/downloads.ts";
 import type { NotificationLogPage } from "../src/lib/player/notification-log.ts";
 import type { PlaylistPayload } from "../src/lib/player/server-samples.ts";
@@ -101,14 +101,28 @@ const PARTIAL = ENTRIES[7]!;
 /** Not under any media directory: the Missing badge. */
 const MISSING = ENTRIES[9]!;
 
+const PLAYLIST_FILES = [
+  ...ENTRIES.slice(0, 5).map((e) => e.file),
+  FRIDAY_START,
+  ...ENTRIES.slice(5, 9).map((e) => e.file),
+  FRIDAY_END,
+  MISSING.file,
+];
+
+/** The display fields the backend reads from the file names of the playlist; markers have none. */
+function playlistDisplays(files: string[]): Record<string, ParseDisplay | null> {
+  const displays: Record<string, ParseDisplay | null> = {};
+  for (const file of files) {
+    const e = ENTRY_BY_FILE.get(file);
+    if (!e) continue;
+    displays[file] = { title: e.show.title, episode: e.episode, episodeTitle: null, year: null, kind: null };
+  }
+  return displays;
+}
+
 export const PLAYLIST: PlaylistPayload = {
-  playlist: [
-    ...ENTRIES.slice(0, 5).map((e) => e.file),
-    FRIDAY_START,
-    ...ENTRIES.slice(5, 9).map((e) => e.file),
-    FRIDAY_END,
-    MISSING.file,
-  ],
+  playlist: PLAYLIST_FILES,
+  displays: playlistDisplays(PLAYLIST_FILES),
   current_item: CURRENT.file,
 };
 
@@ -354,21 +368,6 @@ export function listStatus(mediaIds: number[]): Payload<"anilistListStatus"> {
     };
   }
   return { ok: true, results, scoreFormat: "POINT_10" };
-}
-
-/** The `parsed` dict of aniparse for the files of the playlist. */
-export function parseBatch(names: string[]): Payload<"parseMediaBatch"> {
-  const results: NonNullable<Payload<"parseMediaBatch">["results"]> = {};
-  for (const name of names) {
-    const e = ENTRY_BY_FILE.get(name);
-    if (!e) continue;
-    results[name] = {
-      name,
-      parsed: { series: [{ title: e.show.title, episode: [{ number: e.episode }] }] },
-      confidence: 0.92,
-    };
-  }
-  return { available: true, results, count: Object.keys(results).length };
 }
 
 export function mediaAvailable(names: string[]): Payload<"mediaAvailable"> {

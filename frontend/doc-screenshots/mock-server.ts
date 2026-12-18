@@ -76,7 +76,10 @@ function getRoutes(local: boolean): Record<string, () => unknown> {
       ...(local ? { loopback_port: 5000 } : {}),
     }),
     "/api/status": () => fixtures.STATUS,
-    "/api/syncplay_playlist": () => ({ playlist: fixtures.PLAYLIST.playlist }),
+    "/api/syncplay_playlist": () => ({
+      playlist: fixtures.PLAYLIST.playlist,
+      displays: fixtures.PLAYLIST.displays,
+    }),
     "/api/syncplay_current": () => ({ current_item: fixtures.PLAYLIST.current_item }),
     "/api/mpv/chapters": () => fixtures.CHAPTERS,
     "/api/mpv/tracks": () => fixtures.TRACKS,
@@ -107,8 +110,6 @@ function postRoute(pathname: string, body: Json): unknown {
   const strings = (key: string) =>
     Array.isArray(body[key]) ? (body[key] as unknown[]).map(String) : [];
   switch (pathname) {
-    case "/api/parse_media":
-      return fixtures.parseBatch(strings("names"));
     case "/api/anilist/match_batch":
       return fixtures.matchBatch(strings("sources"));
     case "/api/anilist/list_status":

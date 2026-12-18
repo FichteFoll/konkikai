@@ -37,7 +37,16 @@ Each row shows the title and episode number parsed from the file name
 or the matched AniList title in your chosen title language
 (see [AniList](anilist.md)),
 and below it the rest of the parsed details and the duration once it is known.
+A row added from this page shows its file name without an episode number
+until the backend has sent the updated playlist,
+and always does when aniparse is not installed.
 Hovering the subtitle line shows the raw entry.
+A special episode shows its kind, such as `NCOP` or `SP 1`,
+in the second line instead of an episode number.
+An OVA, OAD or ONA episode,
+or a tagged episode such as `03 (NCOP)`,
+keeps its episode number and shows the type or tag in the second line
+(see [File names](file-names.md#special-episodes)).
 The playing row is highlighted and marked "Now" while it plays.
 When the show is matched on AniList, its cover is faded in at the right edge of the row.
 

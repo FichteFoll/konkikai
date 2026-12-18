@@ -72,7 +72,7 @@ def test_saved_titles_are_cleaned_and_read_back(client, forgotten):
         "titles": ["Beyblade X", "Mob Psycho 100"],
     }
     assert _stored_titles(toml) == ["Beyblade X", "Mob Psycho 100"]
-    assert hub.notified == ["parsing"]
+    assert hub.notified == ["parsing", "playlist"]
     assert forgotten, "the playing episode must sync again under the new titles"
     assert series_titles.revision() > rev
 
@@ -138,7 +138,7 @@ def test_lan_can_add_a_title(client, forgotten):
         "added": True,
     }
     assert _stored_titles(toml) == ["Mob Psycho 100", "Beyblade X"]
-    assert hub.notified == ["parsing"]
+    assert hub.notified == ["parsing", "playlist"]
     assert forgotten, "the playing episode must sync again under the new titles"
     assert series_titles.revision() > rev
 
@@ -175,7 +175,7 @@ def test_a_duplicate_add_after_a_hand_edit_installs_the_file_and_notifies(client
         "added": False,
     }
     assert series_titles.revision() > rev
-    assert hub.notified == ["parsing"]
+    assert hub.notified == ["parsing", "playlist"]
     assert forgotten, "the playing episode must sync again under the installed titles"
 
 
@@ -211,18 +211,16 @@ def test_an_invalid_added_title_is_rejected(client, forgotten, title, error):
 
 
 @pytest.mark.skipif(not parse.ANIPARSE_AVAILABLE, reason="aniparse not installed")
-def test_an_added_title_fixes_parse_media(client, forgotten):
+def test_an_added_title_fixes_the_reading(client, forgotten):
     http, _, _ = client
 
-    def parsed_series() -> dict:
-        response = http.post("/api/parse_media", json={"names": [BEYBLADE_NAME]}, environ_base=LAN)
-        return response.get_json()["results"][BEYBLADE_NAME]["parsed"]["series"][0]
+    def display() -> dict:
+        return parse.playlist_displays([BEYBLADE_NAME])[BEYBLADE_NAME]
 
-    assert parsed_series()["title"] != "Beyblade X"
+    assert display()["title"] != "Beyblade X"
 
     added = http.post("/api/series_titles/add", json={"title": "Beyblade X"}, environ_base=LAN)
 
     assert added.get_json()["added"] is True
-    series = parsed_series()
-    assert series["title"] == "Beyblade X"
-    assert series["episode"][0]["number"] == 55
+    assert display()["title"] == "Beyblade X"
+    assert display()["episode"] == 55

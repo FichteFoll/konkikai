@@ -1,5 +1,6 @@
-import { displayFromRegex, joinSubParts } from "./aniparse-display.ts";
-import { isResolvableVideoUrl, mediaBasename, parseMediaInput } from "./format.ts";
+import { displayFromBackend, joinSubParts } from "./aniparse-display.ts";
+import type { ParseDisplay } from "./api.ts";
+import { mediaBasename, parseMediaInput } from "./format.ts";
 import type { MediaItem } from "./types.ts";
 
 const AUDIO_EXT_RE = /\.(mp3|flac|m4a|aac|ogg|opus|wav)(\?|$)/i;
@@ -14,18 +15,11 @@ export function pathToMediaItem(path: string): MediaItem {
   const parsed = parseMediaInput(path);
   const base = mediaBasename(path);
   const audio = AUDIO_EXT_RE.test(base) || AUDIO_EXT_RE.test(path);
-  // Platform URLs (YouTube…): keep parseMediaInput title — never aniparse.
-  // Local paths and direct media URLs: regex on basename only.
-  let title = parsed.title || base || path;
-  let subtitle = parsed.subtitle;
-  let episodeLabel: string | undefined;
-  if (!isResolvableVideoUrl(path)) {
-    const local = displayFromRegex(base);
-    if (local.title) title = local.title;
-    episodeLabel = local.episodeLabel;
-    const regexSub = joinSubParts(local.subParts) || undefined;
-    subtitle = parsed.isUrl ? parsed.subtitle || regexSub : regexSub;
-  }
+  // The episode and year come from the backend's reading of the name,
+  // so until it answers a row shows its bare file name.
+  // Platform URLs (YouTube…) keep parseMediaInput's title and subtitle.
+  const title = parsed.title || base || path;
+  const subtitle = parsed.isUrl ? parsed.subtitle : undefined;
   const item: MediaItem = {
     id: path,
     title,
@@ -33,8 +27,6 @@ export function pathToMediaItem(path: string): MediaItem {
     duration: 0,
     source: path,
     kind: audio ? "audio" : "video",
-    year: parsed.year,
-    episodeLabel,
     subtitle,
   };
   if (pathItemCache.size >= PATH_ITEM_CACHE_MAX) {
@@ -47,20 +39,66 @@ export function pathToMediaItem(path: string): MediaItem {
 }
 
 /**
- * Rebuild playlist rows from Syncplay paths, reusing previous MediaItem
- * objects (and their aniparse / yt-dlp titles) whenever the path is unchanged.
- * Only brand-new paths pay for parseMediaInput / regex.
+ * Rebuild playlist rows from the Syncplay paths and the display fields the backend sent,
+ * reusing previous MediaItem objects whenever nothing about them changed.
+ * A path without a key in `displays` keeps its previous row (and its yt-dlp title),
+ * so only brand-new paths pay for parseMediaInput.
  */
-export function playlistFromPaths(paths: string[], prev: MediaItem[]): MediaItem[] {
-  if (paths.length === 0) return [];
+export function playlistFromPayload(
+  paths: string[],
+  displays: Record<string, ParseDisplay | null> | undefined,
+  prev: MediaItem[],
+): MediaItem[] {
   const prevBySource = new Map<string, MediaItem>();
   for (const item of prev) prevBySource.set(item.source, item);
-  return paths.map((p) => prevBySource.get(p) ?? pathToMediaItem(p));
+  const next = paths.map((path) => {
+    const row = prevBySource.get(path) ?? pathToMediaItem(path);
+    if (!displays || !Object.hasOwn(displays, path)) return row;
+    return withDisplay(row, displays[path] ?? null);
+  });
+  const unchanged = next.length === prev.length && next.every((row, i) => row === prev[i]);
+  return unchanged ? prev : next;
 }
 
 /**
- * Preserve yt-dlp / aniparse titles when a caller still builds rows via
- * pathToMediaItem (add/update). Prefer playlistFromPaths for full rebuilds.
+ * Apply the backend's display fields of a row's file name.
+ * The bare row of its path is the base, so that nothing an older reading produced survives;
+ * `null` puts the row back to its bare file name.
+ */
+function withDisplay(row: MediaItem, display: ParseDisplay | null): MediaItem {
+  const base = pathToMediaItem(row.source);
+  const d = displayFromBackend(display);
+  let fields: Pick<MediaItem, "title" | "episodeLabel" | "subtitle" | "artist" | "year">;
+  if (d) {
+    const subtitle = joinSubParts(d.subParts) || undefined;
+    fields = {
+      title: d.title ?? base.title,
+      episodeLabel: d.episodeLabel,
+      subtitle,
+      artist: subtitle || base.artist || "",
+      year: d.year,
+    };
+  } else {
+    fields = {
+      title: base.title,
+      episodeLabel: base.episodeLabel,
+      subtitle: base.subtitle,
+      artist: base.artist,
+      year: base.year,
+    };
+  }
+  const unchanged =
+    fields.title === row.title
+    && fields.episodeLabel === row.episodeLabel
+    && fields.subtitle === row.subtitle
+    && fields.artist === row.artist
+    && fields.year === row.year;
+  return unchanged ? row : { ...row, ...fields };
+}
+
+/**
+ * Preserve yt-dlp titles and display fields when a caller still builds rows via
+ * pathToMediaItem (add/update). Prefer playlistFromPayload for full rebuilds.
  */
 export function mergeResolvedTitles(next: MediaItem[], prev: MediaItem[]): MediaItem[] {
   if (prev.length === 0) return next;
@@ -72,10 +110,12 @@ export function mergeResolvedTitles(next: MediaItem[], prev: MediaItem[]): Media
     const basename = mediaBasename(item.source);
     let title = item.title;
     let episodeLabel = item.episodeLabel;
+    let year = item.year;
     let subtitle = item.subtitle;
     let artist = item.artist;
     if (was.title && was.title !== basename) title = was.title;
     if (was.episodeLabel) episodeLabel = was.episodeLabel;
+    if (was.year) year = was.year;
     if (was.subtitle) {
       subtitle = was.subtitle;
       artist = was.subtitle;
@@ -83,6 +123,7 @@ export function mergeResolvedTitles(next: MediaItem[], prev: MediaItem[]): Media
     if (
       title === item.title &&
       episodeLabel === item.episodeLabel &&
+      year === item.year &&
       subtitle === item.subtitle &&
       artist === item.artist
     ) {
@@ -90,7 +131,7 @@ export function mergeResolvedTitles(next: MediaItem[], prev: MediaItem[]): Media
       return was.source === item.source && was.title === title ? was : item;
     }
     changed = true;
-    return { ...item, title, episodeLabel, subtitle, artist };
+    return { ...item, title, episodeLabel, year, subtitle, artist };
   });
   return changed ? out : next;
 }

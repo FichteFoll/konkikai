@@ -157,7 +157,6 @@ def _send_www(root: Path, relative: str):
 
 media_browser.register_media_browser(app)
 resolve_title.register_title_resolver(app)
-parse_media.register_parse_media(app)
 anilist_resolve.register_anilist_resolve(app)
 anilist_mapping.register_anilist_mapping(app)
 anilist_details.register_anilist_details(app)
@@ -196,14 +195,16 @@ def _chapters_event() -> dict:
         return {**mpv_ipc.CHAPTERS_UNAVAILABLE, "error": str(e)}
 
 
+def _playlist_payload() -> dict:
+    """``/api/syncplay_playlist`` body: the playlist and the display fields of its entries."""
+    sp = _sp()
+    paths = sp.get_playlist() if sp else []
+    return {"playlist": paths, "displays": parse_media.playlist_displays(paths)}
+
+
 def _playlist_event() -> dict:
     sp = _sp()
-    if not sp:
-        return {"playlist": [], "current_item": None}
-    return {
-        "playlist": sp.get_playlist(),
-        "current_item": sp.get_current_item(),
-    }
+    return {**_playlist_payload(), "current_item": sp.get_current_item() if sp else None}
 
 
 def _room_payload(limit: int) -> dict:
@@ -359,7 +360,7 @@ got_request_exception.connect(_note_request_exception, app)
 
 @app.route("/api/syncplay_playlist")
 def get_syncplay_playlist():
-    return jsonify({"playlist": _sp().get_playlist() if _sp() else []})
+    return jsonify(_playlist_payload())
 
 
 @app.route("/api/syncplay_current")
@@ -770,8 +771,9 @@ def add_series_title():
 
 def _parsing_changed() -> None:
     # As after a mapping change: rules and titles can move the playing file to another show.
+    # The playlist carries the display fields of the new reading.
     anilist_sync.forget_reported()
-    events.get_hub().notify("parsing")
+    events.get_hub().notify("parsing", "playlist")
 
 
 def _configured_server() -> str:

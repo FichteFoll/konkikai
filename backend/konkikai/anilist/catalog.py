@@ -292,13 +292,14 @@ def _load() -> None:
 def _save() -> None:
     """Write the catalog; the caller holds `_lock`.
 
-    Notifies the `parsing` topic when the names changed since the last notification,
-    as they are derived series titles of the parser.
+    Notifies the `parsing` and `playlist` topics when the names changed since the last notification,
+    as they are derived series titles of the parser,
+    and the playlist carries the display fields of the new reading.
     """
     global _notified_rev
     if _catalog_rev != _notified_rev:
         _notified_rev = _catalog_rev
-        events.get_hub().notify("parsing")
+        events.get_hub().notify("parsing", "playlist")
     path = _catalog_path()
     tmp = path.with_suffix(".tmp")
     now = time.time()

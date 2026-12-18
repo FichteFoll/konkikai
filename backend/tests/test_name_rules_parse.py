@@ -76,7 +76,34 @@ def test_aniparse_receives_the_rewritten_name(aniparse):
     assert aniparse.received == ["Example Show - 05.mkv"]
 
 
-def test_saved_rules_apply_to_parse_media(aniparse, client, forgotten):
+def test_playlist_displays_skip_platform_urls_and_markers(aniparse):
+    display = {
+        "title": "Example Show",
+        "episode": 5,
+        "episodeTitle": None,
+        "year": None,
+        "kind": None,
+    }
+
+    displays = parse.playlist_displays(
+        [
+            "/x/Example Show 05.mkv",
+            "https://www.youtube.com/watch?v=abc",
+            "-------------------------[Friday]-------------------------",
+            "/y/Example Show 05.mkv",
+        ]
+    )
+
+    assert displays == {"/x/Example Show 05.mkv": display, "/y/Example Show 05.mkv": display}
+
+
+def test_playlist_displays_are_null_without_aniparse(monkeypatch):
+    monkeypatch.setattr(parse, "ANIPARSE_AVAILABLE", False)
+
+    assert parse.playlist_displays(["/x/a.mkv"]) == {"/x/a.mkv": None}
+
+
+def test_saved_rules_apply_to_the_playlist_displays(aniparse, client, forgotten):
     http, _, hub = client
     rev = name_rules.revision()
 
@@ -91,16 +118,30 @@ def test_saved_rules_apply_to_parse_media(aniparse, client, forgotten):
         "rules": [EXAMPLE_RULE],
     }
     assert "parsing" in hub.notified
+    assert "playlist" in hub.notified
     assert forgotten, "the playing episode must sync again under the new rules"
     assert name_rules.revision() > rev
 
-    parsed = http.post(
-        "/api/parse_media", json={"names": ["Example Show 05 - Title.mkv"]}, environ_base=LOCAL
-    ).get_json()
+    displays = parse.playlist_displays(["/x/Example Show 05 - Title.mkv"])
 
-    assert list(parsed["results"]) == ["Example Show 05 - Title.mkv"]
-    assert parsed["results"]["Example Show 05 - Title.mkv"]["name"] == "Example Show 05 - Title.mkv"
+    assert list(displays) == ["/x/Example Show 05 - Title.mkv"]
     assert aniparse.received == ["Example Show - 05.mkv"]
+
+
+@pytest.mark.skipif(not parse.ANIPARSE_AVAILABLE, reason="aniparse not installed")
+def test_the_rewritten_name_is_displayed_whatever_its_confidence():
+    name = "1997 - Serien - 55 - Berserk 01.mkv"
+    name_rules.install([r"s/^\d+ - Serien - \d+ - //"])
+    expected = {
+        "title": "Berserk",
+        "episode": 1,
+        "episodeTitle": None,
+        "year": None,
+        "kind": None,
+    }
+
+    assert parse.playlist_displays([name])[name] == expected
+    assert parse._parse_cached(name)["_confidence"] < 0.45
 
 
 def test_an_invalid_rule_is_rejected_and_nothing_is_written(client, forgotten):
