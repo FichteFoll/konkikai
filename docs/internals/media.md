@@ -93,19 +93,14 @@ Then:
    (`series_titles.derived`),
    and that result is used if it has an episode.
 
-Results stay keyed by the original base name.
-`GET /api/parse_media?name=` parses one name,
-`POST /api/parse_media` with `names` parses up to `MAX_BATCH` (200) names
-and sets `truncated` when it got more.
-Without aniparse installed both answer 501 with `available: false`.
-
-Each result carries the aniparse result (`parsed`), its `confidence`,
-and `display`, the fields the UI shows:
+Each playlist entry's display is `display_of`,
+the fields the UI shows:
 `title` (the series title with its year, and its season from 2 on),
 `episode`, `episodeTitle` (unless it repeats the title), `year`
 and `kind`,
 each `null` when unknown,
-or `display: null` when the parse has nothing to show.
+or the whole display `null` when the parse has nothing to show,
+which is every display without aniparse installed.
 `kind` names a special episode (`episode_kind`, such as `NCED 2`, `SP 1` or `Episode 12.5`),
 the type of an OVA, OAD or ONA file,
 or the content type a regular episode is tagged with, such as `NCOP` of `03 (NCOP)`.

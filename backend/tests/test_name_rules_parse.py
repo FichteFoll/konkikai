@@ -103,7 +103,7 @@ def test_playlist_displays_are_null_without_aniparse(monkeypatch):
     assert parse.playlist_displays(["/x/a.mkv"]) == {"/x/a.mkv": None}
 
 
-def test_saved_rules_apply_to_parse_media(aniparse, client, forgotten):
+def test_saved_rules_apply_to_the_playlist_displays(aniparse, client, forgotten):
     http, _, hub = client
     rev = name_rules.revision()
 
@@ -122,18 +122,14 @@ def test_saved_rules_apply_to_parse_media(aniparse, client, forgotten):
     assert forgotten, "the playing episode must sync again under the new rules"
     assert name_rules.revision() > rev
 
-    parsed = http.post(
-        "/api/parse_media", json={"names": ["Example Show 05 - Title.mkv"]}, environ_base=LOCAL
-    ).get_json()
+    displays = parse.playlist_displays(["/x/Example Show 05 - Title.mkv"])
 
-    assert list(parsed["results"]) == ["Example Show 05 - Title.mkv"]
-    assert parsed["results"]["Example Show 05 - Title.mkv"]["name"] == "Example Show 05 - Title.mkv"
+    assert list(displays) == ["/x/Example Show 05 - Title.mkv"]
     assert aniparse.received == ["Example Show - 05.mkv"]
 
 
 @pytest.mark.skipif(not parse.ANIPARSE_AVAILABLE, reason="aniparse not installed")
-def test_parse_media_displays_the_rewritten_name_whatever_its_confidence(client):
-    http, _, _ = client
+def test_the_rewritten_name_is_displayed_whatever_its_confidence():
     name = "1997 - Serien - 55 - Berserk 01.mkv"
     name_rules.install([r"s/^\d+ - Serien - \d+ - //"])
     expected = {
@@ -144,13 +140,8 @@ def test_parse_media_displays_the_rewritten_name_whatever_its_confidence(client)
         "kind": None,
     }
 
-    posted = http.post("/api/parse_media", json={"names": [name]}, environ_base=LOCAL).get_json()
-    fetched = http.get("/api/parse_media", query_string={"name": name}, environ_base=LOCAL)
-
-    entry = posted["results"][name]
-    assert entry["display"] == expected
-    assert entry["confidence"] < 0.45
-    assert fetched.get_json()["display"] == expected
+    assert parse.playlist_displays([name])[name] == expected
+    assert parse._parse_cached(name)["_confidence"] < 0.45
 
 
 def test_an_invalid_rule_is_rejected_and_nothing_is_written(client, forgotten):

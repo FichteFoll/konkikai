@@ -157,7 +157,6 @@ def _send_www(root: Path, relative: str):
 
 media_browser.register_media_browser(app)
 resolve_title.register_title_resolver(app)
-parse_media.register_parse_media(app)
 anilist_resolve.register_anilist_resolve(app)
 anilist_mapping.register_anilist_mapping(app)
 anilist_details.register_anilist_details(app)

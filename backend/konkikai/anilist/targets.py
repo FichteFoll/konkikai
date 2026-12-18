@@ -140,7 +140,7 @@ def _basename(path: str) -> str:
 
 
 def _aniparse_dict(name: str) -> dict[str, Any] | None:
-    """Use server aniparse (same as /api/parse_media) when available."""
+    """Use server aniparse (the same reading as the playlist's display fields) when available."""
     try:
         base = _basename(name)
         if not base:

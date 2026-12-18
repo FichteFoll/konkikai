@@ -211,18 +211,16 @@ def test_an_invalid_added_title_is_rejected(client, forgotten, title, error):
 
 
 @pytest.mark.skipif(not parse.ANIPARSE_AVAILABLE, reason="aniparse not installed")
-def test_an_added_title_fixes_parse_media(client, forgotten):
+def test_an_added_title_fixes_the_reading(client, forgotten):
     http, _, _ = client
 
-    def parsed_series() -> dict:
-        response = http.post("/api/parse_media", json={"names": [BEYBLADE_NAME]}, environ_base=LAN)
-        return response.get_json()["results"][BEYBLADE_NAME]["parsed"]["series"][0]
+    def display() -> dict:
+        return parse.playlist_displays([BEYBLADE_NAME])[BEYBLADE_NAME]
 
-    assert parsed_series()["title"] != "Beyblade X"
+    assert display()["title"] != "Beyblade X"
 
     added = http.post("/api/series_titles/add", json={"title": "Beyblade X"}, environ_base=LAN)
 
     assert added.get_json()["added"] is True
-    series = parsed_series()
-    assert series["title"] == "Beyblade X"
-    assert series["episode"][0]["number"] == 55
+    assert display()["title"] == "Beyblade X"
+    assert display()["episode"] == 55
