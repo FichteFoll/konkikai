@@ -287,7 +287,7 @@ def _netrc_auth(host: str) -> tuple[str, str] | None:
         logger.warning("netrc unavailable: %s", e)
         return None
     port = _ftp_port()
-    bare = host.split(":")[0]
+    bare = host.split(":", maxsplit=1)[0]
     # Strip accidental scheme left on host
     for prefix in ("sftp://", "ftp://", "https://", "http://"):
         if bare.lower().startswith(prefix):

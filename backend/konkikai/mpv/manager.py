@@ -1,9 +1,9 @@
-"""
+R"""
 Own and manage a single mpv process for konkikai.
 
 Spawns mpv with --input-ipc-server:
   - POSIX: Unix domain socket under XDG_RUNTIME_DIR
-  - Windows: named pipe \\\\.\\pipe\\konkikai-mpv-<pid>
+  - Windows: named pipe \\.\pipe\konkikai-mpv-<pid>
 
 Reuses the JSON IPC client and defines lifecycle:
 
@@ -201,7 +201,7 @@ def _is_own_directory(path: Path, uid: int) -> bool:
 
 
 def default_ipc_endpoint() -> str:
-    """IPC address for --input-ipc-server (Unix path or \\\\.\\pipe\\name)."""
+    R"""IPC address for --input-ipc-server (Unix path or \\.\pipe\name)."""
     if _IS_WINDOWS:
         # Per-process name so a second instance / official Syncplay cannot collide.
         return rf"\\.\pipe\konkikai-mpv-{os.getpid()}"

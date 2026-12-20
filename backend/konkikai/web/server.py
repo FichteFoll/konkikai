@@ -1001,7 +1001,9 @@ def get_thumbnail_url():
 def generate_thumbnail_hash(url):
     if not url:
         return None
-    return base64.urlsafe_b64encode(hashlib.md5(url.encode("utf8")).digest()).decode("utf8")
+    return base64.urlsafe_b64encode(
+        hashlib.md5(url.encode("utf8"), usedforsecurity=False).digest()
+    ).decode("utf8")
 
 
 @app.route("/api/status")

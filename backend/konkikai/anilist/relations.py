@@ -177,7 +177,7 @@ def _map_range(episode: int, src_lo: int, src_hi: int, dst_lo: int, dst_hi: int)
     if src_span <= 0:
         return dst_lo
     offset = episode - src_lo
-    if src_hi == _OPEN_END or dst_hi == _OPEN_END:
+    if _OPEN_END in {src_hi, dst_hi}:
         return min(dst_hi, dst_lo + offset)
     if dst_span <= 0:
         return dst_lo

@@ -23,6 +23,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from types import TracebackType
+from typing import Self
 
 _MAX_IDLE_PER_KEY = 4
 # Below typical server keep-alive limits, so that a connection a NAT or a suspend
@@ -62,7 +63,7 @@ class Response:
     def read(self) -> bytes:
         return self._body
 
-    def __enter__(self) -> Response:
+    def __enter__(self) -> Self:
         return self
 
     def __exit__(

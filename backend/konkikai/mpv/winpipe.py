@@ -1,9 +1,9 @@
-"""Windows named-pipe transport for mpv JSON IPC.
+R"""Windows named-pipe transport for mpv JSON IPC.
 
 Importing this module on non-Windows platforms raises ImportError.
 
 mpv on Windows listens on a named pipe when given
-``--input-ipc-server=\\\\.\\pipe\\NAME``.  This module opens that pipe
+``--input-ipc-server=\\.\pipe\NAME``.  This module opens that pipe
 and exposes a small socket-like surface (sendall / recv / settimeout /
 shutdown / close) so the existing threaded IPC client can talk to it
 without pywin32.
@@ -29,7 +29,7 @@ import ctypes
 import logging
 import time
 from ctypes import wintypes
-from typing import Any
+from typing import Self
 
 logger = logging.getLogger(__name__)
 
@@ -140,7 +140,7 @@ def pipe_path(name: str) -> str:
     """Full Win32 path for a pipe short name (or pass through if already qualified)."""
     if name.startswith(("\\\\.\\pipe\\", "//./pipe/")):
         return name.replace("/", "\\")
-    bare = name.split("\\")[-1].split("/")[-1]
+    bare = name.rsplit("\\", maxsplit=1)[-1].rsplit("/", maxsplit=1)[-1]
     return f"\\\\.\\pipe\\{bare}"
 
 
@@ -363,8 +363,8 @@ class WinPipe:
         with contextlib.suppress(Exception):
             kernel32.CloseHandle(wintypes.HANDLE(self._handle))
 
-    def __enter__(self) -> WinPipe:
+    def __enter__(self) -> Self:
         return self
 
-    def __exit__(self, *exc: Any) -> None:
+    def __exit__(self, *exc: object) -> None:
         self.close()

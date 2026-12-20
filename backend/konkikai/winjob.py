@@ -20,7 +20,7 @@ import contextlib
 import ctypes
 import logging
 from ctypes import wintypes
-from typing import Any
+from typing import Self
 
 logger = logging.getLogger(__name__)
 
@@ -154,10 +154,10 @@ class JobObject:
         if h:
             kernel32.CloseHandle(h)
 
-    def __enter__(self) -> JobObject:
+    def __enter__(self) -> Self:
         return self
 
-    def __exit__(self, *exc: Any) -> None:
+    def __exit__(self, *exc: object) -> None:
         self.close()
 
     def __del__(self) -> None:

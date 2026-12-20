@@ -1815,12 +1815,11 @@ class SyncplayConnection:
                 self._owned_nudge_hits = 0
                 if abs(getattr(self, "_ps_rate", 1.0) - 1.0) > 0.001:
                     self._mpv_set_rate(1.0)
-        else:
-            if not self._leases.is_open(POSITION) and not self._rate_nudges_paused():
-                self._owned_nudge_dir = 0
-                self._owned_nudge_hits = 0
-                if abs(getattr(self, "_ps_rate", 1.0) - 1.0) > 0.001:
-                    self._mpv_set_rate(1.0)
+        elif not self._leases.is_open(POSITION) and not self._rate_nudges_paused():
+            self._owned_nudge_dir = 0
+            self._owned_nudge_hits = 0
+            if abs(getattr(self, "_ps_rate", 1.0) - 1.0) > 0.001:
+                self._mpv_set_rate(1.0)
 
         if not paused and not getattr(self, "_allow_autoplay_ready", False):
             room_playing = self._room_pos is not None and not bool(self._room_paused)
