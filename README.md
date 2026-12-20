@@ -152,6 +152,10 @@ command-line flags, environment variables and where konkikai keeps its files.
 - [Documentation](docs/README.md): all guides and reference pages
 - [Contributing](CONTRIBUTING.md): development setup, checks and conventions
 
+## License
+
+konkikai is released under the [MIT License](LICENSE).
+
 ## The name
 
 The name 今期会 (*konkikai*) joins 今期 (*konki*), this anime season,
