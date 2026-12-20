@@ -204,7 +204,7 @@ def default_ipc_endpoint() -> str:
     R"""IPC address for --input-ipc-server (Unix path or \\.\pipe\name)."""
     if _IS_WINDOWS:
         # Per-process name so a second instance / official Syncplay cannot collide.
-        return rf"\\.\pipe\konkikai-mpv-{os.getpid()}"
+        return Rf"\\.\pipe\konkikai-mpv-{os.getpid()}"
     return str(xdg_runtime_dir() / f"konkikai-mpv-{os.getpid()}.sock")
 
 

@@ -88,7 +88,7 @@ def test_settings_from_syncplay_defaults_the_port(tmp_path: Path):
 
 
 @pytest.mark.parametrize(
-    "player", ["/usr/bin/mpv", r"C:\Program Files\mpv\mpv.exe", r"D:\mpv\MPV.COM"]
+    "player", ["/usr/bin/mpv", R"C:\Program Files\mpv\mpv.exe", R"D:\mpv\MPV.COM"]
 )
 def test_player_path_accepts_mpv(tmp_path: Path, player: str):
     ini = _write_ini(tmp_path, f"[client_settings]\nplayerPath = {player}\n")
@@ -96,7 +96,7 @@ def test_player_path_accepts_mpv(tmp_path: Path, player: str):
     assert settings_from_syncplay(ini) == {"mpv": {"path": player}}
 
 
-@pytest.mark.parametrize("player", ["/usr/bin/vlc", r"C:\Program Files\mpv.net\mpvnet.exe", ""])
+@pytest.mark.parametrize("player", ["/usr/bin/vlc", R"C:\Program Files\mpv.net\mpvnet.exe", ""])
 def test_player_path_skips_other_players(tmp_path: Path, player: str):
     ini = _write_ini(tmp_path, f"[client_settings]\nplayerPath = {player}\nroom = lobby\n")
 

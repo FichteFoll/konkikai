@@ -258,7 +258,7 @@ def test_lan_client_cannot_set_mpv_path(monkeypatch, offline):
     """mpvPath/mpvArgs are host-only like other library settings."""
     monkeypatch.setattr(server, "is_local_request", lambda: False)
     client = server.app.test_client()
-    res = client.post("/api/settings", json={"mpvPath": r"C:\evil\mpv.exe"})
+    res = client.post("/api/settings", json={"mpvPath": R"C:\evil\mpv.exe"})
     assert res.status_code == 403
     res = client.post("/api/settings", json={"mpvArgs": "--vo=gpu"})
     assert res.status_code == 403

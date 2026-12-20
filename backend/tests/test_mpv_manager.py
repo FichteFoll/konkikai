@@ -107,7 +107,7 @@ def test_extra_args_keep_quoted_paths_with_spaces(monkeypatch):
     )
     assert m.extra_args_from_config() == [
         "--vo=gpu",
-        r"--screenshot-directory=C:\My Shots",
+        R"--screenshot-directory=C:\My Shots",
     ]
 
 
