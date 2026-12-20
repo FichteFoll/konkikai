@@ -29,7 +29,7 @@ def _same_hashed(a: str, b: str) -> bool:
 
 def same_filename(a: str, b: str) -> bool:
     """Compare two basenames; URLs and paths must be reduced to them first."""
-    if HIDDEN_FILENAME in (a, b):
+    if HIDDEN_FILENAME in {a, b}:
         return True
     return _same_hashed(_STRIP_RE.sub("", a), _STRIP_RE.sub("", b))
 

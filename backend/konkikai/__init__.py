@@ -1,7 +1,7 @@
 import contextlib
 
-from . import config
-from .syncplay.client import SyncplayConnection
+from konkikai import config
+from konkikai.syncplay.client import SyncplayConnection
 
 syncplay_connection = None
 

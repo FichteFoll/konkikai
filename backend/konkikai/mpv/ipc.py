@@ -146,7 +146,7 @@ def _command(command: mpv_client.MpvCommand, *, timeout: float = 1.5) -> dict[st
 
 def _normalize_track(raw: dict[str, Any]) -> dict[str, Any] | None:
     t = raw.get("type")
-    if t not in ("audio", "sub"):
+    if t not in {"audio", "sub"}:
         return None
     tid = raw.get("id")
     if not isinstance(tid, int):
@@ -221,7 +221,7 @@ def set_track(kind: str, track_id: int | None) -> dict[str, Any]:
     value: Any = "no" if track_id is None else int(track_id)
     reply = _command(["set_property", prop, value])
     err = reply.get("error")
-    if err not in (None, "success"):
+    if err not in {None, "success"}:
         raise RuntimeError(err or "mpv error")
     return {"ok": True, "property": prop, "value": value}
 
@@ -290,7 +290,7 @@ def set_chapter(index: int) -> dict[str, Any]:
         raise ValueError("chapter index must be >= 0")
     reply = _command(["set_property", "chapter", idx])
     err = reply.get("error")
-    if err not in (None, "success"):
+    if err not in {None, "success"}:
         raise RuntimeError(err or "mpv error")
     out: dict[str, Any] = {"ok": True, "chapter": idx}
     with contextlib.suppress(Exception):
@@ -308,7 +308,7 @@ def step_chapter(delta: int) -> dict[str, Any]:
         raise ValueError("delta must be non-zero")
     reply = _command(["add", "chapter", d])
     err = reply.get("error")
-    if err not in (None, "success"):
+    if err not in {None, "success"}:
         raise RuntimeError(err or "mpv error")
     out: dict[str, Any] = {"ok": True, "delta": d}
     with contextlib.suppress(Exception):
@@ -350,9 +350,9 @@ def register_mpv_ipc(app: Flask) -> None:
     def mpv_set_track():
         body = json_object()
         kind = (body.get("type") or body.get("kind") or "").strip().lower()
-        if kind in ("audio", "aid"):
+        if kind in {"audio", "aid"}:
             kind = "audio"
-        elif kind in ("sub", "subtitle", "sid"):
+        elif kind in {"sub", "subtitle", "sid"}:
             kind = "sub"
         else:
             return jsonify({"error": "type must be 'audio' or 'sub'"}), 400
@@ -361,7 +361,7 @@ def register_mpv_ipc(app: Flask) -> None:
         if raw_id == "__missing__":
             return jsonify({"error": "id required (int or null for off)"}), 400
         if raw_id is None or (
-            isinstance(raw_id, str) and raw_id.strip().lower() in ("", "no", "none", "off")
+            isinstance(raw_id, str) and raw_id.strip().lower() in {"", "no", "none", "off"}
         ):
             track_id = None
         else:
@@ -488,7 +488,7 @@ def get_playback_state(*, fresh: bool = True, timeout: float = 1.5) -> dict[str,
 def set_pause(paused: bool, *, timeout: float = 1.5) -> dict[str, Any]:
     reply = _command(["set_property", "pause", bool(paused)], timeout=timeout)
     err = reply.get("error")
-    if err not in (None, "success"):
+    if err not in {None, "success"}:
         raise RuntimeError(err or "mpv error")
     return {"ok": True, "paused": bool(paused)}
 
@@ -502,7 +502,7 @@ def seek_absolute(seconds: float, *, timeout: float = 5.0) -> dict[str, Any]:
     # Seeks on network files can be slow; default above the general 1.5s budget.
     reply = _command(["set_property", "time-pos", float(max(0.0, seconds))], timeout=timeout)
     err = reply.get("error")
-    if err not in (None, "success"):
+    if err not in {None, "success"}:
         raise RuntimeError(err or "mpv error")
     return {"ok": True, "position": float(max(0.0, seconds))}
 
@@ -510,7 +510,7 @@ def seek_absolute(seconds: float, *, timeout: float = 5.0) -> dict[str, Any]:
 def seek_relative(delta: float) -> dict[str, Any]:
     reply = _command(["seek", float(delta), "relative"])
     err = reply.get("error")
-    if err not in (None, "success"):
+    if err not in {None, "success"}:
         raise RuntimeError(err or "mpv error")
     return {"ok": True, "delta": float(delta)}
 
@@ -518,7 +518,7 @@ def seek_relative(delta: float) -> dict[str, Any]:
 def set_mute(muted: bool) -> dict[str, Any]:
     reply = _command(["set_property", "mute", bool(muted)])
     err = reply.get("error")
-    if err not in (None, "success"):
+    if err not in {None, "success"}:
         raise RuntimeError(err or "mpv error")
     return {"ok": True, "muted": bool(muted)}
 
@@ -528,7 +528,7 @@ def set_volume_fraction(level: float) -> dict[str, Any]:
     pct = max(0.0, min(1.0, float(level))) * 100.0
     reply = _command(["set_property", "volume", pct])
     err = reply.get("error")
-    if err not in (None, "success"):
+    if err not in {None, "success"}:
         raise RuntimeError(err or "mpv error")
     return {"ok": True, "volume": pct / 100.0}
 
@@ -538,7 +538,7 @@ def set_rate(rate: float) -> dict[str, Any]:
     r = max(0.25, min(4.0, float(rate)))
     reply = _command(["set_property", "speed", r])
     err = reply.get("error")
-    if err not in (None, "success"):
+    if err not in {None, "success"}:
         raise RuntimeError(err or "mpv error")
     return {"ok": True, "rate": r}
 
@@ -585,7 +585,7 @@ def load_file(
     if sys.platform != "win32":
         reply = _command(cmd)
         err = reply.get("error")
-        if err not in (None, "success"):
+        if err not in {None, "success"}:
             raise RuntimeError(err or "mpv error")
         return {"ok": True, "path": path, "mode": mode, "start": start, "pause": want_pause}
 

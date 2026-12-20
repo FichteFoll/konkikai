@@ -513,7 +513,8 @@ class SyncplayConnection:
             # Load first (will seek to room pos once State arrives); advertise after meta.
             self._request_mpv_load()
 
-    def _reconnect_delay(self, attempt):
+    @staticmethod
+    def _reconnect_delay(attempt):
         # Exponential backoff, capped.
         return min(_RECONNECT_MAX_S, _RECONNECT_MIN_S * (2 ** min(attempt, 5)))
 
@@ -940,7 +941,8 @@ class SyncplayConnection:
         except Exception:
             return self._basename(a) == self._basename(b)
 
-    def _basename(self, path_or_name: str) -> str:
+    @staticmethod
+    def _basename(path_or_name: str) -> str:
         """Last path segment for comparisons (URLs, user:pass@host/…, local paths)."""
         s = (path_or_name or "").strip()
         if not s:
@@ -959,7 +961,8 @@ class SyncplayConnection:
         s2 = s.replace("\\", "/")
         return s2.rstrip("/").rsplit("/", 1)[-1]
 
-    def _is_network_path(self, path_or_name: str) -> bool:
+    @staticmethod
+    def _is_network_path(path_or_name: str) -> bool:
         s = (path_or_name or "").strip()
         if not s:
             return False
@@ -996,7 +999,7 @@ class SyncplayConnection:
                 file_ = entry.get("file")
                 if isinstance(file_, dict):
                     entry["file"] = {
-                        k: v for k, v in file_.items() if k not in ("size", "duration")
+                        k: v for k, v in file_.items() if k not in {"size", "duration"}
                     }
         except Exception:
             pass
@@ -1351,7 +1354,7 @@ class SyncplayConnection:
         return (
             playstate.get("doSeek") is True
             and isinstance(set_by, str)
-            and set_by not in ("", self.name)
+            and set_by not in {"", self.name}
         )
 
     def _ingest_room_playstate(self, playstate: dict) -> None:
@@ -1497,7 +1500,8 @@ class SyncplayConnection:
         if timer is not None:
             timer.cancel()
 
-    def _warmup_delay(self) -> tuple[float, float] | None:
+    @staticmethod
+    def _warmup_delay() -> tuple[float, float] | None:
         """(wall-clock seconds until PREPARE_NEXT_S before the end, position), None while paused."""
         client = mpv_client.get_mpv_client()
         paused = client.get("pause")
@@ -1656,7 +1660,7 @@ class SyncplayConnection:
 
         do_seek = playstate.get("doSeek") is True
         set_by = playstate.get("setBy")
-        other_name = set_by if isinstance(set_by, str) and set_by not in ("", self.name) else None
+        other_name = set_by if isinstance(set_by, str) and set_by not in {"", self.name} else None
         who = other_name or "room"
 
         sampled = self._sample_mpv()
@@ -1815,12 +1819,11 @@ class SyncplayConnection:
                 self._owned_nudge_hits = 0
                 if abs(getattr(self, "_ps_rate", 1.0) - 1.0) > 0.001:
                     self._mpv_set_rate(1.0)
-        else:
-            if not self._leases.is_open(POSITION) and not self._rate_nudges_paused():
-                self._owned_nudge_dir = 0
-                self._owned_nudge_hits = 0
-                if abs(getattr(self, "_ps_rate", 1.0) - 1.0) > 0.001:
-                    self._mpv_set_rate(1.0)
+        elif not self._leases.is_open(POSITION) and not self._rate_nudges_paused():
+            self._owned_nudge_dir = 0
+            self._owned_nudge_hits = 0
+            if abs(getattr(self, "_ps_rate", 1.0) - 1.0) > 0.001:
+                self._mpv_set_rate(1.0)
 
         if not paused and not getattr(self, "_allow_autoplay_ready", False):
             room_playing = self._room_pos is not None and not bool(self._room_paused)
@@ -1862,7 +1865,8 @@ class SyncplayConnection:
         self._log_line(text)
         self._show_osd(text)
 
-    def _show_osd(self, text: str) -> None:
+    @staticmethod
+    def _show_osd(text: str) -> None:
         try:
             mpv_ipc.show_text(text)
         except Exception as e:
@@ -2072,7 +2076,8 @@ class SyncplayConnection:
         self._notify_ui("room")
         logger.info("%s", msg)
 
-    def _notify_ui(self, *topics: str) -> None:
+    @staticmethod
+    def _notify_ui(*topics: str) -> None:
         """Mark event stream topics dirty; safe under any lock, never runs a producer."""
         from konkikai.web import events
 
@@ -2577,7 +2582,8 @@ class SyncplayConnection:
         self._resolve_logged = (name, path)
         logger.debug("media resolve %r: %s → %s", name, source, path)
 
-    def _sample_mpv(self) -> tuple[float, bool] | None:
+    @staticmethod
+    def _sample_mpv() -> tuple[float, bool] | None:
         """Return (position, paused) from managed mpv, or None if unavailable.
 
         Uses the observe cache + a short time-pos timeout so the Syncplay
@@ -2757,9 +2763,7 @@ class SyncplayConnection:
                     continue
                 kind = (raw.get("op") or "").strip().lower()
                 if kind == "set":
-                    files = [
-                        str(x) for x in (raw.get("files") or []) if x is not None and str(x) != ""
-                    ]
+                    files = [str(x) for x in (raw.get("files") or []) if x is not None and str(x)]
                 elif kind == "add":
                     paths = raw.get("paths")
                     if not paths and raw.get("path"):

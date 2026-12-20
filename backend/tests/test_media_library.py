@@ -220,7 +220,8 @@ def test_a_waiting_caller_shares_a_walk_only_when_it_started_after_the_caller_as
     assert len(walks) == 2
     assert results["late"] is not walked
     assert results["late"].built_at == 1003.0
-    assert results["early"] in (walked, results["late"])
+    # `Snapshot.by_name` is a dict, so a snapshot is not hashable.
+    assert results["early"] in (walked, results["late"])  # ruff: ignore[literal-membership]
 
 
 def test_lookup_of_found_names_needs_no_refresh(roots, walks, monkeypatch):

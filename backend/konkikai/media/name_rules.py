@@ -1,4 +1,4 @@
-r"""
+R"""
 User-defined file name rules, applied to a file name before aniparse sees it.
 
 The rules are `media.name_rules` in `config.toml`, a list of strings

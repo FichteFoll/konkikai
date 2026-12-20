@@ -146,7 +146,7 @@ def key_matches(query: TitleKey, media: TitleKey) -> bool:
     if query.series != media.series or query.season != media.season:
         return False
     if query.part is None:
-        return media.part in (None, 1)
+        return media.part in {None, 1}
     return query.part == media.part
 
 
@@ -507,7 +507,7 @@ def _fuzzy_choices(season: int, part: int | None) -> dict[str, int]:
         def fits(k: TitleKey) -> bool:  # `key_matches` for equal series words
             if k.season != season:
                 return False
-            return k.part in (None, 1) if part is None else k.part == part
+            return k.part in {None, 1} if part is None else k.part == part
 
         choice_map: dict[str, int] = {}
         for entry in _catalog.values():

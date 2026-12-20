@@ -2,9 +2,15 @@
 
 from __future__ import annotations
 
+import os
+import stat
+import sys
+import tempfile
+from pathlib import Path
+
 import pytest
 
-from konkikai.mpv.manager import MpvManager, MpvStartError
+from konkikai.mpv.manager import MpvManager, MpvStartError, xdg_runtime_dir
 
 
 @pytest.fixture(autouse=True)
@@ -101,7 +107,7 @@ def test_extra_args_keep_quoted_paths_with_spaces(monkeypatch):
     )
     assert m.extra_args_from_config() == [
         "--vo=gpu",
-        r"--screenshot-directory=C:\My Shots",
+        R"--screenshot-directory=C:\My Shots",
     ]
 
 
@@ -119,3 +125,68 @@ def test_posix_shlex_single_quotes_and_backslash(monkeypatch):
         "--screenshot-directory=/home/u/My Shots",
         "--vo=gpu",
     ]
+
+
+posix_only = pytest.mark.skipif(sys.platform == "win32", reason="POSIX-only fallback")
+
+
+@pytest.fixture
+def temp_root(tmp_path, monkeypatch):
+    monkeypatch.delenv("XDG_RUNTIME_DIR", raising=False)
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    return tmp_path
+
+
+def assert_private(path: Path, root: Path, uid: int) -> None:
+    st = path.lstat()
+    assert stat.S_ISDIR(st.st_mode)
+    assert path.parent == root
+    assert st.st_uid == uid
+    assert stat.S_IMODE(st.st_mode) == 0o700
+
+
+@posix_only
+def test_runtime_dir_fallback_is_private_dir_in_temp_dir(temp_root):
+    real_uid = os.getuid()
+
+    result = xdg_runtime_dir()
+
+    assert result == temp_root / f"konkikai-{real_uid}"
+    assert_private(result, temp_root, real_uid)
+
+
+@posix_only
+def test_runtime_dir_fallback_refuses_dir_of_another_owner(temp_root, monkeypatch):
+    real_uid = os.getuid()
+    foreign = temp_root / f"konkikai-{real_uid + 1}"
+    foreign.mkdir()
+    monkeypatch.setattr(os, "getuid", lambda: real_uid + 1)
+
+    result = xdg_runtime_dir()
+
+    assert result != foreign
+    assert_private(result, temp_root, real_uid)
+
+
+@posix_only
+def test_runtime_dir_fallback_refuses_symlink(temp_root):
+    real_uid = os.getuid()
+    target = temp_root / "elsewhere"
+    target.mkdir()
+    link = temp_root / f"konkikai-{real_uid}"
+    link.symlink_to(target)
+
+    result = xdg_runtime_dir()
+
+    assert result not in {link, target}
+    assert_private(result, temp_root, real_uid)
+
+
+@posix_only
+def test_runtime_dir_fallback_refuses_regular_file(temp_root):
+    real_uid = os.getuid()
+    (temp_root / f"konkikai-{real_uid}").write_text("")
+
+    result = xdg_runtime_dir()
+
+    assert_private(result, temp_root, real_uid)

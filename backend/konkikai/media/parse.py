@@ -255,7 +255,7 @@ def _tag(parsed: dict[str, Any] | None) -> str | None:
     return content_type[0]
 
 
-def _labelled(label: str, number: int | float | None) -> str:
+def _labelled(label: str, number: float | None) -> str:
     if number is None:
         return label
     if isinstance(number, float) and number.is_integer():
@@ -286,7 +286,7 @@ def display_of(parsed: dict[str, Any] | None) -> dict[str, Any] | None:
     title = None
     if series_title:
         title = _with_season(_with_year(series_title, year), _first_int(series, "season"))
-        if episode_title in (series_title, title):
+        if episode_title in {series_title, title}:
             episode_title = None
     return {
         "title": title,

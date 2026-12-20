@@ -147,7 +147,7 @@ def _suggest(query: str) -> list[dict[str, Any]] | None:
         return []
     path_q = urllib.parse.quote(q, safe="")
     url = SUGGEST_URL.format(query=path_q)
-    req = urllib.request.Request(
+    req = urllib.request.Request(  # ruff: ignore[suspicious-url-open-usage]
         url,
         headers={
             "User-Agent": "konkikai/1.0 (imdb_resolve)",
@@ -156,7 +156,7 @@ def _suggest(query: str) -> list[dict[str, Any]] | None:
         method="GET",
     )
     try:
-        with urllib.request.urlopen(req, timeout=6) as resp:
+        with urllib.request.urlopen(req, timeout=6) as resp:  # ruff: ignore[suspicious-url-open-usage]
             payload = json.loads(resp.read().decode("utf-8"))
     except (
         urllib.error.URLError,
@@ -202,7 +202,7 @@ def _pick(hits: list[dict[str, Any]], query: str) -> tuple[dict[str, Any], str] 
         return exact[0], "exact"
     if len(exact) > 1:
         # Prefer TV series for anime-style queries when several share the name
-        tv = [h for h in exact if str(h.get("qid") or "") in ("tvSeries", "tvMiniSeries")]
+        tv = [h for h in exact if str(h.get("qid") or "") in {"tvSeries", "tvMiniSeries"}]
         if len(tv) == 1:
             return tv[0], "exact"
         return exact[0], "exact"

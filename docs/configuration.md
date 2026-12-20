@@ -247,7 +247,7 @@ and starts the LAN listener only when `KONKIKAI_LAN` is set.
 | `RCLONE_RC_ADDR` | overrides `downloads.rclone_rc_addr`; empty disables the rclone refresh |
 | `RCLONE_MOUNT_ROOT` | the local root of the rclone mount, default `/data`; the download directory's path below it is the directory refreshed |
 | `XDG_CONFIG_HOME`, `XDG_CACHE_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME` | base directories of konkikai's files on Linux, see [Files](#files) |
-| `XDG_RUNTIME_DIR` | directory of mpv's IPC socket on Linux; without it, `/tmp/konkikai-<uid>` |
+| `XDG_RUNTIME_DIR` | directory of mpv's IPC socket on Linux; without it, `konkikai-<uid>` in the system temp directory (`TMPDIR`, usually `/tmp`), or a new private temporary directory if that one is not a directory owned by the user |
 | `NO_COLOR`, `FORCE_COLOR` | turn coloured log output off or on; `TERM=dumb` also turns it off; by default only terminals get colours |
 
 Because `FTP_TIMEOUT` also limits a whole download,

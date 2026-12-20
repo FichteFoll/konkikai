@@ -968,7 +968,7 @@ def test_sample_ignores_an_mpv_without_a_file(conn, monkeypatch):
         lambda **kwargs: {"available": True, "paused": False, "position": 0.0, "path": None},
     )
 
-    assert SyncplayConnection._sample_mpv(conn) is None
+    assert SyncplayConnection._sample_mpv() is None
 
 
 def test_restarted_mpv_does_not_seek_the_room_to_zero(conn, stub, monkeypatch):

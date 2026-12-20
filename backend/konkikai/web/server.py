@@ -287,7 +287,7 @@ def _host_allowlist_loopback():
     if not is_local_request():
         return
     host = (request.host or "").split(":")[0].strip().lower()
-    if host not in ("127.0.0.1", "localhost", "::1"):
+    if host not in {"127.0.0.1", "localhost", "::1"}:
         logger.warning("Rejected loopback request with Host=%r", request.host)
         abort(400)
 
@@ -528,7 +528,7 @@ def _open_url_guard() -> tuple[int, str] | None:
     # Default to same-origin when the header is absent (non-browser clients /
     # older browsers). Reject anything that is clearly cross-site.
     site = (request.headers.get("Sec-Fetch-Site") or "same-origin").lower()
-    if site not in ("same-origin", "none", "same-site"):
+    if site not in {"same-origin", "none", "same-site"}:
         return 403, "cross-site requests are not allowed"
     origin = request.headers.get("Origin")
     if origin:
@@ -569,7 +569,7 @@ def open_url():
     except Exception:
         return jsonify({"ok": False, "error": "invalid url"}), 400
     scheme = (parsed.scheme or "").lower()
-    if scheme not in ("http", "https") or not parsed.hostname:
+    if scheme not in {"http", "https"} or not parsed.hostname:
         return jsonify({"ok": False, "error": "only http(s) urls are allowed"}), 400
     # webbrowser.open can block (console browsers on Linux). Run off-thread
     # with a short join so real failures can still surface.
@@ -1001,7 +1001,9 @@ def get_thumbnail_url():
 def generate_thumbnail_hash(url):
     if not url:
         return None
-    return base64.urlsafe_b64encode(hashlib.md5(url.encode("utf8")).digest()).decode("utf8")
+    return base64.urlsafe_b64encode(
+        hashlib.md5(url.encode("utf8"), usedforsecurity=False).digest()
+    ).decode("utf8")
 
 
 @app.route("/api/status")

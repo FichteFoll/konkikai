@@ -5,7 +5,7 @@ from __future__ import annotations
 import threading
 import time
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, Self
 
 import pytest
 
@@ -69,7 +69,7 @@ class WaiterCountingLock:
         self._meta = threading.Lock()
         self.waiters = 0
 
-    def __enter__(self) -> WaiterCountingLock:
+    def __enter__(self) -> Self:
         with self._meta:
             self.waiters += 1
         self._lock.acquire()

@@ -34,7 +34,7 @@ class _Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
         # "/drop" closes the socket without announcing it, as an idle timeout does.
-        if self.path in ("/close", "/drop", "/short"):
+        if self.path in {"/close", "/drop", "/short"}:
             self.close_connection = True
 
     @override

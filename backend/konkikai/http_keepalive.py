@@ -23,6 +23,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from types import TracebackType
+from typing import Self
 
 _MAX_IDLE_PER_KEY = 4
 # Below typical server keep-alive limits, so that a connection a NAT or a suspend
@@ -62,7 +63,7 @@ class Response:
     def read(self) -> bytes:
         return self._body
 
-    def __enter__(self) -> Response:
+    def __enter__(self) -> Self:
         return self
 
     def __exit__(
@@ -109,7 +110,7 @@ def urlopen(request: urllib.request.Request, *, timeout: float) -> Response:
 def _target(url: str) -> tuple[_Key, str]:
     parts = urllib.parse.urlsplit(url)
     scheme = parts.scheme.lower()
-    if scheme not in ("http", "https") or not parts.hostname:
+    if scheme not in {"http", "https"} or not parts.hostname:
         raise ValueError(f"unsupported URL: {url}")
     port = parts.port or (443 if scheme == "https" else 80)
     path = parts.path or "/"

@@ -117,7 +117,7 @@ def _download() -> str | None:
         method="GET",
     )
     try:
-        with urllib.request.urlopen(req, timeout=30) as resp:
+        with urllib.request.urlopen(req, timeout=30) as resp:  # ruff: ignore[suspicious-url-open-usage]
             return resp.read().decode("utf-8", "replace")
     except (urllib.error.URLError, TimeoutError, OSError) as e:
         logger.warning("anime-relations download failed: %s", e)
@@ -177,7 +177,7 @@ def _map_range(episode: int, src_lo: int, src_hi: int, dst_lo: int, dst_hi: int)
     if src_span <= 0:
         return dst_lo
     offset = episode - src_lo
-    if src_hi == _OPEN_END or dst_hi == _OPEN_END:
+    if _OPEN_END in {src_hi, dst_hi}:
         return min(dst_hi, dst_lo + offset)
     if dst_span <= 0:
         return dst_lo

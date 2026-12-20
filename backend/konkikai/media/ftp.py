@@ -247,10 +247,10 @@ def _parse_sftp_endpoint() -> tuple[str, int]:
             host = h or host
 
     host = host.strip().strip(".")
-    if not host or host.lower() in ("https", "http", "sftp", "ftp"):
+    if not host or host.lower() in {"https", "http", "sftp", "ftp"}:
         host = ""
     # http(s) host strings are not SFTP endpoints; only env can override their port.
-    use_host_port = scheme in ("", "sftp", "ftp", "ftps")
+    use_host_port = scheme in {"", "sftp", "ftp", "ftps"}
     return host, _sftp_port(host_port if use_host_port else "")
 
 
@@ -287,7 +287,7 @@ def _netrc_auth(host: str) -> tuple[str, str] | None:
         logger.warning("netrc unavailable: %s", e)
         return None
     port = _ftp_port()
-    bare = host.split(":")[0]
+    bare = host.split(":", maxsplit=1)[0]
     # Strip accidental scheme left on host
     for prefix in ("sftp://", "ftp://", "https://", "http://"):
         if bare.lower().startswith(prefix):
@@ -503,7 +503,7 @@ def close_sftp_session() -> None:
 def _normalize_ftp_path(path: str) -> str:
     """Normalize to absolute-style path without '..' segments."""
     raw = (path or "").replace("\\", "/").strip()
-    if raw in ("", "."):
+    if raw in {"", "."}:
         return "/"
     parts: list[str] = []
     for part in raw.split("/"):
@@ -618,7 +618,7 @@ def _list_sftp_dir(target: str) -> dict[str, Any]:
         entries: list[dict[str, str]] = []
         for a in attrs:
             name = a.filename
-            if not name or name in (".", "..") or name.startswith("."):
+            if not name or name in {".", ".."} or name.startswith("."):
                 continue
             is_dir = bool(a.st_mode and stat_mod.S_ISDIR(a.st_mode))
             entries.append({"name": name, "type": "dir" if is_dir else "file"})
@@ -1000,7 +1000,7 @@ def _leaving(remote_path: str, entry: dict[str, Any]) -> bool:
     return (
         entry.get("status") == "downloading"
         and stop is not None
-        and stop.reason not in (None, "displace")
+        and stop.reason not in {None, "displace"}
     )
 
 
@@ -1159,7 +1159,7 @@ def _run_download(
                 entry["error"] = failure
                 _leave_order(path)
             _drop_stop(path, stop)
-        if reason in ("abort", "shutdown"):
+        if reason in {"abort", "shutdown"}:
             logger.info(
                 "Download stopped (%s) after it failed (%s) %s: %s",
                 reason,
@@ -1526,7 +1526,7 @@ def shutdown_downloads(timeout: float = 5.0) -> None:
         dropped = [
             path
             for path in _order
-            if (_downloads.get(path) or {}).get("status") in ("queued", "paused")
+            if (_downloads.get(path) or {}).get("status") in {"queued", "paused"}
         ]
         for path in dropped:
             _leave_order(path)
@@ -1591,7 +1591,7 @@ def register_ftp_search(app: Flask) -> None:
         `refresh=1` (or `true`) discards that whole cache first.
         """
         path = request.args.get("path") or "/"
-        refresh = request.args.get("refresh", "").lower() in ("1", "true")
+        refresh = request.args.get("refresh", "").lower() in {"1", "true"}
         try:
             return jsonify(list_ftp_dir(path, refresh=refresh))
         except Exception as e:
@@ -1663,7 +1663,7 @@ def register_ftp_search(app: Flask) -> None:
         name = json_object().get("name")
         base = _basename(name) if isinstance(name, str) else ""
         # `_basename` returns "/" unchanged, and "." or ".." would leave the download directory.
-        if not base.strip() or base in (".", "..") or "/" in base:
+        if not base.strip() or base in {".", ".."} or "/" in base:
             return jsonify({"ok": False, "error": "name required"}), 400
         body, status = resume_partial(_download_dir() / base)
         return jsonify(body), status
@@ -1756,7 +1756,7 @@ def _search_script_argv(script_path: str) -> list[str] | None:
                     path,
                 )
                 return None
-            if Path(python).name.lower() in ("py", "py.exe"):
+            if Path(python).name.lower() in {"py", "py.exe"}:
                 return [python, "-3", str(path)]
             return [python, str(path)]
         return [str(path)]
@@ -1772,7 +1772,7 @@ def _search_script_argv(script_path: str) -> list[str] | None:
             "-File",
             str(path),
         ]
-    if suffix in (".bat", ".cmd") and sys.platform == "win32":
+    if suffix in {".bat", ".cmd"} and sys.platform == "win32":
         # cmd.exe meta-characters in the query can inject commands; refuse.
         logger.warning(
             "searchScript .bat/.cmd is not supported (query quoting risk); use .py: %s",

@@ -22,7 +22,8 @@ read them when a task needs them.
   `backend/tests/` for the backend,
   `frontend/src/lib/player/*.test.ts` for the frontend logic.
 - Backend: ruff checks and formats the code, configured in `backend/pyproject.toml`.
-  Rules are referred to by name, not by code;
+  Rules are selected by category or by name, never by linter code,
+  and referred to by name, not by code;
   see [Linting in `backend/AGENTS.md`](backend/AGENTS.md#linting).
 - Frontend: format by hand to match the surrounding code;
   `mise run lint:frontend` is the check.

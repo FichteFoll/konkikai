@@ -62,7 +62,7 @@ logger = logging.getLogger(__name__)
 
 ANILIST_GRAPHQL = "https://graphql.anilist.co"
 OAUTH_AUTHORIZE = "https://anilist.co/api/v2/oauth/authorize"
-OAUTH_TOKEN = "https://anilist.co/api/v2/oauth/token"
+OAUTH_TOKEN = "https://anilist.co/api/v2/oauth/token"  # ruff: ignore[hardcoded-password-string]
 # AniList's built-in PIN page — no need to host our own redirect for code display.
 OAUTH_PIN_REDIRECT = "https://anilist.co/api/v2/oauth/pin"
 
@@ -119,7 +119,7 @@ def _mark_reported(user_id: int, source: str, episode: int, generation: int) -> 
 def _match_unavailable(resolved: dict[str, Any]) -> bool:
     """True when AniList could not be asked for a `_resolve`-shaped match (yet)."""
     return bool(
-        resolved.get("rateLimited") or resolved.get("mode") in ("rate_limited", "unavailable")
+        resolved.get("rateLimited") or resolved.get("mode") in {"rate_limited", "unavailable"}
     )
 
 
@@ -290,7 +290,7 @@ def _gql_lookup_label(query: str, variables: dict[str, Any] | None) -> str:
         # Aliased batch: m0, m1, …
         extra = []
         for k, v in variables.items():
-            if k in ("mediaId", "userId", "search", "userName", "progress", "status", "score"):
+            if k in {"mediaId", "userId", "search", "userName", "progress", "status", "score"}:
                 continue
             if k.startswith(("m", "s", "e")) and len(k) <= 4:
                 extra.append(f"{k}={v!r}")
@@ -1242,10 +1242,10 @@ def _watch_tick() -> None:
                     result.get("error"),
                     episode,
                 )
-            elif result.get("rateLimited") or result.get("mode") in (
+            elif result.get("rateLimited") or result.get("mode") in {
                 "rate_limited",
                 "unavailable",
-            ):
+            }:
                 # Keep threshold pending until AniList is usable again
                 _watch_logged_threshold.discard(th_key)
                 if first_threshold:
@@ -1498,7 +1498,7 @@ def register_anilist_sync(app: Flask) -> None:
             method="POST",
         )
         try:
-            with urllib.request.urlopen(req, timeout=20) as resp:
+            with urllib.request.urlopen(req, timeout=20) as resp:  # ruff: ignore[suspicious-url-open-usage]
                 token_data = json.loads(resp.read().decode("utf-8"))
         except Exception as e:
             logger.warning("AniList token exchange failed: %s", e)
