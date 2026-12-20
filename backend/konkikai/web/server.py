@@ -652,7 +652,15 @@ def get_media_directories():
     return jsonify({"ok": True, "directories": dirs, "path": str(config.config_path())})
 
 
-LIBRARY_KEYS = ("ftpHost", "ftpDownloadDir", "rcloneRcAddr", "searchScript", "mpvPath", "mpvArgs")
+LIBRARY_KEYS = (
+    "ftpHost",
+    "ftpDownloadDir",
+    "rcloneRcAddr",
+    "searchScript",
+    "maxConcurrentDownloads",
+    "mpvPath",
+    "mpvArgs",
+)
 
 
 def _host_only(what: str):
@@ -1301,4 +1309,7 @@ def api_settings_set():
         return _invalid_value(e)
     except OSError as e:
         return _save_failed(e)
+    if "maxConcurrentDownloads" in updates:
+        # Starts downloads in new slots, or displaces running ones beyond a lower limit.
+        ftp_search.pump_download_queue()
     return jsonify({"ok": True, **settings})

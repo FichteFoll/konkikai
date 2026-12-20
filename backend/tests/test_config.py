@@ -19,6 +19,7 @@ from konkikai.config import (
     download_dir,
     parse_server_address,
     read_app_settings,
+    read_max_concurrent_downloads,
     read_media_directories,
     read_name_rules,
     read_saved_rooms,
@@ -120,6 +121,7 @@ def test_app_settings_keys_order():
         "ftpDownloadDir",
         "rcloneRcAddr",
         "searchScript",
+        "maxConcurrentDownloads",
         "mpvPath",
         "mpvArgs",
         "anilistSync",
@@ -423,6 +425,7 @@ def test_app_settings_mapping(toml: Path):
             "ftpDownloadDir": "/dl",
             "rcloneRcAddr": "127.0.0.1:5572",
             "searchScript": "/bin/search",
+            "maxConcurrentDownloads": " 3 ",
             "anilistSync": "1",
             "anilistPositionPercent": "80",
             "anilistPlayedPercent": "33.5",
@@ -436,6 +439,7 @@ def test_app_settings_mapping(toml: Path):
         "ftpDownloadDir": "/dl",
         "rcloneRcAddr": "127.0.0.1:5572",
         "searchScript": "/bin/search",
+        "maxConcurrentDownloads": "3",
         "mpvPath": "",
         "mpvArgs": "",
         "anilistSync": "1",
@@ -448,6 +452,7 @@ def test_app_settings_mapping(toml: Path):
             "download_dir": "/dl",
             "rclone_rc_addr": "127.0.0.1:5572",
             "search_script": "/bin/search",
+            "max_concurrent": 3,
         },
         "anilist": {"sync": True, "position_percent": 80.0, "played_percent": 33.5},
     }
@@ -491,6 +496,10 @@ def test_removing_absent_keys_leaves_the_file_unchanged(toml: Path):
         {"anilistPlayedPercent": "abc"},
         {"anilistPlayedPercent": "nan"},
         {"anilistSync": "maybe"},
+        {"maxConcurrentDownloads": "0"},
+        {"maxConcurrentDownloads": "11"},
+        {"maxConcurrentDownloads": "1.5"},
+        {"maxConcurrentDownloads": "two"},
         {"ftpHost": "ok", "anilistSync": "2"},
     ],
 )
@@ -714,3 +723,18 @@ def test_invalid_toml_raises_on_every_read(toml: Path, parses: list[str]):
     for _ in range(2):
         with pytest.raises(ConfigError):
             read_syncplay(toml)
+
+
+def test_max_concurrent_downloads_default_and_value(toml: Path):
+    assert read_max_concurrent_downloads(toml) == 2
+    write_app_settings({"maxConcurrentDownloads": "4"}, toml)
+    assert read_max_concurrent_downloads(toml) == 4
+
+
+@pytest.mark.parametrize(
+    "raw", ["max_concurrent = 2.0", 'max_concurrent = "2"', "max_concurrent = true"]
+)
+def test_max_concurrent_downloads_must_be_an_integer(toml: Path, raw: str):
+    toml.write_text(f"[downloads]\n{raw}\n", encoding="utf-8")
+    with pytest.raises(ConfigError, match="an integer"):
+        read_max_concurrent_downloads(toml)

@@ -11,7 +11,7 @@ Folder listings are cached for ``LIST_CACHE_TTL_S`` per server and folder;
 
 Downloads run curl and report their progress (the local file size) every ``PROGRESS_INTERVAL_S``.
 The queue is one ordered priority list of pending downloads:
-the first ``MAX_CONCURRENT_DOWNLOADS`` entries that are not paused run.
+the first ``downloads.max_concurrent`` entries that are not paused run.
 Clients can pause, resume and move entries;
 a running download pushed out of that range is displaced:
 curl stops, the partial file is kept, and it continues once it is back in range.
@@ -77,7 +77,6 @@ _downloads_cond = threading.Condition(_downloads_lock)
 # Pending (queued, downloading, paused) remote paths in priority order.
 _order: list[str] = []
 _download_active = 0
-MAX_CONCURRENT_DOWNLOADS = 2
 PROGRESS_INTERVAL_S = 1.0
 # How long a download watches for its first bytes to refresh the rclone VFS mid-download;
 # without them by then, the refresh waits until curl is done.
@@ -144,6 +143,15 @@ def _settings() -> dict[str, str]:
         return config.read_app_settings()
     except Exception:
         return {}
+
+
+def _max_concurrent_downloads() -> int:
+    """Never raises: a broken config file must not stall the queue."""
+    try:
+        return config.read_max_concurrent_downloads()
+    except (OSError, config.ConfigError) as e:
+        logger.warning("cannot read the number of parallel downloads, using the default: %s", e)
+        return config.DEFAULT_MAX_CONCURRENT_DOWNLOADS
 
 
 def _ftp_host() -> str:
@@ -1012,20 +1020,21 @@ def _queued_count(paths: list[str] | None = None) -> int:
     )
 
 
-def _pump_download_queue() -> None:
-    """Run the first MAX_CONCURRENT_DOWNLOADS entries of `_order` that are not paused.
+def pump_download_queue() -> None:
+    """Run the first `_max_concurrent_downloads()` entries of `_order` that are not paused.
 
     A running entry outside that range is displaced; its worker frees the slot only once curl is dead,
     and its `finally` pumps again, so the entry that pushed it out starts right after that.
     """
     global _download_active
     started: list[tuple[str, Path, str, dict[str, Any], _StopRequest]] = []
+    limit = _max_concurrent_downloads()
     with _downloads_lock:
         if _shutting_down:
             return
         wanted: list[str] = []
         for path in _order:
-            if len(wanted) >= MAX_CONCURRENT_DOWNLOADS:
+            if len(wanted) >= limit:
                 break
             entry = _downloads.get(path)
             if entry is None or entry.get("status") == "paused" or _leaving(path, entry):
@@ -1042,7 +1051,7 @@ def _pump_download_queue() -> None:
             ):
                 stop.request("displace")
         for path in wanted:
-            if _download_active >= MAX_CONCURRENT_DOWNLOADS:
+            if _download_active >= limit:
                 break
             entry = _downloads[path]
             if entry.get("status") != "queued":
@@ -1175,7 +1184,7 @@ def _run_download(
             _downloads_cond.notify_all()
         if not shut_down:
             _notify_downloads()
-        _pump_download_queue()
+        pump_download_queue()
         if failure is not None:
             _publish_failure(entry["name"], path, failure)
 
@@ -1215,6 +1224,7 @@ def start_download(remote_path: str, *, index: int | None = None) -> dict[str, A
     name = _basename(remote_path)
     dest = _download_dir() / name
     response = {"ok": True, "path": remote_path, "name": name, "local_path": str(dest)}
+    limit = _max_concurrent_downloads()
 
     with _downloads_lock:
         if _shutting_down:
@@ -1243,7 +1253,7 @@ def start_download(remote_path: str, *, index: int | None = None) -> dict[str, A
             if not already_done:
                 at = _place(remote_path, len(_order) if index is None else index)
                 position = _queued_count(_order[:at]) + 1
-                will_wait = _download_active >= MAX_CONCURRENT_DOWNLOADS
+                will_wait = _download_active >= limit
 
     if pending:
         if resumed:
@@ -1254,7 +1264,7 @@ def start_download(remote_path: str, *, index: int | None = None) -> dict[str, A
             logger.debug("Download already %s: %s", cur["status"], remote_path)
         if response["changed"]:
             _notify_downloads()
-            _pump_download_queue()
+            pump_download_queue()
         return response
 
     _notify_downloads()
@@ -1265,7 +1275,7 @@ def start_download(remote_path: str, *, index: int | None = None) -> dict[str, A
 
     logger.info("Download queued at position %d: %s", position, remote_path)
     _lookup_total_async(remote_path, entry)
-    _pump_download_queue()
+    pump_download_queue()
 
     with _downloads_lock:
         status = (_downloads.get(remote_path) or {}).get("status") or "queued"
@@ -1280,7 +1290,7 @@ def start_download(remote_path: str, *, index: int | None = None) -> dict[str, A
         "message": (
             "Download started"
             if status == "downloading"
-            else f"Queued (position {position}, max {MAX_CONCURRENT_DOWNLOADS} concurrent)"
+            else f"Queued (position {position}, max {limit} concurrent)"
             if will_wait
             else "Queued"
         ),
@@ -1339,7 +1349,7 @@ def pause_download(remote_path: str) -> tuple[dict[str, Any], int]:
             return {"ok": False, "error": "not_found"}, 404
     logger.info("Download %s: %s", response["status"], remote_path)
     _notify_downloads()
-    _pump_download_queue()
+    pump_download_queue()
     return response, 200
 
 
@@ -1360,7 +1370,7 @@ def resume_download(remote_path: str, *, index: int | None = None) -> tuple[dict
             _place(remote_path, index)
     logger.info("Download resumed: %s", remote_path)
     _notify_downloads()
-    _pump_download_queue()
+    pump_download_queue()
     return {"ok": True, "status": "queued"}, 200
 
 
@@ -1375,7 +1385,7 @@ def move_download(remote_path: str, index: int) -> tuple[dict[str, Any], int]:
         index = _place(remote_path, index)
     logger.info("Download moved to position %d: %s", index, remote_path)
     _notify_downloads()
-    _pump_download_queue()
+    pump_download_queue()
     return {"ok": True, "index": index}, 200
 
 

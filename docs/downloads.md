@@ -4,7 +4,7 @@ konkikai can fetch episodes from an SFTP server into a download folder on the ho
 where the playlist finds them by name.
 You browse the server or search it with a search script of your own,
 and konkikai downloads the chosen files with curl,
-two at a time.
+two at a time by default.
 A file can be played while it is still downloading.
 
 ## Setting up SFTP
@@ -143,13 +143,15 @@ LAN clients see and control the same list.
 
 ### Queue
 
-konkikai runs the first two downloads of the queue that are not held or paused.
+konkikai runs the first two downloads of the queue that are not held or paused;
+the host sets how many in Settings, Library, "SFTP downloads", "Parallel downloads"
+(see [`downloads.max_concurrent`](configuration.md#downloads)).
 New downloads join at the end.
 Drag a row by its grip to change the order;
 Escape cancels the drag.
 When a download moves above a running one,
 the running one stops, keeps its partial file,
-and continues once it is among the first two again.
+and continues once it is among the running ones again.
 
 Each row offers actions by state:
 

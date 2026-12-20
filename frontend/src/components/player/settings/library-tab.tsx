@@ -13,6 +13,7 @@ type SearchKey =
   | "ftpHost"
   | "ftpDownloadDir"
   | "rcloneRcAddr"
+  | "maxConcurrentDownloads"
   | "mpvPath"
   | "mpvArgs";
 
@@ -161,6 +162,13 @@ export function LibraryTab() {
             label="Download folder"
             value={value("ftpDownloadDir")}
             save={(v) => saveSetting("ftpDownloadDir", v)}
+          />
+          <CommitInput
+            label="Parallel downloads"
+            value={value("maxConcurrentDownloads")}
+            placeholder="2"
+            inputMode="numeric"
+            save={(v) => saveSetting("maxConcurrentDownloads", v)}
           />
         </div>
       </SettingRow>

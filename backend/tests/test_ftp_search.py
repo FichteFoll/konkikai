@@ -158,7 +158,7 @@ def downloads(tmp_path, monkeypatch):
     """
     originals = SimpleNamespace(
         lookup_total_async=getattr(ftp_search, "_lookup_total_async", None),
-        pump_download_queue=ftp_search._pump_download_queue,
+        pump_download_queue=ftp_search.pump_download_queue,
     )
     states: list[list[tuple]] = []
 
@@ -176,7 +176,7 @@ def downloads(tmp_path, monkeypatch):
     monkeypatch.setattr(ftp_search, "_ftp_port", lambda: 22)
     monkeypatch.setattr(ftp_search, "_netrc_auth", lambda _host: ("user", "pw"))
     monkeypatch.setattr(ftp_search, "_rclone_vfs_refresh_download", lambda *_a: None)
-    monkeypatch.setattr(ftp_search, "_pump_download_queue", lambda: None)
+    monkeypatch.setattr(ftp_search, "pump_download_queue", lambda: None)
     monkeypatch.setattr(ftp_search, "_downloads", {})
     monkeypatch.setattr(ftp_search, "_order", [], raising=False)
     monkeypatch.setattr(ftp_search, "_download_active", 0)
@@ -330,7 +330,7 @@ def test_sftp_endpoint_prefers_the_env_port_and_ignores_web_ports(
 
 
 def test_local_failure_reports_its_reason_without_the_local_path(downloads, monkeypatch):
-    monkeypatch.setattr(ftp_search, "_pump_download_queue", downloads.originals.pump_download_queue)
+    monkeypatch.setattr(ftp_search, "pump_download_queue", downloads.originals.pump_download_queue)
     marker = downloads.dir / ".Show - 01.mkv.incomplete"
 
     def fail(_remote_path, _local_path, **_kwargs):
@@ -354,7 +354,7 @@ def test_local_failure_reports_its_reason_without_the_local_path(downloads, monk
 
 
 def test_retrying_a_failed_download_resumes_its_partial(downloads, monkeypatch):
-    monkeypatch.setattr(ftp_search, "_pump_download_queue", downloads.originals.pump_download_queue)
+    monkeypatch.setattr(ftp_search, "pump_download_queue", downloads.originals.pump_download_queue)
     dest = downloads.dir / "Show - 01.mkv"
 
     def fail(_remote_path, local_path, **_kwargs):
@@ -406,7 +406,7 @@ def test_cancelling_a_running_download_kills_curl_and_deletes_the_partial(downlo
 
 
 def test_aborting_through_the_queue_marks_the_entry_aborted(downloads, monkeypatch):
-    monkeypatch.setattr(ftp_search, "_pump_download_queue", downloads.originals.pump_download_queue)
+    monkeypatch.setattr(ftp_search, "pump_download_queue", downloads.originals.pump_download_queue)
     monkeypatch.setattr(subprocess, "Popen", _GrowingCurl(chunks=1, until_killed=True))
     path = "/dir/Show - 01.mkv"
 
@@ -508,8 +508,8 @@ def scheduler(downloads, monkeypatch):
     The pump creates the run's stop request under `_downloads_lock` before taking the slot,
     so this does not depend on timing: a displaced worker holds its slot until its `finally`.
     """
-    monkeypatch.setattr(ftp_search, "_pump_download_queue", downloads.originals.pump_download_queue)
-    monkeypatch.setattr(ftp_search, "MAX_CONCURRENT_DOWNLOADS", 1)
+    monkeypatch.setattr(ftp_search, "pump_download_queue", downloads.originals.pump_download_queue)
+    monkeypatch.setattr(ftp_search, "_max_concurrent_downloads", lambda: 1)
     factory = _CurlFactory(chunks=1, until_killed=True)
     factory.held = []
 
@@ -553,6 +553,24 @@ def test_dragging_a_queued_download_into_a_running_slot_displaces_the_last_runni
     assert ftp_search._downloads[a]["bytes"] > 0
     assert scheduler.max_live == 1
     assert scheduler.held == [0, 0]
+
+
+def test_changing_the_limit_starts_or_displaces_downloads(downloads, scheduler, monkeypatch):
+    a, b = "/dir/Show - 01.mkv", "/dir/Show - 02.mkv"
+    _start_running(a)
+    ftp_search.start_download(b)
+    assert _status(b) == "queued"
+
+    monkeypatch.setattr(ftp_search, "_max_concurrent_downloads", lambda: 2)
+    ftp_search.pump_download_queue()
+    _wait_for(lambda: _status(b) == "downloading")
+    assert _status(a) == "downloading"
+
+    monkeypatch.setattr(ftp_search, "_max_concurrent_downloads", lambda: 1)
+    ftp_search.pump_download_queue()
+    _wait_for(lambda: _status(b) == "queued")
+    assert _status(a) == "downloading"
+    assert ftp_search._order == [a, b]
 
 
 def test_pausing_a_running_download_keeps_the_partial_and_starts_the_next(downloads, scheduler):
@@ -646,7 +664,7 @@ def test_abort_overrides_a_pending_displacement():
 
 
 def test_abort_after_curl_died_from_a_displacement_still_deletes(downloads, monkeypatch):
-    monkeypatch.setattr(ftp_search, "_pump_download_queue", downloads.originals.pump_download_queue)
+    monkeypatch.setattr(ftp_search, "pump_download_queue", downloads.originals.pump_download_queue)
     path = "/dir/Show - 01.mkv"
     dest = downloads.dir / "Show - 01.mkv"
 
@@ -670,7 +688,7 @@ def test_abort_after_curl_died_from_a_displacement_still_deletes(downloads, monk
 
 
 def test_abort_wins_over_a_curl_failure_it_raced_with(downloads, monkeypatch):
-    monkeypatch.setattr(ftp_search, "_pump_download_queue", downloads.originals.pump_download_queue)
+    monkeypatch.setattr(ftp_search, "pump_download_queue", downloads.originals.pump_download_queue)
     path = "/dir/Show - 01.mkv"
     dest = downloads.dir / "Show - 01.mkv"
 
@@ -696,8 +714,8 @@ def test_abort_wins_over_a_curl_failure_it_raced_with(downloads, monkeypatch):
 
 @pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")
 def test_a_failing_failure_announcement_does_not_stall_the_queue(downloads, monkeypatch):
-    monkeypatch.setattr(ftp_search, "_pump_download_queue", downloads.originals.pump_download_queue)
-    monkeypatch.setattr(ftp_search, "MAX_CONCURRENT_DOWNLOADS", 1)
+    monkeypatch.setattr(ftp_search, "pump_download_queue", downloads.originals.pump_download_queue)
+    monkeypatch.setattr(ftp_search, "_max_concurrent_downloads", lambda: 1)
     a, b = "/dir/Show - 01.mkv", "/dir/Show - 02.mkv"
     release_a = threading.Event()
     started: list[str] = []
@@ -729,7 +747,7 @@ def test_a_failing_failure_announcement_does_not_stall_the_queue(downloads, monk
 
 
 def test_a_finished_download_invalidates_the_media_index(downloads, monkeypatch):
-    monkeypatch.setattr(ftp_search, "_pump_download_queue", downloads.originals.pump_download_queue)
+    monkeypatch.setattr(ftp_search, "pump_download_queue", downloads.originals.pump_download_queue)
     path = "/dir/Show - 01.mkv"
     invalidated: list[str | None] = []
 
@@ -747,7 +765,7 @@ def test_a_finished_download_invalidates_the_media_index(downloads, monkeypatch)
 
 
 def test_a_download_invalidates_the_media_index_once_its_file_has_data(downloads, monkeypatch):
-    monkeypatch.setattr(ftp_search, "_pump_download_queue", downloads.originals.pump_download_queue)
+    monkeypatch.setattr(ftp_search, "pump_download_queue", downloads.originals.pump_download_queue)
     monkeypatch.setattr(subprocess, "Popen", _GrowingCurl(chunks=4))
     path = "/dir/Show - 01.mkv"
     dest = downloads.dir / "Show - 01.mkv"
@@ -771,7 +789,7 @@ def test_a_download_invalidates_the_media_index_once_its_file_has_data(downloads
 
 
 def test_queue_position_counts_only_waiting_downloads(downloads, scheduler, monkeypatch):
-    monkeypatch.setattr(ftp_search, "MAX_CONCURRENT_DOWNLOADS", 2)
+    monkeypatch.setattr(ftp_search, "_max_concurrent_downloads", lambda: 2)
     _start_running("/dir/Show - 01.mkv")
     _start_running("/dir/Show - 02.mkv")
 

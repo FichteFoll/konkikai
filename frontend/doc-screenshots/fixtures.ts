@@ -270,6 +270,7 @@ export const SETTINGS: Payload<"appSettings"> = {
   ftpDownloadDir: "~/Videos/anime",
   rcloneRcAddr: "",
   searchScript: "",
+  maxConcurrentDownloads: "",
   mpvPath: "",
   mpvArgs: "",
   anilistSync: "true",

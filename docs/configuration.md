@@ -57,6 +57,7 @@ ftp_host = "sftp.example.org"       # unset: no SFTP
 download_dir = "~/Downloads/konkikai"
 rclone_rc_addr = "127.0.0.1:5572"
 search_script = "~/bin/search-catalog"
+max_concurrent = 2                  # 1 to 10
 
 [mpv]
 path = ""                           # empty: see "mpv" below
@@ -84,7 +85,7 @@ either does not show it or is refused.
 | `media.directories` | Library, "Media directories" | host only |
 | `media.series_titles` | Library, "Series titles" | host only; "Correct series title" adds one for everyone |
 | `media.name_rules` | Library, "File name rules" | host only |
-| `downloads.ftp_host`, `downloads.download_dir` | Library, "SFTP downloads", "Host" and "Download folder" | host only |
+| `downloads.ftp_host`, `downloads.download_dir`, `downloads.max_concurrent` | Library, "SFTP downloads", "Host", "Download folder" and "Parallel downloads" | host only |
 | `downloads.search_script` | Library, "Search script" | host only |
 | `downloads.rclone_rc_addr` | Library, "rclone address" | host only |
 | `mpv.path`, `mpv.args` | Library, "mpv binary" and "mpv arguments" | host only |
@@ -109,6 +110,8 @@ so hand edits take effect at once as well, with these exceptions:
   hand edits apply on the next start
   (see [File names](file-names.md#when-changes-take-effect)).
 - `mpv.path` and `mpv.args` apply on the next start.
+- `downloads.max_concurrent` applies with the next change of the download queue,
+  such as a download that is queued, finishes or is paused.
 
 ## `[syncplay]`
 
@@ -164,6 +167,11 @@ and the download queue work.
   Best an absolute path (`~` is expanded);
   see [Downloads](downloads.md#contract) for how a relative value is looked up.
   Unset, search is off.
+- `max_concurrent`: how many downloads of the queue run at the same time,
+  a whole number from 1 to 10, default 2.
+  A change applies to the running queue at once:
+  a higher value starts waiting downloads,
+  a lower one stops the downloads beyond it and keeps their partial files.
 
 ## `[mpv]`
 

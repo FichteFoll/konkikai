@@ -494,6 +494,7 @@ export type AppSettings = {
   ftpDownloadDir?: string;
   rcloneRcAddr?: string;
   searchScript?: string;
+  maxConcurrentDownloads?: string;
   mpvPath?: string;
   mpvArgs?: string;
   anilistSync?: string;
