@@ -896,35 +896,6 @@ export const konkikaiApi = {
       notice: AnilistNotice | null;
     }>("/api/anilist/auth/status"),
 
-  anilistAuthorizeUrl: (clientId: string) =>
-    getJson<{
-      ok?: boolean;
-      authorizeUrl?: string;
-      redirectUri?: string;
-      responseType?: string;
-      pinRedirect?: boolean;
-      error?: string;
-    }>("/api/anilist/oauth/authorize_url", {
-      client_id: clientId,
-      response_type: "token",
-    }),
-
-  anilistOAuthExchange: (body: {
-    code: string;
-    client_id: string;
-    client_secret: string;
-    redirect_uri?: string;
-  }) =>
-    postJson<{
-      ok?: boolean;
-      loggedIn?: boolean;
-      username?: string;
-      userId?: number;
-      avatar?: string | null;
-      error?: string;
-      message?: string;
-    }>("/api/anilist/oauth/exchange", body),
-
   anilistLoginWithToken: (accessToken: string) =>
     postJson<{
       ok?: boolean;

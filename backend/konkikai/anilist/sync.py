@@ -40,7 +40,6 @@ import re
 import threading
 import time
 import urllib.error
-import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from datetime import date
@@ -61,10 +60,6 @@ from konkikai.web.request_body import json_object
 logger = logging.getLogger(__name__)
 
 ANILIST_GRAPHQL = "https://graphql.anilist.co"
-OAUTH_AUTHORIZE = "https://anilist.co/api/v2/oauth/authorize"
-OAUTH_TOKEN = "https://anilist.co/api/v2/oauth/token"  # ruff: ignore[hardcoded-password-string]
-# AniList's built-in PIN page — no need to host our own redirect for code display.
-OAUTH_PIN_REDIRECT = "https://anilist.co/api/v2/oauth/pin"
 
 _list_cache: dict[tuple[int, int], tuple[float, dict[str, Any] | None]] = {}
 _empty_list_log_at: dict[tuple[int, int], float] = {}
@@ -1422,122 +1417,6 @@ def register_anilist_sync(app: Flask) -> None:
                 "sync": sessions.sync_state(sess["user_id"], tab_id=_tab_id()),
                 "watchEnabled": watch_enabled(),
                 "notice": sessions.notice(browser),
-            }
-        )
-
-    @app.get("/api/anilist/oauth/authorize_url")
-    def anilist_oauth_authorize_url():
-        """Build AniList authorize URL. client_id comes from the frontend.
-
-        Default response_type=token → AniList PIN page puts access_token in the
-        URL hash. No client_secret required.
-        """
-        client_id = (request.args.get("client_id") or "").strip()
-        if not client_id:
-            return jsonify({"ok": False, "error": "client_id_required"}), 400
-        response_type = (request.args.get("response_type") or "token").strip() or "token"
-        redirect_uri = (request.args.get("redirect_uri") or OAUTH_PIN_REDIRECT).strip()
-        params = {
-            "client_id": client_id,
-            "response_type": response_type,
-        }
-        # token flow uses AniList's pin page; code flow needs redirect_uri
-        if response_type == "code":
-            params["redirect_uri"] = redirect_uri
-        url = f"{OAUTH_AUTHORIZE}?{urllib.parse.urlencode(params)}"
-        return jsonify(
-            {
-                "ok": True,
-                "authorizeUrl": url,
-                "redirectUri": redirect_uri,
-                "responseType": response_type,
-                "pinRedirect": True,
-            }
-        )
-
-    @app.post("/api/anilist/oauth/exchange")
-    def anilist_oauth_exchange():
-        """
-        Exchange an authorization code for a token.
-        client_id + client_secret are provided by the frontend (device-local).
-        Session is stored under this request's X-Client-Id.
-        """
-        body = json_object()
-        code = (body.get("code") or "").strip()
-        client_id = (body.get("client_id") or body.get("clientId") or "").strip()
-        client_secret = (body.get("client_secret") or body.get("clientSecret") or "").strip()
-        redirect_uri = (
-            body.get("redirect_uri") or body.get("redirectUri") or OAUTH_PIN_REDIRECT
-        ).strip()
-        if not code or not client_id or not client_secret:
-            return jsonify(
-                {
-                    "ok": False,
-                    "error": "missing_fields",
-                    "message": "code, client_id and client_secret required",
-                }
-            ), 400
-
-        form = urllib.parse.urlencode(
-            {
-                "grant_type": "authorization_code",
-                "client_id": client_id,
-                "client_secret": client_secret,
-                "redirect_uri": redirect_uri,
-                "code": code,
-            }
-        ).encode("utf-8")
-        req = urllib.request.Request(
-            OAUTH_TOKEN,
-            data=form,
-            headers={
-                "Content-Type": "application/x-www-form-urlencoded",
-                "Accept": "application/json",
-                "User-Agent": "konkikai/1.0",
-            },
-            method="POST",
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=20) as resp:  # ruff: ignore[suspicious-url-open-usage]
-                token_data = json.loads(resp.read().decode("utf-8"))
-        except Exception as e:
-            logger.warning("AniList token exchange failed: %s", e)
-            return jsonify({"ok": False, "error": "token_exchange", "message": str(e)}), 400
-
-        access = token_data.get("access_token")
-        if not access:
-            return jsonify({"ok": False, "error": "no_token"}), 400
-
-        viewer = _login_viewer(str(access))
-        if not viewer:
-            return jsonify({"ok": False, "error": "viewer"}), 400
-
-        opts = viewer.get("mediaListOptions") or {}
-        sess = {
-            "access_token": str(access),
-            "user_id": int(viewer["id"]),
-            "username": str(viewer["name"]),
-            "avatar": ((viewer.get("avatar") or {}).get("medium")),
-            "score_format": normalize_format(
-                opts.get("scoreFormat") if isinstance(opts, dict) else None
-            ),
-            "saved_at": time.time(),
-        }
-        sync_state = _store_login(sess)
-        logger.info(
-            "AniList login ok user=%s id=%s client=%s",
-            sess["username"],
-            sess["user_id"],
-            client_identity.client_key()[:16],
-        )
-        return jsonify(
-            {
-                "ok": True,
-                "loggedIn": True,
-                "username": sess["username"],
-                "userId": sess["user_id"],
-                "avatar": sess.get("avatar"),
-                "sync": sync_state,
             }
         )
 
