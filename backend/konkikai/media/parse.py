@@ -255,7 +255,7 @@ def _tag(parsed: dict[str, Any] | None) -> str | None:
     return content_type[0]
 
 
-def _labelled(label: str, number: int | float | None) -> str:
+def _labelled(label: str, number: float | None) -> str:
     if number is None:
         return label
     if isinstance(number, float) and number.is_integer():

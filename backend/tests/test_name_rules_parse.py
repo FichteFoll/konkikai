@@ -21,7 +21,7 @@ class _RecordingAniparse:
     def __init__(self) -> None:
         self.received: list[str] = []
 
-    def Aniparse(self, titles=None) -> _RecordingAniparse:  # noqa: N802 - the module's class name
+    def Aniparse(self, titles=None) -> _RecordingAniparse:  # ruff: ignore[non-lowercase-function-name] - the module's class name
         return self
 
     def parse(self, name: str) -> dict:

@@ -17,7 +17,7 @@ dependencies = [
 [dependency-groups]
 dev = [
     "pytest>=9.2",
-    "ruff>=0.17.7",
+    "ruff>=0.17.8",
 ]
 
 [project.scripts]
@@ -34,49 +34,47 @@ testpaths = ["tests"]
 line-length = 100
 
 [tool.ruff.lint]
-# Selecting and suppressing individual rules by name requires preview mode.
-# Preview rules within the selected groups stay disabled unless selected explicitly.
+# Selecting rules by category or name, and suppressing them by name, requires preview mode.
+# Rules are selected by category or by name, never by linter code.
+# Preview rules within the selected categories stay disabled unless selected explicitly.
 preview = true
 explicit-preview-rules = true
 select = [
-    "F",     # Pyflakes: undefined names, unused imports and variables
-    "E",     # pycodestyle errors
-    "W",     # pycodestyle warnings
-    "I",     # isort: import sorting
-    "UP",    # pyupgrade: syntax of newer Python versions
-    "B",     # flake8-bugbear: likely bugs and design problems
-    "C4",    # flake8-comprehensions: simpler comprehensions and collection calls
-    "SIM",   # flake8-simplify: simpler control flow and expressions
-    "PIE",   # flake8-pie: unnecessary statements and calls
-    "RET",   # flake8-return: return statement consistency
-    "PTH",   # flake8-use-pathlib: pathlib instead of os.path
-    "FURB",  # refurb: modern idioms
-    "PERF",  # Perflint: performance anti-patterns
-    "RUF",   # Ruff-specific rules
-    "LOG",   # flake8-logging: logging module misuse
-    "G",     # flake8-logging-format: lazy logging arguments instead of formatted messages
-    "T20",   # flake8-print: leftover print calls
-    "ISC",   # flake8-implicit-str-concat: accidental implicit string concatenation
-    "FLY",   # flynt: f-strings instead of static joins
-    "DTZ",   # flake8-datetimez: naive datetime objects
-    "A",     # flake8-builtins: shadowed builtins
-    "ASYNC", # flake8-async: blocking calls in async code
-    "PT",    # flake8-pytest-style: pytest conventions
-    "N",     # pep8-naming: naming conventions
-    "TRY",   # tryceratops: exception handling anti-patterns
-    "ARG",   # flake8-unused-arguments: unused parameters
-    "PGH",   # pygrep-hooks: blanket type-ignore and noqa comments
-    "ERA",   # eradicate: commented-out code
-    "PLE",   # Pylint errors
-    "PLW",   # Pylint warnings
+    # The default rule set
+    "correctness",
+    "suspicious",
+    "complexity",
+    "performance",
+    "style",
+    # Opinionated rules; the ones that do not fit are ignored below.
+    "pedantic",
+    # Individual rules of the restriction category
+    "print",
+    "pprint",
+    "call-datetime-without-tzinfo",
+    "call-datetime-now-without-tzinfo",
+    "call-datetime-fromtimestamp",
+    "call-datetime-strptime-without-zone",
+    "call-date-today",
+    "call-date-fromtimestamp",
+    "datetime-min-max",
+    "explicit-string-concatenation",
+    "multi-line-implicit-string-concatenation",
+    "pytest-fixture-incorrect-parentheses-style",
+    "pytest-incorrect-mark-parentheses-style",
+    "pytest-parametrize-names-wrong-type",
+    "pytest-parametrize-values-wrong-type",
+    "pytest-fail-without-message",
+    "pytest-composite-assertion",
+    "relative-imports",
+    "unnecessary-paren-on-raise-exception",
+    "non-ascii-name",
 ]
 ignore = [
-    # The formatter wraps code, and the remaining long strings and comments are fine.
-    "line-too-long",
     # Exception messages are written where the exception is raised.
     "raise-exception-with-message",
-    # Module-level state is shared deliberately between the routes and background threads.
-    "global-statement",
+    "string-literal-in-exception",
+    "f-string-in-exception",
     # Returning at the end of a `try` block reads better than an extra `else` block.
     "try-consider-else",
     # Exceptions such as `DownloadStopped` signal outcomes rather than errors.
@@ -85,15 +83,43 @@ ignore = [
     "pytest-raises-too-broad",
     # Loop variables are normalised in place, as in `line = line.strip()`.
     "redefined-for-or-with-target",
+    # Background threads and best-effort fallbacks catch broadly on purpose.
+    "catch-exception-or-base-exception",
+    "try-except-pass",
+    # Protocol values, status codes and test expectations read best inline.
+    "magic-value-comparison",
+    # Deferred imports avoid import cycles and load Windows-only modules.
+    "import-outside-top-level",
+    # Underscore names mark package-internal helpers shared between modules.
+    "private-member-access",
+    # JSON payloads and mpv properties are untyped.
+    "any-type",
+    # Annotations are evaluated lazily, so imports need no `TYPE_CHECKING` block.
+    "typing-only-standard-library-import",
+    "typing-only-first-party-import",
+    # It flags every subprocess call without a shell, which is the safe form.
+    "subprocess-without-shell-equals-true",
 ]
 
 # Title normalisation maps fullwidth and other colon and bracket look-alikes.
 allowed-confusables = ["：", "∶", "ː", "（", "）"]
 
+[tool.ruff.lint.flake8-tidy-imports]
+ban-relative-imports = "all"
+
 [tool.ruff.lint.per-file-ignores]
-# Fixtures and monkeypatched callables must accept parameters they do not use.
 "tests/**" = [
+    # Fixtures and monkeypatched callables must accept parameters they do not use.
     "unused-function-parameter",
     "unused-lambda-parameter",
     "unused-method-parameter",
+    # pytest's default import mode puts `tests/` on `sys.path`,
+    # which `import rezero_media` relies on.
+    "implicit-namespace-package",
+    # Fixture values, not credentials or shared temporary files
+    "hardcoded-password-string",
+    "hardcoded-password-argument",
+    "hardcoded-temp-file",
 ]
+# The LAN listener binds all interfaces on purpose.
+"konkikai/web/dual_server.py" = ["hardcoded-bind-all-interfaces"]

@@ -53,7 +53,14 @@ tests/               pytest suite (`mise run test`)
 
 `mise run lint:backend` runs `ruff check` and `ruff format --check`,
 configured in `pyproject.toml`.
+Rules are selected by category
+(`correctness`, `suspicious`, `complexity`, `performance`, `style` and `pedantic`)
+plus individual rules by name;
+never add linter-code prefixes such as `"E"` or `"PTH"`.
+`formatting` stays off because the formatter runs,
+and `restriction` rules are picked individually.
 Refer to individual rules by name rather than by code,
 both in the configuration and in suppression comments,
 which use `# ruff: ignore[<rule-name>]` instead of `# noqa`.
-Both require ruff's preview mode, which is enabled for the linter.
+Categories and rule names require ruff's preview mode,
+which is enabled for the linter.

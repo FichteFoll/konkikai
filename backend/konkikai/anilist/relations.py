@@ -117,7 +117,7 @@ def _download() -> str | None:
         method="GET",
     )
     try:
-        with urllib.request.urlopen(req, timeout=30) as resp:
+        with urllib.request.urlopen(req, timeout=30) as resp:  # ruff: ignore[suspicious-url-open-usage]
             return resp.read().decode("utf-8", "replace")
     except (urllib.error.URLError, TimeoutError, OSError) as e:
         logger.warning("anime-relations download failed: %s", e)

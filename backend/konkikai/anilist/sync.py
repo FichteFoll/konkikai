@@ -62,7 +62,7 @@ logger = logging.getLogger(__name__)
 
 ANILIST_GRAPHQL = "https://graphql.anilist.co"
 OAUTH_AUTHORIZE = "https://anilist.co/api/v2/oauth/authorize"
-OAUTH_TOKEN = "https://anilist.co/api/v2/oauth/token"
+OAUTH_TOKEN = "https://anilist.co/api/v2/oauth/token"  # ruff: ignore[hardcoded-password-string]
 # AniList's built-in PIN page — no need to host our own redirect for code display.
 OAUTH_PIN_REDIRECT = "https://anilist.co/api/v2/oauth/pin"
 
@@ -1498,7 +1498,7 @@ def register_anilist_sync(app: Flask) -> None:
             method="POST",
         )
         try:
-            with urllib.request.urlopen(req, timeout=20) as resp:
+            with urllib.request.urlopen(req, timeout=20) as resp:  # ruff: ignore[suspicious-url-open-usage]
                 token_data = json.loads(resp.read().decode("utf-8"))
         except Exception as e:
             logger.warning("AniList token exchange failed: %s", e)
