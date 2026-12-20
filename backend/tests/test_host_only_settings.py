@@ -19,6 +19,7 @@ HOST_ONLY_WRITES = [
     ("/api/syncplay_servers", {"servers": ["h:1"]}),
     ("/api/settings", {"searchScript": "s"}),
     ("/api/settings", {"maxConcurrentDownloads": "3"}),
+    ("/api/settings", {"downloadSpeedLimit": "2M"}),
     ("/api/name_rules", {"rules": ["s/a/b/"]}),
     ("/api/series_titles", {"titles": ["x"]}),
 ]

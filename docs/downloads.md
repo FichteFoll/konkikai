@@ -146,6 +146,8 @@ LAN clients see and control the same list.
 konkikai runs the first two downloads of the queue that are not held or paused;
 the host sets how many in Settings, Library, "SFTP downloads", "Parallel downloads"
 (see [`downloads.max_concurrent`](configuration.md#downloads)).
+"Speed limit per download" next to it caps the bandwidth of each download
+(see [`downloads.speed_limit`](configuration.md#downloads)).
 New downloads join at the end.
 Drag a row by its grip to change the order;
 Escape cancels the drag.

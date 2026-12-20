@@ -58,6 +58,7 @@ download_dir = "~/Downloads/konkikai"
 rclone_rc_addr = "127.0.0.1:5572"
 search_script = "~/bin/search-catalog"
 max_concurrent = 2                  # 1 to 10
+speed_limit = "5M"                  # per download; unset: unlimited
 
 [mpv]
 path = ""                           # empty: see "mpv" below
@@ -85,7 +86,7 @@ either does not show it or is refused.
 | `media.directories` | Library, "Media directories" | host only |
 | `media.series_titles` | Library, "Series titles" | host only; "Correct series title" adds one for everyone |
 | `media.name_rules` | Library, "File name rules" | host only |
-| `downloads.ftp_host`, `downloads.download_dir`, `downloads.max_concurrent` | Library, "SFTP downloads", "Host", "Download folder" and "Parallel downloads" | host only |
+| `downloads.ftp_host`, `downloads.download_dir`, `downloads.max_concurrent`, `downloads.speed_limit` | Library, "SFTP downloads", "Host", "Download folder", "Parallel downloads" and "Speed limit per download" | host only |
 | `downloads.search_script` | Library, "Search script" | host only |
 | `downloads.rclone_rc_addr` | Library, "rclone address" | host only |
 | `mpv.path`, `mpv.args` | Library, "mpv binary" and "mpv arguments" | host only |
@@ -98,7 +99,9 @@ The Library tab is shown in the host UI only.
 
 Changes saved in the UI take effect at once,
 except for `mpv.path` and `mpv.args`,
-which apply when mpv is started, that is, on the next start of konkikai.
+which apply when mpv is started, that is, on the next start of konkikai,
+and `downloads.speed_limit`,
+which applies to downloads as they start.
 
 konkikai reads most keys from the file whenever it needs them,
 so hand edits take effect at once as well, with these exceptions:
@@ -172,6 +175,14 @@ and the download queue work.
   A change applies to the running queue at once:
   a higher value starts waiting downloads,
   a lower one stops the downloads beyond it and keeps their partial files.
+- `speed_limit`: the most bytes per second one download may take,
+  as a whole number with an optional `K`, `M` or `G` suffix (powers of 1024),
+  for example `"500K"` or `"5M"`.
+  It is passed to curl's `--limit-rate`, so it applies to each download separately,
+  and the total is at most `max_concurrent` times the limit.
+  A running download keeps the limit it started with
+  until it is paused and resumed or restarts otherwise.
+  Unset, downloads are not limited.
 
 ## `[mpv]`
 

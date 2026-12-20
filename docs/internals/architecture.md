@@ -160,7 +160,7 @@ At base the host-only routes are:
 - `POST /api/settings` with `anilistSync`
   or any of the library keys in `LIBRARY_KEYS`
   (`ftpHost`, `ftpDownloadDir`, `rcloneRcAddr`, `searchScript`, `maxConcurrentDownloads`,
-  `mpvPath`, `mpvArgs`)
+  `downloadSpeedLimit`, `mpvPath`, `mpvArgs`)
 - in `anilist/sync.py`:
   `GET /api/anilist/accounts`,
   `POST /api/anilist/accounts/<id>/sync`

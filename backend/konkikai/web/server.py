@@ -658,6 +658,7 @@ LIBRARY_KEYS = (
     "rcloneRcAddr",
     "searchScript",
     "maxConcurrentDownloads",
+    "downloadSpeedLimit",
     "mpvPath",
     "mpvArgs",
 )

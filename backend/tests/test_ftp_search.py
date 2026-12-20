@@ -222,6 +222,23 @@ def test_finished_download_drops_marker_and_is_reported_done(downloads, monkeypa
     assert result["message"] == "Already downloaded"
 
 
+@pytest.mark.parametrize(("limit", "expected"), [("", None), ("2M", "2M")])
+def test_speed_limit_is_passed_to_curl(downloads, monkeypatch, limit, expected):
+    commands: list[list[str]] = []
+    curl = _FakeCurl(b"complete", 0)
+
+    def popen(cmd, **kwargs):
+        commands.append(cmd)
+        return curl(cmd, **kwargs)
+
+    monkeypatch.setattr(subprocess, "Popen", popen)
+    monkeypatch.setattr(ftp_search, "_speed_limit", lambda: limit)
+    ftp_search._ftp_download("/dir/Show - 01.mkv", downloads.dir / "Show - 01.mkv")
+
+    [cmd] = commands
+    assert (cmd[cmd.index("--limit-rate") + 1] if "--limit-rate" in cmd else None) == expected
+
+
 def test_running_download_reports_progress(downloads, monkeypatch):
     dest = downloads.dir / "Show - 01.mkv"
     monkeypatch.setattr(subprocess, "Popen", _GrowingCurl(chunks=4))

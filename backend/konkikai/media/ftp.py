@@ -154,6 +154,11 @@ def _max_concurrent_downloads() -> int:
         return config.DEFAULT_MAX_CONCURRENT_DOWNLOADS
 
 
+def _speed_limit() -> str:
+    """curl's `--limit-rate` for one download, `""` for none."""
+    return (_settings().get("downloadSpeedLimit") or "").strip()
+
+
 def _ftp_host() -> str:
     """SFTP host for downloads only — no built-in default (must configure)."""
     return (
@@ -857,6 +862,8 @@ def _ftp_download(
             str(local_path),
             url,
         ]
+        if speed_limit := _speed_limit():
+            cmd[1:1] = ["--limit-rate", speed_limit]
         if existing > 0:
             logger.info(
                 "SFTP curl download resume → %s (from %d bytes)",

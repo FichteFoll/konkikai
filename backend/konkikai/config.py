@@ -16,6 +16,7 @@ from __future__ import annotations
 import contextlib
 import copy
 import os
+import re
 import stat
 import tempfile
 import threading
@@ -43,6 +44,7 @@ _APP_SETTINGS = {
     "rcloneRcAddr": ("downloads", "rclone_rc_addr"),
     "searchScript": ("downloads", "search_script"),
     "maxConcurrentDownloads": ("downloads", "max_concurrent"),
+    "downloadSpeedLimit": ("downloads", "speed_limit"),
     "mpvPath": ("mpv", "path"),
     "mpvArgs": ("mpv", "args"),
     "anilistSync": ("anilist", "sync"),
@@ -53,6 +55,8 @@ APP_SETTINGS_KEYS = tuple(_APP_SETTINGS)
 _PERCENT_KEYS = ("anilistPositionPercent", "anilistPlayedPercent")
 # Inclusive ranges of the integer keys.
 _INTEGER_RANGES = {"maxConcurrentDownloads": (1, 10)}
+# curl's `--limit-rate`: bytes per second with an optional K, M or G suffix (powers of 1024).
+_SPEED_LIMIT = re.compile(r"[1-9]\d*[KMG]?", re.IGNORECASE)
 _BOOL_SPELLINGS = {
     "1": True,
     "true": True,
@@ -534,6 +538,12 @@ def _parse_integer(key: str, raw: str) -> int:
     return value
 
 
+def _parse_speed_limit(key: str, raw: str) -> str:
+    if not _SPEED_LIMIT.fullmatch(raw):
+        raise ValueError(f"{key} must be a positive whole number with an optional K, M or G")
+    return raw.upper()
+
+
 def _typed_app_value(key: str, raw: str) -> str | bool | float | None:
     if not raw:
         return None
@@ -543,6 +553,8 @@ def _typed_app_value(key: str, raw: str) -> str | bool | float | None:
         return _parse_percent(key, raw)
     if key in _INTEGER_RANGES:
         return _parse_integer(key, raw)
+    if key == "downloadSpeedLimit":
+        return _parse_speed_limit(key, raw)
     require_single_line(key, raw)
     return raw
 

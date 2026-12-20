@@ -271,6 +271,7 @@ export const SETTINGS: Payload<"appSettings"> = {
   rcloneRcAddr: "",
   searchScript: "",
   maxConcurrentDownloads: "",
+  downloadSpeedLimit: "",
   mpvPath: "",
   mpvArgs: "",
   anilistSync: "true",
