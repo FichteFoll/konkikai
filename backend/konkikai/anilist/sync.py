@@ -1430,7 +1430,7 @@ def register_anilist_sync(app: Flask) -> None:
         """Build AniList authorize URL. client_id comes from the frontend.
 
         Default response_type=token → AniList PIN page puts access_token in the
-        URL hash (Trackma-style). No client_secret required.
+        URL hash. No client_secret required.
         """
         client_id = (request.args.get("client_id") or "").strip()
         if not client_id:

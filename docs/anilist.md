@@ -31,7 +31,7 @@ or from Settings, AniList, "Account":
    otherwise paste it there.
 4. Press "Confirm".
 
-konkikai uses the same public AniList client as Trackma,
+konkikai brings its own public AniList client,
 so there is nothing to register or configure.
 If a pop-up blocker stops the AniList page from opening,
 allow pop-ups for konkikai and press "Log in" again.

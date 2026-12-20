@@ -4,12 +4,13 @@ import { konkikaiApi } from "@/lib/player/api";
 import { openExternalSync } from "@/lib/player/open-external";
 
 /**
- * Same public OAuth client Trackma uses. response_type=token leads to the AniList pin page
- * with #access_token=... in the URL (no client secret, no per-user config).
- * https://github.com/z411/trackma/blob/master/trackma/utils.py
+ * konkikai's public AniList OAuth client, registered with https://anilist.co/api/v2/oauth/pin
+ * as its redirect URL. response_type=token leads to that pin page with the access token
+ * to copy (no client secret, no per-user config). A redirect back to konkikai is not
+ * possible: a client has one redirect URL, and every installation has its own origin.
  */
 const ANILIST_AUTHORIZE_URL =
-  "https://anilist.co/api/v2/oauth/authorize?client_id=537&response_type=token";
+  "https://anilist.co/api/v2/oauth/authorize?client_id=60866&response_type=token";
 
 /** Accept a bare JWT access token (AniList tokens start with eyJ). */
 function extractAccessToken(raw: string): string | null {
@@ -85,7 +86,7 @@ export function useAnilistLogin({
     const w = openExternalSync(ANILIST_AUTHORIZE_URL);
     if (w === null) {
       toast.error(
-        "Pop-up blocked. Allow pop-ups or open anilist.co/api/v2/oauth/authorize?client_id=537&response_type=token",
+        `Pop-up blocked. Allow pop-ups or open ${ANILIST_AUTHORIZE_URL}`,
       );
     } else {
       toast("Log in on AniList, copy the access token, then return here");
