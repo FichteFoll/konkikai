@@ -187,8 +187,9 @@ and one priority-ordered queue of pending downloads (`_order`).
 
 ### Queue
 
-- The first `MAX_CONCURRENT_DOWNLOADS` (2) queue entries that are not paused run
-  (`_pump_download_queue`).
+- The first `downloads.max_concurrent` (default 2) queue entries that are not paused run
+  (`pump_download_queue`).
+  `POST /api/settings` pumps the queue again when the value changes.
 - A running download pushed out of that range by a move, a resume or a new entry
   at the front is *displaced*: curl is stopped, the partial file is kept,
   and the entry goes back to `queued` until it is in range again.

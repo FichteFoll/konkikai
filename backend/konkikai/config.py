@@ -16,6 +16,7 @@ from __future__ import annotations
 import contextlib
 import copy
 import os
+import re
 import stat
 import tempfile
 import threading
@@ -34,6 +35,7 @@ DEFAULT_SERVER = "syncplay.pl:8999"
 DEFAULT_NAME = "Anonymous"
 DEFAULT_ROOM = "default"
 DEFAULT_DOWNLOAD_DIR = "~/Downloads/konkikai"
+DEFAULT_MAX_CONCURRENT_DOWNLOADS = 2
 
 # The JSON keys of `/api/settings` and where they live in the file.
 _APP_SETTINGS = {
@@ -41,6 +43,8 @@ _APP_SETTINGS = {
     "ftpDownloadDir": ("downloads", "download_dir"),
     "rcloneRcAddr": ("downloads", "rclone_rc_addr"),
     "searchScript": ("downloads", "search_script"),
+    "maxConcurrentDownloads": ("downloads", "max_concurrent"),
+    "downloadSpeedLimit": ("downloads", "speed_limit"),
     "mpvPath": ("mpv", "path"),
     "mpvArgs": ("mpv", "args"),
     "anilistSync": ("anilist", "sync"),
@@ -49,6 +53,10 @@ _APP_SETTINGS = {
 }
 APP_SETTINGS_KEYS = tuple(_APP_SETTINGS)
 _PERCENT_KEYS = ("anilistPositionPercent", "anilistPlayedPercent")
+# Inclusive ranges of the integer keys.
+_INTEGER_RANGES = {"maxConcurrentDownloads": (1, 10)}
+# curl's `--limit-rate`: bytes per second with an optional K, M or G suffix (powers of 1024).
+_SPEED_LIMIT = re.compile(r"[1-9]\d*[KMG]?", re.IGNORECASE)
 _BOOL_SPELLINGS = {
     "1": True,
     "true": True,
@@ -304,6 +312,12 @@ class _Values:
             raise self._wrong(table, key, "a number")
         return float(value)
 
+    def integer(self, table: str, key: str) -> int | None:
+        value = self._raw(table, key)
+        if value is not None and (isinstance(value, bool) or not isinstance(value, int)):
+            raise self._wrong(table, key, "an integer")
+        return value
+
     def strings(self, table: str, key: str) -> list[str] | None:
         value = self._raw(table, key)
         if value is None:
@@ -415,6 +429,12 @@ def download_dir(path: Path | None = None) -> Path:
     return Path(raw).expanduser().resolve()
 
 
+def read_max_concurrent_downloads(path: Path | None = None) -> int:
+    """`downloads.max_concurrent`, else `DEFAULT_MAX_CONCURRENT_DOWNLOADS`."""
+    value = _Values(path).integer(*_APP_SETTINGS["maxConcurrentDownloads"])
+    return DEFAULT_MAX_CONCURRENT_DOWNLOADS if value is None else value
+
+
 def read_media_directories(path: Path | None = None) -> list[str]:
     """`media.directories` when set, also when empty, else the download directory."""
     directories = _Values(path).strings("media", "directories")
@@ -481,6 +501,9 @@ def read_app_settings(path: Path | None = None) -> dict[str, str]:
         elif key in _PERCENT_KEYS:
             number = values.number(table, name)
             out[key] = "" if number is None else _format_number(number)
+        elif key in _INTEGER_RANGES:
+            integer = values.integer(table, name)
+            out[key] = "" if integer is None else str(integer)
         else:
             out[key] = values.string(table, name) or ""
     return out
@@ -504,6 +527,23 @@ def _parse_percent(key: str, raw: str) -> float:
     return value
 
 
+def _parse_integer(key: str, raw: str) -> int:
+    low, high = _INTEGER_RANGES[key]
+    try:
+        value = int(raw)
+    except ValueError:
+        raise ValueError(f"{key} must be a whole number") from None
+    if not low <= value <= high:
+        raise ValueError(f"{key} must be between {low} and {high}")
+    return value
+
+
+def _parse_speed_limit(key: str, raw: str) -> str:
+    if not _SPEED_LIMIT.fullmatch(raw):
+        raise ValueError(f"{key} must be a positive whole number with an optional K, M or G")
+    return raw.upper()
+
+
 def _typed_app_value(key: str, raw: str) -> str | bool | float | None:
     if not raw:
         return None
@@ -511,6 +551,10 @@ def _typed_app_value(key: str, raw: str) -> str | bool | float | None:
         return _parse_bool(key, raw)
     if key in _PERCENT_KEYS:
         return _parse_percent(key, raw)
+    if key in _INTEGER_RANGES:
+        return _parse_integer(key, raw)
+    if key == "downloadSpeedLimit":
+        return _parse_speed_limit(key, raw)
     require_single_line(key, raw)
     return raw
 
