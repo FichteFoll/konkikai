@@ -18,8 +18,10 @@ import contextlib
 import logging
 import os
 import signal
+import stat
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from collections.abc import Callable
@@ -173,12 +175,29 @@ def xdg_runtime_dir() -> Path:
         p = Path(raw)
         if p.is_dir():
             return p
-    # Fallback (should be rare on modern Arch)
-    fallback = Path(f"/tmp/konkikai-{os.getuid()}")
-    fallback.mkdir(parents=True, exist_ok=True)
+    uid = os.getuid()
+    fallback = Path(tempfile.gettempdir()) / f"konkikai-{uid}"
+    if not _is_own_directory(fallback, uid):
+        logger.warning(
+            "%s is not a directory owned by uid %d; using a new private one", fallback, uid
+        )
+        return Path(tempfile.mkdtemp(prefix=f"konkikai-{uid}-"))
     with contextlib.suppress(OSError):
         fallback.chmod(0o700)
     return fallback
+
+
+def _is_own_directory(path: Path, uid: int) -> bool:
+    """Create ``path`` if missing; true if it is a real directory owned by ``uid``.
+
+    ``lstat`` keeps a symlink planted by another user from passing as a directory.
+    """
+    try:
+        path.mkdir(mode=0o700, exist_ok=True)
+        st = path.lstat()
+    except OSError:
+        return False
+    return stat.S_ISDIR(st.st_mode) and st.st_uid == uid
 
 
 def default_ipc_endpoint() -> str:
