@@ -269,7 +269,7 @@ def format_sse(topic: str, data_json: str) -> str:
 
 
 def mpv_event_topics(ev: MpvEvent) -> set[str]:
-    if ev.kind in ("connected", "disconnected"):
+    if ev.kind in {"connected", "disconnected"}:
         return set(MPV_TOPICS)
     if ev.kind == "event":
         return {"status"} if ev.name in _STATUS_EVENTS else set()

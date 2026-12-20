@@ -33,7 +33,7 @@ def test_progress_route_is_gone():
         environ_base={ENV_KEY: "local"},
     )
 
-    assert response.status_code in (404, 405)
+    assert response.status_code in {404, 405}
 
 
 def _use_config(text: str | None) -> None:

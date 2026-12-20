@@ -39,7 +39,7 @@ class BackendStartError(RuntimeError):
 
 def lan_enabled_by_env() -> bool:
     """True when ``KONKIKAI_LAN`` asks for the LAN listener at startup."""
-    return (os.environ.get("KONKIKAI_LAN") or "").strip().lower() in ("1", "true", "yes", "on")
+    return (os.environ.get("KONKIKAI_LAN") or "").strip().lower() in {"1", "true", "yes", "on"}
 
 
 class Backend:

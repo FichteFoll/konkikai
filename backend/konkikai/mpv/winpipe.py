@@ -188,7 +188,7 @@ def open_pipe(path: str, *, timeout: float | None = 5.0) -> WinPipe:
         if not kernel32.WaitNamedPipeW(path, wait_ms):
             err = ctypes.get_last_error()
             if (
-                err in (0, ERROR_SEM_TIMEOUT)
+                err in {0, ERROR_SEM_TIMEOUT}
                 and deadline is not None
                 and time.monotonic() < deadline
             ):
@@ -268,7 +268,7 @@ class WinPipe:
 
         err = ctypes.get_last_error()
         if err != ERROR_IO_PENDING:
-            if err in (ERROR_BROKEN_PIPE, ERROR_NO_DATA, ERROR_HANDLE_EOF):
+            if err in {ERROR_BROKEN_PIPE, ERROR_NO_DATA, ERROR_HANDLE_EOF}:
                 return 0
             raise OSError(err, f"{'WriteFile' if is_write else 'ReadFile'} failed ({err})")
 
@@ -291,7 +291,7 @@ class WinPipe:
         )
         if not ok:
             err = ctypes.get_last_error()
-            if err in (ERROR_BROKEN_PIPE, ERROR_NO_DATA, ERROR_HANDLE_EOF, ERROR_OPERATION_ABORTED):
+            if err in {ERROR_BROKEN_PIPE, ERROR_NO_DATA, ERROR_HANDLE_EOF, ERROR_OPERATION_ABORTED}:
                 return 0
             raise OSError(err, f"GetOverlappedResult failed ({err})")
         return int(transferred.value)

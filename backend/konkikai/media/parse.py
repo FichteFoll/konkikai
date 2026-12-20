@@ -286,7 +286,7 @@ def display_of(parsed: dict[str, Any] | None) -> dict[str, Any] | None:
     title = None
     if series_title:
         title = _with_season(_with_year(series_title, year), _first_int(series, "season"))
-        if episode_title in (series_title, title):
+        if episode_title in {series_title, title}:
             episode_title = None
     return {
         "title": title,

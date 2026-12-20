@@ -69,6 +69,10 @@ select = [
     "relative-imports",
     "unnecessary-paren-on-raise-exception",
     "non-ascii-name",
+    # Preview rules, enabled individually
+    "literal-membership",
+    "unused-self",
+    "compare-to-empty-string",
 ]
 ignore = [
     # Exception messages are written where the exception is raised.
@@ -120,6 +124,10 @@ ban-relative-imports = "all"
     "hardcoded-password-string",
     "hardcoded-password-argument",
     "hardcoded-temp-file",
+    # Test fakes keep the methods they replace.
+    "unused-self",
+    # Tests assert `== ""` to tell it from `None`.
+    "compare-to-empty-string",
 ]
 # The LAN listener binds all interfaces on purpose.
 "konkikai/web/dual_server.py" = ["hardcoded-bind-all-interfaces"]

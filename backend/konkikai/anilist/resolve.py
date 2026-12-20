@@ -1428,7 +1428,7 @@ def _find_episode_file(
 
 def _media_for_next_episode(resolved: dict[str, Any]) -> dict[str, Any] | None:
     """AniList media details of the series match `resolved` when it is a single show."""
-    if not resolved.get("id") or resolved.get("mode") in ("search", "rate_limited", "unavailable"):
+    if not resolved.get("id") or resolved.get("mode") in {"search", "rate_limited", "unavailable"}:
         return None
     payload = _graphql(MEDIA_EPISODES_QUERY, {"mediaId": int(resolved["id"])})
     media = ((payload or {}).get("data") or {}).get("Media")
@@ -1518,7 +1518,7 @@ def _next_episode_for_user(username: str, source: str) -> dict[str, Any]:
         return {"ok": False, "error": "no_title", "message": "No title to look up"}
 
     resolved = targets.match_source(source)
-    if resolved.get("mode") in ("rate_limited", "unavailable"):
+    if resolved.get("mode") in {"rate_limited", "unavailable"}:
         return {
             "ok": False,
             "error": "anilist_down",
@@ -2255,7 +2255,7 @@ def register_anilist_resolve(app: Flask) -> None:
             200
             if result.get("ok")
             else 404
-            if result.get("error") in ("no_file", "ambiguous", "completed")
+            if result.get("error") in {"no_file", "ambiguous", "completed"}
             else 400
         )
         if result.get("error") == "anilist_down":

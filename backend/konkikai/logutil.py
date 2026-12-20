@@ -103,7 +103,7 @@ def client_ip_from_request(request) -> str:
     _add(request.remote_addr)
 
     def _is_loopback(ip: str) -> bool:
-        return ip in ("127.0.0.1", "::1", "localhost") or ip.startswith("127.")
+        return ip in {"127.0.0.1", "::1", "localhost"} or ip.startswith("127.")
 
     def _is_private(ip: str) -> bool:
         if _is_loopback(ip):
@@ -148,7 +148,7 @@ def device_label(ua: str) -> str:
         )
         if m:
             model = re.sub(r"\s+", " ", m.group(2)).strip()
-            if model and model not in ("K", "wv", "Linux", "Mobile"):
+            if model and model not in {"K", "wv", "Linux", "Mobile"}:
                 device = f"{model} - Android {m.group(1)}"
             else:
                 device = f"Android {m.group(1)}"
@@ -197,7 +197,7 @@ def _weak_device_hint(hint: str) -> bool:
         return True
     if "linux arm" in h or h.startswith("mobile - linux"):
         return True
-    return h in ("mobile", "linux", "mobile - linux")
+    return h in {"mobile", "linux", "mobile - linux"}
 
 
 class ClientSessions:

@@ -242,7 +242,8 @@ def _set(doc: tomlkit.TOMLDocument, path: Path, table: str, key: str, value: Any
     """Set `table.key`; `None` or `""` removes the key without creating its table."""
     if isinstance(value, str):
         require_single_line(f"{table}.{key}", value)
-    if value is None or value == "":
+    # `value` may be `0` or `False`, which `not value` would also match.
+    if value is None or value == "":  # ruff: ignore[compare-to-empty-string]
         existing = _existing_table(doc, path, table)
         if existing is not None:
             existing.pop(key, None)

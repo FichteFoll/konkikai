@@ -110,7 +110,7 @@ def urlopen(request: urllib.request.Request, *, timeout: float) -> Response:
 def _target(url: str) -> tuple[_Key, str]:
     parts = urllib.parse.urlsplit(url)
     scheme = parts.scheme.lower()
-    if scheme not in ("http", "https") or not parts.hostname:
+    if scheme not in {"http", "https"} or not parts.hostname:
         raise ValueError(f"unsupported URL: {url}")
     port = parts.port or (443 if scheme == "https" else 80)
     path = parts.path or "/"

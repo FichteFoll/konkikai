@@ -63,7 +63,7 @@ def is_unmatchable(source: str) -> bool:
     except ValueError:
         # A file name such as `https://[Kumo] x.mkv` reads as a bad IPv6 netloc.
         return False
-    if parsed.scheme not in ("http", "https"):
+    if parsed.scheme not in {"http", "https"}:
         return False
     return resolve_title._host_allowed(parsed.hostname or "")
 
@@ -194,6 +194,6 @@ def episode_of(source: str) -> int | None:
         m = re.search(r"(?:^|[\s._-])(\d{2,3})$", stem)
     if m:
         n = int(m.group(1))
-        if n not in (480, 720, 1080, 2160) and 1 <= n <= 9999:
+        if n not in {480, 720, 1080, 2160} and 1 <= n <= 9999:
             return n
     return None

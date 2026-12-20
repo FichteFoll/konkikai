@@ -119,7 +119,7 @@ def _mark_reported(user_id: int, source: str, episode: int, generation: int) -> 
 def _match_unavailable(resolved: dict[str, Any]) -> bool:
     """True when AniList could not be asked for a `_resolve`-shaped match (yet)."""
     return bool(
-        resolved.get("rateLimited") or resolved.get("mode") in ("rate_limited", "unavailable")
+        resolved.get("rateLimited") or resolved.get("mode") in {"rate_limited", "unavailable"}
     )
 
 
@@ -290,7 +290,7 @@ def _gql_lookup_label(query: str, variables: dict[str, Any] | None) -> str:
         # Aliased batch: m0, m1, …
         extra = []
         for k, v in variables.items():
-            if k in ("mediaId", "userId", "search", "userName", "progress", "status", "score"):
+            if k in {"mediaId", "userId", "search", "userName", "progress", "status", "score"}:
                 continue
             if k.startswith(("m", "s", "e")) and len(k) <= 4:
                 extra.append(f"{k}={v!r}")
@@ -1242,10 +1242,10 @@ def _watch_tick() -> None:
                     result.get("error"),
                     episode,
                 )
-            elif result.get("rateLimited") or result.get("mode") in (
+            elif result.get("rateLimited") or result.get("mode") in {
                 "rate_limited",
                 "unavailable",
-            ):
+            }:
                 # Keep threshold pending until AniList is usable again
                 _watch_logged_threshold.discard(th_key)
                 if first_threshold:

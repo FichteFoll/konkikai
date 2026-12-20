@@ -48,7 +48,7 @@ def _normalize_url(raw: str) -> str | None:
         port = u.port
     except ValueError:
         return None
-    if u.scheme not in ("http", "https"):
+    if u.scheme not in {"http", "https"}:
         return None
     if not u.hostname or not _host_allowed(u.hostname):
         return None

@@ -202,7 +202,7 @@ def _pick(hits: list[dict[str, Any]], query: str) -> tuple[dict[str, Any], str] 
         return exact[0], "exact"
     if len(exact) > 1:
         # Prefer TV series for anime-style queries when several share the name
-        tv = [h for h in exact if str(h.get("qid") or "") in ("tvSeries", "tvMiniSeries")]
+        tv = [h for h in exact if str(h.get("qid") or "") in {"tvSeries", "tvMiniSeries"}]
         if len(tv) == 1:
             return tv[0], "exact"
         return exact[0], "exact"

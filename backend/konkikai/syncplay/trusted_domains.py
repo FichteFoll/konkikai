@@ -27,7 +27,7 @@ def _matches_entry(hostname: str, path: str, entry: str) -> bool:
     domain, _, prefix = entry.strip().partition("/")
     if not domain:
         return False
-    if hostname not in (domain, "www." + domain):
+    if hostname not in {domain, "www." + domain}:
         if "*" not in domain:
             return False
         pattern = re.escape(domain).replace(r"\*", "[^.]+")

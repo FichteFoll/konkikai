@@ -339,7 +339,7 @@ def test_waiting_batch_defers_when_the_owner_overruns_the_budget(blocking_batche
     release.set()
     owner.join(timeout=5)
 
-    assert result["mode"] in ("rate_limited", "unavailable")
+    assert result["mode"] in {"rate_limited", "unavailable"}
     assert len(log) == 1
 
 
