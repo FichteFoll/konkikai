@@ -629,7 +629,15 @@ def test_resuming_a_paused_download_competes_by_position(downloads, scheduler):
     partial = dest_a.stat().st_size
 
     assert ftp_search.resume_download(a) == ({"ok": True, "status": "queued"}, 200)
-    _wait_for(lambda: _status(a) == "downloading" and _status(b) == "queued")
+    # Status becomes downloading under the lock before the worker reaches Popen;
+    # wait for the resumed curl so we do not race the factory list.
+    _wait_for(
+        lambda: (
+            _status(a) == "downloading"
+            and _status(b) == "queued"
+            and len(scheduler.curls(dest_a)) >= 2
+        )
+    )
 
     [curl_b] = scheduler.curls(dest_b)
     assert curl_b.killed
