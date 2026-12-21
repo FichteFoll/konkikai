@@ -259,13 +259,14 @@ Each direction can be set under Settings, This device:
 - "Select": selects or deselects the row
 - "Remove"
 - "Play now"
-- "Open AniList": opens the show on AniList
+- "Open AniList": opens the show on AniList, on matched rows only
 - "Add next episode": adds the episode after the row's episode
 - "Nothing"
 
 On a selected row, "Play next / queue" and "Remove" act on the whole selection,
 and every selected row slides along.
-Actions that do not apply to a row, such as "Play now" on a marker,
+Actions that do not apply to a row,
+such as "Play now" on a marker or "Open AniList" on a row without a match,
 do not slide it.
 
 ## Removing and undo
@@ -279,7 +280,13 @@ Editing an entry to an empty line removes it as well.
 The menu button at the right end of each row opens its menu.
 Some entries appear only when they apply:
 
-- **AniList** and **IMDb**: open the show on AniList or IMDb.
+- **AniList**: opens the show on AniList.
+  Only when the row is matched.
+- **More**: opens a panel that looks the title up
+  on IMDb, AniDB, MyAnimeList and KeyFrame Staff List,
+  each in a new tab.
+  IMDb opens the title's page when it finds a unique match,
+  and its search results otherwise.
 - **Fix AniList match**: corrects which AniList show the row belongs to.
 - **Mark ep N watched**: sets your AniList progress to this episode.
   Only while logged in, and not when your progress is already at this episode.

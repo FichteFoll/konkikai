@@ -20,7 +20,7 @@ type InputMode = "touch" | "mouse";
 const MENU_HELP: HelpEntry = {
   gesture: "⋮ menu",
   effect:
-    "Looks the row up on AniList or IMDb, fixes its AniList match, marks its episode as watched on AniList, adds the next episode, or the one after your AniList progress when that differs, picks a file of the same episode to download or add below, adds a marker below it, edits its path or removes it.",
+    "Looks the row up on AniList when it is matched, or under More on IMDb, AniDB, MyAnimeList and KeyFrame Staff List; fixes its AniList match, marks its episode as watched on AniList, adds the next episode, or the one after your AniList progress when that differs, picks a file of the same episode to download or add below, adds a marker below it, edits its path or removes it.",
 };
 
 const TOUCH_HELP_BEFORE_SWIPES: HelpEntry[] = [

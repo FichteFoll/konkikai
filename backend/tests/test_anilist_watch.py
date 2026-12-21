@@ -910,50 +910,6 @@ def test_watching_next_accepts_the_season_file_of_a_current_entry(monkeypatch, m
     ]
 
 
-def _get_anilist_resolve(source: str):
-    return server.app.test_client().get(
-        "/api/anilist_resolve",
-        query_string={"source": source},
-        environ_base={ENV_KEY: "local"},
-    )
-
-
-def test_anilist_resolve_answers_the_mapping_of_a_source(monkeypatch):
-    monkeypatch.setattr(
-        anilist_resolve,
-        "_resolve",
-        lambda title: {"id": 42, "mode": "catalog_key", "title": title},
-    )
-    anilist_overrides.set_override("Oshi no Ko S2", {"id": 99, "title": "Oshi no Ko 2nd Season"})
-
-    mapped = _get_anilist_resolve("[Kumo] Oshi no Ko S2 - 03 (1080p).mkv")
-    automatic = _get_anilist_resolve("[Kumo] Frieren - 05 (1080p).mkv")
-
-    assert mapped.status_code == 200
-    assert (mapped.get_json()["id"], mapped.get_json()["mode"]) == (99, "manual")
-    assert automatic.get_json()["id"] == 42
-
-
-def test_anilist_resolve_answers_a_url_source_unmatched(monkeypatch):
-    def no_lookup(title):
-        raise AssertionError("a URL source reached the resolver")
-
-    monkeypatch.setattr(anilist_resolve, "_resolve", no_lookup)
-
-    response = _get_anilist_resolve("https://www.youtube.com/watch?v=x")
-
-    assert response.status_code == 200
-    assert response.get_json() == targets.unmatched()
-
-
-@pytest.mark.parametrize("source", ["", "x" * (targets.MAX_SOURCE_LENGTH + 1)])
-def test_anilist_resolve_needs_a_source(source):
-    response = _get_anilist_resolve(source)
-
-    assert response.status_code == 400
-    assert response.get_json()["mode"] == "search"
-
-
 def test_resolve_many_prefers_catalog_match(monkeypatch):
     local = {"id": 7, "mode": "catalog_map", "title": "Show"}
 

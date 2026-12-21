@@ -4,20 +4,9 @@ On-demand AniList title → URL resolve for konkikai.
     from konkikai.anilist.resolve import register_anilist_resolve
     register_anilist_resolve(app)
 
-GET /api/anilist_resolve?source=<playlist source>
-  → the series match of `targets.match_source`: {
-      "url": "https://anilist.co/anime/… | https://anilist.co/search/anime?search=…" | null,
-      "mode": "single" | "exact" | "search" | "manual" | "unmatched"
-            | "catalog_key" | "catalog_map" | "catalog_fuzz" | "catalog_weak"
-            | "rate_limited" | "unavailable",
-      "id": <int|null>,
-      "title": <matched title|null>,
-      "coverImage": <url|null>
-    }
-
-Returns a usable url except for unmatched sources
-(yt-dlp URLs and names without a series title).
-If GraphQL is down or ambiguous → search page.
+Title resolution for `targets.py` (`_resolve`, `resolve_many`): a title becomes
+an AniList match, or a search page url when GraphQL is down or ambiguous.
+The routes registered here are the watching-list ones (`/api/anilist/...`).
 Public GraphQL only (no OAuth).
 
 Matching notes:
@@ -43,7 +32,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
 
-from flask import Flask, jsonify, request
+from flask import Flask, jsonify
 
 from konkikai import http_keepalive
 from konkikai.anilist import catalog as anilist_catalog
@@ -2112,22 +2101,6 @@ def _media_episodes_batch(
 
 
 def register_anilist_resolve(app: Flask) -> None:
-    @app.get("/api/anilist_resolve")
-    def anilist_resolve():
-        """The AniList series match of the playlist source in `?source=`."""
-        from konkikai.anilist import targets
-
-        source = request.args.get("source") or ""
-        if not source.strip():
-            return jsonify(
-                {"error": "source required", "url": _search_url(""), "mode": "search"}
-            ), 400
-        if len(source) > targets.MAX_SOURCE_LENGTH:
-            return jsonify(
-                {"error": "source too long", "url": _search_url(""), "mode": "search"}
-            ), 400
-        return jsonify(targets.match_source(source))
-
     @app.post("/api/anilist/watching_next")
     def anilist_watching_next():
         """Propose next N episode files for every CURRENT show on the user's list."""

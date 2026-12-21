@@ -38,8 +38,7 @@ from konkikai.anilist import user_lists as anilist_user_lists
 from konkikai.media import browser as media_browser
 from konkikai.media import candidates as episode_candidates
 from konkikai.media import ftp as ftp_search
-from konkikai.media import imdb as imdb_resolve
-from konkikai.media import name_rules, resolve_title, series_titles
+from konkikai.media import imdb, name_rules, resolve_title, series_titles
 from konkikai.media import parse as parse_media
 from konkikai.mpv import audio_devices, thumbnail
 from konkikai.mpv import client as mpv_client
@@ -160,7 +159,7 @@ resolve_title.register_title_resolver(app)
 anilist_resolve.register_anilist_resolve(app)
 anilist_mapping.register_anilist_mapping(app)
 anilist_details.register_anilist_details(app)
-imdb_resolve.register_imdb_resolve(app)
+imdb.register_imdb_redirect(app)
 mpv_ipc.register_mpv_ipc(app)
 ftp_search.register_ftp_search(app)
 episode_candidates.register_episode_candidates(app)

@@ -56,7 +56,9 @@ import {
   queueActionsByRow,
   sectionEnds as findSectionEnds,
 } from "@/lib/player/playlist-markers";
-import { addEpisodeAfter, openAnilistPage } from "@/lib/player/row-lookups";
+import { anilistMediaUrl } from "@/lib/player/external-links";
+import { openExternalSync } from "@/lib/player/open-external";
+import { addEpisodeAfter } from "@/lib/player/row-lookups";
 import type { PathAdd } from "@/lib/player/playlist-edits";
 import { openScoreDialog } from "@/lib/player/score-dialog-request";
 import { usePlayerStore } from "@/lib/player/store";
@@ -382,8 +384,8 @@ export const Playlist = memo(function Playlist({
     void lookup().finally(() => inFlight.delete(key));
   }, []);
 
-  // Stays synchronous up to `openAnilistPage`, so a known media id opens the tab
-  // within the pointer-up event and popup blockers allow it.
+  // "openAnilist" opens the tab synchronously, within the pointer-up event,
+  // so popup blockers allow it.
   const runSwipeAction = useCallback(
     (action: SwipeActionId, id: string) => {
       const { items, onAddAfterRow } = latestRef.current;
@@ -403,16 +405,13 @@ export const Playlist = memo(function Playlist({
         case "playNow":
           playRow(index);
           return;
-        case "openAnilist":
-          // `runLookupOnce` calls the lookup synchronously, so a known media id still
-          // opens the tab within the pointer-up event.
-          runLookupOnce(`${action}:${id}`, () =>
-            openAnilistPage({
-              mediaId: anilistInfoRef.current[item.source]?.mediaId ?? null,
-              source: item.source,
-            }),
-          );
+        case "openAnilist": {
+          const mediaId = anilistInfoRef.current[item.source]?.mediaId;
+          if (typeof mediaId === "number" && mediaId > 0) {
+            openExternalSync(anilistMediaUrl(mediaId));
+          }
           return;
+        }
         case "addNextEpisode": {
           if (!onAddAfterRow) return;
           const episode = episodeNumberFromLabel(item.episodeLabel);

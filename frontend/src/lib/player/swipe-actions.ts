@@ -24,14 +24,15 @@ export function parseSwipeAction(value: unknown, direction: SwipeDirection): Swi
   return known ? known.value : DEFAULT_SWIPE_ACTIONS[direction];
 }
 
-export type SwipeRowContext = { isMarker: boolean; hasEpisode: boolean };
+export type SwipeRowContext = { isMarker: boolean; hasEpisode: boolean; hasAnilistId: boolean };
 
 /** `action`, or "none" when it does not apply to the row. */
 export function swipeActionFor(action: SwipeActionId, row: SwipeRowContext): SwipeActionId {
   switch (action) {
     case "playNow":
-    case "openAnilist":
       return row.isMarker ? "none" : action;
+    case "openAnilist":
+      return row.isMarker || !row.hasAnilistId ? "none" : action;
     case "addNextEpisode":
       return row.isMarker || !row.hasEpisode ? "none" : action;
     default:
@@ -74,7 +75,7 @@ const HELP: Record<SwipeActionId, string> = {
   remove:
     "Removes the row, or the whole selection on a selected row. Sections with rows ask first. The toast offers Undo.",
   playNow: "Plays it now.",
-  openAnilist: "Opens the show on AniList.",
+  openAnilist: "Opens the show on AniList, when the row is matched.",
   addNextEpisode:
     "Adds the episode after the row's episode below the row, or at the end when the row was already played.",
   none: "Does nothing.",

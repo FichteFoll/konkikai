@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
-import { ExternalLink, Pencil } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Pencil } from "lucide-react";
+import { AnilistIcon } from "@/components/player/anilist-icon";
 import { AnilistMappingDialog } from "@/components/player/playlist/anilist-mapping-dialog";
 import type { AnilistRowInfo } from "@/components/player/playlist/use-anilist-row-info";
 import { Button } from "@/components/ui/button";
@@ -7,7 +8,7 @@ import type { AnilistMediaDetails } from "@/lib/player/api";
 import { anilistFormatLabel } from "@/lib/player/anilist-ref";
 import { formatScore } from "@/lib/player/anilist-score";
 import { displayTitle } from "@/lib/player/anilist-title-language";
-import { openExternalSync } from "@/lib/player/open-external";
+import { handleExternalLinkClick } from "@/lib/player/open-external";
 import { openScoreDialog } from "@/lib/player/score-dialog-request";
 import {
   airingStatusLabel,
@@ -186,11 +187,6 @@ function SeriesFacts({
   const onList = anilistLoggedIn && info.inList;
   const progress = onList ? listProgressLabel(info.progress, total, info.status) : "";
 
-  const openOnAnilist = (event: MouseEvent<HTMLAnchorElement>) => {
-    event.preventDefault();
-    openExternalSync(details.siteUrl);
-  };
-
   return (
     <>
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-sm">
@@ -227,10 +223,11 @@ function SeriesFacts({
         target="_blank"
         rel="noopener noreferrer"
         className="inline-flex items-center gap-1.5 self-start text-sm font-medium underline-offset-4 hover:underline"
-        onClick={openOnAnilist}
+        onClick={handleExternalLinkClick}
+        onAuxClick={handleExternalLinkClick}
       >
+        <AnilistIcon className="size-4" />
         Open on AniList
-        <ExternalLink className="size-4" aria-hidden />
       </a>
     </>
   );

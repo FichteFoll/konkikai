@@ -1,36 +1,6 @@
 import { toast } from "sonner";
 import { konkikaiApi } from "@/lib/player/api";
-import { lookupQueryFromFilename } from "@/lib/player/lookup-query";
-import { openExternal, openExternalSync } from "@/lib/player/open-external";
 import type { PathAdd } from "@/lib/player/playlist-edits";
-
-/** Opens the matched AniList page, or resolves the playlist `source` first. */
-export async function openAnilistPage(opts: {
-  mediaId?: number | null;
-  source: string;
-}): Promise<void> {
-  // Prefer the matched (relations-redirected) id so multi-cour shows open
-  // the right season, not a title search that lands on season 1.
-  // Known-id path stays fully synchronous for normal browser tabs so popup
-  // blockers allow the window; app-mode is dispatched without await.
-  if (typeof opts.mediaId === "number" && opts.mediaId > 0) {
-    openExternalSync(`https://anilist.co/anime/${opts.mediaId}/`);
-    return;
-  }
-  const source = opts.source.trim();
-  if (!source) return;
-  try {
-    const res = await konkikaiApi.anilistResolve(source);
-    if (res?.url) {
-      await openExternal(res.url);
-    } else {
-      toast.error("Could not open AniList");
-    }
-  } catch {
-    const fallback = `https://anilist.co/search/anime?search=${encodeURIComponent(lookupQueryFromFilename(source))}`;
-    await openExternal(fallback);
-  }
-}
 
 /** Adds the episode after the one `source` has; true when one was added or moved. */
 export async function addEpisodeAfter(opts: {
