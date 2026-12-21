@@ -93,10 +93,44 @@ function myAnimeListSearchUrl(query: string): string {
 }
 
 /**
+ * KeyFrame Staff List mark: a keyframe diamond with KF monogram.
+ * No official public logo; this echoes the "keyframe" idea without copying their Discord icon.
+ */
+function KeyframeIcon({ className }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+      <path
+        fillRule="evenodd"
+        d="M12 2.5 21.5 12 12 21.5 2.5 12 12 2.5Zm0 3.2L5.7 12 12 18.3 18.3 12 12 5.7Z"
+        clipRule="evenodd"
+        opacity="0.35"
+      />
+      <text
+        x="12"
+        y="15.2"
+        textAnchor="middle"
+        fontSize="7.5"
+        fontWeight="800"
+        fontFamily="system-ui, sans-serif"
+        letterSpacing="-0.05em"
+      >
+        KF
+      </text>
+    </svg>
+  );
+}
+
+/** Staff-list search with the title pre-filled (captcha-gated, fine in the browser). */
+function keyframeStaffSearchUrl(query: string): string {
+  const q = encodeURIComponent(query);
+  return `https://keyframe-staff-list.com/staff-lists?q=${q}&sort=lastModified_-1`;
+}
+
+/**
  * Row menu shared by playlist rows, the current item's menu and add-sheet files:
- * AniList lookup (top-level), IMDb / AniDB / MAL under an in-place More panel,
- * next-episode adds, plus matching, marking, scoring, downloads, trusting the domain,
- * markers, editing and removal when their handlers are given.
+ * AniList lookup (top-level), IMDb / AniDB / MAL / KeyFrame under an in-place More
+ * panel, next-episode adds, plus matching, marking, scoring, downloads, trusting the
+ * domain, markers, editing and removal when their handlers are given.
  */
 function MediaLinksMenuInner({
   label,
@@ -131,7 +165,7 @@ function MediaLinksMenuInner({
   label: string;
   /** Playlist source (file name, path or URL) all AniList lookups resolve. */
   anilistSource?: string;
-  /** Title for IMDb / AniDB / MAL lookups under More. */
+  /** Title for IMDb / AniDB / MAL / KeyFrame lookups under More. */
   imdbQuery: string;
   /** Post-relations AniList media id when known. */
   anilistMediaId?: number | null;
@@ -273,6 +307,12 @@ function MediaLinksMenuInner({
     await openExternal(myAnimeListSearchUrl(q));
   };
 
+  const openKeyframe = async () => {
+    const q = lookupQuery();
+    if (!q) return;
+    await openExternal(keyframeStaffSearchUrl(q));
+  };
+
   const runAddNext = async (add: () => Promise<boolean>) => {
     if (!source || nextBusy) return;
     setNextBusy(true);
@@ -357,6 +397,17 @@ function MediaLinksMenuInner({
             >
               <MyAnimeListIcon className="size-3.5 shrink-0" />
               MyAnimeList
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              disabled={!lookupQuery()}
+              onSelect={(e) => {
+                e.preventDefault();
+                void openKeyframe();
+              }}
+              className="gap-2"
+            >
+              <KeyframeIcon className="size-3.5 shrink-0" />
+              KeyFrame Staff
             </DropdownMenuItem>
           </>
         ) : (
