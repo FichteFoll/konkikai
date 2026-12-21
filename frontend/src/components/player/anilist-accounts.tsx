@@ -104,9 +104,14 @@ export function AnilistAccounts() {
                   <Trash2 className="size-4" />
                 </button>
               </div>
-              {a.here === false ? (
+              {/*
+                `here` is this host page's browser id, not whether a remote device is
+                logged in. Only warn when a host session exists but this page lost it;
+                mobile-only accounts already list their devices below.
+              */}
+              {a.host && a.here === false ? (
                 <span className="text-xs text-amber-600 dark:text-amber-400">
-                  This device is not logged in — open Settings → AniList to connect it.
+                  This host page is not logged in — open Settings → AniList to reconnect.
                 </span>
               ) : null}
               {a.devices.length > 0 ? (

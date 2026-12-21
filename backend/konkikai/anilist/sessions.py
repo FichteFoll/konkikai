@@ -492,8 +492,8 @@ def accounts_overview(current_browser: str | None = None) -> list[dict[str, Any]
     """Connected accounts with their devices, for the host UI.
 
     ``current_browser`` is this host page's ``X-Client-Id``. Each account gets
-    ``here`` when that id still holds a token, so the UI can tell “listed but
-    this device must log in again” from a fully connected host login.
+    ``here`` when that id still holds a token, so the UI can tell a host
+    account that this page must log in again from one that is only on remotes.
     """
     with _lock:
         data = _load_locked()

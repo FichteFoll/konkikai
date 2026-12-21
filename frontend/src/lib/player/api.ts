@@ -248,7 +248,7 @@ export type AnilistAccount = {
   host: boolean;
   enabled: boolean;
   forced: boolean;
-  /** True when this browser still holds a token for the account. */
+  /** True when this host page's browser id still holds a token for the account. */
   here?: boolean;
   devices: {
     label: string;
