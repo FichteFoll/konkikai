@@ -1,4 +1,6 @@
+import type { MouseEvent } from "react";
 import { konkikaiApi } from "@/lib/player/api";
+import { absoluteUrl } from "@/lib/player/external-links";
 
 /**
  * True when the SPA is running as a standalone / app-mode window
@@ -137,4 +139,23 @@ export async function openExternal(url: string): Promise<boolean> {
   }
   openBlank(href);
   return false;
+}
+
+/**
+ * Click and auxclick handler for every external `<a href>` link.
+ *
+ * Outside host app mode it does nothing, so the browser follows the link itself
+ * (new tab, middle-click, ctrl-click). In host app mode a primary or middle click
+ * goes to `/api/open_url` instead, since the app-mode browser would otherwise
+ * open the link in another window of its own profile.
+ * Callers that must react to the interception check `event.defaultPrevented`.
+ */
+export function handleExternalLinkClick(event: MouseEvent<HTMLAnchorElement>): void {
+  if (!(isAppMode() && canOpenUrlCached())) return;
+  if (event.type === "auxclick" && event.button !== 1) return;
+  const href = event.currentTarget.getAttribute("href");
+  if (!href) return;
+  event.preventDefault();
+  // `/api/open_url` needs a hostname, so relative links such as the IMDb redirect become absolute.
+  void openExternal(absoluteUrl(href, window.location.href));
 }

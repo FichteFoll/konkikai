@@ -46,7 +46,7 @@ and `player/` stands for `frontend/src/components/player/`.
 | join control, room users, room log (`player/room-join-control.tsx`, `player/room-users.tsx`, `player/room-sync-status.tsx`) | `docs/rooms.md`, `docs/interface.md` |
 | Syncplay behaviour (`syncplay/`, `media/warmup.py`) | `docs/rooms.md`, `docs/internals/syncplay.md` |
 | listeners, certificate, LAN route restrictions (`web/dual_server.py`, `web/server.py`) | `docs/lan-clients.md`, `docs/internals/architecture.md` |
-| process model, SSE topics, frontend state flow (`backend.py`, `web/events.py`, `lib/player/store.ts`, `lib/player/event-stream.ts`, `lib/player/backend-sync.ts`) | `docs/internals/architecture.md` |
+| process model, SSE topics, frontend state flow (`backend.py`, `web/events.py`, `lib/player/store.ts`, `lib/player/event-stream.ts`, `lib/player/backend-sync.ts`, `lib/player/open-external.ts`, `lib/player/external-links.ts`) | `docs/internals/architecture.md` |
 | mpv process, IPC and lifecycle (`mpv/manager.py`, `mpv/client.py`, `mpv/ipc.py`, `mpv/winpipe.py`) | `docs/internals/architecture.md`, and `docs/playback.md` or `docs/configuration.md` where users notice it |
 | thumbnails and audio devices (`mpv/thumbnail.py`, `mpv/audio_devices.py`) | `docs/internals/media.md`, `docs/playback.md`, `docs/interface.md` |
 | AniList login, progress sync, matching, scores, notifications (`anilist/`, `web/notifications.py`, `player/anilist/`, `player/anilist-menu.tsx`, `player/anilist-accounts.tsx`, `player/anilist-token-field.tsx`, `player/anilist-icon.tsx`, `player/score-dialog.tsx`) | `docs/anilist.md`, `docs/internals/anilist.md` |

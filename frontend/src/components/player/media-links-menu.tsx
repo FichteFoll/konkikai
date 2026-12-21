@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type MouseEvent } from "react";
 import {
   CheckCheck,
   ChevronLeft,
@@ -23,29 +23,20 @@ import {
 import { konkikaiApi } from "@/lib/player/api";
 import { AnilistIcon } from "@/components/player/anilist-icon";
 import { AnidbIcon, ImdbIcon, KeyframeIcon, MyAnimeListIcon } from "@/components/player/site-icons";
-import { openExternal } from "@/lib/player/open-external";
+import {
+  anidbSearchUrl,
+  imdbRedirectPath,
+  keyframeStaffSearchUrl,
+  myAnimeListSearchUrl,
+} from "@/lib/player/external-links";
+import { handleExternalLinkClick } from "@/lib/player/open-external";
 import { addEpisodeAfter, addNextFromAnilistList, openAnilistPage } from "@/lib/player/row-lookups";
 import type { PathAdd } from "@/lib/player/playlist-edits";
 
-/** AniDB is captcha-gated; open the title search page in the browser. */
-function anidbSearchUrl(query: string): string {
-  return `https://anidb.net/perl-bin/animedb.pl?show=animelist&adb.search=${encodeURIComponent(query)}`;
-}
-
-function myAnimeListSearchUrl(query: string): string {
-  return `https://myanimelist.net/anime.php?cat=anime&q=${encodeURIComponent(query)}`;
-}
-
-/** Staff-list search with the title pre-filled (captcha-gated, fine in the browser). */
-function keyframeStaffSearchUrl(query: string): string {
-  const q = encodeURIComponent(query);
-  return `https://keyframe-staff-list.com/staff-lists?q=${q}&sort=lastModified_-1`;
-}
-
 /**
  * Row menu shared by playlist rows, the current item's menu and add-sheet files:
- * AniList lookup (top-level), IMDb / AniDB / MAL / KeyFrame under an in-place More
- * panel, next-episode adds, plus matching, marking, scoring, downloads, trusting the
+ * AniList lookup (top-level), IMDb / AniDB / MAL / KeyFrame links under an in-place
+ * More panel, next-episode adds, plus matching, marking, scoring, downloads, trusting the
  * domain, markers, editing and removal when their handlers are given.
  */
 function MediaLinksMenuInner({
@@ -132,7 +123,6 @@ function MediaLinksMenuInner({
   /** In-place More panel: nested submenus clip off-screen on mobile. */
   const [moreOpen, setMoreOpen] = useState(false);
   const [anilistBusy, setAnilistBusy] = useState(false);
-  const [imdbBusy, setImdbBusy] = useState(false);
   const [nextBusy, setNextBusy] = useState(false);
   const [downloadBusy, setDownloadBusy] = useState(false);
   // Parent missingLocal is the same flag as the row's "missing" badge (basename under media dirs).
@@ -192,41 +182,18 @@ function MediaLinksMenuInner({
     }
   };
 
-  const openImdb = async () => {
-    const q = lookupQuery();
-    if (!q || imdbBusy) return;
-    setImdbBusy(true);
-    try {
-      const res = await konkikaiApi.imdbResolve(q);
-      if (res?.url) {
-        await openExternal(res.url);
-      } else {
-        toast.error("Could not open IMDb");
-      }
-    } catch {
-      const fallback = `https://www.imdb.com/find/?q=${encodeURIComponent(q)}&s=tt`;
-      await openExternal(fallback);
-    } finally {
-      setImdbBusy(false);
-    }
-  };
+  const query = lookupQuery();
 
-  const openAnidb = async () => {
-    const q = lookupQuery();
-    if (!q) return;
-    await openExternal(anidbSearchUrl(q));
-  };
-
-  const openMyAnimeList = async () => {
-    const q = lookupQuery();
-    if (!q) return;
-    await openExternal(myAnimeListSearchUrl(q));
-  };
-
-  const openKeyframe = async () => {
-    const q = lookupQuery();
-    if (!q) return;
-    await openExternal(keyframeStaffSearchUrl(q));
+  /**
+   * Radix skips closing the menu when the click's default was prevented,
+   * which `handleExternalLinkClick` does in host app mode, so close it here,
+   * back on the main panel as `onOpenChange` would leave it.
+   */
+  const followLink = (event: MouseEvent<HTMLAnchorElement>) => {
+    handleExternalLinkClick(event);
+    if (!event.defaultPrevented) return;
+    setOpen(false);
+    setMoreOpen(false);
   };
 
   const runAddNext = async (add: () => Promise<boolean>) => {
@@ -281,49 +248,53 @@ function MediaLinksMenuInner({
               <ChevronLeft className="size-3.5 shrink-0" />
               Back
             </DropdownMenuItem>
-            <DropdownMenuItem
-              disabled={imdbBusy || !lookupQuery()}
-              onSelect={(e) => {
-                e.preventDefault();
-                void openImdb();
-              }}
-              className="gap-2"
-            >
-              <ImdbIcon />
-              {imdbBusy ? "IMDb…" : "IMDb"}
+            <DropdownMenuItem asChild disabled={!query} className="gap-2">
+              <a
+                href={query ? imdbRedirectPath(query) : undefined}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={followLink}
+                onAuxClick={followLink}
+              >
+                <ImdbIcon />
+                IMDb
+              </a>
             </DropdownMenuItem>
-            <DropdownMenuItem
-              disabled={!lookupQuery()}
-              onSelect={(e) => {
-                e.preventDefault();
-                void openAnidb();
-              }}
-              className="gap-2"
-            >
-              <AnidbIcon />
-              AniDB
+            <DropdownMenuItem asChild disabled={!query} className="gap-2">
+              <a
+                href={query ? anidbSearchUrl(query) : undefined}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={followLink}
+                onAuxClick={followLink}
+              >
+                <AnidbIcon />
+                AniDB
+              </a>
             </DropdownMenuItem>
-            <DropdownMenuItem
-              disabled={!lookupQuery()}
-              onSelect={(e) => {
-                e.preventDefault();
-                void openMyAnimeList();
-              }}
-              className="gap-2"
-            >
-              <MyAnimeListIcon />
-              MyAnimeList
+            <DropdownMenuItem asChild disabled={!query} className="gap-2">
+              <a
+                href={query ? myAnimeListSearchUrl(query) : undefined}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={followLink}
+                onAuxClick={followLink}
+              >
+                <MyAnimeListIcon />
+                MyAnimeList
+              </a>
             </DropdownMenuItem>
-            <DropdownMenuItem
-              disabled={!lookupQuery()}
-              onSelect={(e) => {
-                e.preventDefault();
-                void openKeyframe();
-              }}
-              className="gap-2"
-            >
-              <KeyframeIcon />
-              KeyFrame Staff
+            <DropdownMenuItem asChild disabled={!query} className="gap-2">
+              <a
+                href={query ? keyframeStaffSearchUrl(query) : undefined}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={followLink}
+                onAuxClick={followLink}
+              >
+                <KeyframeIcon />
+                KeyFrame Staff
+              </a>
             </DropdownMenuItem>
           </>
         ) : (

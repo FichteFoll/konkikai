@@ -120,6 +120,13 @@ the request must be local, of type `application/json`
 must not be cross-site by `Sec-Fetch-Site`,
 and an `Origin`, when present, must be one of the loopback names.
 
+External links, such as the row menu's lookups and "Open on AniList",
+are plain `<a href>` anchors that the browser follows itself.
+Only in the host UI's app-mode window
+`handleExternalLinkClick` (`lib/player/open-external.ts`)
+sends primary and middle clicks to `/api/open_url` instead,
+because the app-mode browser would otherwise open them in a window of its own profile.
+
 ### `/api/capabilities`
 
 The frontend is one build for both audiences

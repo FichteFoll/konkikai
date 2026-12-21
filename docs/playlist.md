@@ -279,7 +279,12 @@ Editing an entry to an empty line removes it as well.
 The menu button at the right end of each row opens its menu.
 Some entries appear only when they apply:
 
-- **AniList** and **IMDb**: open the show on AniList or IMDb.
+- **AniList**: opens the show on AniList.
+- **More**: opens a panel that looks the title up
+  on IMDb, AniDB, MyAnimeList and KeyFrame Staff List,
+  each in a new tab.
+  IMDb opens the title's page when it finds a unique match,
+  and its search results otherwise.
 - **Fix AniList match**: corrects which AniList show the row belongs to.
 - **Mark ep N watched**: sets your AniList progress to this episode.
   Only while logged in, and not when your progress is already at this episode.
