@@ -318,6 +318,8 @@ except "Add marker below", "Edit path" and "Remove".
 
 The search button in the header, or Ctrl+F (Cmd+F on macOS), opens the filter.
 It keeps the rows whose title, episode or file name contains the text,
+or any of the AniList names of the row's show
+(English, Romaji and Native, whichever one the row shows),
 and the header count shows the matches out of the total.
 The playing row always stays visible.
 Escape or the X next to the input clears the filter and closes it.

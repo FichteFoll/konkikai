@@ -1,3 +1,4 @@
+import type { AnilistTitleNames } from "./anilist-title-language.ts";
 import { mediaBasename } from "./format.ts";
 import { parsePlaylistMarker, playlistSections, sectionEnds } from "./playlist-markers.ts";
 import type { MediaItem } from "./types.ts";
@@ -12,16 +13,36 @@ export type PlaylistView = {
   sectionSizes: Map<number, number>;
 };
 
-export function matchesPlaylistFilter(item: MediaItem, query: string): boolean {
+/** AniList names of the matched rows, by source. */
+export type PlaylistTitleNames = Readonly<Record<string, { names?: AnilistTitleNames } | undefined>>;
+
+/**
+ * Whether `query` occurs in the row's parsed title, episode label or file name,
+ * or in any AniList name of its match, whichever language the row shows.
+ */
+export function matchesPlaylistFilter(
+  item: MediaItem,
+  query: string,
+  names?: AnilistTitleNames,
+): boolean {
   const q = query.trim().toLowerCase();
   if (!q) return true;
-  const displayed = `${item.title} ${item.episodeLabel ?? ""}`.toLowerCase();
-  return displayed.includes(q) || mediaBasename(item.source).toLowerCase().includes(q);
+  const texts = [
+    `${item.title} ${item.episodeLabel ?? ""}`,
+    mediaBasename(item.source),
+    ...Object.values(names ?? {}),
+  ];
+  return texts.some((text) => text.toLowerCase().includes(q));
 }
 
 export function playlistView(
   items: readonly MediaItem[],
-  opts: { query: string; collapsed: ReadonlySet<string>; currentId: string | null },
+  opts: {
+    query: string;
+    collapsed: ReadonlySet<string>;
+    currentId: string | null;
+    titleNames?: PlaylistTitleNames;
+  },
 ): PlaylistView {
   const lines = items.map((item) => item.source);
   const sections = playlistSections(lines);
@@ -37,7 +58,7 @@ export function playlistView(
   const hiddenBy = items.map((item, index): RowHiddenBy => {
     if (parsePlaylistMarker(item.source)) return isCollapsed(ends.get(index)) ? "collapse" : null;
     const start = sections[index];
-    const matches = matchesPlaylistFilter(item, opts.query);
+    const matches = matchesPlaylistFilter(item, opts.query, opts.titleNames?.[item.source]?.names);
     if (matches && start != null) sectionSizes.set(start, (sectionSizes.get(start) ?? 0) + 1);
     if (item.id === opts.currentId) return null;
     if (isCollapsed(start)) return "collapse";
@@ -51,10 +72,14 @@ export function playlistView(
 export function playlistFilterCounts(
   items: readonly MediaItem[],
   query: string,
+  titleNames?: PlaylistTitleNames,
 ): { matches: number; total: number } {
   const rows = items.filter((item) => !parsePlaylistMarker(item.source));
+  const matches = rows.filter((item) =>
+    matchesPlaylistFilter(item, query, titleNames?.[item.source]?.names),
+  );
   return {
-    matches: rows.filter((item) => matchesPlaylistFilter(item, query)).length,
+    matches: matches.length,
     total: rows.length,
   };
 }

@@ -18,7 +18,7 @@ import { useCurrentRowDirection } from "@/components/player/playlist/use-current
 import { centerCurrentRow } from "@/components/player/playlist/use-follow-current-row";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { playlistFilterCounts } from "@/lib/player/playlist-filter";
+import { playlistFilterCounts, type PlaylistTitleNames } from "@/lib/player/playlist-filter";
 import { isQueueAction } from "@/lib/player/playlist-markers";
 import { usePlayerStore } from "@/lib/player/store";
 import { cn } from "@/lib/utils";
@@ -36,6 +36,7 @@ export function PlaylistHeader({
   onClearSelection,
   onCollapse,
   active = true,
+  titleNames,
 }: {
   selecting: boolean;
   selectedIds: string[];
@@ -46,6 +47,8 @@ export function PlaylistHeader({
   onCollapse?: () => void;
   /** Whether the playlist is visible; the filter input is only focused while it is. */
   active?: boolean;
+  /** AniList names of the matched rows, which the filter also searches. */
+  titleNames?: PlaylistTitleNames;
 }) {
   const playlist = usePlayerStore((s) => s.playlist);
   const currentIndex = usePlayerStore((s) => s.currentIndex);
@@ -77,8 +80,8 @@ export function PlaylistHeader({
   }, [playlistFilterFocusEpoch, active]);
 
   const filterCounts = useMemo(
-    () => playlistFilterCounts(playlist, playlistFilter),
-    [playlist, playlistFilter],
+    () => playlistFilterCounts(playlist, playlistFilter, titleNames),
+    [playlist, playlistFilter, titleNames],
   );
   const filtering = playlistFilter.trim() !== "";
 

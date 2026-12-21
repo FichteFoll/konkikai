@@ -119,8 +119,14 @@ export const Playlist = memo(function Playlist({
   const swipeRight = usePlayerStore((s) => s.swipeRight);
   const anilistTitleLanguage = usePlayerStore((s) => s.anilistTitleLanguage);
   const view = useMemo(
-    () => playlistView(items, { query: playlistFilter, collapsed: collapsedSections, currentId }),
-    [items, playlistFilter, collapsedSections, currentId],
+    () =>
+      playlistView(items, {
+        query: playlistFilter,
+        collapsed: collapsedSections,
+        currentId,
+        titleNames: anilistInfo,
+      }),
+    [items, playlistFilter, collapsedSections, currentId, anilistInfo],
   );
   /**
    * Removal of non-empty sections that awaits a choice: with or without their rows.

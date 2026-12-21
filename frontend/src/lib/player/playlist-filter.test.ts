@@ -57,6 +57,18 @@ describe("matchesPlaylistFilter", () => {
     assert.equal(matchesPlaylistFilter(it1, "   "), true);
   });
 
+  it("matches every AniList name, whichever language the row shows", () => {
+    const it1 = item("/x/[Grp] Sousou no Frieren - 01.mkv", { title: "Sousou no Frieren" });
+    const names = {
+      english: "Frieren: Beyond Journey's End",
+      native: "葬送のフリーレン",
+    };
+    assert.equal(matchesPlaylistFilter(it1, "beyond", names), true);
+    assert.equal(matchesPlaylistFilter(it1, "葬送", names), true);
+    assert.equal(matchesPlaylistFilter(it1, "sousou", names), true);
+    assert.equal(matchesPlaylistFilter(it1, "beyond"), false);
+  });
+
   it("trims the query", () => {
     assert.equal(matchesPlaylistFilter(item("/x/a.mkv"), "  a.mkv "), true);
   });
@@ -127,6 +139,14 @@ describe("playlistView", () => {
     assert.equal(view.sectionSizes.get(0), 1);
   });
 
+  it("keeps rows whose AniList names match", () => {
+    const list = items(START_A, "/x/1.mkv", "/x/2.mkv", END_A);
+    const titleNames = { "/x/1.mkv": { names: { english: "Hit" } } };
+    const view = playlistView(list, { ...opts, query: "hit", titleNames });
+    assert.deepEqual(view.hiddenBy, [null, null, "filter", null]);
+    assert.equal(view.sectionSizes.get(0), 1);
+  });
+
   it("does not hide the end marker of an expanded group", () => {
     const list = items(START_A, "/x/1.mkv", END_A);
     assert.deepEqual(playlistView(list, opts).hiddenBy, [null, null, null]);
@@ -144,6 +164,12 @@ describe("playlistFilterCounts", () => {
     const list = items("/x/hit.mkv", SEP, START_A, "/x/miss.mkv", END_A);
     assert.deepEqual(playlistFilterCounts(list, "hit"), { matches: 1, total: 2 });
     assert.deepEqual(playlistFilterCounts(list, ""), { matches: 2, total: 2 });
+  });
+
+  it("counts rows matched by their AniList names", () => {
+    const list = items("/x/1.mkv", "/x/2.mkv");
+    const titleNames = { "/x/2.mkv": { names: { romaji: "Hit" } } };
+    assert.deepEqual(playlistFilterCounts(list, "hit", titleNames), { matches: 1, total: 2 });
   });
 });
 

@@ -223,6 +223,7 @@ export function AppShell() {
         onClearSelection={clearSelection}
         onCollapse={narrowRemote ? closePlaylist : undefined}
         active={narrowRemote ? playlistOpen : true}
+        titleNames={anilistInfo}
       />
       {pendingDeleteIds ? (
         <ConfirmDialog
