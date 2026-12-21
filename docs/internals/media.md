@@ -306,6 +306,10 @@ Without a thumbnail the route answers 204.
 
 `imdb.py` answers `GET /api/imdb_resolve?title=` with an IMDb title URL,
 or IMDb's search page when no unique hit is found.
+`GET /api/imdb_redirect?title=` resolves the same way
+and answers with a 302 redirect to that URL,
+so a link to it asks IMDb only when someone follows it.
+It answers 400 without a title and cuts a title over 200 characters to 200.
 It asks the suggestion endpoint of IMDb's website (`SUGGEST_URL`, 6 s timeout)
 with query variants built like the AniList ones
 (season suffix, folded diacritics, no punctuation, shorter prefixes),

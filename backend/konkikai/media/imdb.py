@@ -9,6 +9,10 @@ GET /api/imdb_resolve?title=<series or movie title>
       "title": <matched title|null>
     }
 
+GET /api/imdb_redirect?title=<series or movie title>
+  → 302 to the same url, so a plain link resolves the title only when followed.
+    A missing title answers 400, a title over 200 characters is cut to 200.
+
 IMDb has no free public search API comparable to AniList GraphQL. We use the
 same autocomplete endpoint the IMDb website uses (suggestion JSON). Matching
 reuses the AniList-style pipeline: strip S1/S2, fold diacritics, try variants,
@@ -29,7 +33,7 @@ import urllib.parse
 import urllib.request
 from typing import Any
 
-from flask import Flask, jsonify, request
+from flask import Flask, jsonify, redirect, request
 
 logger = logging.getLogger(__name__)
 try:
@@ -306,3 +310,10 @@ def register_imdb_resolve(app: Flask) -> None:
             ), 400
         search = " ".join(raw.split())
         return jsonify(_resolve(search))
+
+    @app.get("/api/imdb_redirect")
+    def imdb_redirect():
+        title = " ".join((request.args.get("title") or "").split())
+        if not title:
+            return jsonify({"error": "title required"}), 400
+        return redirect(_resolve(title[:200])["url"], code=302)
