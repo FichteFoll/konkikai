@@ -7,16 +7,13 @@ import {
   SettingRow,
   ToggleRow,
 } from "@/components/player/settings/setting-controls";
-import { RoomJoinControl } from "@/components/player/room-join-control";
 import { konkikaiApi, type TrustedDomains as TrustSettings } from "@/lib/player/api";
-import { usePlayerStore } from "@/lib/player/store";
 import { importSyncplaySettings, SYNCPLAY_SETTINGS_IMPORTED } from "@/lib/player/syncplay-import";
 import { saveSyncplayRooms, saveSyncplayServers } from "@/lib/player/syncplay-lists";
 import { saveTrustedDomains, TRUSTED_DOMAINS_CHANGED } from "@/lib/player/trusted-domains";
 
-/** Settings of the Syncplay room, shared by everyone using this konkikai. */
+/** Settings of the Syncplay room, shared by everyone using this konkikai; host only. */
 export function RoomTab() {
-  const isLocal = usePlayerStore((s) => s.isLocal);
   /** Bumped after a Syncplay import, from here or the first-run prompt, so mount-once fields refetch. */
   const [settingsEpoch, setSettingsEpoch] = useState(0);
 
@@ -26,13 +23,6 @@ export function RoomTab() {
     return () => window.removeEventListener(SYNCPLAY_SETTINGS_IMPORTED, bump);
   }, []);
 
-  if (!isLocal) {
-    return (
-      <div className="py-3">
-        <RoomJoinControl />
-      </div>
-    );
-  }
   return (
     <>
       <SyncplayName key={`name-${settingsEpoch}`} />

@@ -14,9 +14,10 @@ The exact thresholds and timings are listed in [Syncplay internals](internals/sy
 
 The join control has a "Server" list, a "Room" list, a "Join" button
 and, while konkikai is in a room, a "Leave" button.
-The host UI shows it above the room's users,
-the remote UI under Settings, "Room".
-Both may join and leave rooms.
+The host UI shows it above the room's users.
+Only the host joins and leaves rooms;
+the remote UI has no join control
+(see [LAN clients](lan-clients.md)).
 
 - The "Server" list holds the saved servers
   plus the server konkikai is currently connected to.
@@ -38,8 +39,7 @@ The saved lists are edited in the host UI under Settings, "Room",
 as "Saved rooms" and "Saved servers", one entry per line,
 servers as `host:port`.
 The "Active server" row there shows the current server and room.
-Only the host UI can change these lists;
-in the remote UI, Settings, "Room" shows only the join control.
+The remote UI has no "Room" tab in its settings.
 The keys behind them are described in [Configuration](configuration.md).
 
 ## Your name

@@ -78,9 +78,9 @@ either does not show it or is refused.
 
 | Key | Where in the app | Who |
 |-----|------------------|-----|
-| `syncplay.server`, `syncplay.room` | the room join control | everyone |
+| `syncplay.server`, `syncplay.room` | the room join control | host only |
 | `syncplay.name` | Room, "Username" | host only |
-| `syncplay.saved_servers`, `syncplay.saved_rooms` | Room, "Saved servers" and "Saved rooms" | host only; joining a new room adds it for everyone |
+| `syncplay.saved_servers`, `syncplay.saved_rooms` | Room, "Saved servers" and "Saved rooms" | host only; joining a new room adds it |
 | `syncplay.only_switch_to_trusted_domains`, `syncplay.trusted_domains` | Room, "Only switch to trusted domains" and "Trusted domains" | host only |
 | `media.directories` | Library, "Media directories" | host only |
 | `media.series_titles` | Library, "Series titles" | host only; "Correct series title" adds one for everyone |

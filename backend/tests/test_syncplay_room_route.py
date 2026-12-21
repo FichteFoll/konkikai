@@ -10,6 +10,7 @@ import pytest
 import konkikai
 from konkikai.syncplay.client import SyncplayConnection
 from konkikai.web import server
+from konkikai.web.dual_server import ENV_KEY
 
 CONFIG = """\
 [syncplay]
@@ -18,6 +19,8 @@ room = "lobby"
 saved_rooms = ["a"]
 saved_servers = ["syncplay.pl:8999"]
 """
+
+LOCAL = {ENV_KEY: "local"}
 
 
 class _FakeConnection:
@@ -72,7 +75,9 @@ def test_switch_room_changes_server(monkeypatch):
 def test_room_route_switches_server(config_file: Path, fake: _FakeConnection):
     client = server.app.test_client()
 
-    response = client.post("/api/syncplay_room", json={"room": "r2", "server": "example.org:8999"})
+    response = client.post(
+        "/api/syncplay_room", json={"room": "r2", "server": "example.org:8999"}, environ_base=LOCAL
+    )
 
     assert response.status_code == 200
     assert response.get_json()["server"] == "example.org:8999"
@@ -98,7 +103,7 @@ def test_room_route_switches_server(config_file: Path, fake: _FakeConnection):
 def test_room_route_rejects_bad_server(config_file: Path, fake: _FakeConnection, body: dict):
     before = config_file.read_bytes()
 
-    response = server.app.test_client().post("/api/syncplay_room", json=body)
+    response = server.app.test_client().post("/api/syncplay_room", json=body, environ_base=LOCAL)
 
     assert response.status_code == 400
     payload = response.get_json()

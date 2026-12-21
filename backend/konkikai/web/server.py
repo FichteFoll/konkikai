@@ -822,6 +822,8 @@ def set_syncplay_room():
     Persists both to config.toml when possible,
     Adding a non-empty room also appends it to `saved_rooms` when missing.
     """
+    if not is_local_request():
+        return _host_only("the room")
     data = request.json if request.is_json else None
     if not isinstance(data, dict) or "room" not in data:
         return jsonify({"ok": False, "error": "room string required"}), 400

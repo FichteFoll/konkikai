@@ -125,7 +125,7 @@ def config_file(tmp_path: Path, monkeypatch) -> Path:
 def test_room_route_rejects_line_breaks(config_file: Path, offline):
     before = config_file.read_bytes()
     response = server.app.test_client().post(
-        "/api/syncplay_room", json={"room": "a\n[server_data]"}
+        "/api/syncplay_room", json={"room": "a\n[server_data]"}, environ_base=LOCAL
     )
     assert response.status_code == 400
     assert config_file.read_bytes() == before
@@ -198,7 +198,9 @@ def test_invalid_config_answers_json_error(config_file: Path, offline, method, p
 
 
 def test_room_route_strips_surrounding_whitespace(config_file: Path, offline):
-    response = server.app.test_client().post("/api/syncplay_room", json={"room": " r2\n"})
+    response = server.app.test_client().post(
+        "/api/syncplay_room", json={"room": " r2\n"}, environ_base=LOCAL
+    )
 
     assert response.status_code == 200
     assert tomllib.loads(config_file.read_text(encoding="utf-8"))["syncplay"]["room"] == "r2"
@@ -213,6 +215,14 @@ def test_syncplay_name_round_trip(config_file: Path, offline):
     got = client.get("/api/syncplay_name", environ_base=LOCAL).get_json()
     assert got["ok"] is True
     assert got["name"] == "Alice"
+
+
+def test_room_switch_host_only(config_file: Path, offline):
+    before = config_file.read_bytes()
+    response = server.app.test_client().post("/api/syncplay_room", json={"room": "remote"})
+    assert response.status_code == 403
+    assert response.get_json()["ok"] is False
+    assert config_file.read_bytes() == before
 
 
 def test_syncplay_name_host_only(config_file: Path, offline):

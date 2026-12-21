@@ -19,7 +19,9 @@ const TABS: readonly SettingsTab[] = [
   { id: "audio", label: "Audio output", caption: "The host computer" },
 ];
 
+const HOST_ONLY: readonly SettingsTabId[] = ["room", "library"];
+
 /** The tabs shown to the host UI (`isLocal`) or to a LAN client, in display order. */
 export function settingsTabs(isLocal: boolean): SettingsTab[] {
-  return TABS.filter((tab) => isLocal || tab.id !== "library");
+  return TABS.filter((tab) => isLocal || !HOST_ONLY.includes(tab.id));
 }
