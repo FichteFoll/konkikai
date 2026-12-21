@@ -7,6 +7,7 @@ import {
   SYNCPLAY_SETTINGS_IMPORTED,
   type SyncplaySettingsImported,
 } from "@/lib/player/syncplay-import";
+import { SYNCPLAY_LISTS_CHANGED } from "@/lib/player/syncplay-lists";
 import { cn } from "@/lib/utils";
 
 type JoinStatus =
@@ -69,9 +70,17 @@ export function RoomJoinControl({ liveRoom, liveServer }: RoomJoinControlProps) 
           if (preferred && !list.includes(preferred)) list = [preferred, ...list];
           setServers(list);
           if (hasFocusedField(formRef.current)) return;
-          const current = preferred || r?.current;
-          if (current && list.includes(current)) setServer(current);
-          else if (list.length) setServer((prev) => (list.includes(prev) ? prev : list[0]));
+          if (preferred) {
+            setServer(preferred);
+            return;
+          }
+          // Keep a still-listed pick across list edits, else fall back to the active server.
+          const current = r?.current;
+          setServer((prev) => {
+            if (list.includes(prev)) return prev;
+            if (current && list.includes(current)) return current;
+            return list[0] ?? prev;
+          });
         },
         () => {},
       );
@@ -91,10 +100,14 @@ export function RoomJoinControl({ liveRoom, liveServer }: RoomJoinControlProps) 
       if (imported.room && !hasFocusedField(formRef.current)) setRoom(imported.room);
       loadLists(imported.server);
     };
+    // The settings sheet edits the saved lists while this control stays mounted.
+    const onListsChanged = () => loadLists();
     window.addEventListener(SYNCPLAY_SETTINGS_IMPORTED, onImported);
+    window.addEventListener(SYNCPLAY_LISTS_CHANGED, onListsChanged);
     return () => {
       cancelled = true;
       window.removeEventListener(SYNCPLAY_SETTINGS_IMPORTED, onImported);
+      window.removeEventListener(SYNCPLAY_LISTS_CHANGED, onListsChanged);
     };
   }, []);
 

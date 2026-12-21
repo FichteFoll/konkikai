@@ -11,6 +11,7 @@ import { RoomJoinControl } from "@/components/player/room-join-control";
 import { konkikaiApi, type TrustedDomains as TrustSettings } from "@/lib/player/api";
 import { usePlayerStore } from "@/lib/player/store";
 import { importSyncplaySettings, SYNCPLAY_SETTINGS_IMPORTED } from "@/lib/player/syncplay-import";
+import { saveSyncplayRooms, saveSyncplayServers } from "@/lib/player/syncplay-lists";
 import { saveTrustedDomains, TRUSTED_DOMAINS_CHANGED } from "@/lib/player/trusted-domains";
 
 /** Settings of the Syncplay room, shared by everyone using this konkikai. */
@@ -113,7 +114,7 @@ function SavedLists() {
         <CommitTextarea
           value={rooms}
           save={async (values) => {
-            const r = await konkikaiApi.setSyncplayRooms(values);
+            const r = await saveSyncplayRooms(values);
             // The response merges the active room into `rooms`; showing it would save that room too.
             return r.ok ? { ok: true, value: values } : r;
           }}
@@ -131,7 +132,7 @@ function SavedLists() {
           value={servers}
           placeholder="syncplay.pl:8999"
           save={async (values) => {
-            const r = await konkikaiApi.setSyncplayServers(values);
+            const r = await saveSyncplayServers(values);
             return r.ok ? { ok: true, value: r.servers } : r;
           }}
         />
