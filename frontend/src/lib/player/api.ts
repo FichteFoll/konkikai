@@ -492,7 +492,6 @@ async function postSave<T>(path: string, body: unknown): Promise<SaveResult<T>> 
 export type AppSettings = {
   ftpHost?: string;
   ftpDownloadDir?: string;
-  rcloneRcAddr?: string;
   searchScript?: string;
   maxConcurrentDownloads?: string;
   downloadSpeedLimit?: string;

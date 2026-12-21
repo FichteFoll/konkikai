@@ -97,7 +97,7 @@ The backend refuses these to LAN clients:
 - change anything under Settings, "Library",
   which the remote UI does not show:
   media directories, series titles, file name rules, the search script,
-  SFTP and download settings, mpv and rclone,
+  SFTP and download settings, and mpv,
 - switch "Update AniList from playback", which applies to every account,
 - list or remove the AniList accounts of other browsers
   or switch their progress updates,

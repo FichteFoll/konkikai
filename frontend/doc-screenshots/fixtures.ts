@@ -268,7 +268,6 @@ export const SETTINGS: Payload<"appSettings"> = {
   ok: true,
   ftpHost: "sftp.example.org",
   ftpDownloadDir: "~/Videos/anime",
-  rcloneRcAddr: "",
   searchScript: "",
   maxConcurrentDownloads: "",
   downloadSpeedLimit: "",

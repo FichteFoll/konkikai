@@ -55,7 +55,6 @@ name_rules = ['s/^(Example Show X) (\d+) - .*?(v\d+)?\.mkv$/$1 - $2$3.mkv/']
 [downloads]
 ftp_host = "sftp.example.org"       # unset: no SFTP
 download_dir = "~/Downloads/konkikai"
-rclone_rc_addr = "127.0.0.1:5572"
 search_script = "~/bin/search-catalog"
 max_concurrent = 2                  # 1 to 10
 speed_limit = "5M"                  # per download; unset: unlimited
@@ -88,7 +87,6 @@ either does not show it or is refused.
 | `media.name_rules` | Library, "File name rules" | host only |
 | `downloads.ftp_host`, `downloads.download_dir`, `downloads.max_concurrent`, `downloads.speed_limit` | Library, "SFTP downloads", "Host", "Download folder", "Parallel downloads" and "Speed limit per download" | host only |
 | `downloads.search_script` | Library, "Search script" | host only |
-| `downloads.rclone_rc_addr` | Library, "rclone address" | host only |
 | `mpv.path`, `mpv.args` | Library, "mpv binary" and "mpv arguments" | host only |
 | `anilist.sync` | AniList, "Update AniList from playback" | host only |
 | `anilist.position_percent`, `anilist.played_percent` | AniList, "Progress rule" | everyone |
@@ -157,15 +155,6 @@ and the download queue work.
   Credentials come from `~/.netrc`.
 - `download_dir`: where downloads are stored, default `~/Downloads/konkikai`.
   It is also the media directory while `media.directories` is not set.
-- `rclone_rc_addr`: the address of an rclone remote control,
-  default `127.0.0.1:5572`.
-  konkikai asks rclone to refresh the download directory
-  so that a growing file becomes visible on an rclone mount.
-  The refresh runs only when the `rclone` binary is on `PATH`
-  and the download directory lies under `RCLONE_MOUNT_ROOT`;
-  failures are ignored.
-  An empty value in the file means the default;
-  only an empty `RCLONE_RC_ADDR` variable disables the refresh.
 - `search_script`: a program that searches the SFTP server's catalog.
   Best an absolute path (`~` is expanded);
   see [Downloads](downloads.md#contract) for how a relative value is looked up.
@@ -263,8 +252,6 @@ and starts the LAN listener only when `KONKIKAI_LAN` is set.
 | `SFTP_PORT`, `FTP_PORT` | override the SFTP port, also a port given in the host; `SFTP_PORT` wins |
 | `FTP_TIMEOUT` | seconds; sets both the SFTP connection timeout for browsing (default 300) and curl's limit for a whole download (default none) |
 | `FTP_DOWNLOAD_DIR` | overrides `downloads.download_dir` |
-| `RCLONE_RC_ADDR` | overrides `downloads.rclone_rc_addr`; empty disables the rclone refresh |
-| `RCLONE_MOUNT_ROOT` | the local root of the rclone mount, default `/data`; the download directory's path below it is the directory refreshed |
 | `XDG_CONFIG_HOME`, `XDG_CACHE_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME` | base directories of konkikai's files on Linux, see [Files](#files) |
 | `XDG_RUNTIME_DIR` | directory of mpv's IPC socket on Linux; without it, `konkikai-<uid>` in the system temp directory (`TMPDIR`, usually `/tmp`), or a new private temporary directory if that one is not a directory owned by the user |
 | `NO_COLOR`, `FORCE_COLOR` | turn coloured log output off or on; `TERM=dumb` also turns it off; by default only terminals get colours |

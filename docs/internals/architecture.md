@@ -159,7 +159,7 @@ At base the host-only routes are:
 - `POST /api/trusted_domains`
 - `POST /api/settings` with `anilistSync`
   or any of the library keys in `LIBRARY_KEYS`
-  (`ftpHost`, `ftpDownloadDir`, `rcloneRcAddr`, `searchScript`, `maxConcurrentDownloads`,
+  (`ftpHost`, `ftpDownloadDir`, `searchScript`, `maxConcurrentDownloads`,
   `downloadSpeedLimit`, `mpvPath`, `mpvArgs`)
 - in `anilist/sync.py`:
   `GET /api/anilist/accounts`,

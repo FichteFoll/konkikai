@@ -655,7 +655,6 @@ def get_media_directories():
 LIBRARY_KEYS = (
     "ftpHost",
     "ftpDownloadDir",
-    "rcloneRcAddr",
     "searchScript",
     "maxConcurrentDownloads",
     "downloadSpeedLimit",

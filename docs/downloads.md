@@ -256,22 +256,3 @@ If you set media directories,
 include the download folder,
 so that downloaded files are still found.
 See [configuration](configuration.md) for both settings.
-
-## rclone refresh
-
-If the download folder lies inside an rclone mount,
-rclone's directory cache may hide a new file
-until its cache time has passed.
-konkikai therefore asks rclone to refresh the download folder
-as soon as a download has written its first data,
-and again when it ends if that has not happened yet.
-It runs `rclone rc vfs/refresh`
-against the rclone remote control address in Settings, Library, "rclone address"
-(see [configuration](configuration.md) for its default),
-so rclone must run with its remote control enabled
-and the `rclone` binary must be on `PATH`.
-The folder is passed relative to the rclone mount root (`RCLONE_MOUNT_ROOT`);
-a download folder outside it is not refreshed.
-Failures are only logged.
-See [configuration](configuration.md) for the address and the variables,
-including how to switch the refresh off.

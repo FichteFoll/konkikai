@@ -130,7 +130,7 @@ each tab names that scope at its top.
   See [Rooms](rooms.md).
 - **Library** (host UI only), settings of the host computer:
   media directories, series titles, file name rules, the search script,
-  SFTP downloads, the mpv binary and arguments, and the rclone address.
+  SFTP downloads, and the mpv binary and arguments.
   See [Configuration](configuration.md), [File names](file-names.md)
   and [Downloads](downloads.md).
 - **AniList** (both variants):

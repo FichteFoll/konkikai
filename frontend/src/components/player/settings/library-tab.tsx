@@ -12,7 +12,6 @@ type SearchKey =
   | "searchScript"
   | "ftpHost"
   | "ftpDownloadDir"
-  | "rcloneRcAddr"
   | "maxConcurrentDownloads"
   | "downloadSpeedLimit"
   | "mpvPath"
@@ -198,20 +197,6 @@ export function LibraryTab() {
           value={value("mpvArgs")}
           placeholder="--vo=gpu"
           save={(v) => saveSetting("mpvArgs", v)}
-        />
-      </SettingRow>
-      <SettingRow
-        label="rclone address"
-        hint={
-          <>
-            Remote control address, for example <code>127.0.0.1:5572</code>.
-          </>
-        }
-      >
-        <CommitInput
-          value={value("rcloneRcAddr")}
-          placeholder="127.0.0.1:5572"
-          save={(v) => saveSetting("rcloneRcAddr", v)}
         />
       </SettingRow>
     </>

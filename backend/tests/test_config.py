@@ -119,7 +119,6 @@ def test_app_settings_keys_order():
     assert APP_SETTINGS_KEYS == (
         "ftpHost",
         "ftpDownloadDir",
-        "rcloneRcAddr",
         "searchScript",
         "maxConcurrentDownloads",
         "downloadSpeedLimit",
@@ -424,7 +423,6 @@ def test_app_settings_mapping(toml: Path):
         {
             "ftpHost": " ftp.example ",
             "ftpDownloadDir": "/dl",
-            "rcloneRcAddr": "127.0.0.1:5572",
             "searchScript": "/bin/search",
             "maxConcurrentDownloads": " 3 ",
             "downloadSpeedLimit": "500k",
@@ -439,7 +437,6 @@ def test_app_settings_mapping(toml: Path):
     assert result == {
         "ftpHost": "ftp.example",
         "ftpDownloadDir": "/dl",
-        "rcloneRcAddr": "127.0.0.1:5572",
         "searchScript": "/bin/search",
         "maxConcurrentDownloads": "3",
         "downloadSpeedLimit": "500K",
@@ -453,7 +450,6 @@ def test_app_settings_mapping(toml: Path):
         "downloads": {
             "ftp_host": "ftp.example",
             "download_dir": "/dl",
-            "rclone_rc_addr": "127.0.0.1:5572",
             "search_script": "/bin/search",
             "max_concurrent": 3,
             "speed_limit": "500K",

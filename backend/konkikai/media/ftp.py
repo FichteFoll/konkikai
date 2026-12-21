@@ -32,10 +32,6 @@ Env:
                        default 300)
                        and curl --max-time for downloads (default 0, unlimited)
   FTP_DOWNLOAD_DIR     local download root (default ~/Downloads/konkikai)
-  RCLONE_RC_ADDR       rclone rc address (default 127.0.0.1:5572); empty disables
-  RCLONE_MOUNT_ROOT    local mount root used to map the download directory → vfs dir
-                       (default /data → /data/Downloads/konkikai becomes
-                       Downloads/konkikai)
 
 Credentials from ~/.netrc. Machine may be the bare host, host:port, or
 sftp://host:port (as used by lftp).
@@ -47,7 +43,6 @@ import contextlib
 import logging
 import netrc
 import os
-import shutil
 import subprocess
 import threading
 import time
@@ -78,8 +73,8 @@ _downloads_cond = threading.Condition(_downloads_lock)
 _order: list[str] = []
 _download_active = 0
 PROGRESS_INTERVAL_S = 1.0
-# How long a download watches for its first bytes to refresh the rclone VFS mid-download;
-# without them by then, the refresh waits until curl is done.
+# How long a download watches for its first bytes to invalidate the media index mid-download;
+# without them by then, the index is invalidated once the download is done.
 FIRST_DATA_WAIT_S = 120.0
 # A "watching next" batch queues many lookups at once.
 _size_lookup_slots = threading.BoundedSemaphore(2)
@@ -112,8 +107,7 @@ class DownloadStopped(RuntimeError):
 
 # remote_path -> stop request of its running download
 _stops: dict[str, _StopRequest] = {}
-# remote_path -> curl process of its running download, so shutdown can kill it directly:
-# a worker may sit in `_rclone_vfs_refresh_download` for seconds before it checks its stop request.
+# remote_path -> curl process of its running download, so shutdown can kill it directly.
 _procs: dict[str, subprocess.Popen] = {}
 # Set by `shutdown_downloads`; nothing starts once it is set.
 _shutting_down = False
@@ -176,14 +170,6 @@ def _download_dir() -> Path:
     except (OSError, config.ConfigError) as e:
         logger.warning("cannot read the download directory, using the default: %s", e)
         return Path(config.DEFAULT_DOWNLOAD_DIR).expanduser().resolve()
-
-
-def _rclone_rc() -> str:
-    """rclone rc address; an empty `RCLONE_RC_ADDR` disables the refresh."""
-    env = os.environ.get("RCLONE_RC_ADDR")
-    if env is not None:
-        return env.strip()
-    return (_settings().get("rcloneRcAddr") or "127.0.0.1:5572").strip()
 
 
 def _search_script() -> str:
@@ -658,77 +644,6 @@ def _list_sftp_dir(target: str) -> dict[str, Any]:
     return _with_sftp(list_with)
 
 
-def _rclone_vfs_dir_for_download() -> str | None:
-    """Map the download directory to the rclone VFS path (same folder, mount-relative).
-
-    /data/Downloads/konkikai with mount root /data → Downloads/konkikai
-    """
-    try:
-        download = _download_dir().resolve()
-    except OSError:
-        return None
-    mount_raw = (os.environ.get("RCLONE_MOUNT_ROOT") or "/data").strip() or "/data"
-    try:
-        mount = Path(mount_raw).expanduser().resolve()
-        rel = download.relative_to(mount)
-    except OSError, ValueError:
-        # Download dir is not under the mount root — not an rclone path we know.
-        return None
-    return str(rel).replace("\\", "/").strip("/") or None
-
-
-def _rclone_vfs_refresh_download() -> None:
-    """Ask rclone to refresh the download dir so a *growing* file is visible.
-
-    VFS dir is derived from the download directory relative to RCLONE_MOUNT_ROOT.
-    Failures are soft — non-rclone mounts and a down rc are fine.
-    """
-    rc_addr = _rclone_rc()
-    if not rc_addr:
-        return
-    remote_dir = _rclone_vfs_dir_for_download()
-    if not remote_dir:
-        logger.debug("rclone vfs/refresh skipped — FTP_DOWNLOAD_DIR not under RCLONE_MOUNT_ROOT")
-        return
-
-    rclone = shutil.which("rclone")
-    if not rclone:
-        logger.debug("rclone binary not found — skip VFS refresh")
-        return
-
-    cmd = [
-        rclone,
-        "rc",
-        "vfs/refresh",
-        f"dir={remote_dir}",
-        "recursive=true",
-        "_async=true",
-        f"--rc-addr={rc_addr}",
-    ]
-    try:
-        proc = winproc.run(
-            cmd,
-            capture_output=True,
-            text=True,
-            timeout=15,
-            check=False,
-        )
-        if proc.returncode != 0:
-            err = (proc.stderr or proc.stdout or "").strip() or f"exit {proc.returncode}"
-            logger.info("rclone vfs/refresh soft-fail (%s): %s", remote_dir, err)
-        else:
-            logger.info(
-                "rclone vfs/refresh queued for %s (downloading file visible to VFS)",
-                remote_dir,
-            )
-    except FileNotFoundError:
-        logger.debug("rclone not available — skip VFS refresh")
-    except subprocess.TimeoutExpired:
-        logger.warning("rclone vfs/refresh timed out — continuing download")
-    except Exception as e:
-        logger.warning("rclone vfs/refresh skipped: %s", e)
-
-
 def _incomplete_marker(local_path: Path) -> Path:
     """Hidden file that marks `local_path` as a partial download.
 
@@ -774,9 +689,8 @@ def _ftp_download(
     """Download over SFTP with curl, writing directly to the final filename.
 
     Syncplay (and mpv) can read the file as it grows — no .part staging.
-    As soon as the local file has data, invalidate the media index and request
-    an rclone VFS refresh, so the path is found and visible on an rclone mount
-    without waiting for the full transfer.
+    As soon as the local file has data, invalidate the media index,
+    so the path is found without waiting for the full transfer.
     While curl runs, `on_progress` gets the local file size every `PROGRESS_INTERVAL_S`,
     and once more with the final size on success.
     A set `stop` kills curl and raises `DownloadStopped`, as does `shutdown_downloads`;
@@ -893,11 +807,8 @@ def _ftp_download(
             proc.communicate()
             raise DownloadStopped("shutdown")
 
-        # Wait until the growing file exists with at least one byte, then refresh
-        # VFS so Syncplay/mpv can open it mid-download.
-        refreshed = existing > 0
-        if refreshed:
-            _rclone_vfs_refresh_download()
+        # Wait until the growing file exists with at least one byte,
+        # then invalidate the media index so the path is found mid-download.
         waiting_since = time.monotonic()
         deadline = waiting_since + FIRST_DATA_WAIT_S
         while proc.poll() is None and time.monotonic() < deadline:
@@ -905,13 +816,10 @@ def _ftp_download(
                 raise kill_stopped()
             try:
                 if local_path.is_file() and local_path.stat().st_size > 0:
-                    if not refreshed:
-                        _rclone_vfs_refresh_download()
-                        refreshed = True
+                    if existing == 0:
                         # Availability checks and loadfile resolution find the growing file now,
                         # not only after a miss refresh or once it is done.
                         library.invalidate()
-                    if existing == 0:
                         waited = time.monotonic() - waiting_since
                         logger.debug("SFTP first data after %.1f s: %s", waited, local_path.name)
                     break
@@ -958,9 +866,6 @@ def _ftp_download(
         if size <= 0:
             raise RuntimeError("download produced empty file")
         marker.unlink(missing_ok=True)
-        # If the file appeared only after curl exited (tiny file / fast finish)
-        if not refreshed:
-            _rclone_vfs_refresh_download()
         if on_progress is not None:
             on_progress(size)
         logger.debug("SFTP download ok remote=%s → %s (%d bytes)", remote, local_path, size)

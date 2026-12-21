@@ -233,11 +233,10 @@ Before curl starts, a hidden marker `.<name>.incomplete` is written next to the 
 holding the normalised remote path
 (markers of older versions are empty and cannot be resumed).
 Once a new file has its first bytes,
-the media index is invalidated and the rclone refresh below is requested,
-so the playlist finds the growing file at once;
-a resumed partial file gets the refresh right away.
+the media index is invalidated,
+so the playlist finds the growing file at once.
 When no data arrives within `FIRST_DATA_WAIT_S` (120 s),
-curl keeps trying and the refresh waits until it is done.
+curl keeps trying and the index is invalidated once the download is done.
 While curl runs, the entry's size is updated every `PROGRESS_INTERVAL_S` (1 s).
 On success the marker is removed;
 on failure an empty file and its marker are removed, a non-empty one is kept.
@@ -264,26 +263,6 @@ are published to the notification log in `backend/konkikai/web/notifications.py`
 for every browser,
 kept in memory for `DOWNLOAD_TTL_S` (30 minutes) and not persisted.
 A download stopped by an abort or a shutdown announces no failure.
-
-### rclone refresh
-
-When the download directory is on an rclone mount,
-mpv and the media index would not see a new file
-until rclone's directory cache expires.
-`_rclone_vfs_refresh_download` therefore runs
-
-```text
-rclone rc vfs/refresh dir=<dir> recursive=true _async=true --rc-addr=<address>
-```
-
-with the download directory relative to `RCLONE_MOUNT_ROOT`
-and the rc address from `ftp._rclone_rc`
-(`ftp._rclone_vfs_dir_for_download`;
-see [Configuration](../configuration.md) for `RCLONE_MOUNT_ROOT` and `RCLONE_RC_ADDR`).
-It is skipped when the download directory is not under the mount root
-or `rclone` is not on `PATH`,
-times out after 15 s,
-and a failure is only logged.
 
 ## Thumbnails
 

@@ -175,7 +175,6 @@ def downloads(tmp_path, monkeypatch):
     monkeypatch.setattr(ftp_search, "_ftp_hostname", lambda: "host")
     monkeypatch.setattr(ftp_search, "_ftp_port", lambda: 22)
     monkeypatch.setattr(ftp_search, "_netrc_auth", lambda _host: ("user", "pw"))
-    monkeypatch.setattr(ftp_search, "_rclone_vfs_refresh_download", lambda *_a: None)
     monkeypatch.setattr(ftp_search, "pump_download_queue", lambda: None)
     monkeypatch.setattr(ftp_search, "_downloads", {})
     monkeypatch.setattr(ftp_search, "_order", [], raising=False)

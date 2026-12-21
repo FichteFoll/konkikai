@@ -86,7 +86,6 @@ def test_settings_routes_leave_syncplay_ini_alone(tmp_path: Path, monkeypatch, o
         "ok": True,
         "ftpHost": "toml-ftp",
         "ftpDownloadDir": "",
-        "rcloneRcAddr": "",
         "searchScript": "toml-script",
         "maxConcurrentDownloads": "",
         "downloadSpeedLimit": "",

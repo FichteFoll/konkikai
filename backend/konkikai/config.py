@@ -41,7 +41,6 @@ DEFAULT_MAX_CONCURRENT_DOWNLOADS = 2
 _APP_SETTINGS = {
     "ftpHost": ("downloads", "ftp_host"),
     "ftpDownloadDir": ("downloads", "download_dir"),
-    "rcloneRcAddr": ("downloads", "rclone_rc_addr"),
     "searchScript": ("downloads", "search_script"),
     "maxConcurrentDownloads": ("downloads", "max_concurrent"),
     "downloadSpeedLimit": ("downloads", "speed_limit"),
