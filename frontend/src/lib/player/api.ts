@@ -1199,20 +1199,6 @@ export const konkikaiApi = {
     return data;
   },
 
-  /**
-   * On-demand AniList link. Uses series title (aniparse). Cached server-side.
-   * mode: single | exact → entry page; search → search results.
-   */
-  anilistResolve: (source: string) =>
-    getJson<{
-      url: string | null;
-      mode: string;
-      id?: number | null;
-      title?: string | null;
-      coverImage?: string | null;
-      error?: string;
-    }>("/api/anilist_resolve", { source }),
-
   /** mpv IPC: list audio/subtitle tracks (available:false when no socket). */
   mpvTracks: () =>
     getJson<{

@@ -248,7 +248,7 @@ export const PlaylistRow = memo(function PlaylistRow({
   sharedSwiping?: boolean;
   onSharedSwipeOffset?: (offset: number, swiping: boolean) => void;
   anilistUsername?: string;
-  /** Matched AniList media id, so that the menu opens this season instead of a title search. */
+  /** Matched AniList media id; the menu's AniList entry and the "Open AniList" swipe apply only when set. */
   anilistMediaId?: number | null;
   /** AniList media id this row's menu scores; unset when there is nothing to score. */
   scoreMediaId?: number | null;
@@ -320,6 +320,7 @@ export const PlaylistRow = memo(function PlaylistRow({
   const swipeRow = {
     isMarker: marker != null,
     hasEpisode: episodeNumberFromLabel(item.episodeLabel) != null,
+    hasAnilistId: anilistMediaId != null,
   };
   const leftAction = swipeActionFor(swipeLeft, swipeRow);
   const rightAction = swipeActionFor(swipeRight, swipeRow);

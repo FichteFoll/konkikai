@@ -38,7 +38,8 @@ Browse lists the folders of the media directories
 
 Tap files to select them, or use "Select all" for the files in view.
 Long-press a file name to copy it.
-Each file also has a menu to look it up on AniList or IMDb,
+Each file also has a menu to look it up under More
+on IMDb, AniDB, MyAnimeList and KeyFrame Staff List,
 and, when an AniList user name is set (see [AniList](anilist.md)),
 to add the episode after your AniList progress in its show.
 

@@ -65,34 +65,38 @@ describe("parseSwipeAction", () => {
 });
 
 describe("swipeActionFor", () => {
-  const plain = { isMarker: false, hasEpisode: false };
+  const plain = { isMarker: false, hasEpisode: false, hasAnilistId: true };
 
   it("never applies none", () => {
-    assert.equal(swipeActionFor("none", { isMarker: false, hasEpisode: true }), "none");
+    assert.equal(swipeActionFor("none", { ...plain, hasEpisode: true }), "none");
   });
 
   it("applies playNext, toggleSelect and remove to every row", () => {
     for (const id of ["playNext", "toggleSelect", "remove"] as const) {
       assert.equal(swipeActionFor(id, plain), id);
-      assert.equal(swipeActionFor(id, { isMarker: true, hasEpisode: false }), id);
+      assert.equal(swipeActionFor(id, { ...plain, isMarker: true }), id);
     }
   });
 
-  it("applies playNow and openAnilist only to non-marker rows", () => {
-    for (const id of ["playNow", "openAnilist"] as const) {
-      assert.equal(swipeActionFor(id, plain), id);
-      assert.equal(swipeActionFor(id, { isMarker: true, hasEpisode: true }), "none");
-    }
+  it("applies playNow only to non-marker rows", () => {
+    assert.equal(swipeActionFor("playNow", plain), "playNow");
+    assert.equal(swipeActionFor("playNow", { ...plain, isMarker: true }), "none");
+  });
+
+  it("applies openAnilist only to non-marker rows with an AniList id", () => {
+    assert.equal(swipeActionFor("openAnilist", plain), "openAnilist");
+    assert.equal(swipeActionFor("openAnilist", { ...plain, hasAnilistId: false }), "none");
+    assert.equal(swipeActionFor("openAnilist", { ...plain, isMarker: true }), "none");
   });
 
   it("applies addNextEpisode only to non-marker rows with an episode", () => {
     assert.equal(
-      swipeActionFor("addNextEpisode", { isMarker: false, hasEpisode: true }),
+      swipeActionFor("addNextEpisode", { ...plain, hasEpisode: true }),
       "addNextEpisode",
     );
     assert.equal(swipeActionFor("addNextEpisode", plain), "none");
     assert.equal(
-      swipeActionFor("addNextEpisode", { isMarker: true, hasEpisode: true }),
+      swipeActionFor("addNextEpisode", { ...plain, isMarker: true, hasEpisode: true }),
       "none",
     );
   });

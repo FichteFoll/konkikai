@@ -25,19 +25,20 @@ import { AnilistIcon } from "@/components/player/anilist-icon";
 import { AnidbIcon, ImdbIcon, KeyframeIcon, MyAnimeListIcon } from "@/components/player/site-icons";
 import {
   anidbSearchUrl,
+  anilistMediaUrl,
   imdbRedirectPath,
   keyframeStaffSearchUrl,
   myAnimeListSearchUrl,
 } from "@/lib/player/external-links";
 import { handleExternalLinkClick } from "@/lib/player/open-external";
-import { addEpisodeAfter, addNextFromAnilistList, openAnilistPage } from "@/lib/player/row-lookups";
+import { addEpisodeAfter, addNextFromAnilistList } from "@/lib/player/row-lookups";
 import type { PathAdd } from "@/lib/player/playlist-edits";
 
 /**
  * Row menu shared by playlist rows, the current item's menu and add-sheet files:
- * AniList lookup (top-level), IMDb / AniDB / MAL / KeyFrame links under an in-place
- * More panel, next-episode adds, plus matching, marking, scoring, downloads, trusting the
- * domain, markers, editing and removal when their handlers are given.
+ * AniList link (top-level, only for a matched row), IMDb / AniDB / MAL / KeyFrame links
+ * under an in-place More panel, next-episode adds, plus matching, marking, scoring,
+ * downloads, trusting the domain, markers, editing and removal when their handlers are given.
  */
 function MediaLinksMenuInner({
   label,
@@ -70,11 +71,11 @@ function MediaLinksMenuInner({
 }: {
   /** Accessible name for the trigger (usually the filename or title). */
   label: string;
-  /** Playlist source (file name, path or URL) all AniList lookups resolve. */
+  /** Playlist source (file name, path or URL) the next-episode entries resolve. */
   anilistSource?: string;
   /** Title for IMDb / AniDB / MAL / KeyFrame lookups under More. */
   imdbQuery: string;
-  /** Post-relations AniList media id when known. */
+  /** Post-relations AniList media id when known; the AniList entry is hidden without it. */
   anilistMediaId?: number | null;
   anilistUsername?: string;
   /**
@@ -122,7 +123,6 @@ function MediaLinksMenuInner({
   const [open, setOpen] = useState(false);
   /** In-place More panel: nested submenus clip off-screen on mobile. */
   const [moreOpen, setMoreOpen] = useState(false);
-  const [anilistBusy, setAnilistBusy] = useState(false);
   const [nextBusy, setNextBusy] = useState(false);
   const [downloadBusy, setDownloadBusy] = useState(false);
   // Parent missingLocal is the same flag as the row's "missing" badge (basename under media dirs).
@@ -167,22 +167,11 @@ function MediaLinksMenuInner({
     return q;
   };
 
-  const openAniList = async () => {
-    if (typeof anilistMediaId === "number" && anilistMediaId > 0) {
-      // No await before window.open, so popup blockers allow it.
-      void openAnilistPage({ mediaId: anilistMediaId, source });
-      return;
-    }
-    if (!source || anilistBusy) return;
-    setAnilistBusy(true);
-    try {
-      await openAnilistPage({ source });
-    } finally {
-      setAnilistBusy(false);
-    }
-  };
-
   const query = lookupQuery();
+  const anilistUrl =
+    typeof anilistMediaId === "number" && anilistMediaId > 0
+      ? anilistMediaUrl(anilistMediaId)
+      : null;
 
   /**
    * Radix skips closing the menu when the click's default was prevented,
@@ -301,17 +290,20 @@ function MediaLinksMenuInner({
           <>
             {showLookups ? (
               <>
-                <DropdownMenuItem
-                  disabled={anilistBusy}
-                  onSelect={(e) => {
-                    e.preventDefault();
-                    void openAniList();
-                  }}
-                  className="gap-2"
-                >
-                  <AnilistIcon />
-                  {anilistBusy ? "AniList…" : "AniList"}
-                </DropdownMenuItem>
+                {anilistUrl ? (
+                  <DropdownMenuItem asChild className="gap-2">
+                    <a
+                      href={anilistUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={followLink}
+                      onAuxClick={followLink}
+                    >
+                      <AnilistIcon />
+                      AniList
+                    </a>
+                  </DropdownMenuItem>
+                ) : null}
                 <DropdownMenuItem
                   onSelect={(e) => {
                     e.preventDefault();
