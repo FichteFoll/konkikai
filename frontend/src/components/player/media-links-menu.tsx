@@ -1,6 +1,8 @@
 import { useState } from "react";
 import {
   CheckCheck,
+  ChevronLeft,
+  ChevronRight,
   Download,
   Link2,
   ListPlus,
@@ -34,8 +36,9 @@ function ImdbIcon({ className }: { className?: string }) {
 
 /**
  * Row menu shared by playlist rows, the current item's menu and add-sheet files:
- * AniList and IMDb lookups and next-episode adds, plus matching, marking, scoring,
- * downloads, trusting the domain, markers, editing and removal when their handlers are given.
+ * AniList lookup (top-level), IMDb under an in-place More panel, next-episode adds,
+ * plus matching, marking, scoring, downloads, trusting the domain, markers, editing
+ * and removal when their handlers are given.
  */
 function MediaLinksMenuInner({
   label,
@@ -70,7 +73,7 @@ function MediaLinksMenuInner({
   label: string;
   /** Playlist source (file name, path or URL) all AniList lookups resolve. */
   anilistSource?: string;
-  /** Title for the IMDb lookup. */
+  /** Title for external lookups under More. */
   imdbQuery: string;
   /** Post-relations AniList media id when known. */
   anilistMediaId?: number | null;
@@ -101,7 +104,7 @@ function MediaLinksMenuInner({
   onRemove?: () => void;
   onResetSwipe?: () => void;
   triggerClassName?: string;
-  /** AniList, IMDb, next episode and Download; off for playlist marker rows. */
+  /** AniList, More (IMDb…), next episode and Download; off for playlist marker rows. */
   showLookups?: boolean;
   /** Show Download when file is missing under media dirs */
   missingLocal?: boolean;
@@ -118,6 +121,8 @@ function MediaLinksMenuInner({
   onTrustDomain?: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  /** In-place More panel: nested submenus clip off-screen on mobile. */
+  const [moreOpen, setMoreOpen] = useState(false);
   const [anilistBusy, setAnilistBusy] = useState(false);
   const [imdbBusy, setImdbBusy] = useState(false);
   const [nextBusy, setNextBusy] = useState(false);
@@ -211,7 +216,14 @@ function MediaLinksMenuInner({
   const username = (anilistUsername || "").trim();
 
   return (
-    <DropdownMenu open={open} onOpenChange={setOpen} modal={false}>
+    <DropdownMenu
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) setMoreOpen(false);
+      }}
+      modal={false}
+    >
       <DropdownMenuTrigger asChild>
         <button
           type="button"
@@ -230,22 +242,21 @@ function MediaLinksMenuInner({
           <MoreVertical className="size-4" />
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-48">
-        {showLookups ? (
+      <DropdownMenuContent align="end" className="w-52">
+        {moreOpen ? (
           <>
             <DropdownMenuItem
-              disabled={anilistBusy}
               onSelect={(e) => {
                 e.preventDefault();
-                void openAniList();
+                setMoreOpen(false);
               }}
-              className="gap-2"
+              className="gap-2 text-muted-foreground"
             >
-              <AnilistIcon />
-              {anilistBusy ? "AniList…" : "AniList"}
+              <ChevronLeft className="size-3.5 shrink-0" />
+              Back
             </DropdownMenuItem>
             <DropdownMenuItem
-              disabled={imdbBusy}
+              disabled={imdbBusy || !lookupQuery()}
               onSelect={(e) => {
                 e.preventDefault();
                 void openImdb();
@@ -255,101 +266,129 @@ function MediaLinksMenuInner({
               <ImdbIcon className="size-3.5 shrink-0" />
               {imdbBusy ? "IMDb…" : "IMDb"}
             </DropdownMenuItem>
-            {onFixMatch ? (
-              <DropdownMenuItem onSelect={onFixMatch} className="gap-2">
-                <Link2 className="size-3.5 shrink-0" />
-                Fix AniList match
+          </>
+        ) : (
+          <>
+            {showLookups ? (
+              <>
+                <DropdownMenuItem
+                  disabled={anilistBusy}
+                  onSelect={(e) => {
+                    e.preventDefault();
+                    void openAniList();
+                  }}
+                  className="gap-2"
+                >
+                  <AnilistIcon />
+                  {anilistBusy ? "AniList…" : "AniList"}
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onSelect={(e) => {
+                    e.preventDefault();
+                    setMoreOpen(true);
+                  }}
+                  className="gap-2"
+                >
+                  More
+                  <ChevronRight className="ml-auto size-3.5 shrink-0 opacity-70" />
+                </DropdownMenuItem>
+                {onFixMatch ? (
+                  <DropdownMenuItem onSelect={onFixMatch} className="gap-2">
+                    <Link2 className="size-3.5 shrink-0" />
+                    Fix AniList match
+                  </DropdownMenuItem>
+                ) : null}
+                {onMarkWatched ? (
+                  <DropdownMenuItem onSelect={onMarkWatched} className="gap-2">
+                    <CheckCheck className="size-3.5 shrink-0" />
+                    Mark ep {markWatchedEpisode} watched
+                  </DropdownMenuItem>
+                ) : null}
+                {onScore ? (
+                  <DropdownMenuItem onSelect={onScore} className="gap-2">
+                    <Star className="size-3.5 shrink-0" />
+                    Score
+                  </DropdownMenuItem>
+                ) : null}
+              </>
+            ) : null}
+            {showLookups && afterEpisode != null && onAddPath ? (
+              <DropdownMenuItem
+                disabled={nextBusy}
+                onSelect={(e) => {
+                  e.preventDefault();
+                  void runAddNext(() => addEpisodeAfter({ source, onAddPath }));
+                }}
+                className="gap-2"
+              >
+                <ListPlus className="size-3.5 shrink-0" />
+                {nextBusy ? "Next episode…" : `Add episode ${afterEpisode + 1}`}
               </DropdownMenuItem>
             ) : null}
-            {onMarkWatched ? (
-              <DropdownMenuItem onSelect={onMarkWatched} className="gap-2">
-                <CheckCheck className="size-3.5 shrink-0" />
-                Mark ep {markWatchedEpisode} watched
+            {showLookups && username && afterEpisode !== null && !anilistNextFollows && onAddPath ? (
+              <DropdownMenuItem
+                disabled={nextBusy}
+                onSelect={(e) => {
+                  e.preventDefault();
+                  void runAddNext(() => addNextFromAnilistList({ username, source, onAddPath }));
+                }}
+                className="gap-2"
+              >
+                <ListPlus className="size-3.5 shrink-0" />
+                {nextBusy
+                  ? "Next episode…"
+                  : anilistNextEpisode != null
+                    ? `Add episode ${anilistNextEpisode} (AniList)`
+                    : "Add next from AniList list"}
               </DropdownMenuItem>
             ) : null}
-            {onScore ? (
-              <DropdownMenuItem onSelect={onScore} className="gap-2">
-                <Star className="size-3.5 shrink-0" />
-                Score
+            {showResume ? (
+              <DropdownMenuItem
+                disabled={downloadBusy}
+                onSelect={(e) => {
+                  e.preventDefault();
+                  void resumePartial();
+                }}
+                className="gap-2"
+              >
+                <Download className="size-3.5 shrink-0" />
+                {downloadBusy ? "Resume download…" : "Resume download"}
+              </DropdownMenuItem>
+            ) : showDownload && onDownload ? (
+              <DropdownMenuItem onSelect={onDownload} className="gap-2">
+                <Download className="size-3.5 shrink-0" />
+                Download
+              </DropdownMenuItem>
+            ) : null}
+            {untrustedDomain && onTrustDomain ? (
+              <DropdownMenuItem onSelect={onTrustDomain} className="gap-2">
+                <ShieldPlus className="size-3.5 shrink-0" />
+                <span className="truncate">Trust {untrustedDomain}</span>
+              </DropdownMenuItem>
+            ) : null}
+            {onAddMarker ? (
+              <DropdownMenuItem onSelect={onAddMarker} className="gap-2">
+                <SeparatorHorizontal className="size-3.5" />
+                Add marker below
+              </DropdownMenuItem>
+            ) : null}
+            {onEdit ? (
+              <DropdownMenuItem onSelect={onEdit} className="gap-2">
+                <Pencil className="size-3.5" />
+                {editLabel}
+              </DropdownMenuItem>
+            ) : null}
+            {onRemove ? (
+              <DropdownMenuItem
+                onSelect={onRemove}
+                className="gap-2 text-destructive focus:text-destructive"
+              >
+                <Trash2 className="size-3.5" />
+                Remove
               </DropdownMenuItem>
             ) : null}
           </>
-        ) : null}
-        {showLookups && afterEpisode != null && onAddPath ? (
-          <DropdownMenuItem
-            disabled={nextBusy}
-            onSelect={(e) => {
-              e.preventDefault();
-              void runAddNext(() => addEpisodeAfter({ source, onAddPath }));
-            }}
-            className="gap-2"
-          >
-            <ListPlus className="size-3.5 shrink-0" />
-            {nextBusy ? "Next episode…" : `Add episode ${afterEpisode + 1}`}
-          </DropdownMenuItem>
-        ) : null}
-        {showLookups && username && afterEpisode !== null && !anilistNextFollows && onAddPath ? (
-          <DropdownMenuItem
-            disabled={nextBusy}
-            onSelect={(e) => {
-              e.preventDefault();
-              void runAddNext(() => addNextFromAnilistList({ username, source, onAddPath }));
-            }}
-            className="gap-2"
-          >
-            <ListPlus className="size-3.5 shrink-0" />
-            {nextBusy
-              ? "Next episode…"
-              : anilistNextEpisode != null
-                ? `Add episode ${anilistNextEpisode} (AniList)`
-                : "Add next from AniList list"}
-          </DropdownMenuItem>
-        ) : null}
-        {showResume ? (
-          <DropdownMenuItem
-            disabled={downloadBusy}
-            onSelect={(e) => {
-              e.preventDefault();
-              void resumePartial();
-            }}
-            className="gap-2"
-          >
-            <Download className="size-3.5 shrink-0" />
-            {downloadBusy ? "Resume download…" : "Resume download"}
-          </DropdownMenuItem>
-        ) : showDownload && onDownload ? (
-          <DropdownMenuItem onSelect={onDownload} className="gap-2">
-            <Download className="size-3.5 shrink-0" />
-            Download
-          </DropdownMenuItem>
-        ) : null}
-        {untrustedDomain && onTrustDomain ? (
-          <DropdownMenuItem onSelect={onTrustDomain} className="gap-2">
-            <ShieldPlus className="size-3.5 shrink-0" />
-            <span className="truncate">Trust {untrustedDomain}</span>
-          </DropdownMenuItem>
-        ) : null}
-        {onAddMarker ? (
-          <DropdownMenuItem onSelect={onAddMarker} className="gap-2">
-            <SeparatorHorizontal className="size-3.5" />
-            Add marker below
-          </DropdownMenuItem>
-        ) : null}
-        {onEdit ? (
-          <DropdownMenuItem onSelect={onEdit} className="gap-2">
-            <Pencil className="size-3.5" />
-            {editLabel}
-          </DropdownMenuItem>
-        ) : null}
-        {onRemove ? (
-          <DropdownMenuItem
-            onSelect={onRemove}
-            className="gap-2 text-destructive focus:text-destructive"
-          >
-            <Trash2 className="size-3.5" />
-            Remove
-          </DropdownMenuItem>
-        ) : null}
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );
