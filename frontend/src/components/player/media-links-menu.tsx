@@ -69,9 +69,32 @@ function anidbSearchUrl(query: string): string {
   return `https://anidb.net/perl-bin/animedb.pl?show=animelist&adb.search=${encodeURIComponent(query)}`;
 }
 
+/** MyAnimeList wordmark letters, as on the site favicon / app icon. */
+function MyAnimeListIcon({ className }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+      <text
+        x="12"
+        y="16.5"
+        textAnchor="middle"
+        fontSize="9"
+        fontWeight="800"
+        fontFamily="system-ui, sans-serif"
+        letterSpacing="-0.06em"
+      >
+        MAL
+      </text>
+    </svg>
+  );
+}
+
+function myAnimeListSearchUrl(query: string): string {
+  return `https://myanimelist.net/anime.php?cat=anime&q=${encodeURIComponent(query)}`;
+}
+
 /**
  * Row menu shared by playlist rows, the current item's menu and add-sheet files:
- * AniList lookup (top-level), IMDb and AniDB under an in-place More panel,
+ * AniList lookup (top-level), IMDb / AniDB / MAL under an in-place More panel,
  * next-episode adds, plus matching, marking, scoring, downloads, trusting the domain,
  * markers, editing and removal when their handlers are given.
  */
@@ -108,7 +131,7 @@ function MediaLinksMenuInner({
   label: string;
   /** Playlist source (file name, path or URL) all AniList lookups resolve. */
   anilistSource?: string;
-  /** Title for IMDb / AniDB lookups under More. */
+  /** Title for IMDb / AniDB / MAL lookups under More. */
   imdbQuery: string;
   /** Post-relations AniList media id when known. */
   anilistMediaId?: number | null;
@@ -244,6 +267,12 @@ function MediaLinksMenuInner({
     await openExternal(anidbSearchUrl(q));
   };
 
+  const openMyAnimeList = async () => {
+    const q = lookupQuery();
+    if (!q) return;
+    await openExternal(myAnimeListSearchUrl(q));
+  };
+
   const runAddNext = async (add: () => Promise<boolean>) => {
     if (!source || nextBusy) return;
     setNextBusy(true);
@@ -317,6 +346,17 @@ function MediaLinksMenuInner({
             >
               <AnidbIcon className="size-3.5 shrink-0" />
               AniDB
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              disabled={!lookupQuery()}
+              onSelect={(e) => {
+                e.preventDefault();
+                void openMyAnimeList();
+              }}
+              className="gap-2"
+            >
+              <MyAnimeListIcon className="size-3.5 shrink-0" />
+              MyAnimeList
             </DropdownMenuItem>
           </>
         ) : (
