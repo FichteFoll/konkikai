@@ -1,16 +1,10 @@
 """
-On-demand IMDb title → URL resolve for konkikai.
-
-GET /api/imdb_resolve?title=<series or movie title>
-  → {
-      "url": "https://www.imdb.com/title/tt…/ | https://www.imdb.com/find/?q=…&s=tt",
-      "mode": "single" | "exact" | "search",
-      "id": "tt…" | null,
-      "title": <matched title|null>
-    }
+On-demand IMDb title → URL redirect for konkikai.
 
 GET /api/imdb_redirect?title=<series or movie title>
-  → 302 to the same url, so a plain link resolves the title only when followed.
+  → 302 to the resolved url
+      ("https://www.imdb.com/title/tt…/ | https://www.imdb.com/find/?q=…&s=tt"),
+    so a plain link resolves the title only when followed.
     A missing title answers 400, a title over 200 characters is cut to 200.
 
 IMDb has no free public search API comparable to AniList GraphQL. We use the
@@ -154,7 +148,7 @@ def _suggest(query: str) -> list[dict[str, Any]] | None:
     req = urllib.request.Request(  # ruff: ignore[suspicious-url-open-usage]
         url,
         headers={
-            "User-Agent": "konkikai/1.0 (imdb_resolve)",
+            "User-Agent": "konkikai/1.0 (imdb)",
             "Accept": "application/json",
         },
         method="GET",
@@ -292,25 +286,7 @@ def _resolve(title: str) -> dict[str, Any]:
     return result
 
 
-def register_imdb_resolve(app: Flask) -> None:
-    @app.get("/api/imdb_resolve")
-    def imdb_resolve():
-        raw = (request.args.get("title") or "").strip()
-        if not raw:
-            return jsonify(
-                {"error": "title required", "url": _search_url(""), "mode": "search"}
-            ), 400
-        if len(raw) > 200:
-            return jsonify(
-                {
-                    "error": "title too long",
-                    "url": _search_url(raw[:200]),
-                    "mode": "search",
-                }
-            ), 400
-        search = " ".join(raw.split())
-        return jsonify(_resolve(search))
-
+def register_imdb_redirect(app: Flask) -> None:
     @app.get("/api/imdb_redirect")
     def imdb_redirect():
         title = " ".join((request.args.get("title") or "").split())
