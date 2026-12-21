@@ -22,102 +22,18 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { konkikaiApi } from "@/lib/player/api";
 import { AnilistIcon } from "@/components/player/anilist-icon";
+import { AnidbIcon, ImdbIcon, KeyframeIcon, MyAnimeListIcon } from "@/components/player/site-icons";
 import { openExternal } from "@/lib/player/open-external";
 import { addEpisodeAfter, addNextFromAnilistList, openAnilistPage } from "@/lib/player/row-lookups";
 import type { PathAdd } from "@/lib/player/playlist-edits";
-
-function ImdbIcon({ className }: { className?: string }) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="currentColor" aria-hidden>
-      <path d="M2.5 5.5h3.2l.9 7.1.9-7.1h3.1v13h-2.3v-9.2l-1.2 9.2H5.8L4.6 9.3v9.2H2.5v-13zm12.2 0h2.3c2.4 0 4 1.3 4 3.7v5.6c0 2.4-1.6 3.7-4 3.7h-2.3v-13zm2.3 2.1v8.8c1.1 0 1.8-.6 1.8-1.8V9.4c0-1.2-.7-1.8-1.8-1.8z" />
-    </svg>
-  );
-}
-
-/** AniDB wordmark: "ani" over "db", as on anidb.net. */
-function AnidbIcon({ className }: { className?: string }) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="currentColor" aria-hidden>
-      <text
-        x="12"
-        y="10.5"
-        textAnchor="middle"
-        fontSize="9"
-        fontWeight="700"
-        fontFamily="system-ui, sans-serif"
-        letterSpacing="-0.04em"
-      >
-        ani
-      </text>
-      <text
-        x="12"
-        y="19.5"
-        textAnchor="middle"
-        fontSize="9"
-        fontWeight="700"
-        fontFamily="system-ui, sans-serif"
-        letterSpacing="-0.04em"
-      >
-        db
-      </text>
-    </svg>
-  );
-}
 
 /** AniDB is captcha-gated; open the title search page in the browser. */
 function anidbSearchUrl(query: string): string {
   return `https://anidb.net/perl-bin/animedb.pl?show=animelist&adb.search=${encodeURIComponent(query)}`;
 }
 
-/** MyAnimeList wordmark letters, as on the site favicon / app icon. */
-function MyAnimeListIcon({ className }: { className?: string }) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="currentColor" aria-hidden>
-      <text
-        x="12"
-        y="16.5"
-        textAnchor="middle"
-        fontSize="9"
-        fontWeight="800"
-        fontFamily="system-ui, sans-serif"
-        letterSpacing="-0.06em"
-      >
-        MAL
-      </text>
-    </svg>
-  );
-}
-
 function myAnimeListSearchUrl(query: string): string {
   return `https://myanimelist.net/anime.php?cat=anime&q=${encodeURIComponent(query)}`;
-}
-
-/**
- * KeyFrame Staff List mark: a keyframe diamond with KF monogram.
- * No official public logo; this echoes the "keyframe" idea without copying their Discord icon.
- */
-function KeyframeIcon({ className }: { className?: string }) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="currentColor" aria-hidden>
-      <path
-        fillRule="evenodd"
-        d="M12 2.5 21.5 12 12 21.5 2.5 12 12 2.5Zm0 3.2L5.7 12 12 18.3 18.3 12 12 5.7Z"
-        clipRule="evenodd"
-        opacity="0.35"
-      />
-      <text
-        x="12"
-        y="15.2"
-        textAnchor="middle"
-        fontSize="7.5"
-        fontWeight="800"
-        fontFamily="system-ui, sans-serif"
-        letterSpacing="-0.05em"
-      >
-        KF
-      </text>
-    </svg>
-  );
 }
 
 /** Staff-list search with the title pre-filled (captcha-gated, fine in the browser). */
@@ -373,7 +289,7 @@ function MediaLinksMenuInner({
               }}
               className="gap-2"
             >
-              <ImdbIcon className="size-3.5 shrink-0" />
+              <ImdbIcon />
               {imdbBusy ? "IMDb…" : "IMDb"}
             </DropdownMenuItem>
             <DropdownMenuItem
@@ -384,7 +300,7 @@ function MediaLinksMenuInner({
               }}
               className="gap-2"
             >
-              <AnidbIcon className="size-3.5 shrink-0" />
+              <AnidbIcon />
               AniDB
             </DropdownMenuItem>
             <DropdownMenuItem
@@ -395,7 +311,7 @@ function MediaLinksMenuInner({
               }}
               className="gap-2"
             >
-              <MyAnimeListIcon className="size-3.5 shrink-0" />
+              <MyAnimeListIcon />
               MyAnimeList
             </DropdownMenuItem>
             <DropdownMenuItem
@@ -406,7 +322,7 @@ function MediaLinksMenuInner({
               }}
               className="gap-2"
             >
-              <KeyframeIcon className="size-3.5 shrink-0" />
+              <KeyframeIcon />
               KeyFrame Staff
             </DropdownMenuItem>
           </>

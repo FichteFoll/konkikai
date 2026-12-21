@@ -41,7 +41,7 @@ and `player/` stands for `frontend/src/components/player/`.
 | Windows launcher, packaging, release workflow (`scripts/`, `packaging/windows/`, `.github/workflows/`) | `docs/windows.md`, `docs/internals/windows.md` |
 | layouts, header, connection overlay, first-run import prompt, settings sheet (`player/app-shell.tsx`, `player/connection-overlay.tsx`, `player/local-room-panel.tsx`, `player/syncplay-import-prompt.tsx`, `player/confirm-dialog.tsx`, `player/audio-settings.tsx`, `player/settings/`) | `docs/interface.md` |
 | now playing, transport, seek bar, volume, info panel, media session, keyboard shortcuts (`player/now-playing.tsx`, `player/transport.tsx`, `player/seek-bar.tsx`, `player/volume-control.tsx`, `player/thumbnail.tsx`, `player/track-selects.tsx`, `player/media-session-audio.tsx`, `player/info-panel/`, `lib/player/use-keyboard-shortcuts.ts`) | `docs/playback.md` |
-| playlist rows, markers, selection, gestures, row menu (`player/playlist/`, `player/playlist-header.tsx`, `player/playlist-sheet.tsx`, `player/marker-dialog.tsx`, `player/media-links-menu.tsx`, `lib/player/playlist-*`) | `docs/playlist.md` |
+| playlist rows, markers, selection, gestures, row menu (`player/playlist/`, `player/playlist-header.tsx`, `player/playlist-sheet.tsx`, `player/marker-dialog.tsx`, `player/media-links-menu.tsx`, `player/site-icons.tsx`, `lib/player/playlist-*`) | `docs/playlist.md` |
 | the add sheet (`player/add-sheet/`, `lib/player/add-sheet-*`) | `docs/adding-media.md` |
 | join control, room users, room log (`player/room-join-control.tsx`, `player/room-users.tsx`, `player/room-sync-status.tsx`) | `docs/rooms.md`, `docs/interface.md` |
 | Syncplay behaviour (`syncplay/`, `media/warmup.py`) | `docs/rooms.md`, `docs/internals/syncplay.md` |

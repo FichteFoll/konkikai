@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
-import { ExternalLink, Pencil } from "lucide-react";
+import { Pencil } from "lucide-react";
+import { AnilistIcon } from "@/components/player/anilist-icon";
 import { AnilistMappingDialog } from "@/components/player/playlist/anilist-mapping-dialog";
 import type { AnilistRowInfo } from "@/components/player/playlist/use-anilist-row-info";
 import { Button } from "@/components/ui/button";
@@ -229,8 +230,8 @@ function SeriesFacts({
         className="inline-flex items-center gap-1.5 self-start text-sm font-medium underline-offset-4 hover:underline"
         onClick={openOnAnilist}
       >
+        <AnilistIcon className="size-4" />
         Open on AniList
-        <ExternalLink className="size-4" aria-hidden />
       </a>
     </>
   );
