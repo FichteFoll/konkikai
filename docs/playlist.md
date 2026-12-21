@@ -282,11 +282,13 @@ Some entries appear only when they apply:
 
 - **AniList**: opens the show on AniList.
   Only when the row is matched.
-- **More**: opens a panel that looks the title up
-  on IMDb, AniDB, MyAnimeList and KeyFrame Staff List,
-  each in a new tab.
-  IMDb opens the title's page when it finds a unique match,
-  and its search results otherwise.
+- A row of icons after a magnifying glass, which look the title up on other sites,
+  each in a new tab,
+  with the site's name when you hover over it:
+  - **IMDb** opens the title's page when it finds a unique match,
+    and its search results otherwise.
+  - **AniDB**, **MyAnimeList** and **KeyFrame Staff List**
+    open their search results.
 - **Fix AniList match**: corrects which AniList show the row belongs to.
 - **Mark ep N watched**: sets your AniList progress to this episode.
   Only while logged in, and not when your progress is already at this episode.
