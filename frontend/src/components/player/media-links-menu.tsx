@@ -34,11 +34,46 @@ function ImdbIcon({ className }: { className?: string }) {
   );
 }
 
+/** AniDB wordmark: "ani" over "db", as on anidb.net. */
+function AnidbIcon({ className }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+      <text
+        x="12"
+        y="10.5"
+        textAnchor="middle"
+        fontSize="9"
+        fontWeight="700"
+        fontFamily="system-ui, sans-serif"
+        letterSpacing="-0.04em"
+      >
+        ani
+      </text>
+      <text
+        x="12"
+        y="19.5"
+        textAnchor="middle"
+        fontSize="9"
+        fontWeight="700"
+        fontFamily="system-ui, sans-serif"
+        letterSpacing="-0.04em"
+      >
+        db
+      </text>
+    </svg>
+  );
+}
+
+/** AniDB is captcha-gated; open the title search page in the browser. */
+function anidbSearchUrl(query: string): string {
+  return `https://anidb.net/perl-bin/animedb.pl?show=animelist&adb.search=${encodeURIComponent(query)}`;
+}
+
 /**
  * Row menu shared by playlist rows, the current item's menu and add-sheet files:
- * AniList lookup (top-level), IMDb under an in-place More panel, next-episode adds,
- * plus matching, marking, scoring, downloads, trusting the domain, markers, editing
- * and removal when their handlers are given.
+ * AniList lookup (top-level), IMDb and AniDB under an in-place More panel,
+ * next-episode adds, plus matching, marking, scoring, downloads, trusting the domain,
+ * markers, editing and removal when their handlers are given.
  */
 function MediaLinksMenuInner({
   label,
@@ -73,7 +108,7 @@ function MediaLinksMenuInner({
   label: string;
   /** Playlist source (file name, path or URL) all AniList lookups resolve. */
   anilistSource?: string;
-  /** Title for external lookups under More. */
+  /** Title for IMDb / AniDB lookups under More. */
   imdbQuery: string;
   /** Post-relations AniList media id when known. */
   anilistMediaId?: number | null;
@@ -203,6 +238,12 @@ function MediaLinksMenuInner({
     }
   };
 
+  const openAnidb = async () => {
+    const q = lookupQuery();
+    if (!q) return;
+    await openExternal(anidbSearchUrl(q));
+  };
+
   const runAddNext = async (add: () => Promise<boolean>) => {
     if (!source || nextBusy) return;
     setNextBusy(true);
@@ -265,6 +306,17 @@ function MediaLinksMenuInner({
             >
               <ImdbIcon className="size-3.5 shrink-0" />
               {imdbBusy ? "IMDb…" : "IMDb"}
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              disabled={!lookupQuery()}
+              onSelect={(e) => {
+                e.preventDefault();
+                void openAnidb();
+              }}
+              className="gap-2"
+            >
+              <AnidbIcon className="size-3.5 shrink-0" />
+              AniDB
             </DropdownMenuItem>
           </>
         ) : (
