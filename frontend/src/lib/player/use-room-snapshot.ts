@@ -12,6 +12,9 @@ export type RoomSnapshot = {
   log: string[];
   name: string;
   server: string | undefined;
+  connected: boolean;
+  /** False until the first snapshot arrived. */
+  loaded: boolean;
 };
 
 const EMPTY_ROOM: RoomSnapshot = {
@@ -21,6 +24,8 @@ const EMPTY_ROOM: RoomSnapshot = {
   log: [],
   name: "",
   server: undefined,
+  connected: false,
+  loaded: false,
 };
 
 /** Room users, last pause, MOTD and log, streamed when possible, else polled; idle while disabled. */
@@ -40,6 +45,8 @@ export function useRoomSnapshot(enabled: boolean): RoomSnapshot {
         log: Array.isArray(r.log) ? r.log : [],
         name: typeof r.room === "string" ? r.room : prev.name,
         server: r.server || prev.server,
+        connected: !!r.connected,
+        loaded: true,
       }));
     };
     const tick = () => {

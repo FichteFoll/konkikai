@@ -179,8 +179,9 @@ The host UI shows
   when the last one is 10 or more seconds old,
   which means the connection has stalled.
 
-The remote UI shows the room members and the sync line
-in the "Room" tab of the info panel (see [Playback](playback.md)).
+The remote UI shows the room and server, the room members and the sync line
+in the "Room" tab of the info panel (see [Playback](playback.md)),
+and a toast whenever the host joins another room or server or leaves the room.
 The message of the day and the room log are only shown in the host UI.
 
 ## Reconnects

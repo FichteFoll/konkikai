@@ -107,7 +107,8 @@ Icons of tabs that have nothing to show are dimmed.
   See [AniList](anilist.md) for matching and scores.
 - **Chapters**: the chapters of the current file with their start times;
   the current one is highlighted, and clicking one seeks there.
-- **Room**: the users in the Syncplay room,
+- **Room**: the room and server the host is in, or "Not in a room",
+  the users in the Syncplay room,
   their files and play state,
   who paused last,
   and a status line of the latest Syncplay ping
