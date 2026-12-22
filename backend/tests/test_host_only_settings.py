@@ -17,6 +17,7 @@ HOST_ONLY_WRITES = [
     ("/api/media_directories", {"directories": ["/x"]}),
     ("/api/syncplay_rooms", {"rooms": ["r"]}),
     ("/api/syncplay_servers", {"servers": ["h:1"]}),
+    ("/api/syncplay_recent_rooms", {"rooms": [{"server": "h:1", "room": "r"}]}),
     ("/api/settings", {"searchScript": "s"}),
     ("/api/settings", {"maxConcurrentDownloads": "3"}),
     ("/api/settings", {"downloadSpeedLimit": "2M"}),

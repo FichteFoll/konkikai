@@ -10,8 +10,6 @@ from konkikai.syncplay.ini import (
     read_client_settings,
     read_ini_text,
     read_media_directories,
-    read_public_servers,
-    read_room_list,
     read_trusted_domains,
 )
 
@@ -48,20 +46,10 @@ def test_readers(tmp_path: Path):
 
     assert read_client_settings(ini) == {"name": "TestUser", "room": "anime"}
     assert read_media_directories(ini) == ["/home/user/Videos", "/mnt/nas/anime"]
-    assert read_public_servers(ini) == ["syncplay.pl:8999", "other.example:9000"]
-    assert read_room_list(ini) == ["saved", "anime"]
     assert read_trusted_domains(ini) == {
         "only_trusted": False,
         "domains": ["example.com", "*.cdn.net/v"],
     }
-
-
-def test_room_list_prepends_the_current_room(tmp_path: Path):
-    ini = tmp_path / "syncplay.ini"
-    ini.write_text("[client_settings]\nroom = lobby\nroomList = ['a', 'a']\n", encoding="utf-8")
-
-    assert read_room_list(ini) == ["lobby", "a"]
-    assert read_room_list(ini, include_current=False) == ["a"]
 
 
 def test_missing_trusted_domain_keys_read_as_syncplay_defaults(tmp_path: Path):

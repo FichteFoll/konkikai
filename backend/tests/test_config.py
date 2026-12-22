@@ -32,6 +32,7 @@ from konkikai.config import (
     read_trusted_domains,
     read_watch_settings,
     record_recent_room,
+    room_is_set,
     write_app_settings,
     write_media_directories,
     write_name,
@@ -246,6 +247,23 @@ def test_empty_room_removes_the_key(toml: Path):
     write_room("  ", toml)
     assert read_syncplay(toml).room == "default"
     assert "room" not in toml.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (None, False),
+        ('[syncplay]\nname = "me"\n', False),
+        ('[syncplay]\nroom = ""\n', False),
+        ('[syncplay]\nroom = "default"\n', True),
+        ('[syncplay]\nroom = "r"\n', True),
+    ],
+    ids=["missing-file", "no-room", "empty-room", "default-room", "room"],
+)
+def test_room_is_set(toml: Path, text: str | None, expected: bool):
+    if text is not None:
+        toml.write_text(text, encoding="utf-8")
+    assert room_is_set(toml) is expected
 
 
 LINE_BREAKS = ["a\nb", "a\r\n[syncplay]", "a\rb", "a\u2028b"]

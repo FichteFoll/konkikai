@@ -24,7 +24,8 @@ the remote UI has no join control
   Joining never adds a server to the saved servers.
 - The "Room" list holds the saved rooms
   plus a custom entry, which shows a text field for any room name.
-  Joining a custom room adds it to the top of the saved rooms.
+  A room is saved as a recent room, together with its server,
+  once the server accepts the join.
 - "Leave" disconnects from the server,
   and konkikai stays offline until you join a room again.
 

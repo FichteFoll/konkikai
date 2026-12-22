@@ -138,6 +138,7 @@ def test_room_route_rejects_line_breaks(config_file: Path, offline):
         ("/api/media_directories", {"directories": ["/a\nb"]}),
         ("/api/syncplay_rooms", {"rooms": ["a\nb"]}),
         ("/api/syncplay_servers", {"servers": ["a\nb:1"]}),
+        ("/api/syncplay_recent_rooms", {"rooms": [{"server": "a\nb:1", "room": "r"}]}),
         ("/api/syncplay_name", {"name": "a\nb"}),
         ("/api/trusted_domains", {"only_trusted": True, "domains": ["a\nb"]}),
     ],
@@ -154,6 +155,7 @@ HOST_WRITES = [
     ("/api/media_directories", {"directories": ["/x"]}),
     ("/api/syncplay_rooms", {"rooms": ["r"]}),
     ("/api/syncplay_servers", {"servers": ["h:1"]}),
+    ("/api/syncplay_recent_rooms", {"rooms": [{"server": "h:1", "room": "r"}]}),
     ("/api/syncplay_name", {"name": "HostUser"}),
     ("/api/trusted_domains", {"only_trusted": True, "domains": ["a.com"]}),
     ("/api/settings", {"searchScript": "s"}),
@@ -331,6 +333,11 @@ def test_import_syncplay_merges_into_config(
     assert written["downloads"] == {"ftp_host": "keep"}
     assert "anilist" not in written
     assert written["syncplay"]["name"] == "ini-name"
+    assert written["syncplay"]["recent_rooms"] == [
+        {"server": "ini.example:1111", "room": "ini-room"}
+    ]
+    assert "saved_servers" not in written["syncplay"]
+    assert "saved_rooms" not in written["syncplay"]
     assert not list(tmp_path.glob("config.toml.*.bak"))
 
     syncplay_ini_path.write_text(

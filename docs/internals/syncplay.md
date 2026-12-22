@@ -61,6 +61,9 @@ and messages of an old connection are dropped.
   `uiMode` is `"konkikai"`.
 
 After the Hello it requests the user `List`.
+The server's Hello saves the server and room as the first recent room
+through the connection's `on_joined` callback (`_remember_join` in `konkikai/__init__.py`),
+unless the room is the fallback `default` of an unset `syncplay.room`.
 The MOTD of the server's Hello is kept in `motd`
 and shown in the host UI's room panel (`local-room-panel.tsx`).
 Incoming chat messages only go to the room log;

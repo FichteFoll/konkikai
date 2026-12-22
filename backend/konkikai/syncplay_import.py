@@ -66,12 +66,6 @@ def _syncplay_table(ini_path: Path, text: str) -> dict[str, Any]:
     for key in ("name", "room"):
         if client[key]:
             table[key] = client[key]
-    saved_servers = ini.read_public_servers(ini_path)
-    if saved_servers:
-        table["saved_servers"] = saved_servers
-    saved_rooms = ini.read_room_list(ini_path, include_current=False)
-    if saved_rooms:
-        table["saved_rooms"] = saved_rooms
     # The reader fills in Syncplay's defaults for missing keys, which are not to be written.
     trusted = ini.read_trusted_domains(ini_path)
     if _only_trusted_is_set(text):

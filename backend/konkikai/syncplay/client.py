@@ -7,6 +7,7 @@ import queue
 import socket
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 from konkikai.config import read_trusted_domains
@@ -90,9 +91,11 @@ def _meta_number(value, kind):
 
 
 class SyncplayConnection:
-    def __init__(self, server, room, name):
+    def __init__(self, server, room, name, *, on_joined: Callable[[str, str], None] | None = None):
         self.server = server
         self.room = room
+        # Called with the server and room once the server accepts a join.
+        self._on_joined = on_joined
         self.original_name = name
         self.name = name
         self._pending_mpv_load = False
@@ -463,11 +466,12 @@ class SyncplayConnection:
         with self._conn_lock:
             self.connection = conn
             self._connected = True
-        # Read before the check: a switch_room after it either fails the check or
-        # bumps the generation, and any later teardown makes first_msg stale too.
+        # Read before the check: a switch_room changes room, server and the generation
+        # in one step, so one before this read fails the check below
+        # and one after it makes first_msg stale, as does any later teardown.
         generation = self._conn_generation
         # A switch_room during the Hello found no connection to tear down;
-        # one after this check sets room and server first and tears this connection down.
+        # one after this check also tears this connection down.
         if (self.room, self.server) != (room, server):
             self._teardown_connection()
             raise ConnectionError(
@@ -660,7 +664,9 @@ class SyncplayConnection:
                 if self._is_stale(generation):
                     return
                 self.motd = motd or None
+                joined_server, joined_room = self.server, self.room
             self._log_line("Successfully connected to server")
+            self._report_join(joined_server, joined_room)
 
         # --- Set ---
         osd_texts: list[str] = []
@@ -787,6 +793,15 @@ class SyncplayConnection:
         # would only re-resolve the file and defer again on every message.
         if item and item != self._post_load_item and (meta_dirty or item != adv):
             self._advertise_file_and_ready(item, force=False)
+
+    def _report_join(self, server: str, room: str) -> None:
+        if self._on_joined is None or not room:
+            return
+        try:
+            self._on_joined(server, room)
+        except (OSError, ValueError) as e:
+            # Saving the room is a convenience; it must never break the connection.
+            logger.warning("could not save the joined room %r on %r: %s", room, server, e)
 
     def _is_stale(self, generation: int | None) -> bool:
         return generation is not None and generation != self._conn_generation
@@ -2629,6 +2644,9 @@ class SyncplayConnection:
             if server:
                 self.server = server
             new_server = self.server
+            # Stale from now on, not only after the teardown below:
+            # a Hello of the old connection must never report the new pair as joined.
+            self._conn_generation += 1
         # A deliberate switch, not the recovery of a lost connection.
         self._connection_lost = False
         if new_server != old_server:

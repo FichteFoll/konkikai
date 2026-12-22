@@ -358,6 +358,11 @@ def read_syncplay(path: Path | None = None) -> SyncplaySettings:
     )
 
 
+def room_is_set(path: Path | None = None) -> bool:
+    """Whether `syncplay.room` is set, unlike `read_syncplay`, which falls back to `default`."""
+    return bool(_Values(path).string("syncplay", "room"))
+
+
 def write_room(room: str, path: Path | None = None) -> None:
     room = (room or "").strip()
     _edit(path, lambda doc, p: _set(doc, p, "syncplay", "room", room))

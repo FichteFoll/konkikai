@@ -240,7 +240,6 @@ def test_setting_the_room_before_syncplay_is_initialized_notifies(monkeypatch):
     assert payload["room"] == "anime"
     assert payload["connected"] is True
     assert payload["server"] == "127.0.0.1:1"
-    assert "anime" in (payload.get("rooms") or [])
     assert sp.room == "anime"
     assert {"playlist", "room"} <= set(registering.notified)
 
