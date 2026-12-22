@@ -239,20 +239,6 @@ def test_remember_join_records_a_set_room(tmp_path: Path, monkeypatch):
     assert config.read_recent_rooms(path) == [{"server": "h:1", "room": "r"}]
 
 
-def test_saved_lists_exclude_active_values(config_file: Path, fake: _FakeConnection):
-    fake.server = "other.example:9000"
-    client = server.app.test_client()
-
-    rooms = client.get("/api/syncplay_rooms").get_json()
-    servers = client.get("/api/syncplay_servers").get_json()
-
-    assert rooms["rooms"] == ["lobby", "a"]
-    assert rooms["saved"] == ["a"]
-    assert "other.example:9000" in servers["servers"]
-    assert servers["current"] == "other.example:9000"
-    assert servers["saved"] == ["syncplay.pl:8999"]
-
-
 def test_autoplay_and_hold_routes_and_fields_are_gone(monkeypatch):
     monkeypatch.setattr(konkikai, "syncplay_connection", None)
     client = server.app.test_client()

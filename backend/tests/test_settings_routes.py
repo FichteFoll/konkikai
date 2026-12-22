@@ -56,8 +56,10 @@ def test_settings_routes_leave_syncplay_ini_alone(tmp_path: Path, monkeypatch, o
 
     posts = [
         ("/api/syncplay_room", {"room": "toml-room", "server": "toml.example:2222"}),
-        ("/api/syncplay_servers", {"servers": ["toml.example:2222", "other.example:3333"]}),
-        ("/api/syncplay_rooms", {"rooms": ["toml-room-a"]}),
+        (
+            "/api/syncplay_recent_rooms",
+            {"rooms": [{"server": "toml.example:2222", "room": "toml-room-a"}]},
+        ),
         ("/api/trusted_domains", {"only_trusted": True, "domains": ["toml.example"]}),
         ("/api/media_directories", {"directories": [media]}),
         ("/api/name_rules", {"rules": ["s/a/b/"]}),
@@ -99,8 +101,7 @@ def test_settings_routes_leave_syncplay_ini_alone(tmp_path: Path, monkeypatch, o
         "syncplay": {
             "room": "toml-room",
             "server": "toml.example:2222",
-            "saved_servers": ["toml.example:2222", "other.example:3333"],
-            "saved_rooms": ["toml-room-a"],
+            "recent_rooms": [{"server": "toml.example:2222", "room": "toml-room-a"}],
             "only_switch_to_trusted_domains": True,
             "trusted_domains": ["toml.example"],
         },
@@ -136,8 +137,6 @@ def test_room_route_rejects_line_breaks(config_file: Path, offline):
     [
         ("/api/settings", {"searchScript": "a\nb"}),
         ("/api/media_directories", {"directories": ["/a\nb"]}),
-        ("/api/syncplay_rooms", {"rooms": ["a\nb"]}),
-        ("/api/syncplay_servers", {"servers": ["a\nb:1"]}),
         ("/api/syncplay_recent_rooms", {"rooms": [{"server": "a\nb:1", "room": "r"}]}),
         ("/api/syncplay_name", {"name": "a\nb"}),
         ("/api/trusted_domains", {"only_trusted": True, "domains": ["a\nb"]}),
@@ -153,8 +152,6 @@ def test_settings_routes_reject_line_breaks(config_file: Path, path, body):
 
 HOST_WRITES = [
     ("/api/media_directories", {"directories": ["/x"]}),
-    ("/api/syncplay_rooms", {"rooms": ["r"]}),
-    ("/api/syncplay_servers", {"servers": ["h:1"]}),
     ("/api/syncplay_recent_rooms", {"rooms": [{"server": "h:1", "room": "r"}]}),
     ("/api/syncplay_name", {"name": "HostUser"}),
     ("/api/trusted_domains", {"only_trusted": True, "domains": ["a.com"]}),

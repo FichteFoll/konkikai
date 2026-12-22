@@ -25,8 +25,6 @@ from konkikai.config import (
     read_media_directories,
     read_name_rules,
     read_recent_rooms,
-    read_saved_rooms,
-    read_saved_servers,
     read_series_titles,
     read_syncplay,
     read_trusted_domains,
@@ -39,8 +37,6 @@ from konkikai.config import (
     write_name_rules,
     write_recent_rooms,
     write_room,
-    write_saved_rooms,
-    write_saved_servers,
     write_series_titles,
     write_server,
     write_trusted_domains,
@@ -104,8 +100,6 @@ def test_functions_default_to_config_path(monkeypatch, toml: Path):
 def test_defaults_for_a_missing_file(monkeypatch, toml: Path, tmp_path: Path):
     monkeypatch.setenv("HOME", str(tmp_path))
     assert read_syncplay(toml) == SyncplaySettings("syncplay.pl:8999", "Anonymous", "default")
-    assert read_saved_servers(toml) == []
-    assert read_saved_rooms(toml) == []
     assert read_recent_rooms(toml) == []
     assert read_trusted_domains(toml) == {"only_trusted": True, "domains": DEFAULT_TRUSTED_DOMAINS}
     assert read_app_settings(toml) == dict.fromkeys(APP_SETTINGS_KEYS, "")
@@ -215,31 +209,6 @@ def test_merge_tables_with_nothing_creates_no_file(toml: Path):
 
 
 # --- syncplay table ---
-
-
-def test_saved_servers_round_trip(toml: Path):
-    write_saved_servers([" a.example:8999 ", "", "b.example:1"], toml)
-    assert read_saved_servers(toml) == ["a.example:8999", "b.example:1"]
-
-
-def test_saved_rooms_prepend_the_current_room(toml: Path):
-    write_saved_rooms(["b", "a", "b", " "], toml)
-    write_room("current", toml)
-
-    assert read_saved_rooms(toml) == ["current", "b", "a"]
-    assert read_saved_rooms(toml, include_current=False) == ["b", "a"]
-
-
-def test_saved_rooms_do_not_repeat_a_saved_current_room(toml: Path):
-    write_saved_rooms(["a", "current"], toml)
-    write_room("current", toml)
-    assert read_saved_rooms(toml) == ["a", "current"]
-
-
-def test_saved_rooms_without_a_room_set(toml: Path):
-    write_saved_rooms(["a"], toml)
-    assert read_saved_rooms(toml) == ["a"]
-    assert read_syncplay(toml).room == "default"
 
 
 def test_empty_room_removes_the_key(toml: Path):
@@ -785,8 +754,6 @@ def test_boolean_percent_is_rejected(toml: Path):
     [
         ('[anilist]\nsync = "yes"\n', "anilist.sync", read_watch_settings),
         ("[syncplay]\nroom = 1\n", "syncplay.room", read_syncplay),
-        ('[syncplay]\nsaved_rooms = ["a", 1]\n', "syncplay.saved_rooms", read_saved_rooms),
-        ('[syncplay]\nsaved_servers = "a:1"\n', "syncplay.saved_servers", read_saved_servers),
         ('[syncplay]\nrecent_rooms = ["x"]\n', "syncplay.recent_rooms", read_recent_rooms),
         ('[media]\ndirectories = "/a"\n', "media.directories", read_media_directories),
         ('[media]\nname_rules = "s/a/b/"\n', "media.name_rules", read_name_rules),
@@ -821,8 +788,6 @@ WRITERS = pytest.mark.parametrize(
         (lambda path: write_media_directories(["/m"], path), "/m"),
         (lambda path: write_room("lock-room", path), "lock-room"),
         (lambda path: write_server("lock.example", 8999, path), "lock.example"),
-        (lambda path: write_saved_servers(["s.example:8999"], path), "s.example:8999"),
-        (lambda path: write_saved_rooms(["lock-room"], path), "lock-room"),
         (lambda path: write_trusted_domains(True, ["lock.example"], path), "lock.example"),
         (lambda path: write_app_settings({"ftpHost": "lock-host"}, path), "lock-host"),
         (
@@ -832,7 +797,7 @@ WRITERS = pytest.mark.parametrize(
             "lock-room",
         ),
     ],
-    ids=["media", "room", "server", "servers", "rooms", "trusted", "app", "recent"],
+    ids=["media", "room", "server", "trusted", "app", "recent"],
 )
 
 

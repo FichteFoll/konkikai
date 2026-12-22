@@ -1167,62 +1167,6 @@ def set_syncplay_index():
         return jsonify({"error": str(e)}), 500
 
 
-@app.get("/api/syncplay_servers")
-def api_syncplay_servers():
-    """Saved servers with the active one merged in (`servers`) and as stored (`saved`)."""
-    sp = _sp()
-    saved = config.read_saved_servers()
-    current = sp.server if sp else _configured_server()
-    servers = saved if current in saved else [current, *saved]
-    return jsonify({"ok": True, "servers": servers, "current": current, "saved": saved})
-
-
-@app.post("/api/syncplay_servers")
-def api_syncplay_servers_set():
-    if not is_local_request():
-        return _host_only("saved servers")
-    body = json_object()
-    servers = body.get("servers")
-    if not isinstance(servers, list):
-        return jsonify({"ok": False, "error": "servers must be a list"}), 400
-    try:
-        config.write_saved_servers([str(s) for s in servers])
-    except ValueError as e:
-        return _invalid_value(e)
-    except OSError as e:
-        return _save_failed(e)
-    return jsonify({"ok": True, "servers": config.read_saved_servers()})
-
-
-@app.get("/api/syncplay_rooms")
-def api_syncplay_rooms():
-    """Saved rooms with the active one merged in (`rooms`) and as stored (`saved`)."""
-    return jsonify(
-        {
-            "ok": True,
-            "rooms": config.read_saved_rooms(),
-            "saved": config.read_saved_rooms(include_current=False),
-        }
-    )
-
-
-@app.post("/api/syncplay_rooms")
-def api_syncplay_rooms_set():
-    if not is_local_request():
-        return _host_only("saved rooms")
-    body = json_object()
-    rooms = body.get("rooms")
-    if not isinstance(rooms, list):
-        return jsonify({"ok": False, "error": "rooms must be a list"}), 400
-    try:
-        config.write_saved_rooms([str(r) for r in rooms])
-    except ValueError as e:
-        return _invalid_value(e)
-    except OSError as e:
-        return _save_failed(e)
-    return jsonify({"ok": True, "rooms": config.read_saved_rooms()})
-
-
 @app.get("/api/syncplay_recent_rooms")
 def api_syncplay_recent_rooms():
     """The recently joined `{server, room}` pairs, newest first."""

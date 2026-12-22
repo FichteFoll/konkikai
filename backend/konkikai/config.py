@@ -381,34 +381,6 @@ def write_server(host: str, port: int, path: Path | None = None) -> None:
     _edit(path, lambda doc, p: _set(doc, p, "syncplay", "server", server))
 
 
-def read_saved_servers(path: Path | None = None) -> list[str]:
-    return _Values(path).strings("syncplay", "saved_servers") or []
-
-
-def write_saved_servers(servers: list[str], path: Path | None = None) -> None:
-    cleaned = _clean(servers, "syncplay.saved_servers")
-    _edit(path, lambda doc, p: _set(doc, p, "syncplay", "saved_servers", cleaned))
-
-
-def read_saved_rooms(path: Path | None = None, *, include_current: bool = True) -> list[str]:
-    """The saved rooms without duplicates.
-
-    With `include_current`, a room explicitly set in `syncplay.room`
-    is prepended when it is not saved; the default room never is.
-    """
-    values = _Values(path)
-    rooms = list(dict.fromkeys(r for r in values.strings("syncplay", "saved_rooms") or [] if r))
-    current = values.string("syncplay", "room")
-    if include_current and current and current not in rooms:
-        rooms.insert(0, current)
-    return rooms
-
-
-def write_saved_rooms(rooms: list[str], path: Path | None = None) -> None:
-    cleaned = _clean(rooms, "syncplay.saved_rooms")
-    _edit(path, lambda doc, p: _set(doc, p, "syncplay", "saved_rooms", cleaned))
-
-
 def normalize_server(raw: str) -> str:
     """`host:port` with the host lowercased, so that one server has one spelling."""
     host, port = parse_server_address(raw)

@@ -46,13 +46,6 @@ def test_playlist_rejects_array_body(client, monkeypatch):
     assert response.status_code == 400
 
 
-def test_servers_rejects_array_body(client):
-    response = client.post(
-        "/api/syncplay_servers", json=["host:8999"], environ_base={ENV_KEY: "local"}
-    )
-    assert response.status_code == 400
-
-
 def test_recent_rooms_rejects_array_body(client):
     response = client.post(
         "/api/syncplay_recent_rooms",
