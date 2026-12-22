@@ -48,10 +48,9 @@ so the next start of konkikai joins them again.
 > After "Leave", the next start joins the room named `default`,
 > as when no room was ever set.
 
-The saved lists are edited in the host UI under Settings, "Room",
-as "Saved rooms" and "Saved servers", one entry per line,
-servers as `host:port`.
-The "Active server" row there shows the current server and room.
+The recent rooms are listed in the host UI under Settings, "Room",
+as "Recent rooms", each with a delete button.
+The "Active server" row there shows the current address.
 The remote UI has no "Room" tab in its settings.
 The keys behind them are described in [Configuration](configuration.md).
 

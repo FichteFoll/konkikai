@@ -79,7 +79,7 @@ either does not show it or is refused.
 |-----|------------------|-----|
 | `syncplay.server`, `syncplay.room` | the room join control | host only |
 | `syncplay.name` | Room, "Username" | host only |
-| `syncplay.recent_rooms` | the room join control | host only; a successful join adds or moves its pair to the top |
+| `syncplay.recent_rooms` | the room join control, Room, "Recent rooms" | host only; a successful join adds or moves its pair to the top |
 | `syncplay.only_switch_to_trusted_domains`, `syncplay.trusted_domains` | Room, "Only switch to trusted domains" and "Trusted domains" | host only |
 | `media.directories` | Library, "Media directories" | host only |
 | `media.series_titles` | Library, "Series titles" | host only; "Correct series title" adds one for everyone |

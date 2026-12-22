@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   CommitInput,
@@ -8,8 +9,8 @@ import {
   ToggleRow,
 } from "@/components/player/settings/setting-controls";
 import { konkikaiApi, type TrustedDomains as TrustSettings } from "@/lib/player/api";
+import { formatRoomAddress, type RecentRoom } from "@/lib/player/room-address";
 import { importSyncplaySettings, SYNCPLAY_SETTINGS_IMPORTED } from "@/lib/player/syncplay-import";
-import { saveSyncplayRooms, saveSyncplayServers } from "@/lib/player/syncplay-lists";
 import { saveTrustedDomains, TRUSTED_DOMAINS_CHANGED } from "@/lib/player/trusted-domains";
 
 /** Settings of the Syncplay room, shared by everyone using this konkikai; host only. */
@@ -27,7 +28,7 @@ export function RoomTab() {
     <>
       <SyncplayName key={`name-${settingsEpoch}`} />
       <ActiveServer key={`server-${settingsEpoch}`} />
-      <SavedLists key={`lists-${settingsEpoch}`} />
+      <RecentRooms key={`rooms-${settingsEpoch}`} />
       <TrustedDomains key={`trust-${settingsEpoch}`} />
       <ImportFromSyncplay />
     </>
@@ -70,7 +71,10 @@ function ActiveServer() {
 
   useEffect(() => {
     void konkikaiApi.syncplayRoom().then(
-      (r) => setText(r.connected && r.server ? `${r.server} \u00b7 ${r.room}` : "Offline"),
+      (r) =>
+        setText(
+          r.connected && r.server ? formatRoomAddress({ server: r.server, room: r.room }) : "Offline",
+        ),
       () => setText("Offline"),
     );
   }, []);
@@ -82,52 +86,63 @@ function ActiveServer() {
   );
 }
 
-/** The host's saved rooms and servers, loaded from the raw `saved` lists. */
-function SavedLists() {
-  const [rooms, setRooms] = useState<string[]>();
-  const [servers, setServers] = useState<string[]>();
+/** The host's recent server/room pairs, as offered by the join control. */
+function RecentRooms() {
+  const [rooms, setRooms] = useState<RecentRoom[]>();
 
   useEffect(() => {
-    void konkikaiApi.syncplayRooms().then(
-      (r) => setRooms(r?.saved),
-      () => {},
-    );
-    void konkikaiApi.syncplayServers().then(
-      (r) => setServers(r?.saved),
+    void konkikaiApi.syncplayRecentRooms().then(
+      (r) => setRooms(r.rooms ?? []),
       () => {},
     );
   }, []);
 
+  const remove = (index: number) => {
+    if (!rooms) return;
+    const previous = rooms;
+    const remaining = rooms.filter((_, i) => i !== index);
+    setRooms(remaining);
+    void konkikaiApi.setSyncplayRecentRooms(remaining).then(
+      (r) => {
+        if (r.ok) return;
+        setRooms(previous);
+        toast.error(r.error);
+      },
+      () => setRooms(previous),
+    );
+  };
+
   return (
-    <>
-      <SettingRow label="Saved rooms" hint="Offered when joining a room. One per line.">
-        <CommitTextarea
-          value={rooms}
-          save={async (values) => {
-            const r = await saveSyncplayRooms(values);
-            // The response merges the active room into `rooms`; showing it would save that room too.
-            return r.ok ? { ok: true, value: values } : r;
-          }}
-        />
-      </SettingRow>
-      <SettingRow
-        label="Saved servers"
-        hint={
-          <>
-            Offered when joining a server. One <code>host:port</code> per line.
-          </>
-        }
-      >
-        <CommitTextarea
-          value={servers}
-          placeholder="syncplay.pl:8999"
-          save={async (values) => {
-            const r = await saveSyncplayServers(values);
-            return r.ok ? { ok: true, value: r.servers } : r;
-          }}
-        />
-      </SettingRow>
-    </>
+    <SettingRow
+      label="Recent rooms"
+      hint="Offered by the join control. Joining a room adds it."
+      stacked
+    >
+      {rooms?.length === 0 && (
+        <p className="text-sm text-muted-foreground">Rooms you join appear here.</p>
+      )}
+      <ul className="flex flex-col gap-1">
+        {rooms?.map((pair, index) => {
+          const address = formatRoomAddress(pair);
+          return (
+            <li key={`${pair.server}/${pair.room}`} className="flex items-center gap-2">
+              <span className="min-w-0 flex-1 truncate font-mono text-sm" title={address}>
+                {address}
+              </span>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label={`Remove ${address}`}
+                onClick={() => remove(index)}
+              >
+                <X className="size-4" />
+              </Button>
+            </li>
+          );
+        })}
+      </ul>
+    </SettingRow>
   );
 }
 
@@ -211,7 +226,7 @@ function ImportFromSyncplay() {
   return (
     <SettingRow
       label="Import from Syncplay"
-      hint="Copies server, name, room, saved lists, trusted domains, media folders and the mpv path from syncplay.ini. Other settings stay."
+      hint="Copies server, name, room, trusted domains, media folders and the mpv path from syncplay.ini. Other settings stay."
     >
       <Button type="button" variant="secondary" disabled={busy} onClick={() => void run()}>
         {busy ? "Importing…" : "Import"}

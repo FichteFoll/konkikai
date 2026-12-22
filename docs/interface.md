@@ -124,7 +124,7 @@ each tab names that scope at its top.
   and system notifications for AniList updates and failed downloads.
   See [Playback](playback.md), [Playlist](playlist.md) and [AniList](anilist.md).
 - **Room** (host UI only), shared by everyone using this konkikai:
-  the username, the active server, saved rooms and servers,
+  the username, the active server, the recent rooms,
   trusted domains and "Import from Syncplay".
   See [Rooms](rooms.md).
 - **Library** (host UI only), settings of the host computer:

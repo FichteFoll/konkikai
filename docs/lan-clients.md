@@ -94,7 +94,7 @@ The backend refuses these to LAN clients:
 - join or leave a room or switch the server,
 - change anything under Settings, "Room",
   which the remote UI does not show:
-  the Syncplay name, the saved rooms and servers, the trusted domains
+  the Syncplay name, the recent rooms, the trusted domains
   and the import from Syncplay,
 - change anything under Settings, "Library",
   which the remote UI does not show either:
