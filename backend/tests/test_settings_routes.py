@@ -56,8 +56,10 @@ def test_settings_routes_leave_syncplay_ini_alone(tmp_path: Path, monkeypatch, o
 
     posts = [
         ("/api/syncplay_room", {"room": "toml-room", "server": "toml.example:2222"}),
-        ("/api/syncplay_servers", {"servers": ["toml.example:2222", "other.example:3333"]}),
-        ("/api/syncplay_rooms", {"rooms": ["toml-room-a"]}),
+        (
+            "/api/syncplay_recent_rooms",
+            {"rooms": [{"server": "toml.example:2222", "room": "toml-room-a"}]},
+        ),
         ("/api/trusted_domains", {"only_trusted": True, "domains": ["toml.example"]}),
         ("/api/media_directories", {"directories": [media]}),
         ("/api/name_rules", {"rules": ["s/a/b/"]}),
@@ -99,8 +101,7 @@ def test_settings_routes_leave_syncplay_ini_alone(tmp_path: Path, monkeypatch, o
         "syncplay": {
             "room": "toml-room",
             "server": "toml.example:2222",
-            "saved_servers": ["toml.example:2222", "other.example:3333"],
-            "saved_rooms": ["toml-room-a"],
+            "recent_rooms": [{"server": "toml.example:2222", "room": "toml-room-a"}],
             "only_switch_to_trusted_domains": True,
             "trusted_domains": ["toml.example"],
         },
@@ -125,7 +126,7 @@ def config_file(tmp_path: Path, monkeypatch) -> Path:
 def test_room_route_rejects_line_breaks(config_file: Path, offline):
     before = config_file.read_bytes()
     response = server.app.test_client().post(
-        "/api/syncplay_room", json={"room": "a\n[server_data]"}
+        "/api/syncplay_room", json={"room": "a\n[server_data]"}, environ_base=LOCAL
     )
     assert response.status_code == 400
     assert config_file.read_bytes() == before
@@ -136,8 +137,7 @@ def test_room_route_rejects_line_breaks(config_file: Path, offline):
     [
         ("/api/settings", {"searchScript": "a\nb"}),
         ("/api/media_directories", {"directories": ["/a\nb"]}),
-        ("/api/syncplay_rooms", {"rooms": ["a\nb"]}),
-        ("/api/syncplay_servers", {"servers": ["a\nb:1"]}),
+        ("/api/syncplay_recent_rooms", {"rooms": [{"server": "a\nb:1", "room": "r"}]}),
         ("/api/syncplay_name", {"name": "a\nb"}),
         ("/api/trusted_domains", {"only_trusted": True, "domains": ["a\nb"]}),
     ],
@@ -152,8 +152,7 @@ def test_settings_routes_reject_line_breaks(config_file: Path, path, body):
 
 HOST_WRITES = [
     ("/api/media_directories", {"directories": ["/x"]}),
-    ("/api/syncplay_rooms", {"rooms": ["r"]}),
-    ("/api/syncplay_servers", {"servers": ["h:1"]}),
+    ("/api/syncplay_recent_rooms", {"rooms": [{"server": "h:1", "room": "r"}]}),
     ("/api/syncplay_name", {"name": "HostUser"}),
     ("/api/trusted_domains", {"only_trusted": True, "domains": ["a.com"]}),
     ("/api/settings", {"searchScript": "s"}),
@@ -198,7 +197,9 @@ def test_invalid_config_answers_json_error(config_file: Path, offline, method, p
 
 
 def test_room_route_strips_surrounding_whitespace(config_file: Path, offline):
-    response = server.app.test_client().post("/api/syncplay_room", json={"room": " r2\n"})
+    response = server.app.test_client().post(
+        "/api/syncplay_room", json={"room": " r2\n"}, environ_base=LOCAL
+    )
 
     assert response.status_code == 200
     assert tomllib.loads(config_file.read_text(encoding="utf-8"))["syncplay"]["room"] == "r2"
@@ -213,6 +214,14 @@ def test_syncplay_name_round_trip(config_file: Path, offline):
     got = client.get("/api/syncplay_name", environ_base=LOCAL).get_json()
     assert got["ok"] is True
     assert got["name"] == "Alice"
+
+
+def test_room_switch_host_only(config_file: Path, offline):
+    before = config_file.read_bytes()
+    response = server.app.test_client().post("/api/syncplay_room", json={"room": "remote"})
+    assert response.status_code == 403
+    assert response.get_json()["ok"] is False
+    assert config_file.read_bytes() == before
 
 
 def test_syncplay_name_host_only(config_file: Path, offline):
@@ -321,6 +330,11 @@ def test_import_syncplay_merges_into_config(
     assert written["downloads"] == {"ftp_host": "keep"}
     assert "anilist" not in written
     assert written["syncplay"]["name"] == "ini-name"
+    assert written["syncplay"]["recent_rooms"] == [
+        {"server": "ini.example:1111", "room": "ini-room"}
+    ]
+    assert "saved_servers" not in written["syncplay"]
+    assert "saved_rooms" not in written["syncplay"]
     assert not list(tmp_path.glob("config.toml.*.bak"))
 
     syncplay_ini_path.write_text(

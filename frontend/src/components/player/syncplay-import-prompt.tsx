@@ -23,7 +23,7 @@ export function SyncplayImportPrompt() {
   return (
     <ConfirmDialog
       title="Import Syncplay settings?"
-      message={`Seed konkikai from ${iniPath}: server, name, room, saved servers and rooms, trusted domains, media folders and the mpv path. Settings, Room offers this again later.`}
+      message={`Seed konkikai from ${iniPath}: server, name, room, trusted domains, media folders and the mpv path. Settings, Room offers this again later.`}
       confirmLabel="Import"
       destructive={false}
       onConfirm={() => void importSyncplaySettings()}

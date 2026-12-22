@@ -819,9 +819,11 @@ def set_syncplay_room():
     Switch Syncplay room, and optionally the server.
     Body: { "room": "name", "server"?: "host:port" }.
     Empty room disconnects and stays offline.
-    Persists both to config.toml when possible,
-    Adding a non-empty room also appends it to `saved_rooms` when missing.
+    Persists both to config.toml when possible.
+    The connection saves the pair as a recent room once the server accepts the join.
     """
+    if not is_local_request():
+        return _host_only("the room")
     data = request.json if request.is_json else None
     if not isinstance(data, dict) or "room" not in data:
         return jsonify({"ok": False, "error": "room string required"}), 400
@@ -837,14 +839,6 @@ def set_syncplay_room():
         config.write_room(room)
     except OSError as e:
         logger.warning("could not persist room to config.toml: %s", e)
-    # Free-form join also remembers the room in the configured list.
-    if room:
-        try:
-            saved = config.read_saved_rooms(include_current=False)
-            if room not in saved:
-                config.write_saved_rooms([room, *saved])
-        except OSError as e:
-            logger.warning("could not persist saved room to config.toml: %s", e)
     new_server = None
     if address:
         host, port = address
@@ -870,13 +864,9 @@ def set_syncplay_room():
                 "room": room,
                 "connected": bool(room),
                 "server": sp.server if sp else _configured_server(),
-                "rooms": config.read_saved_rooms(),
             }
         )
-    result = sp.switch_room(room, server=new_server)
-    if isinstance(result, dict):
-        result = {**result, "rooms": config.read_saved_rooms()}
-    return jsonify(result)
+    return jsonify(sp.switch_room(room, server=new_server))
 
 
 @app.route("/api/syncplay_name", methods=["GET"])
@@ -961,12 +951,16 @@ def api_import_syncplay():
         return jsonify({"ok": False, "error": f"could not read Syncplay settings: {e}"}), 400
     try:
         config.merge_tables(tables)
+        settings = config.read_syncplay()
+        if "room" in tables.get("syncplay", {}):
+            # A second write: if it fails, the merged settings are already saved
+            # and the route reports the error. Importing again completes it.
+            config.record_recent_room(settings.server, settings.room)
     except ValueError as e:
         return _invalid_value(e)
     except OSError as e:
         return _save_failed(e)
 
-    settings = config.read_syncplay()
     sp = _sp()
     if sp is not None:
         sp.rename(settings.name)
@@ -1173,60 +1167,27 @@ def set_syncplay_index():
         return jsonify({"error": str(e)}), 500
 
 
-@app.get("/api/syncplay_servers")
-def api_syncplay_servers():
-    """Saved servers with the active one merged in (`servers`) and as stored (`saved`)."""
-    sp = _sp()
-    saved = config.read_saved_servers()
-    current = sp.server if sp else _configured_server()
-    servers = saved if current in saved else [current, *saved]
-    return jsonify({"ok": True, "servers": servers, "current": current, "saved": saved})
+@app.get("/api/syncplay_recent_rooms")
+def api_syncplay_recent_rooms():
+    """The recently joined `{server, room}` pairs, newest first."""
+    return jsonify({"ok": True, "rooms": config.read_recent_rooms()})
 
 
-@app.post("/api/syncplay_servers")
-def api_syncplay_servers_set():
-    if not is_local_request():
-        return _host_only("saved servers")
-    body = json_object()
-    servers = body.get("servers")
-    if not isinstance(servers, list):
-        return jsonify({"ok": False, "error": "servers must be a list"}), 400
-    try:
-        config.write_saved_servers([str(s) for s in servers])
-    except ValueError as e:
-        return _invalid_value(e)
-    except OSError as e:
-        return _save_failed(e)
-    return jsonify({"ok": True, "servers": config.read_saved_servers()})
-
-
-@app.get("/api/syncplay_rooms")
-def api_syncplay_rooms():
-    """Saved rooms with the active one merged in (`rooms`) and as stored (`saved`)."""
-    return jsonify(
-        {
-            "ok": True,
-            "rooms": config.read_saved_rooms(),
-            "saved": config.read_saved_rooms(include_current=False),
-        }
-    )
-
-
-@app.post("/api/syncplay_rooms")
-def api_syncplay_rooms_set():
+@app.post("/api/syncplay_recent_rooms")
+def api_syncplay_recent_rooms_set():
+    """Replace the recent rooms with `rooms`, a list of `{server, room}` objects."""
     if not is_local_request():
         return _host_only("saved rooms")
-    body = json_object()
-    rooms = body.get("rooms")
-    if not isinstance(rooms, list):
+    rooms = json_object().get("rooms")
+    if not isinstance(rooms, list) or not all(isinstance(r, dict) for r in rooms):
         return jsonify({"ok": False, "error": "rooms must be a list"}), 400
     try:
-        config.write_saved_rooms([str(r) for r in rooms])
+        config.write_recent_rooms(rooms)
     except ValueError as e:
         return _invalid_value(e)
     except OSError as e:
         return _save_failed(e)
-    return jsonify({"ok": True, "rooms": config.read_saved_rooms()})
+    return jsonify({"ok": True, "rooms": config.read_recent_rooms()})
 
 
 @app.get("/api/trusted_domains")

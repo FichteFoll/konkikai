@@ -121,9 +121,7 @@ def read_player_path(path: Path | None = None) -> str:
     return player_path
 
 
-# --- server list (publicServers) and room list (roomList) ---
-
-_PUBLIC_SERVERS_RE = re.compile(r"^(\s*)publicServers(\s*)=(\s*)(.*)$", re.IGNORECASE)
+# --- Syncplay-style lists ---
 
 
 def _parse_list_value(raw: str) -> list[str]:
@@ -151,11 +149,6 @@ def _parse_list_value(raw: str) -> list[str]:
         if bit:
             out.append(bit)
     return out
-
-
-def read_public_servers(path: Path | None = None) -> list[str]:
-    raw = _read_assignment_block(read_ini_text(path), _PUBLIC_SERVERS_RE)
-    return _parse_list_value(raw) if raw else []
 
 
 def _read_assignment_block(text: str, key_re: re.Pattern) -> str:
@@ -189,43 +182,6 @@ def _read_assignment_block(text: str, key_re: re.Pattern) -> str:
             break
         return " ".join(parts).strip()
     return ""
-
-
-def read_room_list(path: Path | None = None, *, include_current: bool = True) -> list[str]:
-    """Read Syncplay roomList / roomlist (Python list or comma-separated).
-
-    With `include_current`, the room of `[client_settings]` is prepended
-    when it is not saved in the list.
-    """
-    text = read_ini_text(path)
-    rooms: list[str] = []
-    file_lines = text.splitlines()
-    for idx, line in enumerate(file_lines):
-        m = re.match(r"^\s*roomlist\s*=\s*(.*)$", line, re.IGNORECASE)
-        if not m:
-            continue
-        raw = (m.group(1) or "").strip()
-        if raw.startswith("[") and "]" not in raw:
-            parts = [raw]
-            for cont in file_lines[idx + 1 :]:
-                parts.append(cont.strip())
-                if "]" in cont:
-                    break
-            raw = " ".join(parts)
-        rooms = _parse_list_value(raw)
-        break
-    seen: set[str] = set()
-    out_rooms: list[str] = []
-    for r in rooms:
-        if r and r not in seen:
-            seen.add(r)
-            out_rooms.append(r)
-    if not include_current:
-        return out_rooms
-    cur = (_client_settings_from(text).get("room") or "").strip()
-    if cur and cur not in seen:
-        out_rooms = [cur, *out_rooms]
-    return out_rooms
 
 
 # --- trusted domains (onlySwitchToTrustedDomains, trustedDomains) ---

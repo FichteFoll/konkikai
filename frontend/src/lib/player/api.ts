@@ -4,6 +4,7 @@ import type { AnilistTitleNames } from "@/lib/player/anilist-title-language";
 import type { DownloadsPayload } from "@/lib/player/downloads";
 import type { EpisodeCandidatesPayload } from "@/lib/player/episode-candidates";
 import type { NotificationLogPage } from "@/lib/player/notification-log";
+import type { RecentRoom } from "@/lib/player/room-address";
 
 /**
  * Backend base URL resolution.
@@ -562,19 +563,13 @@ export const konkikaiApi = {
       server?: string;
     }>("/api/syncplay_room"),
 
-  syncplayRooms: () =>
-    getJson<{ ok?: boolean; rooms?: string[]; saved?: string[] }>("/api/syncplay_rooms"),
-  setSyncplayRooms: (rooms: string[]) =>
-    postSave<{ rooms: string[] }>("/api/syncplay_rooms", { rooms }),
-  syncplayServers: () =>
-    getJson<{ ok?: boolean; servers?: string[]; current?: string; saved?: string[] }>(
-      "/api/syncplay_servers",
-    ),
+  syncplayRecentRooms: () =>
+    getJson<{ ok?: boolean; rooms?: RecentRoom[] }>("/api/syncplay_recent_rooms"),
+  setSyncplayRecentRooms: (rooms: RecentRoom[]) =>
+    postSave<{ rooms: RecentRoom[] }>("/api/syncplay_recent_rooms", { rooms }),
   appSettings: () => getJson<{ ok?: boolean } & AppSettings>("/api/settings"),
   setAppSettings: (body: AppSettings) =>
     postSave<AppSettings>("/api/settings", body),
-  setSyncplayServers: (servers: string[]) =>
-    postSave<{ servers: string[] }>("/api/syncplay_servers", { servers }),
   trustedDomains: () => getJson<{ ok?: boolean } & TrustedDomains>("/api/trusted_domains"),
   setTrustedDomains: (body: TrustedDomains) =>
     postSave<TrustedDomains>("/api/trusted_domains", body),
@@ -582,7 +577,7 @@ export const konkikaiApi = {
   untrustedUrls: (urls: string[]) =>
     postJson<{ ok?: boolean; untrusted?: string[] }>("/api/trusted_domains/check", { urls }),
   setSyncplayRoom: (room: string, server?: string) =>
-    postSave<{ room: string; connected: boolean; server?: string; rooms?: string[] }>(
+    postSave<{ room: string; connected: boolean; server?: string }>(
       "/api/syncplay_room",
       server === undefined ? { room } : { room, server },
     ),

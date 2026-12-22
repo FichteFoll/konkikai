@@ -17,10 +17,10 @@ describe("settingsTabs", () => {
     ]);
   });
 
-  it("leaves out the library on LAN clients", () => {
+  it("leaves out the room and the library on LAN clients", () => {
     assert.deepEqual(
       settingsTabs(false).map((tab) => tab.id),
-      ["device", "room", "anilist", "audio"],
+      ["device", "anilist", "audio"],
     );
   });
 

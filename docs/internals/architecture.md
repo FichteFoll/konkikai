@@ -162,7 +162,7 @@ At base the host-only routes are:
 - `POST /api/media_directories`, `POST /api/name_rules`, `POST /api/series_titles`
 - `POST /api/syncplay_name`
 - `GET` and `POST /api/import_syncplay`
-- `POST /api/syncplay_servers`, `POST /api/syncplay_rooms` (the saved lists)
+- `POST /api/syncplay_recent_rooms` (the saved server/room pairs)
 - `POST /api/trusted_domains`
 - `POST /api/settings` with `anilistSync`
   or any of the library keys in `LIBRARY_KEYS`

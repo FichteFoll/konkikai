@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import stat
 import threading
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -17,24 +18,25 @@ from konkikai.config import (
     SyncplaySettings,
     config_path,
     download_dir,
+    normalize_server,
     parse_server_address,
     read_app_settings,
     read_max_concurrent_downloads,
     read_media_directories,
     read_name_rules,
-    read_saved_rooms,
-    read_saved_servers,
+    read_recent_rooms,
     read_series_titles,
     read_syncplay,
     read_trusted_domains,
     read_watch_settings,
+    record_recent_room,
+    room_is_set,
     write_app_settings,
     write_media_directories,
     write_name,
     write_name_rules,
+    write_recent_rooms,
     write_room,
-    write_saved_rooms,
-    write_saved_servers,
     write_series_titles,
     write_server,
     write_trusted_domains,
@@ -98,8 +100,7 @@ def test_functions_default_to_config_path(monkeypatch, toml: Path):
 def test_defaults_for_a_missing_file(monkeypatch, toml: Path, tmp_path: Path):
     monkeypatch.setenv("HOME", str(tmp_path))
     assert read_syncplay(toml) == SyncplaySettings("syncplay.pl:8999", "Anonymous", "default")
-    assert read_saved_servers(toml) == []
-    assert read_saved_rooms(toml) == []
+    assert read_recent_rooms(toml) == []
     assert read_trusted_domains(toml) == {"only_trusted": True, "domains": DEFAULT_TRUSTED_DOMAINS}
     assert read_app_settings(toml) == dict.fromkeys(APP_SETTINGS_KEYS, "")
     watch = read_watch_settings(toml)
@@ -210,36 +211,28 @@ def test_merge_tables_with_nothing_creates_no_file(toml: Path):
 # --- syncplay table ---
 
 
-def test_saved_servers_round_trip(toml: Path):
-    write_saved_servers([" a.example:8999 ", "", "b.example:1"], toml)
-    assert read_saved_servers(toml) == ["a.example:8999", "b.example:1"]
-
-
-def test_saved_rooms_prepend_the_current_room(toml: Path):
-    write_saved_rooms(["b", "a", "b", " "], toml)
-    write_room("current", toml)
-
-    assert read_saved_rooms(toml) == ["current", "b", "a"]
-    assert read_saved_rooms(toml, include_current=False) == ["b", "a"]
-
-
-def test_saved_rooms_do_not_repeat_a_saved_current_room(toml: Path):
-    write_saved_rooms(["a", "current"], toml)
-    write_room("current", toml)
-    assert read_saved_rooms(toml) == ["a", "current"]
-
-
-def test_saved_rooms_without_a_room_set(toml: Path):
-    write_saved_rooms(["a"], toml)
-    assert read_saved_rooms(toml) == ["a"]
-    assert read_syncplay(toml).room == "default"
-
-
 def test_empty_room_removes_the_key(toml: Path):
     write_room("lobby", toml)
     write_room("  ", toml)
     assert read_syncplay(toml).room == "default"
     assert "room" not in toml.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (None, False),
+        ('[syncplay]\nname = "me"\n', False),
+        ('[syncplay]\nroom = ""\n', False),
+        ('[syncplay]\nroom = "default"\n', True),
+        ('[syncplay]\nroom = "r"\n', True),
+    ],
+    ids=["missing-file", "no-room", "empty-room", "default-room", "room"],
+)
+def test_room_is_set(toml: Path, text: str | None, expected: bool):
+    if text is not None:
+        toml.write_text(text, encoding="utf-8")
+    assert room_is_set(toml) is expected
 
 
 LINE_BREAKS = ["a\nb", "a\r\n[syncplay]", "a\rb", "a\u2028b"]
@@ -302,6 +295,221 @@ def test_parse_server_address_accepts_host_and_port():
 def test_parse_server_address_rejects(raw: str):
     with pytest.raises(ValueError):
         parse_server_address(raw)
+
+
+# --- recent rooms ---
+
+
+def _syncplay_table(path: Path) -> dict:
+    return tomllib.loads(path.read_text(encoding="utf-8"))["syncplay"]
+
+
+def test_normalize_server_lowercases_the_host():
+    assert normalize_server(" Syncplay.PL:8999 ") == "syncplay.pl:8999"
+
+
+@pytest.mark.parametrize("raw", ["syncplay.pl", "h:0", "h:1\nx"])
+def test_normalize_server_rejects(raw: str):
+    with pytest.raises(ValueError):
+        normalize_server(raw)
+
+
+def test_recent_rooms_round_trip(toml: Path):
+    write_recent_rooms(
+        [
+            {"server": "Syncplay.PL:8999", "room": " Anime "},
+            {"server": "syncplay.pl:8999", "room": "anime"},
+            {"server": "syncplay.pl:8999", "room": "Anime"},
+            {"server": "other.example:1", "room": "Anime"},
+        ],
+        toml,
+    )
+
+    expected = [
+        {"server": "syncplay.pl:8999", "room": "Anime"},
+        {"server": "syncplay.pl:8999", "room": "anime"},
+        {"server": "other.example:1", "room": "Anime"},
+    ]
+    assert read_recent_rooms(toml) == expected
+    assert _syncplay_table(toml) == {"recent_rooms": expected}
+
+
+def test_write_recent_rooms_removes_the_legacy_lists_and_keeps_the_rest(toml: Path):
+    toml.write_text(
+        COMMENTED_TOML.replace(
+            'name = "Me"\n', 'name = "Me"\nsaved_servers = ["a:1"]\nsaved_rooms = ["x"]\n'
+        ),
+        encoding="utf-8",
+    )
+
+    write_recent_rooms([{"server": "a:1", "room": "x"}], toml)
+
+    text = toml.read_text(encoding="utf-8")
+    assert "# The room to join on start." in text
+    assert "# keep this comment" in text
+    assert "# not ours, must survive" in text
+    assert tomllib.loads(text) == {
+        "syncplay": {
+            "room": "lobby",
+            "name": "Me",
+            "recent_rooms": [{"server": "a:1", "room": "x"}],
+        },
+        "custom": {"answer": 42},
+        "downloads": {"unknown_key": "kept", "ftp_host": "ftp.example"},
+    }
+
+
+def test_empty_recent_rooms_are_written_and_win_over_the_legacy_keys(toml: Path):
+    toml.write_text(
+        '[syncplay]\nserver = "a:1"\nroom = "cur"\nsaved_rooms = ["x"]\n', encoding="utf-8"
+    )
+
+    write_recent_rooms([], toml)
+
+    assert _syncplay_table(toml) == {"server": "a:1", "room": "cur", "recent_rooms": []}
+    assert read_recent_rooms(toml) == []
+
+
+@pytest.mark.parametrize(
+    "pair",
+    [
+        {"server": "a:1", "room": "a\nb"},
+        {"server": "a:1", "room": "a\u2028b"},
+        {"server": "nope", "room": "r"},
+        {"server": "a:1", "room": "  "},
+        {"server": "a:1"},
+        {"server": 1, "room": "r"},
+    ],
+)
+def test_write_recent_rooms_rejects_invalid_entries(toml: Path, pair):
+    write_recent_rooms([{"server": "a:1", "room": "kept"}], toml)
+    before = toml.read_text(encoding="utf-8")
+
+    with pytest.raises(ValueError, match=r"syncplay\.recent_rooms"):
+        write_recent_rooms([{"server": "b:2", "room": "new"}, pair], toml)
+
+    assert toml.read_text(encoding="utf-8") == before
+
+
+def test_record_recent_room_adds_a_new_pair_on_top(toml: Path):
+    write_recent_rooms([{"server": "a:1", "room": "old"}], toml)
+
+    record_recent_room("A:1", "new", toml)
+
+    assert read_recent_rooms(toml) == [
+        {"server": "a:1", "room": "new"},
+        {"server": "a:1", "room": "old"},
+    ]
+
+
+def test_record_recent_room_moves_an_existing_pair_to_the_top(toml: Path):
+    write_recent_rooms(
+        [
+            {"server": "a:1", "room": "x"},
+            {"server": "a:1", "room": "y"},
+            {"server": "b:2", "room": "z"},
+        ],
+        toml,
+    )
+
+    record_recent_room("b:2", "z", toml)
+
+    assert read_recent_rooms(toml) == [
+        {"server": "b:2", "room": "z"},
+        {"server": "a:1", "room": "x"},
+        {"server": "a:1", "room": "y"},
+    ]
+
+
+def test_record_recent_room_never_caps_the_list(toml: Path):
+    write_recent_rooms([{"server": "a:1", "room": f"r{i}"} for i in range(50)], toml)
+
+    record_recent_room("a:1", "new", toml)
+
+    rooms = read_recent_rooms(toml)
+    assert len(rooms) == 51
+    assert rooms[0] == {"server": "a:1", "room": "new"}
+
+
+def test_record_recent_room_ignores_an_empty_room(toml: Path):
+    record_recent_room("a:1", "  ", toml)
+    assert not toml.exists()
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        pytest.param(
+            '[syncplay]\nserver = "a:1"\nroom = "cur"\n'
+            'saved_servers = ["a:1"]\nsaved_rooms = ["x", "cur", "y"]\n',
+            [("a:1", "cur"), ("a:1", "x"), ("a:1", "y")],
+            id="one-server",
+        ),
+        pytest.param(
+            '[syncplay]\nroom = "cur"\nsaved_servers = ["syncplay.pl:8999"]\nsaved_rooms = ["x"]\n',
+            [("syncplay.pl:8999", "cur"), ("syncplay.pl:8999", "x")],
+            id="default-server",
+        ),
+        pytest.param(
+            '[syncplay]\nserver = "syncplay.PL:8999"\nroom = "cur"\n'
+            'saved_servers = ["syncplay.pl:8999"]\nsaved_rooms = ["x"]\n',
+            [("syncplay.pl:8999", "cur"), ("syncplay.pl:8999", "x")],
+            id="case-insensitive-host",
+        ),
+        pytest.param(
+            '[syncplay]\nserver = "a:1"\nroom = "cur"\n'
+            'saved_servers = ["a:1", "b:2"]\nsaved_rooms = ["x"]\n',
+            [("a:1", "cur")],
+            id="two-servers",
+        ),
+        pytest.param(
+            '[syncplay]\nserver = "a:1"\nsaved_servers = ["b:2"]\nsaved_rooms = ["x"]\n',
+            [],
+            id="two-servers-no-room",
+        ),
+        pytest.param(
+            '[syncplay]\nserver = "a:1"\nsaved_rooms = ["x"]\n',
+            [("a:1", "x")],
+            id="no-room",
+        ),
+        pytest.param(
+            '[syncplay]\nserver = "nope"\nroom = "cur"\n'
+            'saved_servers = ["a.example:1"]\nsaved_rooms = ["x"]\n',
+            [("a.example:1", "cur"), ("a.example:1", "x")],
+            id="invalid-server",
+        ),
+    ],
+)
+def test_recent_rooms_are_derived_from_the_legacy_keys(toml: Path, text: str, expected):
+    toml.write_text(text, encoding="utf-8")
+
+    assert read_recent_rooms(toml) == [{"server": s, "room": r} for s, r in expected]
+    assert toml.read_text(encoding="utf-8") == text
+
+
+def test_recent_rooms_ignore_extra_keys_and_skip_invalid_entries(toml: Path):
+    toml.write_text(
+        "[syncplay]\nrecent_rooms = [\n"
+        '  { server = "a:1", room = "r", name = "x" },\n'
+        '  { server = "nope", room = "r" },\n'
+        '  { server = "a:1", room = " " },\n'
+        '  { server = "A:1", room = " r " },\n'
+        "]\n",
+        encoding="utf-8",
+    )
+
+    assert read_recent_rooms(toml) == [{"server": "a:1", "room": "r"}]
+
+
+@pytest.mark.parametrize(
+    "value",
+    ['"a:1/r"', '[{ server = "a:1" }]', '[{ server = "a:1", room = 1 }]'],
+)
+def test_malformed_recent_rooms_raise_config_error(toml: Path, value: str):
+    toml.write_text(f"[syncplay]\nrecent_rooms = {value}\n", encoding="utf-8")
+    with pytest.raises(ConfigError, match=r"syncplay\.recent_rooms") as excinfo:
+        read_recent_rooms(toml)
+    assert str(toml) in str(excinfo.value)
 
 
 # --- download and media directories ---
@@ -546,8 +754,7 @@ def test_boolean_percent_is_rejected(toml: Path):
     [
         ('[anilist]\nsync = "yes"\n', "anilist.sync", read_watch_settings),
         ("[syncplay]\nroom = 1\n", "syncplay.room", read_syncplay),
-        ('[syncplay]\nsaved_rooms = ["a", 1]\n', "syncplay.saved_rooms", read_saved_rooms),
-        ('[syncplay]\nsaved_servers = "a:1"\n', "syncplay.saved_servers", read_saved_servers),
+        ('[syncplay]\nrecent_rooms = ["x"]\n', "syncplay.recent_rooms", read_recent_rooms),
         ('[media]\ndirectories = "/a"\n', "media.directories", read_media_directories),
         ('[media]\nname_rules = "s/a/b/"\n', "media.name_rules", read_name_rules),
         ("syncplay = 1\n", "syncplay", read_syncplay),
@@ -581,12 +788,16 @@ WRITERS = pytest.mark.parametrize(
         (lambda path: write_media_directories(["/m"], path), "/m"),
         (lambda path: write_room("lock-room", path), "lock-room"),
         (lambda path: write_server("lock.example", 8999, path), "lock.example"),
-        (lambda path: write_saved_servers(["s.example:8999"], path), "s.example:8999"),
-        (lambda path: write_saved_rooms(["lock-room"], path), "lock-room"),
         (lambda path: write_trusted_domains(True, ["lock.example"], path), "lock.example"),
         (lambda path: write_app_settings({"ftpHost": "lock-host"}, path), "lock-host"),
+        (
+            lambda path: write_recent_rooms(
+                [{"server": "s.example:8999", "room": "lock-room"}], path
+            ),
+            "lock-room",
+        ),
     ],
-    ids=["media", "room", "server", "servers", "rooms", "trusted", "app"],
+    ids=["media", "room", "server", "trusted", "app", "recent"],
 )
 
 

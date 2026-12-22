@@ -10,7 +10,7 @@ on the loopback address `127.0.0.1`.
 > [!WARNING]
 > The LAN listener has no authentication.
 > While it runs, anyone who can reach port 8080 on the host
-> can control playback, edit the room's playlist, join and leave rooms,
+> can control playback, edit the room's playlist,
 > queue downloads and browse the media directories.
 > Start it only on networks you trust,
 > and turn it off when nobody needs it.
@@ -76,7 +76,6 @@ The remote UI on a LAN client can:
 - control playback: play and pause, seek, volume and mute,
   chapters, audio and subtitle tracks (see [Playback](playback.md)),
 - edit the playlist and pick the current item (see [Playlist](playlist.md)),
-- join and leave rooms with the saved servers and rooms (see [Rooms](rooms.md)),
 - browse and search the media directories and SFTP,
   add media and queue and manage downloads
   (see [Adding media](adding-media.md) and [Downloads](downloads.md)),
@@ -92,10 +91,13 @@ The remote UI on a LAN client can:
 The backend refuses these to LAN clients:
 
 - start or stop the LAN listener,
-- change the Syncplay name, the saved rooms and servers or the trusted domains,
-  or import from Syncplay (Settings, "Room" shows only the join control),
-- change anything under Settings, "Library",
+- join or leave a room or switch the server,
+- change anything under Settings, "Room",
   which the remote UI does not show:
+  the Syncplay name, the recent rooms, the trusted domains
+  and the import from Syncplay,
+- change anything under Settings, "Library",
+  which the remote UI does not show either:
   media directories, series titles, file name rules, the search script,
   SFTP and download settings, and mpv,
 - switch "Update AniList from playback", which applies to every account,

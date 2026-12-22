@@ -42,8 +42,7 @@ The example shows every key with its default or a sample value:
 server = "syncplay.pl:8999"         # "host:port"
 name = "Anonymous"
 room = "default"
-saved_servers = ["syncplay.example.org:8999"]
-saved_rooms = ["friday"]
+recent_rooms = [{ server = "syncplay.example.org:8999", room = "friday" }]
 only_switch_to_trusted_domains = true
 trusted_domains = ["youtube.com", "youtu.be"]
 
@@ -78,9 +77,9 @@ either does not show it or is refused.
 
 | Key | Where in the app | Who |
 |-----|------------------|-----|
-| `syncplay.server`, `syncplay.room` | the room join control | everyone |
+| `syncplay.server`, `syncplay.room` | the room join control | host only |
 | `syncplay.name` | Room, "Username" | host only |
-| `syncplay.saved_servers`, `syncplay.saved_rooms` | Room, "Saved servers" and "Saved rooms" | host only; joining a new room adds it for everyone |
+| `syncplay.recent_rooms` | the room join control, Room, "Recent rooms" | host only; a successful join adds or moves its pair to the top |
 | `syncplay.only_switch_to_trusted_domains`, `syncplay.trusted_domains` | Room, "Only switch to trusted domains" and "Trusted domains" | host only |
 | `media.directories` | Library, "Media directories" | host only |
 | `media.series_titles` | Library, "Series titles" | host only; "Correct series title" adds one for everyone |
@@ -122,10 +121,22 @@ so hand edits take effect at once as well, with these exceptions:
   Changing it in the UI rejoins the room under the new name.
 - `room`: the room joined at startup, default `default`.
   Joining a room in the UI stores it here.
-- `saved_servers`: the servers offered by the join control.
-  The current server is offered as well.
-- `saved_rooms`: the rooms offered by the join control.
-  Joining a room that is not in the list adds it.
+- `recent_rooms`: the server/room pairs offered by the join control, newest first,
+  as a list of inline tables `{ server = "host:port", room = "name" }`.
+  A pair is saved, or moved to the top,
+  when the server accepts a join,
+  but not for the fallback room `default` joined while `room` is unset.
+  Pairs are removed only from the settings,
+  and the list has no limit.
+
+  Older configs without `recent_rooms` have `saved_servers` and `saved_rooms` instead.
+  konkikai reads them as pairs:
+  if `server` (default `syncplay.pl:8999`) and every entry of `saved_servers`
+  name the same server,
+  the `room`, when it is set, and every saved room are paired with that server;
+  otherwise only `server` and `room` make a pair.
+  The next save of `recent_rooms`, such as the first successful join,
+  drops `saved_servers` and `saved_rooms`.
 - `only_switch_to_trusted_domains`: default `true`.
   With it on, konkikai opens URLs from the shared playlist on its own
   only when their domain is in `trusted_domains`.
@@ -318,14 +329,17 @@ The import copies these values, each only when the ini sets it:
 - the server (`[server_data]` host and port; the port defaults to 8999)
   to `syncplay.server`
 - the name and room to `syncplay.name` and `syncplay.room`
-- the public servers list to `syncplay.saved_servers`
-- the room list to `syncplay.saved_rooms`
+- the server and room as the first of `syncplay.recent_rooms`
 - `onlySwitchToTrustedDomains` and `trustedDomains`
   to `syncplay.only_switch_to_trusted_domains` and `syncplay.trusted_domains`
 - the media search directories to `media.directories`
 - the player path to `mpv.path`, only when it names mpv
   (`mpv`, `mpv.exe` or `mpv.com`),
   since konkikai cannot drive other players
+
+Syncplay's room list is not imported, since it belongs to no server,
+and neither is its public servers list,
+which is Syncplay's download of the public servers, not servers you entered.
 
 The import merges into `config.toml`:
 it overwrites only the keys it copies and keeps every other key and comment.

@@ -12,20 +12,37 @@ The exact thresholds and timings are listed in [Syncplay internals](internals/sy
 
 ## Servers and rooms
 
-The join control has a "Server" list, a "Room" list, a "Join" button
+The join control is one field for the server and the room,
+a "Join" button
 and, while konkikai is in a room, a "Leave" button.
-The host UI shows it above the room's users,
-the remote UI under Settings, "Room".
-Both may join and leave rooms.
+The host UI shows it above the room's users.
+Only the host joins and leaves rooms;
+the remote UI has no join control
+(see [LAN clients](lan-clients.md)).
 
-- The "Server" list holds the saved servers
-  plus the server konkikai is currently connected to.
-  Joining never adds a server to the saved servers.
-- The "Room" list holds the saved rooms
-  plus a custom entry, which shows a text field for any room name.
-  Joining a custom room adds it to the top of the saved rooms.
+- The field takes the address `host[:port]/room`,
+  for example `syncplay.pl/anime` or `syncplay.pl:8997/anime`.
+  Everything after the first `/` is the room.
+  Without a port, konkikai uses 8999,
+  and it shows addresses on port 8999 without the port.
+  Anything else marks the field
+  and shows "Expected host[:port]/room" in a notification.
+- Focusing the field selects its text
+  and opens a dropdown of the recent rooms, newest first.
+  It shows all of them until you type,
+  then only those whose address contains what you typed.
+- Enter joins the address in the field,
+  or the highlighted recent room when the arrow keys highlighted one.
+  Clicking a recent room joins it at once.
+  Escape closes the dropdown and brings back the previous address.
+- A room is saved at the top of the recent rooms, together with its server,
+  once the server accepts the join.
+  A join that fails saves nothing,
+  and a saved room stays until you delete it in the settings.
 - "Leave" disconnects from the server,
   and konkikai stays offline until you join a room again.
+- A notification reports each join or leave and its errors,
+  so the row never changes its height.
 
 Joining stores the room and server as the active ones,
 so the next start of konkikai joins them again.
@@ -34,12 +51,9 @@ so the next start of konkikai joins them again.
 > After "Leave", the next start joins the room named `default`,
 > as when no room was ever set.
 
-The saved lists are edited in the host UI under Settings, "Room",
-as "Saved rooms" and "Saved servers", one entry per line,
-servers as `host:port`.
-The "Active server" row there shows the current server and room.
-Only the host UI can change these lists;
-in the remote UI, Settings, "Room" shows only the join control.
+The recent rooms are listed in the host UI under Settings, "Room",
+as "Recent rooms", each with a delete button.
+The remote UI has no "Room" tab in its settings.
 The keys behind them are described in [Configuration](configuration.md).
 
 ## Your name
@@ -179,8 +193,9 @@ The host UI shows
   when the last one is 10 or more seconds old,
   which means the connection has stalled.
 
-The remote UI shows the room members and the sync line
-in the "Room" tab of the info panel (see [Playback](playback.md)).
+The remote UI shows the room and server, the room members and the sync line
+in the "Room" tab of the info panel (see [Playback](playback.md)),
+and a toast whenever the host joins another room or server or leaves the room.
 The message of the day and the room log are only shown in the host UI.
 
 ## Reconnects
@@ -262,7 +277,7 @@ A URL is never trusted unless it is `http` or `https`.
 
 ## Importing from Syncplay
 
-konkikai can copy the server, name, room, saved lists and trusted domains,
+konkikai can copy the current server and room, the name and trusted domains,
 and more, from the official client's settings.
 See [Configuration](configuration.md) for the first-run prompt,
 "Import from Syncplay" under Settings, "Room",

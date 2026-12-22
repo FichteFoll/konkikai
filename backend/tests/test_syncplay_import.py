@@ -45,8 +45,6 @@ def test_settings_from_syncplay_maps_every_key(tmp_path: Path):
             "server": "sync.example:9001",
             "name": "TestUser",
             "room": "anime",
-            "saved_servers": ["syncplay.pl:8999", "other.example:9000"],
-            "saved_rooms": ["saved", "anime"],
             "only_switch_to_trusted_domains": False,
             "trusted_domains": ["example.com", "*.cdn.net/v"],
         },

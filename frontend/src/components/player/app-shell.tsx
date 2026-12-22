@@ -28,6 +28,7 @@ import { usePlayerStore } from "@/lib/player/store";
 import { useAnilistAccount } from "@/lib/player/use-anilist-account";
 import { useKeyboardShortcuts } from "@/lib/player/use-keyboard-shortcuts";
 import { useNotificationLog } from "@/lib/player/use-notification-log";
+import { useRoomChangeToast } from "@/lib/player/use-room-change-toast";
 import { useRoomSnapshot } from "@/lib/player/use-room-snapshot";
 import { readStoredTheme, useThemeEffect } from "@/lib/player/use-theme";
 import { useWakeLock } from "@/lib/player/use-wake-lock";
@@ -60,7 +61,9 @@ export function AppShell() {
   const openAnilistSettings = useCallback(() => openSettings("anilist"), [openSettings]);
   const anilist = useAnilistAccount({ isLocal, onLogInAgain: openAnilistSettings });
   useNotificationLog({ onLogIn: openAnilistSettings });
-  const room = useRoomSnapshot(isLocal);
+  // The remote UI needs the room too, to announce when the host switches it.
+  const room = useRoomSnapshot(true);
+  useRoomChangeToast(room, !isLocal);
 
   const playlist = usePlayerStore((s) => s.playlist);
   const anilistInfo = useAnilistRowInfo(playlist, anilist.loggedIn);

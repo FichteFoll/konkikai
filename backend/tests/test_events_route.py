@@ -231,14 +231,15 @@ def test_setting_the_room_before_syncplay_is_initialized_notifies(monkeypatch):
     sp = SyncplayConnection("127.0.0.1:1", "", "me")
     monkeypatch.setattr(app_module, "init_syncplay", lambda: sp)
 
-    response = server.app.test_client().post("/api/syncplay_room", json={"room": "anime"})
+    response = server.app.test_client().post(
+        "/api/syncplay_room", json={"room": "anime"}, environ_base={ENV_KEY: "local"}
+    )
 
     payload = response.get_json()
     assert payload["ok"] is True
     assert payload["room"] == "anime"
     assert payload["connected"] is True
     assert payload["server"] == "127.0.0.1:1"
-    assert "anime" in (payload.get("rooms") or [])
     assert sp.room == "anime"
     assert {"playlist", "room"} <= set(registering.notified)
 

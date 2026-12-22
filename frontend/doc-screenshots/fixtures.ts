@@ -286,17 +286,12 @@ export const SYNCPLAY_ROOM: Payload<"syncplayRoom"> = {
   server: SERVER,
 };
 
-export const SYNCPLAY_ROOMS: Payload<"syncplayRooms"> = {
+export const SYNCPLAY_RECENT_ROOMS: Payload<"syncplayRecentRooms"> = {
   ok: true,
-  rooms: [ROOM, "movie-night"],
-  saved: [ROOM, "movie-night"],
-};
-
-export const SYNCPLAY_SERVERS: Payload<"syncplayServers"> = {
-  ok: true,
-  servers: [SERVER],
-  current: SERVER,
-  saved: [SERVER],
+  rooms: [
+    { server: SERVER, room: ROOM },
+    { server: SERVER, room: "movie-night" },
+  ],
 };
 
 const SYNC_STATE = { enabled: true, forced: false, heldHere: false, offEpoch: 0, holders: [] };

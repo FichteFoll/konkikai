@@ -1,236 +1,342 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+} from "react";
+import { ChevronDown } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 import { konkikaiApi } from "@/lib/player/api";
-import { parseServerAddress } from "@/lib/player/server-address";
+import {
+  filterRecentRooms,
+  formatRoomAddress,
+  parseRoomAddress,
+  ROOM_ADDRESS_ERROR,
+  type RecentRoom,
+} from "@/lib/player/room-address";
 import {
   SYNCPLAY_SETTINGS_IMPORTED,
   type SyncplaySettingsImported,
 } from "@/lib/player/syncplay-import";
 import { cn } from "@/lib/utils";
 
-type JoinStatus =
-  | { kind: "idle" }
-  | { kind: "busy" }
-  | { kind: "done"; text: string }
-  | { kind: "error"; text: string };
-
-const STATUS_CLEAR_MS = 4000;
-
-const hasFocusedField = (form: HTMLFormElement | null) => {
-  const active = document.activeElement;
-  return (
-    !!form &&
-    (active instanceof HTMLInputElement || active instanceof HTMLSelectElement) &&
-    form.contains(active)
-  );
-};
-
 export type RoomJoinControlProps = {
-  /** Room the host is in, as streamed by the room panel; applied while no field is focused. */
+  /** Room the host is in, as streamed by the room panel; applied while the field is not focused. */
   liveRoom?: string;
   /** Server the host is connected to, applied like `liveRoom`. */
   liveServer?: string;
 };
 
 /**
- * Server dropdown of configured servers only, and a room dropdown of every
- * configured room (with a free-form custom room field). Joining never adds
- * the server to the saved lists; a custom room is persisted when joining.
+ * One `host[:port]/room` field with a dropdown of the recently joined rooms.
+ * The server saves a pair once it accepts the join, so joining here never writes the list.
  */
 export function RoomJoinControl({ liveRoom, liveServer }: RoomJoinControlProps) {
-  const formRef = useRef<HTMLFormElement>(null);
-  const [server, setServer] = useState("");
-  const [room, setRoom] = useState("");
-  const [servers, setServers] = useState<string[]>([]);
-  const [rooms, setRooms] = useState<string[]>([]);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const groupRef = useRef<HTMLDivElement>(null);
+  const listId = useId();
+  const [value, setValue] = useState("");
+  // The value from before the current edit, which Escape brings back.
+  const restoreRef = useRef("");
+  const [edited, setEdited] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [pairs, setPairs] = useState<RecentRoom[] | null>(null);
+  const [highlight, setHighlight] = useState(-1);
   const [connected, setConnected] = useState(false);
-  const [serverError, setServerError] = useState("");
-  const [status, setStatus] = useState<JoinStatus>({ kind: "idle" });
+  // Results are toasts rather than a line under the row, which would shift the layout.
+  const [invalid, setInvalid] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const isFocused = useCallback(() => document.activeElement === inputRef.current, []);
+
+  /** Show the pair unless the user is typing. */
+  const showPair = useCallback(
+    (server: string | undefined, room: string | undefined) => {
+      if (!server || !room || isFocused()) return;
+      setValue(formatRoomAddress({ server, room }));
+    },
+    [isFocused],
+  );
 
   useEffect(() => {
     let cancelled = false;
     void konkikaiApi.syncplayRoom().then(
       (r) => {
-        if (cancelled || hasFocusedField(formRef.current)) return;
-        setRoom(r.room ?? "");
-        setConnected(!!r.connected);
-        const roomServer = r.server;
-        if (roomServer) setServer((prev) => prev || roomServer);
+        if (cancelled) return;
+        showPair(r.server, r.room);
+        if (!isFocused()) setConnected(!!r.connected);
       },
       () => {},
     );
-    // `preferred` is an imported server, which replaces the live one as the selection.
-    const loadLists = (preferred?: string) => {
-      void konkikaiApi.syncplayServers().then(
-        (r) => {
-          if (cancelled) return;
-          let list = Array.isArray(r?.servers) ? r.servers : [];
-          if (preferred && !list.includes(preferred)) list = [preferred, ...list];
-          setServers(list);
-          if (hasFocusedField(formRef.current)) return;
-          const current = preferred || r?.current;
-          if (current && list.includes(current)) setServer(current);
-          else if (list.length) setServer((prev) => (list.includes(prev) ? prev : list[0]));
-        },
-        () => {},
-      );
-      void konkikaiApi.syncplayRooms().then(
-        (r) => {
-          if (!cancelled) setRooms(Array.isArray(r?.rooms) ? r.rooms : []);
-        },
-        () => {},
-      );
-    };
-    loadLists();
-
     // The live room and server keep reporting the current connection,
     // so the imported ones are taken from the import itself.
     const onImported = (event: Event) => {
       const imported = (event as CustomEvent<SyncplaySettingsImported>).detail;
-      if (imported.room && !hasFocusedField(formRef.current)) setRoom(imported.room);
-      loadLists(imported.server);
+      showPair(imported.server, imported.room);
     };
     window.addEventListener(SYNCPLAY_SETTINGS_IMPORTED, onImported);
     return () => {
       cancelled = true;
       window.removeEventListener(SYNCPLAY_SETTINGS_IMPORTED, onImported);
     };
-  }, []);
+  }, [isFocused, showPair]);
 
   useEffect(() => {
-    if (liveRoom === undefined || hasFocusedField(formRef.current)) return;
-    setRoom(liveRoom);
+    if (liveRoom === undefined || isFocused()) return;
     setConnected(!!liveRoom);
-  }, [liveRoom]);
+    showPair(liveServer, liveRoom);
+  }, [liveRoom, liveServer, isFocused, showPair]);
+
+  const entries = pairs ? filterRecentRooms(pairs, value, edited) : [];
+  // Until the first fetch answers there is nothing to show, not even the empty hint.
+  const listOpen = open && pairs !== null && (entries.length > 0 || pairs.length === 0);
+  // A fetch reply can shrink the list under a highlight made on the previous opening's list.
+  const active = listOpen && highlight < entries.length ? highlight : -1;
+  const optionId = (index: number) => `${listId}-option-${index}`;
 
   useEffect(() => {
-    if (!liveServer || hasFocusedField(formRef.current)) return;
-    setServer(liveServer);
-  }, [liveServer]);
+    if (active < 0) return;
+    document.getElementById(optionId(active))?.scrollIntoView({ block: "nearest" });
+  });
 
-  useEffect(() => {
-    if (status.kind !== "done") return;
-    const id = window.setTimeout(() => setStatus({ kind: "idle" }), STATUS_CLEAR_MS);
-    return () => window.clearTimeout(id);
-  }, [status]);
+  const showPairs = (next: RecentRoom[]) => {
+    setPairs(next);
+    // The reply may reorder the list, so an index into the old one would name another pair.
+    setHighlight(-1);
+  };
 
-  const join = async (event: FormEvent) => {
-    event.preventDefault();
-    const roomValue = room.trim();
-    const serverValue = (servers.includes(server) ? server : servers[0] ?? "").trim();
-    if (!roomValue) return;
-    if (!serverValue) {
-      setServerError("Configure a server under Settings first");
-      return;
-    }
-    if (!parseServerAddress(serverValue)) {
-      setServerError("Server must be host:port");
-      return;
-    }
-    setServerError("");
-    setStatus({ kind: "busy" });
-    const r = await konkikaiApi.setSyncplayRoom(roomValue, serverValue);
+  // Fetched on every opening instead of following change events: the settings edit the list.
+  const openList = () => {
+    setOpen(true);
+    void konkikaiApi.syncplayRecentRooms().then(
+      (r) => showPairs(Array.isArray(r?.rooms) ? r.rooms : []),
+      () => setPairs((prev) => prev ?? []),
+    );
+  };
+
+  const closeList = () => {
+    setOpen(false);
+    setHighlight(-1);
+  };
+
+  const restore = () => {
+    setValue(restoreRef.current);
+    setEdited(false);
+    closeList();
+  };
+
+  const joinPair = async (pair: RecentRoom) => {
+    closeList();
+    if (busy) return;
+    setInvalid(false);
+    setBusy(true);
+    const r = await konkikaiApi.setSyncplayRoom(pair.room, pair.server);
+    setBusy(false);
     if (!r.ok) {
-      setStatus({ kind: "error", text: r.error });
+      toast.error(r.error);
       return;
     }
-    const joinedServer = r.server || serverValue;
-    setRoom(r.room);
-    setServer(joinedServer);
+    const address = formatRoomAddress({ server: r.server || pair.server, room: r.room });
+    setValue(address);
+    restoreRef.current = address;
+    setEdited(false);
     setConnected(r.connected);
-    if (Array.isArray(r.rooms)) setRooms(r.rooms);
-    setStatus({ kind: "done", text: `Joined ${r.room} on ${joinedServer}` });
+    toast.success(`Joined ${address}`);
+  };
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    const pair = parseRoomAddress(value);
+    if (!pair) {
+      closeList();
+      setInvalid(true);
+      toast.error(ROOM_ADDRESS_ERROR);
+      return;
+    }
+    void joinPair(pair);
   };
 
   const leave = async () => {
-    setStatus({ kind: "busy" });
+    setBusy(true);
     const r = await konkikaiApi.setSyncplayRoom("");
+    setBusy(false);
     if (!r.ok) {
-      setStatus({ kind: "error", text: r.error });
+      toast.error(r.error);
       return;
     }
-    setRoom("");
     setConnected(false);
-    setStatus({ kind: "done", text: "Left the room" });
+    toast.success("Left the room");
   };
 
-  const busy = status.kind === "busy";
+  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    switch (event.key) {
+      case "ArrowDown":
+      case "ArrowUp": {
+        event.preventDefault();
+        if (!open) {
+          openList();
+          return;
+        }
+        const step = event.key === "ArrowDown" ? 1 : -1;
+        setHighlight(Math.min(Math.max(active + step, -1), entries.length - 1));
+        return;
+      }
+      case "Enter": {
+        const pair = entries[active];
+        if (!pair) return;
+        event.preventDefault();
+        void joinPair(pair);
+        return;
+      }
+      case "Escape":
+        // While the list is open, Radix handles Escape first, see `onEscapeKeyDown`.
+        if (!listOpen) restore();
+        return;
+      case "Tab":
+        closeList();
+        return;
+    }
+  };
+
+  const toggleList = () => {
+    if (open) {
+      closeList();
+      return;
+    }
+    // Focusing opens the list; an already focused field needs opening by hand.
+    if (isFocused()) openList();
+    else inputRef.current?.focus();
+  };
 
   return (
-    <form ref={formRef} onSubmit={join} className="flex min-w-0 flex-1 flex-col gap-1">
-      <div className="flex flex-wrap items-end gap-2">
-        <label className="flex min-w-[10rem] flex-1 flex-col gap-1 text-xs text-muted-foreground">
-          Server
-          <select
-            value={servers.includes(server) ? server : (servers[0] ?? "")}
-            className="h-9 rounded-md border border-input bg-background px-2 font-mono text-sm text-foreground"
-            aria-invalid={!!serverError}
-            aria-label="Server"
-            onChange={(e) => {
-              setServer(e.target.value);
-              setServerError("");
-            }}
-          >
-            {servers.length === 0 ? (
-              <option value="">No servers configured</option>
-            ) : (
-              servers.map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))
+    <form onSubmit={submit} className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+      <Popover open={listOpen} onOpenChange={(next) => (next ? openList() : closeList())}>
+        <PopoverAnchor asChild>
+          <div
+            ref={groupRef}
+            className={cn(
+              "flex h-9 min-w-[14rem] flex-1 items-center rounded-md border border-input bg-background focus-within:ring-2 focus-within:ring-ring/70",
+              invalid && "border-destructive",
             )}
-          </select>
-        </label>
-        <label className="flex min-w-[8rem] flex-1 flex-col gap-1 text-xs text-muted-foreground">
-          Room
-          <select
-            value={rooms.includes(room) ? room : ""}
-            className="h-9 rounded-md border border-input bg-background px-2 font-mono text-sm text-foreground"
-            onChange={(e) => setRoom(e.target.value)}
-            aria-label="Room"
           >
-            <option value="">Custom…</option>
-            {rooms.map((r) => (
-              <option key={r} value={r}>
-                {r}
-              </option>
-            ))}
-          </select>
-          {!rooms.includes(room) ? (
             <Input
-              value={room}
-              placeholder="Room name"
+              ref={inputRef}
+              value={value}
+              role="combobox"
+              aria-label="Server and room"
+              aria-expanded={listOpen}
+              aria-controls={listId}
+              aria-autocomplete="list"
+              aria-activedescendant={active >= 0 ? optionId(active) : undefined}
+              aria-invalid={invalid}
+              placeholder="host[:port]/room"
               autoComplete="off"
               spellCheck={false}
-              className="mt-1 h-9 font-mono"
-              onFocus={(e) => e.currentTarget.select()}
-              onChange={(e) => setRoom(e.target.value)}
+              className="h-full min-w-0 flex-1 bg-transparent font-mono shadow-none focus-visible:ring-0"
+              onFocus={(e) => {
+                e.currentTarget.select();
+                restoreRef.current = value;
+                setEdited(false);
+                setHighlight(-1);
+                openList();
+              }}
+              onBlur={closeList}
+              onChange={(e) => {
+                setValue(e.target.value);
+                setEdited(true);
+                setHighlight(-1);
+                setInvalid(false);
+                if (!open) openList();
+              }}
+              onKeyDown={onKeyDown}
             />
-          ) : null}
-        </label>
-        <Button type="submit" size="sm" disabled={busy || !room.trim()}>
-          Join
-        </Button>
-        {connected ? (
-          <Button type="button" size="sm" variant="outline" disabled={busy} onClick={leave}>
-            Leave
-          </Button>
-        ) : null}
-      </div>
-      {serverError ? <p className="text-xs text-destructive">{serverError}</p> : null}
-      {status.kind === "error" || status.kind === "done" ? (
-        <p
-          role="status"
-          className={cn(
-            "text-xs",
-            status.kind === "error" ? "text-destructive" : "text-muted-foreground",
-          )}
+            <button
+              type="button"
+              tabIndex={-1}
+              aria-label="Recent rooms"
+              className="flex h-full shrink-0 items-center px-2 text-muted-foreground hover:text-foreground"
+              // Keeps the focus in the field, which closes the list on blur.
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={toggleList}
+            >
+              <ChevronDown className="size-4" />
+            </button>
+          </div>
+        </PopoverAnchor>
+        <PopoverContent
+          align="start"
+          sideOffset={4}
+          className="w-[var(--radix-popover-trigger-width)] p-1"
+          onOpenAutoFocus={(e) => e.preventDefault()}
+          onCloseAutoFocus={(e) => e.preventDefault()}
+          onInteractOutside={(e) => {
+            if (e.target instanceof Node && groupRef.current?.contains(e.target)) e.preventDefault();
+          }}
+          onEscapeKeyDown={restore}
         >
-          {status.text}
-        </p>
+          {pairs?.length === 0 ? (
+            <p className="px-2 py-1.5 text-sm text-muted-foreground">Rooms you join appear here</p>
+          ) : (
+            <div id={listId} role="listbox" aria-label="Recent rooms" className="max-h-64 overflow-y-auto">
+              {entries.map((pair, index) => (
+                <RoomOption
+                  key={`${pair.server}/${pair.room}`}
+                  id={optionId(index)}
+                  pair={pair}
+                  highlighted={index === active}
+                  onHighlight={() => setHighlight(index)}
+                  onPick={() => void joinPair(pair)}
+                />
+              ))}
+            </div>
+          )}
+        </PopoverContent>
+      </Popover>
+      <Button type="submit" size="sm" disabled={busy || !value.trim()}>
+        Join
+      </Button>
+      {connected ? (
+        <Button type="button" size="sm" variant="outline" disabled={busy} onClick={leave}>
+          Leave
+        </Button>
       ) : null}
     </form>
+  );
+}
+
+type RoomOptionProps = {
+  id: string;
+  pair: RecentRoom;
+  highlighted: boolean;
+  onHighlight: () => void;
+  onPick: () => void;
+};
+
+function RoomOption({ id, pair, highlighted, onHighlight, onPick }: RoomOptionProps) {
+  // The options are not focusable and live in a portal: pressing one would blur the field,
+  // which closes the list before the click arrives, so the press must not move the focus.
+  const keepFocus = (e: { preventDefault: () => void }) => e.preventDefault();
+  return (
+    <div
+      id={id}
+      role="option"
+      aria-selected={highlighted}
+      className={cn(
+        "cursor-pointer truncate rounded-md px-2 py-1.5 font-mono text-sm",
+        highlighted && "bg-secondary",
+      )}
+      onMouseDown={keepFocus}
+      onPointerDown={keepFocus}
+      onMouseMove={onHighlight}
+      onClick={onPick}
+    >
+      {formatRoomAddress(pair)}
+    </div>
   );
 }

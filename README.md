@@ -53,7 +53,7 @@ See [The interface](docs/interface.md) for all views.
   See [Downloads](docs/downloads.md).
 - **Syncplay settings import.**
   On the first start, konkikai offers to take over
-  the server, rooms, name and other settings of an installed Syncplay client.
+  the server, room, name and other settings of an installed Syncplay client.
   See [Rooms and sync](docs/rooms.md#importing-from-syncplay).
 - **Linux and Windows.**
   Run it from a checkout on Linux,
@@ -109,13 +109,15 @@ Run `mise install` first when the Python or Node version in `mise.toml` changed.
 
 ## Usage
 
-1. **Set up the server.**
+1. **Set your name.**
    On the first start, accept the offer to import your Syncplay settings,
    or open the settings, "Room",
-   and enter your "Username" and your server under "Saved servers".
+   and enter your "Username".
    See [Rooms and sync](docs/rooms.md).
 2. **Join a room.**
-   Pick the server and room and press "Join".
+   Type the address as `host[:port]/room`, for example `syncplay.pl/anime`,
+   and press "Join",
+   or pick a recent room from the dropdown, which joins it at once.
    konkikai opens the room's current video in mpv,
    paused at the room's position, and plays along with the room.
 3. **Add media.**
