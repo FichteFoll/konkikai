@@ -1,5 +1,6 @@
 import { RoomSyncStatus } from "@/components/player/room-sync-status";
 import { RoomUsers } from "@/components/player/room-users";
+import { formatRoomAddress } from "@/lib/player/room-address";
 import { useRoomSnapshot, type RoomSnapshot } from "@/lib/player/use-room-snapshot";
 
 /** The room, its users and the latest sync status, without join controls and log. */
@@ -14,17 +15,11 @@ export function RoomTab() {
   );
 }
 
-/** The room and server the host is in; only the host can change them. */
+/** The host's room as `host[:port]/room`; only the host can change it. */
 function RoomHeading({ room }: { room: RoomSnapshot }) {
   if (!room.connected || !room.name) {
     return <p className="text-sm text-muted-foreground">Not in a room</p>;
   }
-  return (
-    <p className="flex min-w-0 items-baseline gap-2 text-sm">
-      <span className="truncate font-medium">{room.name}</span>
-      {room.server ? (
-        <span className="truncate font-mono text-xs text-muted-foreground">{room.server}</span>
-      ) : null}
-    </p>
-  );
+  const address = room.server ? formatRoomAddress({ server: room.server, room: room.name }) : room.name;
+  return <p className="truncate font-mono text-sm">{address}</p>;
 }

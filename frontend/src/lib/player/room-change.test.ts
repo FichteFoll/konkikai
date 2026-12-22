@@ -9,14 +9,14 @@ describe("roomChangeMessage", () => {
     assert.equal(roomChangeMessage(lobby, { ...lobby }), null);
   });
 
-  it("names the new room and server", () => {
+  it("names the new room and server as one address", () => {
     assert.equal(
       roomChangeMessage(lobby, { name: "anime", server: "syncplay.pl:8999" }),
-      "The host joined anime on syncplay.pl:8999",
+      "The host joined syncplay.pl/anime",
     );
     assert.equal(
       roomChangeMessage(lobby, { name: "lobby", server: "example.org:1" }),
-      "The host joined lobby on example.org:1",
+      "The host joined example.org:1/lobby",
     );
   });
 

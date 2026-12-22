@@ -3,6 +3,8 @@
  * Kept free of `@/` imports so that it runs under `node --experimental-strip-types`.
  */
 
+import { formatRoomAddress } from "./room-address.ts";
+
 export type RoomTarget = { name: string; server: string | undefined };
 
 /**
@@ -12,5 +14,7 @@ export type RoomTarget = { name: string; server: string | undefined };
 export function roomChangeMessage(prev: RoomTarget, next: RoomTarget): string | null {
   if (prev.name === next.name && prev.server === next.server) return null;
   if (!next.name) return "The host left the room";
-  return next.server ? `The host joined ${next.name} on ${next.server}` : `The host joined ${next.name}`;
+  return next.server
+    ? `The host joined ${formatRoomAddress({ server: next.server, room: next.name })}`
+    : `The host joined ${next.name}`;
 }
