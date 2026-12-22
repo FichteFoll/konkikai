@@ -121,27 +121,34 @@ function RecentRooms() {
       {rooms?.length === 0 && (
         <p className="text-sm text-muted-foreground">Rooms you join appear here.</p>
       )}
-      <ul className="flex flex-col gap-1">
-        {rooms?.map((pair, index) => {
-          const address = formatRoomAddress(pair);
-          return (
-            <li key={`${pair.server}/${pair.room}`} className="flex items-center gap-2">
-              <span className="min-w-0 flex-1 truncate font-mono text-sm" title={address}>
-                {address}
-              </span>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                aria-label={`Remove ${address}`}
-                onClick={() => remove(index)}
+      {rooms?.length ? (
+        // One bordered list with a divider per row: separate from the static text, unlike a field.
+        <ul className="divide-y divide-border overflow-hidden rounded-lg border border-border">
+          {rooms.map((pair, index) => {
+            const address = formatRoomAddress(pair);
+            return (
+              <li
+                key={`${pair.server}/${pair.room}`}
+                className="flex h-9 items-center gap-2 pl-3 pr-1 hover:bg-secondary/60"
               >
-                <X className="size-4" />
-              </Button>
-            </li>
-          );
-        })}
-      </ul>
+                <span className="min-w-0 flex-1 truncate font-mono text-sm" title={address}>
+                  {address}
+                </span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  className="size-7 text-muted-foreground hover:bg-background hover:text-foreground"
+                  aria-label={`Remove ${address}`}
+                  onClick={() => remove(index)}
+                >
+                  <X className="size-4" />
+                </Button>
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
     </SettingRow>
   );
 }
