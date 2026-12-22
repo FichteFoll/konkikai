@@ -20,7 +20,7 @@ import re
 import stat
 import tempfile
 import threading
-from collections.abc import Callable, Mapping, MutableMapping
+from collections.abc import Callable, Iterable, Mapping, MutableMapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -36,6 +36,7 @@ DEFAULT_NAME = "Anonymous"
 DEFAULT_ROOM = "default"
 DEFAULT_DOWNLOAD_DIR = "~/Downloads/konkikai"
 DEFAULT_MAX_CONCURRENT_DOWNLOADS = 2
+_RECENT_ROOMS = "syncplay.recent_rooms"
 
 # The JSON keys of `/api/settings` and where they live in the file.
 _APP_SETTINGS = {
@@ -325,6 +326,18 @@ class _Values:
             raise self._wrong(table, key, "a list of strings")
         return value
 
+    def tables(self, table: str, key: str, fields: tuple[str, ...]) -> list[dict[str, str]] | None:
+        """A list of tables with the string `fields`; their other keys are dropped."""
+        value = self._raw(table, key)
+        if value is None:
+            return None
+        if not isinstance(value, list) or not all(
+            isinstance(entry, dict) and all(isinstance(entry.get(f), str) for f in fields)
+            for entry in value
+        ):
+            raise self._wrong(table, key, f"a list of tables with string {' and '.join(fields)}")
+        return [{f: entry[f] for f in fields} for entry in value]
+
 
 def _clean(items: list[str], key: str) -> list[str]:
     cleaned = [str(item).strip() for item in items if str(item).strip()]
@@ -389,6 +402,112 @@ def read_saved_rooms(path: Path | None = None, *, include_current: bool = True) 
 def write_saved_rooms(rooms: list[str], path: Path | None = None) -> None:
     cleaned = _clean(rooms, "syncplay.saved_rooms")
     _edit(path, lambda doc, p: _set(doc, p, "syncplay", "saved_rooms", cleaned))
+
+
+def normalize_server(raw: str) -> str:
+    """`host:port` with the host lowercased, so that one server has one spelling."""
+    host, port = parse_server_address(raw)
+    return f"{host.lower()}:{port}"
+
+
+def _pair(server: str, room: str) -> tuple[str, str]:
+    room = room.strip()
+    if not room:
+        raise ValueError("room must not be empty")
+    require_single_line("room", room)
+    return normalize_server(server), room
+
+
+def _valid_pairs(pairs: Iterable[tuple[str, str]]) -> list[dict[str, str]]:
+    """The valid pairs, normalized and without duplicates; invalid ones are skipped."""
+    valid = []
+    for server, room in pairs:
+        with contextlib.suppress(ValueError):
+            valid.append(_pair(server, room))
+    return [{"server": server, "room": room} for server, room in dict.fromkeys(valid)]
+
+
+def _legacy_recent_rooms(values: _Values) -> list[dict[str, str]]:
+    """The pairs derived from `server`, `room`, `saved_servers` and `saved_rooms`.
+
+    Saved rooms belong to no server, so they are only paired
+    when every known server is the same one.
+    """
+    try:
+        current_server = normalize_server(values.string("syncplay", "server") or DEFAULT_SERVER)
+    except ValueError:
+        current_server = None
+    servers = {current_server} if current_server else set()
+    for raw in values.strings("syncplay", "saved_servers") or []:
+        with contextlib.suppress(ValueError):
+            servers.add(normalize_server(raw))
+    room = values.string("syncplay", "room")
+    if len(servers) == 1:
+        (server,) = servers
+        rooms = [room] if room else []
+        rooms += values.strings("syncplay", "saved_rooms") or []
+        return _valid_pairs((server, r) for r in rooms)
+    if current_server and room:
+        return _valid_pairs([(current_server, room)])
+    return []
+
+
+def read_recent_rooms(path: Path | None = None) -> list[dict[str, str]]:
+    """The recently joined `{server, room}` pairs, newest first.
+
+    While `syncplay.recent_rooms` is absent, they are derived from the legacy keys;
+    the first write of the list replaces those.
+    """
+    values = _Values(path)
+    entries = values.tables("syncplay", "recent_rooms", ("server", "room"))
+    if entries is None:
+        return _legacy_recent_rooms(values)
+    return _valid_pairs((entry["server"], entry["room"]) for entry in entries)
+
+
+def _checked_pair(entry: Mapping[str, str]) -> tuple[str, str]:
+    server = entry.get("server") if isinstance(entry, Mapping) else None
+    room = entry.get("room") if isinstance(entry, Mapping) else None
+    if not isinstance(server, str) or not isinstance(room, str):
+        # A `ValueError` like every other invalid entry, which the routes answer with 400.
+        raise ValueError(  # ruff: ignore[type-check-without-type-error]
+            f"{_RECENT_ROOMS} entries need a string server and room"
+        )
+    try:
+        return _pair(server, room)
+    except ValueError as exc:
+        raise ValueError(f"{_RECENT_ROOMS}: {exc}") from exc
+
+
+def write_recent_rooms(pairs: list[Mapping[str, str]], path: Path | None = None) -> None:
+    """Replace the list and remove the legacy `saved_servers` and `saved_rooms`.
+
+    An empty list is written as `[]`, so that the legacy keys are not derived again.
+    """
+    cleaned = list(dict.fromkeys(_checked_pair(entry) for entry in pairs))
+
+    def change(doc: tomlkit.TOMLDocument, p: Path) -> None:
+        array = tomlkit.array().multiline(True)
+        for server, room in cleaned:
+            item = tomlkit.inline_table()
+            item.update({"server": server, "room": room})
+            array.append(item)
+        _set(doc, p, "syncplay", "recent_rooms", array)
+        _set(doc, p, "syncplay", "saved_servers", None)
+        _set(doc, p, "syncplay", "saved_rooms", None)
+
+    _edit(path, change)
+
+
+def record_recent_room(server: str, room: str, path: Path | None = None) -> None:
+    """Move the pair to the top of the list, adding it when missing."""
+    room = room.strip()
+    if not room:
+        return
+    pair = {"server": normalize_server(server), "room": room}
+    with _LOCK:
+        others = [p for p in read_recent_rooms(path) if p != pair]
+        write_recent_rooms([pair, *others], path)
 
 
 def read_trusted_domains(path: Path | None = None) -> dict[str, Any]:
