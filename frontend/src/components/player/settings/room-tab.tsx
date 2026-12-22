@@ -27,7 +27,6 @@ export function RoomTab() {
   return (
     <>
       <SyncplayName key={`name-${settingsEpoch}`} />
-      <ActiveServer key={`server-${settingsEpoch}`} />
       <RecentRooms key={`rooms-${settingsEpoch}`} />
       <TrustedDomains key={`trust-${settingsEpoch}`} />
       <ImportFromSyncplay />
@@ -61,27 +60,6 @@ function SyncplayName() {
           return { ok: true, value: r.name };
         }}
       />
-    </SettingRow>
-  );
-}
-
-/** The server and room the host is connected to, read-only. */
-function ActiveServer() {
-  const [text, setText] = useState<string>();
-
-  useEffect(() => {
-    void konkikaiApi.syncplayRoom().then(
-      (r) =>
-        setText(
-          r.connected && r.server ? formatRoomAddress({ server: r.server, room: r.room }) : "Offline",
-        ),
-      () => setText("Offline"),
-    );
-  }, []);
-
-  return (
-    <SettingRow label="Active server">
-      <span className="font-mono text-sm text-muted-foreground">{text ?? "..."}</span>
     </SettingRow>
   );
 }

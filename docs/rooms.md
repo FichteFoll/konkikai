@@ -53,7 +53,6 @@ so the next start of konkikai joins them again.
 
 The recent rooms are listed in the host UI under Settings, "Room",
 as "Recent rooms", each with a delete button.
-The "Active server" row there shows the current address.
 The remote UI has no "Room" tab in its settings.
 The keys behind them are described in [Configuration](configuration.md).
 
