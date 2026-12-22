@@ -94,7 +94,8 @@ Both variants share the header with the konkikai title and up to three buttons:
 ## Connection overlay
 
 When the backend cannot be reached,
-a dark overlay with a spinner covers the page and blocks all input:
+a dark overlay covers the page and blocks all input,
+with a spinner and a message on a panel in its center:
 
 - "Reconnecting to backend..." appears after three failed status requests in a row,
   for example while the network is down.

@@ -13,7 +13,7 @@ export function ConnectionOverlay({ stopped, isLocal }: { stopped: boolean; isLo
       aria-labelledby="connection-overlay-title"
       className="fixed inset-0 z-[90] flex items-center justify-center bg-black/60 p-4"
     >
-      <div className="flex max-w-sm flex-col items-center gap-3 text-center">
+      <div className="flex max-w-sm flex-col items-center gap-3 rounded-lg border border-white/10 bg-neutral-950/90 px-6 py-5 text-center shadow-lg">
         <Loader2 className="size-8 animate-spin text-white/80" aria-hidden />
         <p id="connection-overlay-title" className="text-sm font-medium text-white">
           {stopped ? "konkikai has stopped" : "Reconnecting to backend..."}
