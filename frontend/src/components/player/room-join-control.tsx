@@ -8,6 +8,7 @@ import {
   type KeyboardEvent,
 } from "react";
 import { ChevronDown } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
@@ -24,14 +25,6 @@ import {
   type SyncplaySettingsImported,
 } from "@/lib/player/syncplay-import";
 import { cn } from "@/lib/utils";
-
-type JoinStatus =
-  | { kind: "idle" }
-  | { kind: "busy" }
-  | { kind: "done"; text: string }
-  | { kind: "error"; text: string };
-
-const STATUS_CLEAR_MS = 4000;
 
 export type RoomJoinControlProps = {
   /** Room the host is in, as streamed by the room panel; applied while the field is not focused. */
@@ -56,8 +49,9 @@ export function RoomJoinControl({ liveRoom, liveServer }: RoomJoinControlProps) 
   const [pairs, setPairs] = useState<RecentRoom[] | null>(null);
   const [highlight, setHighlight] = useState(-1);
   const [connected, setConnected] = useState(false);
-  const [addressError, setAddressError] = useState("");
-  const [status, setStatus] = useState<JoinStatus>({ kind: "idle" });
+  // Results are toasts rather than a line under the row, which would shift the layout.
+  const [invalid, setInvalid] = useState(false);
+  const [busy, setBusy] = useState(false);
 
   const isFocused = useCallback(() => document.activeElement === inputRef.current, []);
 
@@ -99,19 +93,12 @@ export function RoomJoinControl({ liveRoom, liveServer }: RoomJoinControlProps) 
     showPair(liveServer, liveRoom);
   }, [liveRoom, liveServer, isFocused, showPair]);
 
-  useEffect(() => {
-    if (status.kind !== "done") return;
-    const id = window.setTimeout(() => setStatus({ kind: "idle" }), STATUS_CLEAR_MS);
-    return () => window.clearTimeout(id);
-  }, [status]);
-
   const entries = pairs ? filterRecentRooms(pairs, value, edited) : [];
   // Until the first fetch answers there is nothing to show, not even the empty hint.
   const listOpen = open && pairs !== null && (entries.length > 0 || pairs.length === 0);
   // A fetch reply can shrink the list under a highlight made on the previous opening's list.
   const active = listOpen && highlight < entries.length ? highlight : -1;
   const optionId = (index: number) => `${listId}-option-${index}`;
-  const busy = status.kind === "busy";
 
   useEffect(() => {
     if (active < 0) return;
@@ -147,11 +134,12 @@ export function RoomJoinControl({ liveRoom, liveServer }: RoomJoinControlProps) 
   const joinPair = async (pair: RecentRoom) => {
     closeList();
     if (busy) return;
-    setAddressError("");
-    setStatus({ kind: "busy" });
+    setInvalid(false);
+    setBusy(true);
     const r = await konkikaiApi.setSyncplayRoom(pair.room, pair.server);
+    setBusy(false);
     if (!r.ok) {
-      setStatus({ kind: "error", text: r.error });
+      toast.error(r.error);
       return;
     }
     const address = formatRoomAddress({ server: r.server || pair.server, room: r.room });
@@ -159,7 +147,7 @@ export function RoomJoinControl({ liveRoom, liveServer }: RoomJoinControlProps) 
     restoreRef.current = address;
     setEdited(false);
     setConnected(r.connected);
-    setStatus({ kind: "done", text: `Joined ${address}` });
+    toast.success(`Joined ${address}`);
   };
 
   const submit = (event: FormEvent) => {
@@ -167,21 +155,23 @@ export function RoomJoinControl({ liveRoom, liveServer }: RoomJoinControlProps) 
     const pair = parseRoomAddress(value);
     if (!pair) {
       closeList();
-      setAddressError(ROOM_ADDRESS_ERROR);
+      setInvalid(true);
+      toast.error(ROOM_ADDRESS_ERROR);
       return;
     }
     void joinPair(pair);
   };
 
   const leave = async () => {
-    setStatus({ kind: "busy" });
+    setBusy(true);
     const r = await konkikaiApi.setSyncplayRoom("");
+    setBusy(false);
     if (!r.ok) {
-      setStatus({ kind: "error", text: r.error });
+      toast.error(r.error);
       return;
     }
     setConnected(false);
-    setStatus({ kind: "done", text: "Left the room" });
+    toast.success("Left the room");
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -225,107 +215,96 @@ export function RoomJoinControl({ liveRoom, liveServer }: RoomJoinControlProps) 
   };
 
   return (
-    <form onSubmit={submit} className="flex min-w-0 flex-1 flex-col gap-1">
-      <div className="flex flex-wrap items-center gap-2">
-        <Popover open={listOpen} onOpenChange={(next) => (next ? openList() : closeList())}>
-          <PopoverAnchor asChild>
-            <div
-              ref={groupRef}
-              className="flex h-9 min-w-[14rem] flex-1 items-center rounded-md border border-input bg-background focus-within:ring-2 focus-within:ring-ring/70"
-            >
-              <Input
-                ref={inputRef}
-                value={value}
-                role="combobox"
-                aria-label="Server and room"
-                aria-expanded={listOpen}
-                aria-controls={listId}
-                aria-autocomplete="list"
-                aria-activedescendant={active >= 0 ? optionId(active) : undefined}
-                aria-invalid={!!addressError}
-                placeholder="host[:port]/room"
-                autoComplete="off"
-                spellCheck={false}
-                className="h-full min-w-0 flex-1 bg-transparent font-mono shadow-none focus-visible:ring-0"
-                onFocus={(e) => {
-                  e.currentTarget.select();
-                  restoreRef.current = value;
-                  setEdited(false);
-                  setHighlight(-1);
-                  openList();
-                }}
-                onBlur={closeList}
-                onChange={(e) => {
-                  setValue(e.target.value);
-                  setEdited(true);
-                  setHighlight(-1);
-                  setAddressError("");
-                  if (!open) openList();
-                }}
-                onKeyDown={onKeyDown}
-              />
-              <button
-                type="button"
-                tabIndex={-1}
-                aria-label="Recent rooms"
-                className="flex h-full shrink-0 items-center px-2 text-muted-foreground hover:text-foreground"
-                // Keeps the focus in the field, which closes the list on blur.
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={toggleList}
-              >
-                <ChevronDown className="size-4" />
-              </button>
-            </div>
-          </PopoverAnchor>
-          <PopoverContent
-            align="start"
-            sideOffset={4}
-            className="w-[var(--radix-popover-trigger-width)] p-1"
-            onOpenAutoFocus={(e) => e.preventDefault()}
-            onCloseAutoFocus={(e) => e.preventDefault()}
-            onInteractOutside={(e) => {
-              if (e.target instanceof Node && groupRef.current?.contains(e.target)) e.preventDefault();
-            }}
-            onEscapeKeyDown={restore}
-          >
-            {pairs?.length === 0 ? (
-              <p className="px-2 py-1.5 text-sm text-muted-foreground">Rooms you join appear here</p>
-            ) : (
-              <div id={listId} role="listbox" aria-label="Recent rooms" className="max-h-64 overflow-y-auto">
-                {entries.map((pair, index) => (
-                  <RoomOption
-                    key={`${pair.server}/${pair.room}`}
-                    id={optionId(index)}
-                    pair={pair}
-                    highlighted={index === active}
-                    onHighlight={() => setHighlight(index)}
-                    onPick={() => void joinPair(pair)}
-                  />
-                ))}
-              </div>
+    <form onSubmit={submit} className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+      <Popover open={listOpen} onOpenChange={(next) => (next ? openList() : closeList())}>
+        <PopoverAnchor asChild>
+          <div
+            ref={groupRef}
+            className={cn(
+              "flex h-9 min-w-[14rem] flex-1 items-center rounded-md border border-input bg-background focus-within:ring-2 focus-within:ring-ring/70",
+              invalid && "border-destructive",
             )}
-          </PopoverContent>
-        </Popover>
-        <Button type="submit" size="sm" disabled={busy || !value.trim()}>
-          Join
-        </Button>
-        {connected ? (
-          <Button type="button" size="sm" variant="outline" disabled={busy} onClick={leave}>
-            Leave
-          </Button>
-        ) : null}
-      </div>
-      {addressError ? <p className="text-xs text-destructive">{addressError}</p> : null}
-      {status.kind === "error" || status.kind === "done" ? (
-        <p
-          role="status"
-          className={cn(
-            "text-xs",
-            status.kind === "error" ? "text-destructive" : "text-muted-foreground",
-          )}
+          >
+            <Input
+              ref={inputRef}
+              value={value}
+              role="combobox"
+              aria-label="Server and room"
+              aria-expanded={listOpen}
+              aria-controls={listId}
+              aria-autocomplete="list"
+              aria-activedescendant={active >= 0 ? optionId(active) : undefined}
+              aria-invalid={invalid}
+              placeholder="host[:port]/room"
+              autoComplete="off"
+              spellCheck={false}
+              className="h-full min-w-0 flex-1 bg-transparent font-mono shadow-none focus-visible:ring-0"
+              onFocus={(e) => {
+                e.currentTarget.select();
+                restoreRef.current = value;
+                setEdited(false);
+                setHighlight(-1);
+                openList();
+              }}
+              onBlur={closeList}
+              onChange={(e) => {
+                setValue(e.target.value);
+                setEdited(true);
+                setHighlight(-1);
+                setInvalid(false);
+                if (!open) openList();
+              }}
+              onKeyDown={onKeyDown}
+            />
+            <button
+              type="button"
+              tabIndex={-1}
+              aria-label="Recent rooms"
+              className="flex h-full shrink-0 items-center px-2 text-muted-foreground hover:text-foreground"
+              // Keeps the focus in the field, which closes the list on blur.
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={toggleList}
+            >
+              <ChevronDown className="size-4" />
+            </button>
+          </div>
+        </PopoverAnchor>
+        <PopoverContent
+          align="start"
+          sideOffset={4}
+          className="w-[var(--radix-popover-trigger-width)] p-1"
+          onOpenAutoFocus={(e) => e.preventDefault()}
+          onCloseAutoFocus={(e) => e.preventDefault()}
+          onInteractOutside={(e) => {
+            if (e.target instanceof Node && groupRef.current?.contains(e.target)) e.preventDefault();
+          }}
+          onEscapeKeyDown={restore}
         >
-          {status.text}
-        </p>
+          {pairs?.length === 0 ? (
+            <p className="px-2 py-1.5 text-sm text-muted-foreground">Rooms you join appear here</p>
+          ) : (
+            <div id={listId} role="listbox" aria-label="Recent rooms" className="max-h-64 overflow-y-auto">
+              {entries.map((pair, index) => (
+                <RoomOption
+                  key={`${pair.server}/${pair.room}`}
+                  id={optionId(index)}
+                  pair={pair}
+                  highlighted={index === active}
+                  onHighlight={() => setHighlight(index)}
+                  onPick={() => void joinPair(pair)}
+                />
+              ))}
+            </div>
+          )}
+        </PopoverContent>
+      </Popover>
+      <Button type="submit" size="sm" disabled={busy || !value.trim()}>
+        Join
+      </Button>
+      {connected ? (
+        <Button type="button" size="sm" variant="outline" disabled={busy} onClick={leave}>
+          Leave
+        </Button>
       ) : null}
     </form>
   );

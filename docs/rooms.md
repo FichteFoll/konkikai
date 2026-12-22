@@ -25,7 +25,8 @@ the remote UI has no join control
   Everything after the first `/` is the room.
   Without a port, konkikai uses 8999,
   and it shows addresses on port 8999 without the port.
-  Anything else shows "Expected host[:port]/room".
+  Anything else marks the field
+  and shows "Expected host[:port]/room" in a notification.
 - Focusing the field selects its text
   and opens a dropdown of the recent rooms, newest first.
   It shows all of them until you type,
@@ -40,6 +41,8 @@ the remote UI has no join control
   and a saved room stays until you delete it in the settings.
 - "Leave" disconnects from the server,
   and konkikai stays offline until you join a room again.
+- A notification reports each join or leave and its errors,
+  so the row never changes its height.
 
 Joining stores the room and server as the active ones,
 so the next start of konkikai joins them again.
