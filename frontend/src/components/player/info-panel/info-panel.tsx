@@ -1,7 +1,8 @@
 import { useId, useRef, useState, type ComponentType, type KeyboardEvent } from "react";
-import { Captions, ListEnd, ListOrdered, Users } from "lucide-react";
+import { Captions, ListEnd, ListOrdered, ScrollText, Users } from "lucide-react";
 import { AnilistIcon } from "@/components/player/anilist-icon";
 import { ChaptersTab } from "@/components/player/info-panel/chapters-tab";
+import { LogTab } from "@/components/player/info-panel/log-tab";
 import { RoomTab } from "@/components/player/info-panel/room-tab";
 import { SeriesTab } from "@/components/player/info-panel/series-tab";
 import { TracksTab } from "@/components/player/info-panel/tracks-tab";
@@ -33,12 +34,14 @@ const TAB_ICONS: Record<InfoTabId, ComponentType<{ className?: string }>> = {
   chapters: ListOrdered,
   room: Users,
   tracks: Captions,
+  log: ScrollText,
 };
 
 /**
- * Tabbed details next to the playback controls of the remote now-playing views.
+ * Tabbed details next to the playback controls of the remote now-playing views,
+ * and below the room panel of the host UI.
  * Only the active tab's content is mounted, so inactive tabs make no requests.
- * In the wide column, the panel takes the free height and its tab content scrolls;
+ * In the wide column and on the host, the panel takes the free height and its tab content scrolls;
  * on the narrow page, the tab content grows the page, which scrolls as a whole.
  */
 export function InfoPanel({
@@ -57,12 +60,14 @@ export function InfoPanel({
   const [choice, setChoice] = useState(() => loadPersistedSettings().nowPlayingTab);
   const tabs = infoTabs(layout);
   const tab = resolveInfoTab(layout, choice);
+  const fillsHeight = layout !== "narrow";
   const empty: Record<InfoTabId, boolean> = {
     "up-next": useUpNextIsEmpty(),
     series: useSeriesIsEmpty(anilistInfo),
     chapters: useChaptersIsEmpty(),
     room: false,
     tracks: false,
+    log: false,
   };
   const tabRefs = useRef(new Map<InfoTabId, HTMLButtonElement>());
   const baseId = useId();
@@ -92,16 +97,18 @@ export function InfoPanel({
       case "series":
         return <SeriesTab anilistInfo={anilistInfo} anilistLoggedIn={anilistLoggedIn} />;
       case "chapters":
-        return <ChaptersTab scrollToCurrent={layout === "wide"} />;
+        return <ChaptersTab scrollToCurrent={fillsHeight} />;
       case "room":
         return <RoomTab />;
       case "tracks":
         return <TracksTab />;
+      case "log":
+        return <LogTab />;
     }
   };
 
   return (
-    <div className={cn("flex flex-col", layout === "wide" && "min-h-0 flex-1", className)}>
+    <div className={cn("flex flex-col", fillsHeight && "min-h-0 flex-1", className)}>
       <div className="flex shrink-0 items-center gap-2 border-b border-border">
         <h3 id={labelId} className="min-w-0 flex-1 truncate text-sm font-medium">
           {tabs.find((t) => t.id === tab)?.label}
@@ -145,7 +152,8 @@ export function InfoPanel({
         id={panelId}
         role="tabpanel"
         aria-labelledby={labelId}
-        className={cn(layout === "wide" && "min-h-0 flex-1 overflow-y-auto overscroll-contain")}
+        // A column, so that the log can take the panel's height and scroll by itself.
+        className={cn(fillsHeight && "flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain")}
       >
         {renderTab()}
       </div>

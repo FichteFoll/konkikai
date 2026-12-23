@@ -20,7 +20,7 @@ and the dark theme in its bottom-right half, split along the diagonal.
 
 ## Host UI
 
-<img src="images/host.png" alt="The host UI: room panel and log on the left, playlist on the right" width="720">
+<img src="images/host.png" alt="The host UI: room panel and info panel on the left, playlist on the right" width="720">
 
 On wide windows the host UI has two columns.
 The left column holds, from top to bottom:
@@ -33,12 +33,14 @@ The left column holds, from top to bottom:
   which can be dismissed and comes back when the server sends a different one,
 - "Users in room", with each user's file, its length and size, and whether they play or pause;
   file names, lengths and sizes that differ from yours are shown in red,
-- the "Log" of the room, with a status line of the latest Syncplay ping below it.
+- the info panel, which fills the rest of the column
+  and shows the room's "Log" by default
+  (see [Info panel](playback.md#info-panel)).
 
 The playlist fills the right column (see [Playlist](playlist.md)).
 
 Below 768 px width, everything is stacked in one column:
-the room panel, then the playlist, then the log.
+the room panel, then the playlist, then the info panel.
 
 Play, pause and seek in mpv's own window,
 or with the [keyboard shortcuts](playback.md#keyboard-shortcuts),

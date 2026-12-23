@@ -1,12 +1,10 @@
 import { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { RoomJoinControl } from "@/components/player/room-join-control";
-import { RoomSyncStatus } from "@/components/player/room-sync-status";
 import { RoomUsers } from "@/components/player/room-users";
 import { Button } from "@/components/ui/button";
 import { konkikaiApi } from "@/lib/player/api";
 import type { RoomSnapshot } from "@/lib/player/use-room-snapshot";
-import { useStickToBottom } from "@/lib/player/use-stick-to-bottom";
 import { cn } from "@/lib/utils";
 
 /** Local UI in place of the player chrome: room choice, LAN listener, the server's MOTD and room users. */
@@ -97,27 +95,6 @@ function RoomMotd({ motd }: { motd: string }) {
       <p className="max-h-32 overflow-y-auto whitespace-pre-wrap break-words text-xs text-muted-foreground">
         {motd}
       </p>
-    </div>
-  );
-}
-
-/** Local UI below the room panel, or below the playlist in single-column mode: the room log. */
-export function LocalRoomActivity({ log }: { log: string[] }) {
-  const roomLogRef = useStickToBottom<HTMLPreElement>(log);
-  return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex min-h-0 flex-1 flex-col rounded-xl border border-border bg-secondary/40 p-4">
-        <h3 className="mb-2 shrink-0 text-sm font-medium">Log</h3>
-        <pre
-          ref={roomLogRef}
-          tabIndex={0}
-          data-room-log
-          className="min-h-0 flex-1 overflow-y-auto focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring whitespace-pre-wrap font-mono text-[11px] leading-relaxed text-muted-foreground [contain:layout]"
-        >
-          {log.length ? log.join("\n") : "—"}
-        </pre>
-        <RoomSyncStatus />
-      </div>
     </div>
   );
 }

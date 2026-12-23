@@ -84,6 +84,8 @@ It is stored per browser.
 ## Info panel
 
 The info panel shows details of the current item in tabs,
+in the now-playing view of the remote UI
+and below the room panel of the [host UI](interface.md#host-ui),
 switched by the icon buttons at its top right
 or with the arrow keys once a tab button has focus.
 The name of the open tab is shown on the left.
@@ -107,7 +109,7 @@ Icons of tabs that have nothing to show are dimmed.
   See [AniList](anilist.md) for matching and scores.
 - **Chapters**: the chapters of the current file with their start times;
   the current one is highlighted, and clicking one seeks there.
-- **Room**: the host's room as `host[:port]/room`, or "Not in a room",
+- **Room** (remote UI only): the host's room as `host[:port]/room`, or "Not in a room",
   the users in the Syncplay room,
   their files and play state,
   who paused last,
@@ -115,10 +117,15 @@ Icons of tabs that have nothing to show are dimmed.
   (room position, your position, the difference and the round trip time).
 - **Tracks**: the audio and subtitle tracks of the current file;
   pick one, or "Off".
+- **Log** (host UI only, the default there):
+  the room log and the status line of the latest Syncplay ping,
+  see [Rooms](rooms.md).
 
 The browser remembers the last tab you picked.
 The wide layout has no Up next tab and shows Series instead,
 but keeps the choice, so returning to the narrow layout opens Up next again.
+The host UI has neither Up next nor Room,
+since it shows the playlist and the room users next to the panel.
 
 ## Lock-screen and system media controls
 
