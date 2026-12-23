@@ -12,7 +12,7 @@ The pages below go into the details.
 - [Rooms and sync](rooms.md): servers and rooms, readiness, how sync behaves, missing files and trusted domains
 - [LAN clients](lan-clients.md): the LAN listener, its certificate and firewall, and what LAN clients may do
 - [AniList](anilist.md): logging in, which accounts get updates, when progress is written, matching, scores and notifications
-- [Downloads](downloads.md): SFTP setup, the search script, the download queue and partial files
+- [Downloads](downloads.md): SFTP setup, searching the server, the download queue and partial files
 
 ## Reference
 

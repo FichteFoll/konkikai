@@ -48,7 +48,8 @@ See [The interface](docs/interface.md) for all views.
   See [AniList](docs/anilist.md).
 - **Your library and SFTP downloads.**
   Browse local media directories and an SFTP server,
-  find episodes with your own search script,
+  find episodes with the built-in search,
+  or with a search script of your own for large servers,
   and download them in a queue that can be paused and resumed.
   See [Downloads](docs/downloads.md).
 - **Syncplay settings import.**

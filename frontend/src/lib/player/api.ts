@@ -494,6 +494,7 @@ export type AppSettings = {
   ftpHost?: string;
   ftpDownloadDir?: string;
   searchScript?: string;
+  ftpIndexRoot?: string;
   maxConcurrentDownloads?: string;
   downloadSpeedLimit?: string;
   mpvPath?: string;
@@ -774,7 +775,7 @@ export const konkikaiApi = {
       error?: string;
     }>("/api/ftp/list", refresh ? { path, refresh: 1 } : { path }),
 
-  /** FTP catalog search (never walks the FTP tree). Soft-fails when offline. */
+  /** FTP catalog search (the search script, else konkikai's index of the server). Soft-fails when offline. */
   ftpSearch: (q: string) =>
     getJson<{
       ok: boolean;

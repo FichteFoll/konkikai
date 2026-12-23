@@ -33,7 +33,8 @@ from typing import Any
 from flask import Flask, jsonify, request
 
 from konkikai.anilist import catalog
-from konkikai.media import browser, ftp, library, name_rules, parse
+from konkikai.media import browser, library, name_rules, parse
+from konkikai.media.sftp import connection, downloads, search, settings
 
 
 @dataclass(frozen=True)
@@ -117,15 +118,15 @@ def _search_query(name: str) -> str:
     s = re.sub(r"\{.*?\}", " ", s)
     s = re.sub(r"\(\d{4}\)", " ", s)
     s = _RELEASE_TOKEN_RE.sub(" ", s)
-    # Single dots separate words, but an ellipsis is part of the title
-    # and the search script only matches it verbatim.
+    # Single dots separate words, but an ellipsis is part of the title,
+    # and a search script may only match it verbatim.
     s = re.sub(r"_+|(?<!\.)\.(?!\.)", " ", s)
     s = " ".join(s.split())
     return re.sub(r"\s+S0*1\s*$", "", s, flags=re.IGNORECASE).strip()
 
 
 def _local_candidates(matches: Callable[[str], bool]) -> dict[str, dict[str, Any]]:
-    download_dir = ftp._download_dir().resolve()
+    download_dir = settings.download_dir().resolve()
     found: dict[str, dict[str, Any]] = {}
     # Symlinked files are kept, as mpv's name resolution plays them.
     for f in library.snapshot(max_age_s=library.MISS_REFRESH_S).files:
@@ -146,12 +147,12 @@ def _local_entry(path: Path, download_dir: Path) -> dict[str, Any]:
     entry = {"name": path.name, "local": True, "partial": False, "remote_path": None}
     if path.parent.resolve() != download_dir:
         return entry
-    marker = ftp._incomplete_marker(path)
+    marker = downloads.incomplete_marker(path)
     if not marker.exists():
         return entry
-    remote = ftp._marker_remote(marker)
+    remote = downloads.marker_remote(marker)
     entry["partial"] = True
-    entry["remote_path"] = ftp._download_key(remote) if remote else None
+    entry["remote_path"] = connection.download_key(remote) if remote else None
     return entry
 
 
@@ -211,11 +212,11 @@ def find_episode_candidates(name: str) -> dict[str, Any]:
 
     found = _local_candidates(matches)
     remote_error = None
-    search = ftp.unified_search(query)
-    if search.get("ok"):
-        _merge_remote(found, matches, search.get("results") or [])
+    result = search.unified_search(query)
+    if result.get("ok"):
+        _merge_remote(found, matches, result.get("results") or [])
     else:
-        remote_error = search.get("message") or search.get("error")
+        remote_error = result.get("message") or result.get("error")
 
     candidates = [
         {

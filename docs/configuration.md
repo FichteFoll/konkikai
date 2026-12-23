@@ -55,6 +55,7 @@ name_rules = ['s/^(Example Show X) (\d+) - .*?(v\d+)?\.mkv$/$1 - $2$3.mkv/']
 ftp_host = "sftp.example.org"       # unset: no SFTP
 download_dir = "~/Downloads/konkikai"
 search_script = "~/bin/search-catalog"
+index_root = "/anime"               # unset: the SFTP home folder
 max_concurrent = 2                  # 1 to 10
 speed_limit = "5M"                  # per download; unset: unlimited
 
@@ -84,7 +85,7 @@ either does not show it or is refused.
 | `media.directories` | Library, "Media directories" | host only |
 | `media.series_titles` | Library, "Series titles" | host only; "Correct series title" adds one for everyone |
 | `media.name_rules` | Library, "File name rules" | host only |
-| `downloads.ftp_host`, `downloads.download_dir`, `downloads.max_concurrent`, `downloads.speed_limit` | Library, "SFTP downloads", "Host", "Download folder", "Parallel downloads" and "Speed limit per download" | host only |
+| `downloads.ftp_host`, `downloads.index_root`, `downloads.download_dir`, `downloads.max_concurrent`, `downloads.speed_limit` | Library, "SFTP downloads", "Host", "Search folder", "Download folder", "Parallel downloads" and "Speed limit per download" | host only |
 | `downloads.search_script` | Library, "Search script" | host only |
 | `mpv.path`, `mpv.args` | Library, "mpv binary" and "mpv arguments" | host only |
 | `anilist.sync` | AniList, "Update AniList from playback" | host only |
@@ -157,7 +158,7 @@ so hand edits take effect at once as well, with these exceptions:
 
 ## `[downloads]`
 
-See [Downloads](downloads.md) for how SFTP browsing, the search script
+See [Downloads](downloads.md) for how SFTP browsing, the search
 and the download queue work.
 
 - `ftp_host`: the SFTP server, as `host`, `host:port` or `sftp://host:port`.
@@ -169,7 +170,12 @@ and the download queue work.
 - `search_script`: a program that searches the SFTP server's catalog.
   Best an absolute path (`~` is expanded);
   see [Downloads](downloads.md#contract) for how a relative value is looked up.
-  Unset, search is off.
+  Unset, konkikai searches the server itself,
+  see [the built-in search](downloads.md#the-built-in-search).
+- `index_root`: the folder on the SFTP server where the built-in search starts reading,
+  for example `"/anime"`.
+  Unset, it starts at the SFTP home folder.
+  It is not used while `search_script` is set.
 - `max_concurrent`: how many downloads of the queue run at the same time,
   a whole number from 1 to 10, default 2.
   A change applies to the running queue at once:

@@ -314,6 +314,7 @@ function AddSheetBody({
           error={search.error}
           emptyLabel="No matches"
           empty={empty}
+          notes={search.warnings}
         >
           {searchMode === "ftp"
             ? search.ftpHits.map((hit) =>

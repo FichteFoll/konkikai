@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { konkikaiApi, type FtpSearchHit, type MediaSearchHit } from "@/lib/player/api";
 
-/** Local media dirs vs FTP catalog (API only — never walks FTP). */
+/** Local media dirs vs FTP catalog (both through the API). */
 export type SearchMode = "local" | "ftp";
 
 /** Debounced filename search, either in the local media directories or in the FTP catalog. */
@@ -12,6 +12,7 @@ export function useMediaSearch(mode: SearchMode, localAvailable: boolean) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [truncated, setTruncated] = useState(false);
+  const [warnings, setWarnings] = useState<string[]>([]);
   /** Only the latest search may apply its results. */
   const seqRef = useRef(0);
 
@@ -24,12 +25,14 @@ export function useMediaSearch(mode: SearchMode, localAvailable: boolean) {
       setFtpHits([]);
       setError(null);
       setTruncated(false);
+      setWarnings([]);
       setLoading(false);
       return;
     }
     const seq = ++seqRef.current;
     setLoading(true);
     setError(null);
+    setWarnings([]);
     // Drop the other mode's hit list so results never mix across Local/FTP.
     if (mode === "ftp") setHits([]);
     else setFtpHits([]);
@@ -49,6 +52,7 @@ export function useMediaSearch(mode: SearchMode, localAvailable: boolean) {
             setFtpHits(Array.isArray(res.results) ? res.results : []);
             setHits([]);
             setTruncated(Boolean(res.truncated));
+            setWarnings(Array.isArray(res.warnings) ? res.warnings : []);
           })
           .catch((e) => {
             if (seq !== seqRef.current) return;
@@ -98,5 +102,7 @@ export function useMediaSearch(mode: SearchMode, localAvailable: boolean) {
     loading,
     error,
     truncated,
+    /** Notes from the FTP search, for example that the index walk stopped early. */
+    warnings,
   };
 }

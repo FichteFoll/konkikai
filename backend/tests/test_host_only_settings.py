@@ -17,6 +17,7 @@ HOST_ONLY_WRITES = [
     ("/api/media_directories", {"directories": ["/x"]}),
     ("/api/syncplay_recent_rooms", {"rooms": [{"server": "h:1", "room": "r"}]}),
     ("/api/settings", {"searchScript": "s"}),
+    ("/api/settings", {"ftpIndexRoot": "/anime"}),
     ("/api/settings", {"maxConcurrentDownloads": "3"}),
     ("/api/settings", {"downloadSpeedLimit": "2M"}),
     ("/api/name_rules", {"rules": ["s/a/b/"]}),

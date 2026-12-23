@@ -37,9 +37,9 @@ from konkikai.anilist import sync as anilist_sync
 from konkikai.anilist import user_lists as anilist_user_lists
 from konkikai.media import browser as media_browser
 from konkikai.media import candidates as episode_candidates
-from konkikai.media import ftp as ftp_search
 from konkikai.media import imdb, name_rules, resolve_title, series_titles
 from konkikai.media import parse as parse_media
+from konkikai.media.sftp import downloads, routes
 from konkikai.mpv import audio_devices, thumbnail
 from konkikai.mpv import client as mpv_client
 from konkikai.mpv import ipc as mpv_ipc
@@ -161,7 +161,7 @@ anilist_mapping.register_anilist_mapping(app)
 anilist_details.register_anilist_details(app)
 imdb.register_imdb_redirect(app)
 mpv_ipc.register_mpv_ipc(app)
-ftp_search.register_ftp_search(app)
+routes.register_routes(app)
 episode_candidates.register_episode_candidates(app)
 audio_devices.register_audio_devices(app)
 anilist_sync.register_anilist_sync(app)
@@ -251,7 +251,7 @@ def _register_event_topics() -> None:
     )
     hub.register("room", lambda: _room_payload(80))
     hub.register("sync", _sync_payload)
-    hub.register("downloads", ftp_search.downloads_snapshot)
+    hub.register("downloads", downloads.downloads_snapshot)
     hub.register("notifications", lambda: {"seq": notifications.latest_seq()})
     hub.register("status", _status_event, dedupe=False)
     hub.register("tracks", _tracks_event)
@@ -267,7 +267,7 @@ def _on_mpv_event(ev: mpv_client.MpvEvent) -> None:
 
 def _resume_partial_on_load(ev: mpv_client.MpvEvent) -> None:
     if ev.kind == "property" and ev.name == "path":
-        ftp_search.on_mpv_path(ev.value)
+        downloads.on_mpv_path(ev.value)
 
 
 _register_event_topics()
@@ -655,6 +655,7 @@ LIBRARY_KEYS = (
     "ftpHost",
     "ftpDownloadDir",
     "searchScript",
+    "ftpIndexRoot",
     "maxConcurrentDownloads",
     "downloadSpeedLimit",
     "mpvPath",
@@ -1271,5 +1272,5 @@ def api_settings_set():
         return _save_failed(e)
     if "maxConcurrentDownloads" in updates:
         # Starts downloads in new slots, or displaces running ones beyond a lower limit.
-        ftp_search.pump_download_queue()
+        downloads.pump_download_queue()
     return jsonify({"ok": True, **settings})

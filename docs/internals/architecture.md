@@ -166,7 +166,7 @@ At base the host-only routes are:
 - `POST /api/trusted_domains`
 - `POST /api/settings` with `anilistSync`
   or any of the library keys in `LIBRARY_KEYS`
-  (`ftpHost`, `ftpDownloadDir`, `searchScript`, `maxConcurrentDownloads`,
+  (`ftpHost`, `ftpDownloadDir`, `searchScript`, `ftpIndexRoot`, `maxConcurrentDownloads`,
   `downloadSpeedLimit`, `mpvPath`, `mpvArgs`)
 - in `anilist/sync.py`:
   `GET /api/anilist/accounts`,
@@ -202,7 +202,7 @@ Each topic is registered with a producer that returns the topic's current JSON v
 | `room` | `_room_payload(80)`: room, server, users, MOTD, last pause and the last 80 log lines |
 | `sync` | the latest Syncplay ping exchange (`get_sync_status`) |
 | `anilist` | revision counters of the AniList sessions, user lists and mappings, and whether progress updates are on |
-| `downloads` | `ftp.downloads_snapshot()` |
+| `downloads` | `downloads.downloads_snapshot()` |
 | `notifications` | the newest notification `seq`; tabs then read `GET /api/notifications` |
 | `parsing` | the revision of the parse settings (file name rules, series titles, catalog titles) |
 

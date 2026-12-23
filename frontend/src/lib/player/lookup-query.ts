@@ -19,7 +19,7 @@ export function lookupQueryFromFilename(name: string): string {
     " ",
   );
   // Single dots separate words ("Show.Name.E05"), but an ellipsis is part of
-  // the title and the search script only matches it verbatim.
+  // the title, and a search script may only match it verbatim.
   s = s.replace(/_+|(?<!\.)\.(?!\.)/g, " ");
   s = s.replace(/\s+/g, " ").trim();
   // trailing season S01 is noise for AniList; S2+ kept

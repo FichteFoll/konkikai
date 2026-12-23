@@ -1,13 +1,5 @@
 """
-Catalog search + SFTP browse/download for konkikai.
-
-Search never walks the remote tree: it runs the configured ``searchScript``.
-
-Interactive browse lists one SFTP directory at a time (user navigation only).
-Browse and the remote size lookups of queued downloads share one SFTP session,
-which is closed after ``SFTP_IDLE_TIMEOUT_S`` without use.
-Folder listings are cached for ``LIST_CACHE_TTL_S`` per server and folder;
-``GET /api/ftp/list?refresh=1`` discards the whole cache before listing.
+SFTP download queue for konkikai.
 
 Downloads run curl and report their progress (the local file size) every ``PROGRESS_INTERVAL_S``.
 The queue is one ordered priority list of pending downloads:
@@ -27,21 +19,13 @@ The download list is pushed to every tab as the ``downloads`` event topic
 and readable via ``GET /api/ftp/downloads``.
 
 Env:
-  FTP_PORT / SFTP_PORT SFTP port (default 22)
-  FTP_TIMEOUT          seconds; SFTP session banner and auth timeout (browsing, size lookups;
-                       default 300)
-                       and curl --max-time for downloads (default 0, unlimited)
-  FTP_DOWNLOAD_DIR     local download root (default ~/Downloads/konkikai)
-
-Credentials from ~/.netrc. Machine may be the bare host, host:port, or
-sftp://host:port (as used by lftp).
+  FTP_TIMEOUT          seconds; curl --max-time for downloads (default 0, unlimited)
 """
 
 from __future__ import annotations
 
 import contextlib
 import logging
-import netrc
 import os
 import subprocess
 import threading
@@ -51,13 +35,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from flask import Flask, jsonify, request
-
-from konkikai import config, winproc
-from konkikai.logutil import rate_limit
+from konkikai import winproc
 from konkikai.media import library
+from konkikai.media.sftp import connection, settings
 from konkikai.web import events, notifications
-from konkikai.web.request_body import json_object
 
 logger = logging.getLogger(__name__)
 
@@ -132,407 +113,6 @@ def _publish_failure(name: str, path: str, error: str) -> None:
     )
 
 
-def _settings() -> dict[str, str]:
-    try:
-        return config.read_app_settings()
-    except Exception:
-        return {}
-
-
-def _max_concurrent_downloads() -> int:
-    """Never raises: a broken config file must not stall the queue."""
-    try:
-        return config.read_max_concurrent_downloads()
-    except (OSError, config.ConfigError) as e:
-        logger.warning("cannot read the number of parallel downloads, using the default: %s", e)
-        return config.DEFAULT_MAX_CONCURRENT_DOWNLOADS
-
-
-def _speed_limit() -> str:
-    """curl's `--limit-rate` for one download, `""` for none."""
-    return (_settings().get("downloadSpeedLimit") or "").strip()
-
-
-def _ftp_host() -> str:
-    """SFTP host for downloads only — no built-in default (must configure)."""
-    return (
-        os.environ.get("SFTP_HOST")
-        or os.environ.get("FTP_HOST")
-        or _settings().get("ftpHost")
-        or ""
-    ).strip()
-
-
-def _download_dir() -> Path:
-    """Never raises: the download queue calls it while holding `_downloads_lock`."""
-    try:
-        return config.download_dir()
-    except (OSError, config.ConfigError) as e:
-        logger.warning("cannot read the download directory, using the default: %s", e)
-        return Path(config.DEFAULT_DOWNLOAD_DIR).expanduser().resolve()
-
-
-def _search_script() -> str:
-    return (
-        os.environ.get("KONKIKAI_SEARCH_SCRIPT") or _settings().get("searchScript") or ""
-    ).strip()
-
-
-def _basename(path: str) -> str:
-    p = path.replace("\\", "/").rstrip("/")
-    return p.split("/")[-1] if p else path
-
-
-def unified_search(q: str) -> dict[str, Any]:
-    """Search via the configured searchScript."""
-    q = " ".join((q or "").split())
-    if len(q) < 2:
-        logger.debug("FTP search skipped, query too short: %r", q)
-        return {"ok": False, "error": "query_too_short", "results": []}
-
-    if not _search_script():
-        logger.warning("FTP search skipped, searchScript is not configured: %r", q)
-        return {
-            "ok": False,
-            "error": "not_configured",
-            "message": "Set downloads.search_script in config.toml",
-            "results": [],
-        }
-
-    script_hits = search_via_script(q)
-    return {
-        "ok": True,
-        "results": script_hits,
-        "count": len(script_hits),
-        "source": "script",
-    }
-
-
-def _parse_sftp_endpoint() -> tuple[str, int]:
-    """Parse configured FTP/SFTP host into (hostname, port).
-
-    Accepts host, host:port, or sftp://host:port. No built-in default host.
-    SFTP_PORT/FTP_PORT always win over a port in the host string.
-    A port in the host is used when the value looks like an SFTP endpoint
-    (bare host, or sftp:// / ftp:// / ftps://). Ports on http(s) URLs are
-    ignored so a pasted web address does not become the SFTP port.
-    """
-    raw = _ftp_host()
-    host = raw
-    scheme = ""
-    for prefix in ("sftp://", "ftp://", "ftps://", "https://", "http://"):
-        if host.lower().startswith(prefix):
-            scheme = prefix.rstrip(":/").lower()
-            host = host[len(prefix) :]
-            break
-    # drop path/query (https://host:8443/api/… or host/foo)
-    host = host.split("/")[0].split("?")[0]
-    # userinfo@host
-    if "@" in host:
-        host = host.rsplit("@", 1)[-1]
-
-    host_port = ""
-    if host.startswith("[") and "]" in host:
-        # [ipv6]:port
-        bracket, _, rest = host[1:].partition("]")
-        host = bracket
-        if rest.startswith(":"):
-            host_port = rest[1:]
-    elif ":" in host:
-        h, _, p = host.rpartition(":")
-        if p.isdigit():
-            host, host_port = h, p
-        else:
-            host = h or host
-
-    host = host.strip().strip(".")
-    if not host or host.lower() in {"https", "http", "sftp", "ftp"}:
-        host = ""
-    # http(s) host strings are not SFTP endpoints; only env can override their port.
-    use_host_port = scheme in {"", "sftp", "ftp", "ftps"}
-    return host, _sftp_port(host_port if use_host_port else "")
-
-
-def _sftp_port(host_port: str) -> int:
-    for key in ("SFTP_PORT", "FTP_PORT"):
-        env_port = (os.environ.get(key) or "").strip()
-        if env_port.isdigit():
-            return int(env_port)
-    if host_port.isdigit():
-        port = int(host_port)
-        if 1 <= port <= 65535:
-            return port
-    return 22
-
-
-def _ftp_port() -> int:
-    return _parse_sftp_endpoint()[1]
-
-
-def _ftp_hostname() -> str:
-    return _parse_sftp_endpoint()[0]
-
-
-def _netrc_machine_host(machine: str) -> str:
-    """Host part of a `.netrc` machine such as `sftp://host:22/`."""
-    host = machine.lower().split("://", 1)[-1].split("/", 1)[0]
-    return host.rsplit(":", 1)[0] if host.count(":") == 1 else host
-
-
-def _netrc_auth(host: str) -> tuple[str, str] | None:
-    try:
-        nrc = netrc.netrc()
-    except (FileNotFoundError, netrc.NetrcParseError) as e:
-        logger.warning("netrc unavailable: %s", e)
-        return None
-    port = _ftp_port()
-    bare = host.split(":", maxsplit=1)[0]
-    # Strip accidental scheme left on host
-    for prefix in ("sftp://", "ftp://", "https://", "http://"):
-        if bare.lower().startswith(prefix):
-            bare = bare[len(prefix) :].split("/")[0]
-    candidates = [
-        host,
-        bare,
-        f"{bare}:{port}",
-        f"sftp://{bare}",
-        f"sftp://{bare}:{port}",
-        f"sftp://{host}",
-        # Common machine line from the user's lftp/netrc setup
-        f"sftp://{bare}:22",
-    ]
-    try:
-        for machine in list((nrc.hosts or {}).keys()):
-            if _netrc_machine_host(machine) == bare.lower() and machine not in candidates:
-                candidates.append(machine)
-    except Exception:
-        pass
-    for candidate in candidates:
-        auth = nrc.authenticators(candidate)
-        if auth:
-            login, _account, password = auth
-            if login and password is not None:
-                return login, password
-    return None
-
-
-def _sftp_connect():
-    """Open SFTP client (paramiko) using host/port + ~/.netrc."""
-    try:
-        import paramiko
-    except ImportError as e:
-        raise RuntimeError(
-            "paramiko is required for SFTP browse/download (pip install paramiko)"
-        ) from e
-
-    host = _ftp_hostname()
-    port = _ftp_port()
-    auth = _netrc_auth(host)
-    if not auth:
-        raise RuntimeError(
-            f"No ~/.netrc credentials for {host} (tried host, host:port, sftp://host:port)"
-        )
-    login, password = auth
-    timeout = float(os.environ.get("FTP_TIMEOUT") or "300")
-
-    transport = paramiko.Transport((host, port))
-    transport.banner_timeout = timeout
-    transport.auth_timeout = timeout
-    # Large transfers + SFTP server: avoid mid-transfer rekey / tiny windows
-    try:
-        transport.default_window_size = paramiko.common.MAX_WINDOW_SIZE
-        transport.packetizer.REKEY_BYTES = pow(2, 40)
-        transport.packetizer.REKEY_PACKETS = pow(2, 40)
-    except Exception:
-        pass
-    try:
-        transport.connect(username=login, password=password)
-    except Exception:
-        transport.close()
-        raise
-    sftp = paramiko.SFTPClient.from_transport(transport)
-    if sftp is None:
-        transport.close()
-        raise RuntimeError("SFTP negotiation failed")
-    sftp._konkikai_transport = transport  # type: ignore[attr-defined]
-    return sftp
-
-
-def _sftp_close(sftp) -> None:
-    with contextlib.suppress(Exception):
-        sftp.close()
-    transport = getattr(sftp, "_konkikai_transport", None)
-    if transport is not None:
-        with contextlib.suppress(Exception):
-            transport.close()
-
-
-# Long enough to keep the session open while clicking through folders.
-SFTP_IDLE_TIMEOUT_S = 60.0
-# Opening a session slower than this is logged at INFO.
-SFTP_SLOW_OPEN_S = 5.0
-# Keeps a half-open connection from blocking a read, and thereby holding `_session_lock`, forever.
-SFTP_OP_TIMEOUT_S = 30.0
-# Shutdown does not wait for an operation holding the session, e.g. a cold connect,
-# since the process exits right after and takes paramiko's daemon threads with it.
-SFTP_SHUTDOWN_WAIT_S = 2.0
-
-# One shared `SFTPClient`, used by one operation at a time:
-# paramiko does not document it as safe for concurrent use from several threads.
-_session_lock = threading.Lock()
-_session = None
-_session_endpoint: tuple[str, int] | None = None
-_session_last_used = 0.0
-_session_timer: threading.Timer | None = None
-
-
-def _session_usable(endpoint: tuple[str, int]) -> bool:
-    if _session is None or _session_endpoint != endpoint:
-        return False
-    transport = getattr(_session, "_konkikai_transport", None)
-    if transport is None or not transport.is_active():
-        return False
-    # A server may close the SFTP channel while keeping the transport.
-    return not _session.get_channel().closed
-
-
-def _open_session(endpoint: tuple[str, int]) -> None:
-    global _session, _session_endpoint
-    started = time.monotonic()
-    try:
-        sftp = _sftp_connect()
-    except Exception as e:
-        logger.debug(
-            "SFTP session to %s:%d failed after %.1f s: %s",
-            *endpoint,
-            time.monotonic() - started,
-            e,
-        )
-        raise
-    try:
-        sftp.get_channel().settimeout(SFTP_OP_TIMEOUT_S)
-    except Exception:
-        _sftp_close(sftp)
-        raise
-    _session = sftp
-    _session_endpoint = endpoint
-    elapsed = time.monotonic() - started
-    level = logging.INFO if elapsed >= SFTP_SLOW_OPEN_S else logging.DEBUG
-    logger.log(level, "SFTP session opened %s:%d in %.1f s", *endpoint, elapsed)
-
-
-def _drop_session() -> None:
-    """Close and forget the shared session; the caller holds `_session_lock`."""
-    global _session, _session_endpoint, _session_timer
-    if _session is not None:
-        _sftp_close(_session)
-    _session = None
-    _session_endpoint = None
-    if _session_timer is not None:
-        _session_timer.cancel()
-    _session_timer = None
-
-
-def _is_connection_error(exc: Exception) -> bool:
-    import paramiko
-
-    return isinstance(exc, (EOFError, paramiko.SSHException, ConnectionError, TimeoutError))
-
-
-def _with_sftp[T](op: Callable[[Any], T]) -> T:
-    """Run `op` on the shared SFTP session, opening it or reopening a dropped one."""
-    global _session_last_used, _session_timer
-    with _session_lock:
-        try:
-            endpoint = (_ftp_hostname(), _ftp_port())
-            if _session is not None and not _session_usable(endpoint):
-                _drop_session()
-            if _session is None:
-                _open_session(endpoint)
-            try:
-                return op(_session)
-            except Exception as e:
-                if not _is_connection_error(e) and _session_usable(endpoint):
-                    raise
-                _drop_session()
-                logger.debug("SFTP session dropped, reconnecting: %s", e)
-            _open_session(endpoint)
-            try:
-                return op(_session)
-            except Exception:
-                if not _session_usable(endpoint):
-                    _drop_session()
-                raise
-        finally:
-            _session_last_used = time.monotonic()
-            if _session_timer is not None:
-                _session_timer.cancel()
-                _session_timer = None
-            if _session is not None:
-                _session_timer = threading.Timer(SFTP_IDLE_TIMEOUT_S, _close_idle_session)
-                _session_timer.daemon = True
-                _session_timer.start()
-
-
-def _close_idle_session() -> None:
-    with _session_lock:
-        if _session is None:
-            return
-        idle = time.monotonic() - _session_last_used
-        if idle < SFTP_IDLE_TIMEOUT_S:
-            return
-        _drop_session()
-        logger.debug("SFTP session closed after %.0fs idle", idle)
-
-
-def close_sftp_session() -> None:
-    """Close the shared SFTP session, if one is open, and cancel its idle timer."""
-    if not _session_lock.acquire(timeout=SFTP_SHUTDOWN_WAIT_S):
-        logger.debug("SFTP session busy at shutdown, leaving it open")
-        return
-    try:
-        had_session = _session is not None
-        _drop_session()
-    finally:
-        _session_lock.release()
-    if had_session:
-        logger.debug("SFTP session closed at shutdown")
-
-
-def _normalize_ftp_path(path: str) -> str:
-    """Normalize to absolute-style path without '..' segments."""
-    raw = (path or "").replace("\\", "/").strip()
-    if raw in {"", "."}:
-        return "/"
-    parts: list[str] = []
-    for part in raw.split("/"):
-        if not part or part == ".":
-            continue
-        if part == "..":
-            if parts:
-                parts.pop()
-            continue
-        parts.append(part)
-    return "/" + "/".join(parts) if parts else "/"
-
-
-def _download_key(remote_path: str) -> str:
-    """Key of a download in `_downloads`, normalized as `_ftp_download` does."""
-    return _normalize_ftp_path(" ".join(remote_path.split()))
-
-
-def _remote_size(remote_path: str) -> int | None:
-    remote = _normalize_ftp_path(remote_path).lstrip("/")
-    try:
-        return int(_with_sftp(lambda sftp: sftp.stat(remote)).st_size)
-    except Exception as e:
-        # A "watching next" batch looks up many sizes at once, which fail together when the server is down.
-        rate_limit.warning(
-            "sftp-size", "SFTP size lookup failed for %s: %s", remote_path, e, logger=logger
-        )
-        return None
-
-
 def _lookup_total_async(remote_path: str, entry: dict[str, Any]) -> None:
     """Set `entry["total"]` from the remote size, unless the entry was replaced or finished meanwhile.
 
@@ -541,7 +121,7 @@ def _lookup_total_async(remote_path: str, entry: dict[str, Any]) -> None:
 
     def lookup() -> None:
         with _size_lookup_slots:
-            total = _remote_size(remote_path)
+            total = connection.remote_size(remote_path)
         if total is None:
             return
         with _downloads_lock:
@@ -554,97 +134,11 @@ def _lookup_total_async(remote_path: str, entry: dict[str, Any]) -> None:
             _notify_downloads()
 
     threading.Thread(
-        target=lookup, name=f"ftp-size-{_basename(remote_path)[:40]}", daemon=True
+        target=lookup, name=f"ftp-size-{connection.basename(remote_path)[:40]}", daemon=True
     ).start()
 
 
-LIST_CACHE_TTL_S = 600.0
-
-# (hostname, port, normalized path) -> (time.monotonic() at listing, listing).
-# Never held together with `_session_lock`.
-_list_cache: dict[tuple[str, int, str], tuple[float, dict[str, Any]]] = {}
-_list_cache_lock = threading.Lock()
-
-
-def _cached_listing(key: tuple[str, int, str]) -> dict[str, Any] | None:
-    with _list_cache_lock:
-        hit = _list_cache.get(key)
-        if hit is None:
-            return None
-        listed_at, result = hit
-        # Strict, so that a TTL of 0 never hits even when the clock has not advanced.
-        if time.monotonic() - listed_at < LIST_CACHE_TTL_S:
-            return result
-        del _list_cache[key]
-        return None
-
-
-def _listing_copy(listing: dict[str, Any], *, cached: bool) -> dict[str, Any]:
-    """Copy `listing` down to its entries, so that callers cannot change the cached one."""
-    return {**listing, "entries": [dict(e) for e in listing["entries"]], "cached": cached}
-
-
-def list_ftp_dir(path: str = "/", *, refresh: bool = False) -> dict:
-    """List one SFTP directory (non-recursive), from the cache unless it expired.
-
-    `refresh` discards the cached listings of all folders first.
-    """
-    target = _normalize_ftp_path(path)
-    if refresh:
-        with _list_cache_lock:
-            _list_cache.clear()
-        logger.debug("SFTP list cache cleared")
-    key = (_ftp_hostname(), _ftp_port(), target)
-    cached = _cached_listing(key)
-    if cached is not None:
-        logger.debug("SFTP list cache hit path=%s", target)
-        return _listing_copy(cached, cached=True)
-    result = _list_sftp_dir(target)
-    with _list_cache_lock:
-        _list_cache[key] = (time.monotonic(), result)
-    return _listing_copy(result, cached=False)
-
-
-def _list_sftp_dir(target: str) -> dict[str, Any]:
-    import stat as stat_mod
-
-    def list_with(sftp) -> dict:
-        remote = "." if target == "/" else target.lstrip("/")
-        try:
-            attrs = sftp.listdir_attr(remote or ".")
-        except FileNotFoundError:
-            attrs = sftp.listdir_attr(target)
-        entries: list[dict[str, str]] = []
-        for a in attrs:
-            name = a.filename
-            if not name or name in {".", ".."} or name.startswith("."):
-                continue
-            is_dir = bool(a.st_mode and stat_mod.S_ISDIR(a.st_mode))
-            entries.append({"name": name, "type": "dir" if is_dir else "file"})
-        dirs = sorted(
-            (e for e in entries if e["type"] == "dir"),
-            key=lambda e: e["name"].casefold(),
-        )
-        files = sorted(
-            (e for e in entries if e["type"] == "file"),
-            key=lambda e: e["name"].casefold(),
-        )
-        max_entries = 2000
-        combined = dirs + files
-        truncated = len(combined) > max_entries
-        combined = combined[:max_entries]
-        logger.debug("SFTP list ok path=%s entries=%d", target, len(combined))
-        return {
-            "ok": True,
-            "path": target,
-            "entries": combined,
-            "truncated": truncated,
-        }
-
-    return _with_sftp(list_with)
-
-
-def _incomplete_marker(local_path: Path) -> Path:
+def incomplete_marker(local_path: Path) -> Path:
     """Hidden file that marks `local_path` as a partial download.
 
     It outlives a backend restart, unlike the in-memory `_downloads` status,
@@ -654,7 +148,7 @@ def _incomplete_marker(local_path: Path) -> Path:
     return local_path.with_name(f".{local_path.name}.incomplete")
 
 
-def _marker_remote(marker: Path) -> str | None:
+def marker_remote(marker: Path) -> str | None:
     try:
         return marker.read_text(encoding="utf-8").strip() or None
     except OSError, UnicodeDecodeError:
@@ -706,14 +200,14 @@ def _ftp_download(
     local_path.parent.mkdir(parents=True, exist_ok=True)
 
     cleaned = " ".join((remote_path or "").split())
-    norm = _normalize_ftp_path(cleaned)
+    norm = connection.normalize_path(cleaned)
     remote = norm.lstrip("/")
     if not remote:
         raise RuntimeError("empty remote path")
 
-    host = _ftp_hostname()
-    port = _ftp_port()
-    auth = _netrc_auth(host)
+    host = connection.server_hostname()
+    port = connection.server_port()
+    auth = connection.netrc_auth(host)
     if not auth:
         raise RuntimeError(f"No ~/.netrc credentials for {host}")
     login, password = auth
@@ -776,7 +270,7 @@ def _ftp_download(
             str(local_path),
             url,
         ]
-        if speed_limit := _speed_limit():
+        if speed_limit := settings.speed_limit():
             cmd[1:1] = ["--limit-rate", speed_limit]
         if existing > 0:
             logger.info(
@@ -789,7 +283,7 @@ def _ftp_download(
         with _downloads_lock:
             if _shutting_down:
                 raise DownloadStopped("shutdown")
-        marker = _incomplete_marker(local_path)
+        marker = incomplete_marker(local_path)
         marker.write_text(norm + "\n", encoding="utf-8")
         proc = winproc.Popen(
             cmd,
@@ -897,7 +391,7 @@ def _drop_stop(remote_path: str, stop: _StopRequest) -> None:
 
 def _delete_partial(local_path: Path) -> None:
     local_path.unlink(missing_ok=True)
-    _incomplete_marker(local_path).unlink(missing_ok=True)
+    incomplete_marker(local_path).unlink(missing_ok=True)
     library.invalidate()
 
 
@@ -933,14 +427,14 @@ def _queued_count(paths: list[str] | None = None) -> int:
 
 
 def pump_download_queue() -> None:
-    """Run the first `_max_concurrent_downloads()` entries of `_order` that are not paused.
+    """Run the first `settings.max_concurrent_downloads()` entries of `_order` that are not paused.
 
     A running entry outside that range is displaced; its worker frees the slot only once curl is dead,
     and its `finally` pumps again, so the entry that pushed it out starts right after that.
     """
     global _download_active
     started: list[tuple[str, Path, str, dict[str, Any], _StopRequest]] = []
-    limit = _max_concurrent_downloads()
+    limit = settings.max_concurrent_downloads()
     with _downloads_lock:
         if _shutting_down:
             return
@@ -968,8 +462,12 @@ def pump_download_queue() -> None:
             entry = _downloads[path]
             if entry.get("status") != "queued":
                 continue
-            name = entry.get("name") or _basename(path)
-            dest = Path(entry["local_path"]) if entry.get("local_path") else _download_dir() / name
+            name = entry.get("name") or connection.basename(path)
+            dest = (
+                Path(entry["local_path"])
+                if entry.get("local_path")
+                else settings.download_dir() / name
+            )
             entry["status"] = "downloading"
             entry["name"] = name
             entry["local_path"] = str(dest)
@@ -1109,7 +607,7 @@ def _new_entry(remote_path: str, name: str, dest: Path) -> dict[str, Any]:
     """
     cur = _downloads.pop(remote_path, None)
     # A failed download keeps its partial file for a resume; do not report it as done.
-    resume = bool(cur and cur.get("status") == "error") or _incomplete_marker(dest).exists()
+    resume = bool(cur and cur.get("status") == "error") or incomplete_marker(dest).exists()
     existing = _local_size(dest)
     done = not resume and existing > 0
     entry = {
@@ -1131,12 +629,12 @@ def start_download(remote_path: str, *, index: int | None = None) -> dict[str, A
     remote_path = (remote_path or "").strip()
     if not remote_path:
         return {"ok": False, "error": "path_required"}
-    remote_path = _download_key(remote_path)
+    remote_path = connection.download_key(remote_path)
 
-    name = _basename(remote_path)
-    dest = _download_dir() / name
+    name = connection.basename(remote_path)
+    dest = settings.download_dir() / name
     response = {"ok": True, "path": remote_path, "name": name, "local_path": str(dest)}
-    limit = _max_concurrent_downloads()
+    limit = settings.max_concurrent_downloads()
 
     with _downloads_lock:
         if _shutting_down:
@@ -1214,7 +712,7 @@ def cancel_download(remote_path: str) -> tuple[dict[str, Any], int]:
 
     A queued entry may have a partial from an earlier run; it stays on disk and remains resumable.
     """
-    remote_path = _download_key(remote_path or "")
+    remote_path = connection.download_key(remote_path or "")
     with _downloads_lock:
         entry = _downloads.get(remote_path) or {}
         status = entry.get("status")
@@ -1244,7 +742,7 @@ def cancel_download(remote_path: str) -> tuple[dict[str, Any], int]:
 
 def pause_download(remote_path: str) -> tuple[dict[str, Any], int]:
     """Hold a queued download, or stop a running one keeping its partial; both keep their place."""
-    remote_path = _download_key(remote_path or "")
+    remote_path = connection.download_key(remote_path or "")
     with _downloads_lock:
         entry = _downloads.get(remote_path) or {}
         status = entry.get("status")
@@ -1270,7 +768,7 @@ def resume_download(remote_path: str, *, index: int | None = None) -> tuple[dict
 
     It may start right away and displace a running download below it.
     """
-    remote_path = _download_key(remote_path or "")
+    remote_path = connection.download_key(remote_path or "")
     with _downloads_lock:
         if _shutting_down:
             return {"ok": False, "error": "shutting_down"}, 409
@@ -1288,7 +786,7 @@ def resume_download(remote_path: str, *, index: int | None = None) -> tuple[dict
 
 def move_download(remote_path: str, index: int) -> tuple[dict[str, Any], int]:
     """Move a pending download to `index` of the queue, which may displace a running one."""
-    remote_path = _download_key(remote_path or "")
+    remote_path = connection.download_key(remote_path or "")
     with _downloads_lock:
         if _shutting_down:
             return {"ok": False, "error": "shutting_down"}, 409
@@ -1306,13 +804,13 @@ def resume_partial(local_path: Path, *, to_front: bool = False) -> tuple[dict[st
 
     With `to_front`, the download moves to the top of the queue in the same step, so it starts at once.
     """
-    marker = _incomplete_marker(local_path)
+    marker = incomplete_marker(local_path)
     if not marker.exists():
         return {"ok": False, "error": "not_partial"}, 404
-    # `start_download` always downloads to `_download_dir() / basename`.
-    if local_path.resolve().parent != _download_dir().resolve():
+    # `start_download` always downloads to `settings.download_dir() / basename`.
+    if local_path.resolve().parent != settings.download_dir().resolve():
         return {"ok": False, "error": "outside_download_dir"}, 409
-    remote = _marker_remote(marker)
+    remote = marker_remote(marker)
     if remote is None:
         return {"ok": False, "error": "remote_unknown"}, 409
     body = start_download(remote, index=0 if to_front else None)
@@ -1352,7 +850,7 @@ def discover_partials() -> int:
     """
     marker_suffix = ".incomplete"
     try:
-        markers = sorted(_download_dir().glob(f".*{marker_suffix}"))
+        markers = sorted(settings.download_dir().glob(f".*{marker_suffix}"))
     except OSError as e:
         logger.warning("Looking for partial downloads failed: %s", e)
         return 0
@@ -1361,11 +859,11 @@ def discover_partials() -> int:
         dest = marker.with_name(marker.name[1 : -len(marker_suffix)])
         if not dest.is_file():
             continue
-        remote = _marker_remote(marker)
+        remote = marker_remote(marker)
         if remote is None:
             logger.info("Not listing partial file without remote path: %s", dest.name)
             continue
-        remote_path = _download_key(remote)
+        remote_path = connection.download_key(remote)
         entry = {
             "status": "paused",
             "name": dest.name,
@@ -1391,7 +889,7 @@ def discover_partials() -> int:
 def _announce_resume_by_playback(remote_path: str) -> None:
     notifications.publish(
         "download_resumed",
-        {"name": _basename(remote_path), "path": remote_path},
+        {"name": connection.basename(remote_path), "path": remote_path},
         ttl_s=notifications.DOWNLOAD_TTL_S,
     )
 
@@ -1492,7 +990,7 @@ def downloads_snapshot() -> dict[str, Any]:
         items = [
             {
                 "path": path,
-                "name": entry.get("name") or _basename(path),
+                "name": entry.get("name") or connection.basename(path),
                 "status": entry.get("status"),
                 "bytes": int(entry.get("bytes") or 0),
                 "total": entry.get("total"),
@@ -1501,262 +999,4 @@ def downloads_snapshot() -> dict[str, Any]:
             }
             for path, entry in pending + rest
         ]
-    return {"configured": bool(_ftp_host()), "items": items}
-
-
-def register_ftp_search(app: Flask) -> None:
-    @app.get("/api/ftp/list")
-    def ftp_list():
-        """List a single FTP directory for the FTP browse tab (non-recursive).
-
-        Listings are served from the folder listing cache;
-        `refresh=1` (or `true`) discards that whole cache first.
-        """
-        path = request.args.get("path") or "/"
-        refresh = request.args.get("refresh", "").lower() in {"1", "true"}
-        try:
-            return jsonify(list_ftp_dir(path, refresh=refresh))
-        except Exception as e:
-            logger.warning("FTP list failed for %r: %s", path, e)
-            return jsonify(
-                {
-                    "ok": False,
-                    "error": "list_failed",
-                    "message": str(e),
-                    "path": path,
-                    "entries": [],
-                }
-            )
-
-    @app.get("/api/ftp/search")
-    def ftp_search():
-        q = (request.args.get("q") or "").strip()
-        result = unified_search(q)
-        # Soft-fail: always 200 with ok flag so the UI can keep working
-        return jsonify(result)
-
-    @app.post("/api/ftp/download")
-    def ftp_download():
-        body = json_object()
-        path = body.get("path")
-        if not isinstance(path, str):
-            return jsonify({"ok": False, "error": "path required"}), 400
-        result = start_download(path)
-        return jsonify(result), 409 if result.get("error") == "shutting_down" else 200
-
-    @app.post("/api/ftp/download/cancel")
-    def ftp_download_cancel():
-        path = json_object().get("path")
-        if not isinstance(path, str):
-            return jsonify({"ok": False, "error": "path required"}), 400
-        body, status = cancel_download(path)
-        return jsonify(body), status
-
-    @app.post("/api/ftp/download/pause")
-    def ftp_download_pause():
-        path = json_object().get("path")
-        if not isinstance(path, str):
-            return jsonify({"ok": False, "error": "path required"}), 400
-        body, status = pause_download(path)
-        return jsonify(body), status
-
-    @app.post("/api/ftp/download/resume")
-    def ftp_download_resume():
-        path = json_object().get("path")
-        if not isinstance(path, str):
-            return jsonify({"ok": False, "error": "path required"}), 400
-        body, status = resume_download(path)
-        return jsonify(body), status
-
-    @app.post("/api/ftp/download/move")
-    def ftp_download_move():
-        body = json_object()
-        path, index = body.get("path"), body.get("index")
-        if not isinstance(path, str):
-            return jsonify({"ok": False, "error": "path required"}), 400
-        # bool is an int subclass, but `true` is no position.
-        if not isinstance(index, int) or isinstance(index, bool):
-            return jsonify({"ok": False, "error": "index required"}), 400
-        body, status = move_download(path, index)
-        return jsonify(body), status
-
-    @app.post("/api/ftp/partial/resume")
-    def ftp_partial_resume():
-        name = json_object().get("name")
-        base = _basename(name) if isinstance(name, str) else ""
-        # `_basename` returns "/" unchanged, and "." or ".." would leave the download directory.
-        if not base.strip() or base in {".", ".."} or "/" in base:
-            return jsonify({"ok": False, "error": "name required"}), 400
-        body, status = resume_partial(_download_dir() / base)
-        return jsonify(body), status
-
-    @app.get("/api/ftp/downloads")
-    def ftp_downloads():
-        return jsonify(downloads_snapshot())
-
-    @app.post("/api/ftp/downloads/clear")
-    def ftp_downloads_clear():
-        return jsonify({"ok": True, "removed": clear_finished_downloads()})
-
-    @app.get("/api/ftp/status")
-    def ftp_status():
-        return jsonify(
-            {
-                "search_configured": bool(_search_script()),
-                "search_script": _search_script() or None,
-                "ftp_host": _ftp_hostname() if _ftp_host() else None,
-                "ftp_port": _ftp_port(),
-                "protocol": "sftp",
-                "download_dir": str(_download_dir()),
-            }
-        )
-
-
-def _resolve_search_script(script: str) -> str | None:
-    """Locate searchScript.
-
-    Order: absolute/expanded path if it is a file; else next to a frozen
-    executable (portable layout); else ``shutil.which``, which resolves a
-    value with a directory part against the cwd and, on Windows, also
-    searches the cwd for a bare name.
-    """
-    import shutil
-    import sys
-
-    raw = (script or "").strip()
-    if not raw:
-        return None
-    candidate = Path(raw).expanduser()
-    if candidate.is_absolute() and candidate.is_file():
-        return str(candidate.resolve())
-    if getattr(sys, "frozen", False) and not candidate.is_absolute():
-        hit = Path(sys.executable).parent / raw
-        if hit.is_file():
-            return str(hit.resolve())
-    if candidate.is_absolute():
-        return None
-    return shutil.which(raw)
-
-
-def _python_for_search_script() -> str | None:
-    """Interpreter for ``.py`` helpers.
-
-    Unfrozen: the running interpreter. Frozen: a real ``python`` / ``py -3``
-    on PATH — ``sys.executable`` is the app binary and must not be re-entered.
-    """
-    import shutil
-    import sys
-
-    if not getattr(sys, "frozen", False):
-        return sys.executable
-    for name in ("python", "python3", "py"):
-        found = shutil.which(name)
-        if found:
-            return found
-    return None
-
-
-def _search_script_argv(script_path: str) -> list[str] | None:
-    """Build argv for the helper, or None when it cannot be launched.
-
-    On Windows, ``.py`` needs an explicit interpreter (no reliable shebang).
-    On POSIX, an executable file keeps its shebang; only non-executable
-    ``.py`` files are prefixed with a Python. ``.ps1`` is Windows-only.
-    """
-    import os
-    import sys
-
-    path = Path(script_path)
-    suffix = path.suffix.lower()
-    if suffix == ".py":
-        needs_interpreter = sys.platform == "win32" or not os.access(path, os.X_OK)
-        if needs_interpreter:
-            python = _python_for_search_script()
-            if not python:
-                logger.warning(
-                    "searchScript %s needs Python on PATH (frozen builds do not embed one)",
-                    path,
-                )
-                return None
-            if Path(python).name.lower() in {"py", "py.exe"}:
-                return [python, "-3", str(path)]
-            return [python, str(path)]
-        return [str(path)]
-    if suffix == ".ps1":
-        if sys.platform != "win32":
-            logger.warning("searchScript .ps1 is only supported on Windows: %s", path)
-            return None
-        return [
-            "powershell.exe",
-            "-NoProfile",
-            "-ExecutionPolicy",
-            "Bypass",
-            "-File",
-            str(path),
-        ]
-    if suffix in {".bat", ".cmd"} and sys.platform == "win32":
-        # cmd.exe meta-characters in the query can inject commands; refuse.
-        logger.warning(
-            "searchScript .bat/.cmd is not supported (query quoting risk); use .py: %s",
-            path,
-        )
-        return None
-    return [str(path)]
-
-
-def search_via_script(query: str, *, limit: int = 50) -> list[dict[str, Any]]:
-    """Run configured searchScript with query; expect one result path per stdout line."""
-    import time
-
-    script = _search_script()
-    if not script:
-        return []
-    exe = _resolve_search_script(script)
-    if not exe:
-        logger.warning("searchScript not found: %s", script)
-        return []
-    argv = _search_script_argv(exe)
-    if not argv:
-        return []
-    logger.debug("searchScript run: %s %r", argv, query)
-    started = time.monotonic()
-    try:
-        proc = winproc.run(
-            [*argv, query],
-            capture_output=True,
-            text=True,
-            timeout=60,
-            check=False,
-        )
-    except Exception as e:
-        logger.warning("searchScript failed for %r: %s", query, e)
-        return []
-    elapsed = time.monotonic() - started
-    stderr = (proc.stderr or "").strip()
-    if proc.returncode != 0:
-        logger.warning(
-            "searchScript exited %d for %r after %.1fs: %s",
-            proc.returncode,
-            query,
-            elapsed,
-            stderr[-500:] or "(no stderr)",
-        )
-    elif stderr:
-        logger.debug("searchScript stderr for %r: %s", query, stderr[-500:])
-    out: list[dict[str, Any]] = []
-    for line in (proc.stdout or "").splitlines():
-        line = line.strip()
-        if not line:
-            continue
-        name = line.replace("\\", "/").rsplit("/", 1)[-1]
-        out.append({"name": name, "path": line, "source": "script"})
-        if len(out) >= limit:
-            break
-    logger.info(
-        "searchScript %r: %d result(s) in %.1fs (exit %d)",
-        query,
-        len(out),
-        elapsed,
-        proc.returncode,
-    )
-    return out
+    return {"configured": bool(settings.configured_host()), "items": items}

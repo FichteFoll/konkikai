@@ -269,6 +269,7 @@ export const SETTINGS: Payload<"appSettings"> = {
   ftpHost: "sftp.example.org",
   ftpDownloadDir: "~/Videos/anime",
   searchScript: "",
+  ftpIndexRoot: "",
   maxConcurrentDownloads: "",
   downloadSpeedLimit: "",
   mpvPath: "",
