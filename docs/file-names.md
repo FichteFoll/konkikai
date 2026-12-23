@@ -37,7 +37,6 @@ The rewritten name is used only for reading;
 the file itself and its name in the playlist stay as they are.
 
 The playlist and the rest of the UI show what this reading finds,
-whatever aniparse's confidence in it,
 so the file name rules and series titles apply there too.
 See [Playlist](playlist.md#rows) for what a row shows.
 

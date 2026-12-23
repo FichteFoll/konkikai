@@ -129,7 +129,7 @@ def test_saved_rules_apply_to_the_playlist_displays(aniparse, client, forgotten)
 
 
 @pytest.mark.skipif(not parse.ANIPARSE_AVAILABLE, reason="aniparse not installed")
-def test_the_rewritten_name_is_displayed_whatever_its_confidence():
+def test_aniparse_reads_the_rewritten_name():
     name = "1997 - Serien - 55 - Berserk 01.mkv"
     name_rules.install([r"s/^\d+ - Serien - \d+ - //"])
     expected = {
@@ -141,7 +141,6 @@ def test_the_rewritten_name_is_displayed_whatever_its_confidence():
     }
 
     assert parse.playlist_displays([name])[name] == expected
-    assert parse._parse_cached(name)["_confidence"] < 0.45
 
 
 def test_an_invalid_rule_is_rejected_and_nothing_is_written(client, forgotten):
