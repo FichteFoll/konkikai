@@ -38,14 +38,18 @@ konkikai/
                      POINT_10 0-10, POINT_5 0-5, POINT_3 0-3, 0 meaning no score
   media/             local media browser,
                      a shared index of the files under the media directories,
-                     SFTP/FTP search,
-                     downloads with progress, pausing, a reorderable queue
-                     and resumable partial files,
                      title parsing and resolving,
                      file name rules applied before aniparse,
                      known series titles passed to aniparse,
                      next-item warmup,
                      episode candidates for the download picker
+    sftp/            SFTP browsing, search and downloads
+      settings.py    config readers: host, download directory, limits, search script
+      connection.py  endpoint, netrc credentials, shared paramiko session, remote paths
+      listing.py     folder listings with their cache
+      search.py      `unified_search` and the search script
+      downloads.py   download queue with progress, pausing, reordering and partial files
+      routes.py      the `/api/ftp/*` routes
 tests/               pytest suite (`mise run test`)
 ```
 

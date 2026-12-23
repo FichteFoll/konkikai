@@ -16,8 +16,7 @@ import threading
 from pathlib import Path
 
 from konkikai import init_syncplay, paths
-from konkikai.media import ftp
-from konkikai.media.sftp import connection
+from konkikai.media.sftp import connection, downloads
 from konkikai.mpv.client import get_mpv_client
 from konkikai.mpv.manager import MpvStartError, get_mpv_manager
 from konkikai.web import events
@@ -106,7 +105,9 @@ class Backend:
             )
 
         # A thread, since the download directory may be on an rclone mount whose stat can block.
-        threading.Thread(target=ftp.discover_partials, name="ftp-discover", daemon=True).start()
+        threading.Thread(
+            target=downloads.discover_partials, name="ftp-discover", daemon=True
+        ).start()
 
         # Syncplay after mpv, whose real state it reports.
         self._syncplay = init_syncplay()
@@ -135,7 +136,7 @@ class Backend:
     def stop(self) -> None:
         self._events.shutdown(timeout=_EVENTS_SHUTDOWN_TIMEOUT_S)
         try:
-            ftp.shutdown_downloads()
+            downloads.shutdown_downloads()
         except Exception:
             logger.exception("Stopping the downloads failed")
         try:

@@ -933,7 +933,7 @@ def test_series_query_reads_the_nested_aniparse_title(name):
 
 
 def test_watching_next_ftp_adds_filename_without_downloading(monkeypatch):
-    from konkikai.media import ftp as ftp_mod
+    from konkikai.media.sftp import downloads as sftp_downloads
     from konkikai.media.sftp import search as sftp_search
 
     entry = {
@@ -963,7 +963,7 @@ def test_watching_next_ftp_adds_filename_without_downloading(monkeypatch):
         raise AssertionError(f"must not download {remote}")
 
     monkeypatch.setattr(sftp_search, "unified_search", unified_search)
-    monkeypatch.setattr(ftp_mod, "start_download", start_download)
+    monkeypatch.setattr(sftp_downloads, "start_download", start_download)
 
     response = server.app.test_client().post(
         "/api/anilist/watching_next",

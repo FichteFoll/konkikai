@@ -33,8 +33,8 @@ from typing import Any
 from flask import Flask, jsonify, request
 
 from konkikai.anilist import catalog
-from konkikai.media import browser, ftp, library, name_rules, parse
-from konkikai.media.sftp import connection, search, settings
+from konkikai.media import browser, library, name_rules, parse
+from konkikai.media.sftp import connection, downloads, search, settings
 
 
 @dataclass(frozen=True)
@@ -147,10 +147,10 @@ def _local_entry(path: Path, download_dir: Path) -> dict[str, Any]:
     entry = {"name": path.name, "local": True, "partial": False, "remote_path": None}
     if path.parent.resolve() != download_dir:
         return entry
-    marker = ftp._incomplete_marker(path)
+    marker = downloads.incomplete_marker(path)
     if not marker.exists():
         return entry
-    remote = ftp._marker_remote(marker)
+    remote = downloads.marker_remote(marker)
     entry["partial"] = True
     entry["remote_path"] = connection.download_key(remote) if remote else None
     return entry

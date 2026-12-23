@@ -1,5 +1,5 @@
 """
-Catalog search + SFTP browse/download for konkikai.
+SFTP download queue for konkikai.
 
 Downloads run curl and report their progress (the local file size) every ``PROGRESS_INTERVAL_S``.
 The queue is one ordered priority list of pending downloads:
@@ -35,13 +35,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from flask import Flask, jsonify, request
-
 from konkikai import winproc
 from konkikai.media import library
-from konkikai.media.sftp import connection, listing, search, settings
+from konkikai.media.sftp import connection, settings
 from konkikai.web import events, notifications
-from konkikai.web.request_body import json_object
 
 logger = logging.getLogger(__name__)
 
@@ -141,7 +138,7 @@ def _lookup_total_async(remote_path: str, entry: dict[str, Any]) -> None:
     ).start()
 
 
-def _incomplete_marker(local_path: Path) -> Path:
+def incomplete_marker(local_path: Path) -> Path:
     """Hidden file that marks `local_path` as a partial download.
 
     It outlives a backend restart, unlike the in-memory `_downloads` status,
@@ -151,7 +148,7 @@ def _incomplete_marker(local_path: Path) -> Path:
     return local_path.with_name(f".{local_path.name}.incomplete")
 
 
-def _marker_remote(marker: Path) -> str | None:
+def marker_remote(marker: Path) -> str | None:
     try:
         return marker.read_text(encoding="utf-8").strip() or None
     except OSError, UnicodeDecodeError:
@@ -286,7 +283,7 @@ def _ftp_download(
         with _downloads_lock:
             if _shutting_down:
                 raise DownloadStopped("shutdown")
-        marker = _incomplete_marker(local_path)
+        marker = incomplete_marker(local_path)
         marker.write_text(norm + "\n", encoding="utf-8")
         proc = winproc.Popen(
             cmd,
@@ -394,7 +391,7 @@ def _drop_stop(remote_path: str, stop: _StopRequest) -> None:
 
 def _delete_partial(local_path: Path) -> None:
     local_path.unlink(missing_ok=True)
-    _incomplete_marker(local_path).unlink(missing_ok=True)
+    incomplete_marker(local_path).unlink(missing_ok=True)
     library.invalidate()
 
 
@@ -610,7 +607,7 @@ def _new_entry(remote_path: str, name: str, dest: Path) -> dict[str, Any]:
     """
     cur = _downloads.pop(remote_path, None)
     # A failed download keeps its partial file for a resume; do not report it as done.
-    resume = bool(cur and cur.get("status") == "error") or _incomplete_marker(dest).exists()
+    resume = bool(cur and cur.get("status") == "error") or incomplete_marker(dest).exists()
     existing = _local_size(dest)
     done = not resume and existing > 0
     entry = {
@@ -807,13 +804,13 @@ def resume_partial(local_path: Path, *, to_front: bool = False) -> tuple[dict[st
 
     With `to_front`, the download moves to the top of the queue in the same step, so it starts at once.
     """
-    marker = _incomplete_marker(local_path)
+    marker = incomplete_marker(local_path)
     if not marker.exists():
         return {"ok": False, "error": "not_partial"}, 404
     # `start_download` always downloads to `settings.download_dir() / basename`.
     if local_path.resolve().parent != settings.download_dir().resolve():
         return {"ok": False, "error": "outside_download_dir"}, 409
-    remote = _marker_remote(marker)
+    remote = marker_remote(marker)
     if remote is None:
         return {"ok": False, "error": "remote_unknown"}, 409
     body = start_download(remote, index=0 if to_front else None)
@@ -862,7 +859,7 @@ def discover_partials() -> int:
         dest = marker.with_name(marker.name[1 : -len(marker_suffix)])
         if not dest.is_file():
             continue
-        remote = _marker_remote(marker)
+        remote = marker_remote(marker)
         if remote is None:
             logger.info("Not listing partial file without remote path: %s", dest.name)
             continue
@@ -1003,111 +1000,3 @@ def downloads_snapshot() -> dict[str, Any]:
             for path, entry in pending + rest
         ]
     return {"configured": bool(settings.configured_host()), "items": items}
-
-
-def register_ftp_search(app: Flask) -> None:
-    @app.get("/api/ftp/list")
-    def ftp_list():
-        """List a single FTP directory for the FTP browse tab (non-recursive).
-
-        Listings are served from the folder listing cache;
-        `refresh=1` (or `true`) discards that whole cache first.
-        """
-        path = request.args.get("path") or "/"
-        refresh = request.args.get("refresh", "").lower() in {"1", "true"}
-        try:
-            return jsonify(listing.list_dir(path, refresh=refresh))
-        except Exception as e:
-            logger.warning("FTP list failed for %r: %s", path, e)
-            return jsonify(
-                {
-                    "ok": False,
-                    "error": "list_failed",
-                    "message": str(e),
-                    "path": path,
-                    "entries": [],
-                }
-            )
-
-    @app.get("/api/ftp/search")
-    def ftp_search():
-        q = (request.args.get("q") or "").strip()
-        result = search.unified_search(q)
-        # Soft-fail: always 200 with ok flag so the UI can keep working
-        return jsonify(result)
-
-    @app.post("/api/ftp/download")
-    def ftp_download():
-        body = json_object()
-        path = body.get("path")
-        if not isinstance(path, str):
-            return jsonify({"ok": False, "error": "path required"}), 400
-        result = start_download(path)
-        return jsonify(result), 409 if result.get("error") == "shutting_down" else 200
-
-    @app.post("/api/ftp/download/cancel")
-    def ftp_download_cancel():
-        path = json_object().get("path")
-        if not isinstance(path, str):
-            return jsonify({"ok": False, "error": "path required"}), 400
-        body, status = cancel_download(path)
-        return jsonify(body), status
-
-    @app.post("/api/ftp/download/pause")
-    def ftp_download_pause():
-        path = json_object().get("path")
-        if not isinstance(path, str):
-            return jsonify({"ok": False, "error": "path required"}), 400
-        body, status = pause_download(path)
-        return jsonify(body), status
-
-    @app.post("/api/ftp/download/resume")
-    def ftp_download_resume():
-        path = json_object().get("path")
-        if not isinstance(path, str):
-            return jsonify({"ok": False, "error": "path required"}), 400
-        body, status = resume_download(path)
-        return jsonify(body), status
-
-    @app.post("/api/ftp/download/move")
-    def ftp_download_move():
-        body = json_object()
-        path, index = body.get("path"), body.get("index")
-        if not isinstance(path, str):
-            return jsonify({"ok": False, "error": "path required"}), 400
-        # bool is an int subclass, but `true` is no position.
-        if not isinstance(index, int) or isinstance(index, bool):
-            return jsonify({"ok": False, "error": "index required"}), 400
-        body, status = move_download(path, index)
-        return jsonify(body), status
-
-    @app.post("/api/ftp/partial/resume")
-    def ftp_partial_resume():
-        name = json_object().get("name")
-        base = connection.basename(name) if isinstance(name, str) else ""
-        # `connection.basename` returns "/" unchanged, and "." or ".." would leave the download directory.
-        if not base.strip() or base in {".", ".."} or "/" in base:
-            return jsonify({"ok": False, "error": "name required"}), 400
-        body, status = resume_partial(settings.download_dir() / base)
-        return jsonify(body), status
-
-    @app.get("/api/ftp/downloads")
-    def ftp_downloads():
-        return jsonify(downloads_snapshot())
-
-    @app.post("/api/ftp/downloads/clear")
-    def ftp_downloads_clear():
-        return jsonify({"ok": True, "removed": clear_finished_downloads()})
-
-    @app.get("/api/ftp/status")
-    def ftp_status():
-        return jsonify(
-            {
-                "search_configured": bool(settings.search_script()),
-                "search_script": settings.search_script() or None,
-                "ftp_host": connection.server_hostname() if settings.configured_host() else None,
-                "ftp_port": connection.server_port(),
-                "protocol": "sftp",
-                "download_dir": str(settings.download_dir()),
-            }
-        )

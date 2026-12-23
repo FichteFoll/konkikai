@@ -5,8 +5,8 @@ from __future__ import annotations
 import pytest
 
 from konkikai.backend import Backend, lan_enabled_by_env
-from konkikai.media import ftp
 from konkikai.media.sftp import connection as sftp_connection
+from konkikai.media.sftp import downloads as sftp_downloads
 
 
 @pytest.mark.parametrize(
@@ -51,7 +51,9 @@ def test_stop_tells_the_tabs_first_and_stops_mpv_client_before_mpv(monkeypatch):
         raising=False,
     )
     # The real shutdown would leave the process-global `_shutting_down` set for every later test.
-    monkeypatch.setattr(ftp, "shutdown_downloads", lambda: calls.append("downloads"), raising=False)
+    monkeypatch.setattr(
+        sftp_downloads, "shutdown_downloads", lambda: calls.append("downloads"), raising=False
+    )
     monkeypatch.setattr(
         sftp_connection, "close_session", lambda: calls.append("sftp"), raising=False
     )

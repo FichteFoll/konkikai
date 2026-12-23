@@ -185,7 +185,7 @@ the files of the same episode as a playlist entry:
 
 ## Downloads
 
-`ftp.py` keeps the download list (`_downloads`, keyed by the normalised remote path)
+`sftp/downloads.py` keeps the download list (`_downloads`, keyed by the normalised remote path)
 and one priority-ordered queue of pending downloads (`_order`).
 
 ### Queue

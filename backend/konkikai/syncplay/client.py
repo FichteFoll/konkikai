@@ -2525,9 +2525,9 @@ class SyncplayConnection:
     def _file_ready_to_open(self, path: str, size: int, unchanged_s: float) -> bool:
         if size >= self._FILE_WAIT_MIN_BYTES:
             return True
-        from konkikai.media import ftp
+        from konkikai.media.sftp import downloads
 
-        if ftp._incomplete_marker(Path(path)).exists():
+        if downloads.incomplete_marker(Path(path)).exists():
             return False
         return size > 0 and unchanged_s >= self._FILE_WAIT_SETTLE_S
 
