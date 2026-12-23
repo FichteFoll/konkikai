@@ -187,7 +187,11 @@ goes through `targets.py`:
    and stay unmatched.
 2. The manual mapping of that key, if any (`overrides.get_override`).
 3. Otherwise the automatic resolution, `resolve._resolve`.
-4. The episode, from `targets.episode_of`.
+4. The episode, from `targets.episode_of`:
+   the episode the playlist shows (`parse.episode_number`),
+   and only without aniparse installed a rough regex reading of the file name.
+   So a name aniparse reads no episode from, such as a range like `05-06`,
+   writes no progress.
 5. The progress target: the series match and episode passed through the
    anime-relations redirect once (`targets.progress_target`).
    When the redirect fails, there is no target,

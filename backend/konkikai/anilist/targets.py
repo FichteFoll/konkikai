@@ -134,32 +134,21 @@ def progress_target(match: dict[str, Any], episode: int | None) -> ProgressTarge
     return ProgressTarget(series_id, media_id, target_episode)
 
 
-def _aniparse_dict(name: str) -> dict[str, Any] | None:
-    """Use server aniparse (the same reading as the playlist's display fields) when available."""
-    try:
-        base = _parse_media.file_name(name)
-        if not base:
-            return None
-        if not getattr(_parse_media, "ANIPARSE_AVAILABLE", False):
-            return None
-        return _parse_media._parse_cached(base)
-    except Exception:
-        return None
-
-
 def episode_of(source: str) -> int | None:
-    """The episode number of a source; None when there is none or ``is_unmatchable(source)``."""
+    """The episode number of a source; None when there is none or ``is_unmatchable(source)``.
+
+    With aniparse, this is the episode the playlist shows (`parse.episode_number`),
+    so progress is never written for an episode the row does not show.
+    """
     if is_unmatchable(source):
         return None
-    parsed = _aniparse_dict(source)
-    # A special is no episode of its series, so the regex fallback must not read one either.
-    if parsed and _parse_media.is_special(parsed):
-        return None
-    if parsed:
-        episode = _parse_media.regular_episode(parsed)
-        if episode is not None:
-            return episode
-    # Minimal fallback when aniparse is unavailable
+    if _parse_media.ANIPARSE_AVAILABLE:
+        return _parse_media.episode_number(source)
+    return _regex_episode(source)
+
+
+def _regex_episode(source: str) -> int | None:
+    """A rough episode reading for installs without aniparse."""
     stem = re.sub(r"\.[^.]+$", "", _parse_media.file_name(source))
     m = re.search(r"(?:^|[\s._-])(\d{1,4})v\d+\b", stem, re.IGNORECASE)
     if not m:

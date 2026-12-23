@@ -90,6 +90,27 @@ def test_the_playlist_and_anilist_read_the_same_file_name(source):
 
 
 @pytest.mark.skipif(not ANIPARSE_AVAILABLE, reason="aniparse not installed")
+@pytest.mark.parametrize("source", ["[Grp] Show - 05-06.mkv", "[Grp] Show Vol.2 05.mkv"])
+def test_no_episode_is_read_beside_aniparse(source):
+    assert (targets.episode_of(source), parse.episode_number(source)) == (None, None)
+
+
+@pytest.mark.parametrize(
+    ("source", "episode"),
+    [
+        ("/media/anime/[Kumo] Frieren - 05.mkv", 5),
+        ("Frieren.S03E05.mkv", 5),
+        ("[Grp] Frieren 05v2.mkv", 5),
+        ("[Grp] Frieren - EP05.mkv", 5),
+        ("[Grp] Frieren (1080p).mkv", None),
+    ],
+)
+def test_episode_of_without_aniparse_reads_the_name_roughly(monkeypatch, source, episode):
+    monkeypatch.setattr(parse, "ANIPARSE_AVAILABLE", False)
+    assert targets.episode_of(source) == episode
+
+
+@pytest.mark.skipif(not ANIPARSE_AVAILABLE, reason="aniparse not installed")
 def test_series_query_of_nested_aniparse_series():
     assert targets.series_query(POCKET_MONSTERS) == "Pocket Monsters (2023)"
 
