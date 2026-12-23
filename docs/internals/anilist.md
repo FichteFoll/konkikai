@@ -184,6 +184,14 @@ goes through `targets.py`:
    (`parse.full_series_title`, called by `catalog._aniparse_title`):
    with the year appended as `(YYYY)` when aniparse read one,
    and ` S<n>` for seasons from 2 on unless the title already ends in one.
+   A season marker the regex reading below finds, such as `S2` or `S02E05`,
+   stands in when aniparse reads no season.
+   When aniparse finds no title or is not installed,
+   `catalog._strip_release_noise` reads one with regexes instead:
+   it drops the extension, bracketed and parenthesised tags,
+   episode markers such as `E05`, `05v2` or a bare `05`,
+   and a fixed list of codec, resolution and language tags
+   (such as `1080p`, `x265`, `web-dl`, `engsub` and the German `gersub` or `gerjapdub`).
    URLs on the yt-dlp hosts of `media/resolve_title.py` never get a key
    and stay unmatched.
 2. The manual mapping of that key, if any (`overrides.get_override`).
