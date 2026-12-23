@@ -159,21 +159,6 @@ def episode_of(source: str) -> int | None:
         episode = _parse_media.regular_episode(parsed)
         if episode is not None:
             return episode
-        for key in ("episode_number", "episode", "episodes"):
-            val = parsed.get(key)
-            if isinstance(val, (int, float)) and int(val) >= 1:
-                return int(val)
-            if isinstance(val, str) and val.strip().isdigit():
-                n = int(val.strip())
-                if n >= 1:
-                    return n
-            if isinstance(val, list) and val:
-                try:
-                    n = int(val[0])
-                    if n >= 1:
-                        return n
-                except TypeError, ValueError:
-                    pass
     # Minimal fallback when aniparse is unavailable
     stem = re.sub(r"\.[^.]+$", "", _parse_media.file_name(source))
     m = re.search(r"(?:^|[\s._-])(\d{1,4})v\d+\b", stem, re.IGNORECASE)

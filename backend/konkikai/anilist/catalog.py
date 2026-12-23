@@ -217,12 +217,7 @@ def _aniparse_title(raw: str) -> tuple[str, int | None]:
             parsed = _parse_media._parse_cached(base)
             if parsed:
                 series = None
-                for key in ("anime_title", "title", "series", "anime"):
-                    v = parsed.get(key)
-                    if isinstance(v, str) and v.strip():
-                        series = v.strip()
-                        break
-                if series is None and isinstance(parsed.get("series"), list):
+                if isinstance(parsed.get("series"), list):
                     s0 = parsed["series"][0] if parsed["series"] else None
                     if isinstance(s0, dict) and isinstance(s0.get("title"), str):
                         series = s0["title"].strip()
@@ -570,7 +565,7 @@ def try_match(query: str) -> dict[str, Any] | None:
                 # Season guard: if query wants S2+, reject S1-only entry
                 if season and season >= 2:
                     ms = _season_from_media_titles(entry.get("titles") or [])
-                    if ms is not None and ms != season and ms == 1:
+                    if ms == 1:
                         continue
                 return _entry_to_result(entry, mode="catalog_map")
 
