@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import { X } from "lucide-react";
-import { AnilistAccounts } from "@/components/player/anilist-accounts";
 import { RoomJoinControl } from "@/components/player/room-join-control";
 import { RoomSyncStatus } from "@/components/player/room-sync-status";
 import { RoomUsers } from "@/components/player/room-users";
@@ -102,12 +101,11 @@ function RoomMotd({ motd }: { motd: string }) {
   );
 }
 
-/** Local UI below the room panel, or below the playlist in single-column mode: AniList accounts and log. */
+/** Local UI below the room panel, or below the playlist in single-column mode: the room log. */
 export function LocalRoomActivity({ log }: { log: string[] }) {
   const roomLogRef = useStickToBottom<HTMLPreElement>(log);
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4">
-      <AnilistAccounts />
+    <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex min-h-0 flex-1 flex-col rounded-xl border border-border bg-secondary/40 p-4">
         <h3 className="mb-2 shrink-0 text-sm font-medium">Log</h3>
         <pre

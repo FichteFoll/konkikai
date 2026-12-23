@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/player/confirm-dialog";
+import { SettingBadge, SettingRow } from "@/components/player/settings/setting-controls";
 import { konkikaiApi, type AnilistAccount } from "@/lib/player/api";
 import { subscribeTopic } from "@/lib/player/event-stream";
 
@@ -9,6 +10,7 @@ function deviceSummary(account: AnilistAccount): string {
   return account.devices.map((d) => (d.holding ? `● ${d.label}` : d.label)).join(", ");
 }
 
+/** The host's list of every logged-in AniList account, in Settings, AniList. */
 export function AnilistAccounts() {
   const [accounts, setAccounts] = useState<AnilistAccount[]>([]);
   const [removing, setRemoving] = useState<AnilistAccount | null>(null);
@@ -56,11 +58,12 @@ export function AnilistAccounts() {
   };
 
   return (
-    <div className="shrink-0 rounded-xl border border-border bg-secondary/40 p-4">
-      <h3 className="mb-2 text-sm font-medium">
-        AniList accounts
-        <span className="ml-2 font-mono text-xs font-normal opacity-70">{accounts.length}</span>
-      </h3>
+    <SettingRow
+      label="Accounts"
+      hint="Every account logged in on this konkikai, with its devices."
+      badge={<SettingBadge>{accounts.length}</SettingBadge>}
+      stacked
+    >
       {accounts.length === 0 ? (
         <p className="text-xs text-muted-foreground">No AniList accounts connected.</p>
       ) : (
@@ -68,7 +71,7 @@ export function AnilistAccounts() {
           {accounts.map((a) => (
             <li
               key={a.userId}
-              className="flex flex-col gap-0.5 rounded-lg bg-background/60 px-2.5 py-1.5 text-sm"
+              className="flex flex-col gap-0.5 rounded-lg bg-secondary/40 px-2.5 py-1.5 text-sm"
             >
               <div className="flex items-center gap-2">
                 {a.avatar ? (
@@ -111,7 +114,7 @@ export function AnilistAccounts() {
               */}
               {a.host && a.here === false ? (
                 <span className="text-xs text-amber-600 dark:text-amber-400">
-                  This host page is not logged in — open Settings → AniList to reconnect.
+                  This host page is not logged in. Log in above to reconnect.
                 </span>
               ) : null}
               {a.devices.length > 0 ? (
@@ -130,6 +133,6 @@ export function AnilistAccounts() {
           onClose={() => setRemoving(null)}
         />
       ) : null}
-    </div>
+    </SettingRow>
   );
 }

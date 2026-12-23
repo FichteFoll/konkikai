@@ -33,13 +33,12 @@ The left column holds, from top to bottom:
   which can be dismissed and comes back when the server sends a different one,
 - "Users in room", with each user's file, its length and size, and whether they play or pause;
   file names, lengths and sizes that differ from yours are shown in red,
-- the AniList accounts logged in on this konkikai (see [AniList](anilist.md)),
 - the "Log" of the room, with a status line of the latest Syncplay ping below it.
 
 The playlist fills the right column (see [Playlist](playlist.md)).
 
 Below 768 px width, everything is stacked in one column:
-the room panel, then the playlist, then the AniList accounts and the log.
+the room panel, then the playlist, then the log.
 
 Play, pause and seek in mpv's own window,
 or with the [keyboard shortcuts](playback.md#keyboard-shortcuts),
@@ -136,7 +135,8 @@ each tab names that scope at its top.
 - **AniList** (both variants):
   your account, which is logged in per browser,
   the title language, the progress rule, which applies to everyone,
-  and, in the host UI only, "Update AniList from playback".
+  and, in the host UI only, "Update AniList from playback"
+  and the "Accounts" logged in on this konkikai.
   See [AniList](anilist.md).
 - **Audio output** (both variants), the host computer's playback devices:
   pick the default device and set each device's volume.

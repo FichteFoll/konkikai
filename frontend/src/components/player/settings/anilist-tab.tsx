@@ -9,6 +9,7 @@ import {
   ToggleRow,
   type FieldSaveResult,
 } from "@/components/player/settings/setting-controls";
+import { AnilistAccounts } from "@/components/player/anilist-accounts";
 import { AnilistTokenField } from "@/components/player/anilist-token-field";
 import { describeNoticeReason } from "@/lib/player/anilist-hold";
 import { ANILIST_TITLE_LANGUAGE_OPTIONS } from "@/lib/player/anilist-title-language";
@@ -28,7 +29,7 @@ export type AnilistTabProps = {
   onAuthChange?: (state: AnilistAuthChange) => void;
 };
 
-/** This browser's AniList login and the progress rule shared by every device. */
+/** This browser's AniList login, the progress rule shared by every device and, on the host, all accounts. */
 export function AnilistTab({
   username,
   loggedIn,
@@ -44,6 +45,7 @@ export function AnilistTab({
     },
   });
   const { busy, setBusy, logout } = login;
+  const isLocal = usePlayerStore((s) => s.isLocal);
   const [reloadStatus, setReloadStatus] = useState<{ ok: boolean; text: string } | null>(null);
 
   useEffect(() => {
@@ -142,6 +144,8 @@ export function AnilistTab({
       <TitleLanguageSetting />
 
       <ProgressSettings />
+
+      {isLocal ? <AnilistAccounts /> : null}
 
       {loggedIn ? (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 py-3">
