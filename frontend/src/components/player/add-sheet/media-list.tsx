@@ -24,6 +24,7 @@ export function MediaList({
   error,
   emptyLabel,
   empty,
+  notes = [],
   children,
 }: {
   /** Shown with a spinner instead of the list while set. */
@@ -31,6 +32,8 @@ export function MediaList({
   error: string | null;
   emptyLabel: string;
   empty: boolean;
+  /** Shown below the list, and below the empty label too, but not with an error. */
+  notes?: string[];
   children: ReactNode;
 }) {
   if (loadingLabel) {
@@ -41,11 +44,28 @@ export function MediaList({
       </div>
     );
   }
-  const message = error ?? (empty ? emptyLabel : null);
-  if (message) {
-    return <p className="px-2 py-6 text-center text-xs text-muted-foreground">{message}</p>;
+  if (error) {
+    return <p className="px-2 py-6 text-center text-xs text-muted-foreground">{error}</p>;
   }
-  return <ul className="flex min-w-max flex-col gap-0.5">{children}</ul>;
+  const noteItems = notes.map((note) => (
+    <li key={note} className="px-2 py-2 text-center text-[10px] text-muted-foreground">
+      {note}
+    </li>
+  ));
+  if (empty) {
+    return (
+      <>
+        <p className="px-2 py-6 text-center text-xs text-muted-foreground">{emptyLabel}</p>
+        {noteItems.length > 0 ? <ul className="flex flex-col gap-0.5">{noteItems}</ul> : null}
+      </>
+    );
+  }
+  return (
+    <ul className="flex min-w-max flex-col gap-0.5">
+      {children}
+      {noteItems}
+    </ul>
+  );
 }
 
 export function MediaDirRow({ name, onOpen }: { name: string; onOpen: () => void }) {

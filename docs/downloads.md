@@ -95,7 +95,8 @@ Reading stops at these limits:
 
 Folders with more than 2000 entries are read in part.
 A hit limit keeps what was read so far,
-and the add sheet's SFTP search shows a warning below the results.
+and the add sheet's SFTP search shows a warning below the results,
+or below "No matches" when nothing matched.
 Setting a search folder narrows the read.
 
 A search waits at most about 90 seconds for the read,
