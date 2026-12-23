@@ -19,6 +19,7 @@ from konkikai.anilist import sessions as anilist_sessions
 from konkikai.anilist import sync as anilist_sync
 from konkikai.anilist import user_lists as anilist_user_lists
 from konkikai.media import library, name_rules, series_titles
+from konkikai.media.sftp import index as sftp_index
 from konkikai.mpv.client import MpvClient, MpvEvent
 from konkikai.web import notifications
 
@@ -71,6 +72,19 @@ def _isolated_notification_log(monkeypatch):
 def _isolated_media_library(monkeypatch):
     """Start every test without a media index, so it walks the roots of its own config."""
     monkeypatch.setattr(library, "_snapshot", None)
+
+
+@pytest.fixture(autouse=True)
+def _isolated_sftp_index():
+    """Start every test without an SFTP index, a remembered failure or a running build.
+
+    The generation is bumped, never reset, as in `_isolated_name_rules`,
+    so that a build thread left over from an earlier test stores nothing.
+    """
+    with sftp_index._lock:
+        sftp_index._stored = None
+        sftp_index._running = None
+        sftp_index._generation += 1
 
 
 @pytest.fixture(autouse=True)
