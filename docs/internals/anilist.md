@@ -180,14 +180,27 @@ Every consumer that pairs a playlist source with AniList
 goes through `targets.py`:
 
 1. The series key: `targets.series_query(source)`, that is `overrides.series_key`,
-   the aniparse series title of the file name
+   the aniparse series title of the file name as the playlist shows it
+   (`parse.full_series_title`, called by `catalog._aniparse_title`):
    with the year appended as `(YYYY)` when aniparse read one,
-   and ` S<n>` for seasons from 2 on (`catalog._aniparse_title`).
+   and ` S<n>` for seasons from 2 on unless the title already ends in one.
+   A season marker the regex reading below finds, such as `S2` or `S02E05`,
+   stands in when aniparse reads no season.
+   When aniparse finds no title or is not installed,
+   `catalog._strip_release_noise` reads one with regexes instead:
+   it drops the extension, bracketed and parenthesised tags,
+   episode markers such as `E05`, `05v2` or a bare `05`,
+   and a fixed list of codec, resolution and language tags
+   (such as `1080p`, `x265`, `web-dl`, `engsub` and the German `gersub` or `gerjapdub`).
    URLs on the yt-dlp hosts of `media/resolve_title.py` never get a key
    and stay unmatched.
 2. The manual mapping of that key, if any (`overrides.get_override`).
 3. Otherwise the automatic resolution, `resolve._resolve`.
-4. The episode, from `targets.episode_of`.
+4. The episode, from `targets.episode_of`:
+   the episode the playlist shows (`parse.episode_number`),
+   and only without aniparse installed a rough regex reading of the file name.
+   So a name aniparse reads no episode from, such as a range like `05-06`,
+   writes no progress.
 5. The progress target: the series match and episode passed through the
    anime-relations redirect once (`targets.progress_target`).
    When the redirect fails, there is no target,
@@ -251,6 +264,9 @@ for the file name parser (see [Media internals](media.md#parse-pipeline)).
 
 1. The title key (`title_key`): folded series words without spaces,
    the season (1 when unmarked) and the part.
+   A query naming a video file (`browser.is_video_filename`) is keyed by its series title,
+   any other query whole,
+   as aniparse would read a trailing number of a title such as `Steins;Gate 0` as an episode.
    A unique catalog entry with a title or synonym of the same key
    is a match (mode `catalog_key`);
    a query without a part matches part 1 or no part.

@@ -37,7 +37,7 @@ from flask import Flask, jsonify
 from konkikai import http_keepalive
 from konkikai.anilist import catalog as anilist_catalog
 from konkikai.anilist import overrides as anilist_overrides
-from konkikai.media import library, name_rules, parse
+from konkikai.media import browser, library, name_rules, parse
 from konkikai.web.request_body import json_object
 
 logger = logging.getLogger(__name__)
@@ -855,7 +855,7 @@ def _pick_media(
 
     # File names carry release tags that keep their key from ever matching,
     # and their season-less variants would trip the guard below every time.
-    if not (title and _MEDIA_EXTENSION_RE.search(title.strip())):
+    if not (title and browser.is_video_filename(title.strip())):
         want = anilist_catalog.title_key(title or query)
         keyed = _key_match(media_list, want)
         if keyed is not None:
@@ -965,12 +965,6 @@ def _weak_catalog_match(title: str) -> dict[str, Any] | None:
     if local is None or not anilist_catalog.is_weak_match(local):
         return None
     return local
-
-
-# A title ending in one of these is a file name: `overrides.series_key` returns
-# a playlist source unchanged when aniparse finds no series title in it.
-_MEDIA_EXTENSIONS = ("mkv", "mp4", "avi", "webm", "mov", "m4v", "ts", "m2ts", "wmv", "flv")
-_MEDIA_EXTENSION_RE = re.compile(rf"\.(?:{'|'.join(_MEDIA_EXTENSIONS)})$", re.IGNORECASE)
 
 
 def _known_result(title: str, cache_key: str) -> dict[str, Any] | None:

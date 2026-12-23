@@ -36,13 +36,17 @@ def franchise(catalog):
     _remember(*rezero_media.FRANCHISE)
 
 
-def test_catalog_matches_file_name_by_title_key(franchise):
+@pytest.mark.parametrize(
+    ("prefix", "extension"),
+    [("", ".mkv"), ("", ".mpg"), ("https://example.org/d/", ".mkv?token=1")],
+)
+def test_catalog_matches_file_name_by_title_key(franchise, prefix, extension):
     result = anilist_catalog.try_match(
-        f"{_TITLE} S4 E17 [1080p][AAC][JapDub][GerEngSub][Web-DL].mkv"
+        f"{prefix}{_TITLE} S4 E17 [1080p][AAC][JapDub][GerEngSub][Web-DL]{extension}"
     )
 
     assert result["id"] == 189046
-    assert not anilist_catalog.is_weak_match(result)
+    assert result["mode"] == "catalog_key"
     assert "episode" not in result
 
 

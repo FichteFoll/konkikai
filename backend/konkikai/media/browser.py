@@ -52,11 +52,13 @@ _VIDEO_EXT = frozenset(
 )
 
 
-def _is_video_filename(name: str) -> bool:
+def is_video_filename(name: str) -> bool:
+    """Whether a file name, path or URL names a video file; a URL's query is left out."""
     lower = name.lower()
-    # strip simple query-like suffixes if any
-    base = lower.split("?", 1)[0]
-    return any(base.endswith(ext) for ext in _VIDEO_EXT)
+    # Only a URL has a query: `?` is part of names such as `Gochuumon wa Usagi Desu ka??`.
+    if "://" in lower:
+        lower = lower.split("?", 1)[0]
+    return lower.endswith(tuple(_VIDEO_EXT))
 
 
 def _load_roots() -> list[Path]:

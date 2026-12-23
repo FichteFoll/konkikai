@@ -152,7 +152,8 @@ The fields accept whole numbers from 1 to 100;
 an empty field means the default.
 The settings are stored in `config.toml`, see [configuration](configuration.md).
 
-An episode is written only when konkikai finds its number in the file name
+An episode is written only when its playlist row shows an episode number
+(see [File names](file-names.md))
 and an AniList show for it (see [Matching](#matching)),
 and only when the episode is the next one in sequence:
 the list's progress must be exactly one episode below it.

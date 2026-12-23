@@ -45,10 +45,6 @@ class EpisodeKey:
     kind: str | None
 
 
-def _basename(name: str) -> str:
-    return (name or "").replace("\\", "/").rstrip("/").rsplit("/", 1)[-1].strip()
-
-
 def _first_number(entries: Any) -> int | None:
     if not isinstance(entries, list) or not entries or not isinstance(entries[0], dict):
         return None
@@ -69,7 +65,7 @@ def _episode_identity(name: str) -> tuple[EpisodeKey, str] | None:
     The episode is `None` for names without a regular episode,
     the kind tells specials and OVA, OAD and ONA files apart.
     """
-    parsed = parse._parse_cached(_basename(name))
+    parsed = parse._parse_cached(parse.file_name(name))
     if not parsed:
         return None
     series = parsed.get("series")
@@ -164,7 +160,7 @@ def _merge_remote(
 ) -> None:
     for hit in hits:
         fn = hit.get("name") or ""
-        if not browser._is_video_filename(fn) or not matches(fn):
+        if not browser.is_video_filename(fn) or not matches(fn):
             continue
         entry = found.get(fn.casefold())
         if entry is None:
@@ -205,7 +201,7 @@ def _query_and_matcher(name: str, wanted: str) -> tuple[str, Callable[[str], boo
 
 
 def find_episode_candidates(name: str) -> dict[str, Any]:
-    name = _basename(name)
+    name = parse.file_name(name)
     if not name:
         return {"ok": False, "error": "name_required"}
     if not parse.ANIPARSE_AVAILABLE:

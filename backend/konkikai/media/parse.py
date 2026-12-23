@@ -16,13 +16,14 @@ The playlist payload carries `display_of` per entry (`playlist_displays`).
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import re
 import threading
 from functools import lru_cache
-from pathlib import Path
+from pathlib import PurePosixPath
 from typing import Any
-from urllib.parse import unquote
+from urllib.parse import unquote, urlsplit
 
 from konkikai.logutil import rate_limit
 from konkikai.media import name_rules, resolve_title, series_titles
@@ -39,24 +40,18 @@ except ImportError:  # pragma: no cover
     ANIPARSE_AVAILABLE = False
 
 
-def _basename(raw: str) -> str:
-    """Filename only — never feed a full URL to aniparse."""
-    raw = unquote((raw or "").strip())
-    if not raw:
-        return ""
-    low = raw.lower()
-    if low.startswith(("http://", "https://", "ftp://")) or "://" in raw:
-        try:
-            from urllib.parse import urlparse
+def file_name(raw: str) -> str:
+    """The decoded file name of a path or URL; never feed a full URL to aniparse.
 
-            path = urlparse(raw).path
-            return Path(unquote(path)).name
-        except Exception:
-            return Path(raw.replace(chr(92), "/")).name
-    # user:pass@host/dir/file.mkv
-    if "@" in raw:
-        return Path(raw.replace(chr(92), "/")).name
-    return Path(raw.replace(chr(92), "/")).name
+    Every reading of a playlist entry goes through this, so they all see the same name.
+    """
+    raw = (raw or "").strip()
+    # `urlsplit` rejects a name such as `https://[Group] Show - 05.mkv`, which is kept whole.
+    if "://" in raw:
+        with contextlib.suppress(ValueError):
+            raw = urlsplit(raw).path
+    # Separators are replaced before decoding, so an encoded `\` stays part of the name.
+    return PurePosixPath(unquote(raw.replace("\\", "/"))).name
 
 
 def revision() -> int:
@@ -163,7 +158,7 @@ def _parse_with(parser: Any, name: str) -> dict[str, Any] | None:
 
 def episode_number(name: str) -> int | None:
     """The regular episode aniparse reads from the first series of a file name, if any."""
-    return regular_episode(_parse_cached(_basename(name)))
+    return regular_episode(_parse_cached(file_name(name)))
 
 
 def regular_episode(parsed: dict[str, Any] | None) -> int | None:
@@ -283,11 +278,9 @@ def display_of(parsed: dict[str, Any] | None) -> dict[str, Any] | None:
     if not series_title and not episode_title and number is None and kind is None:
         return None
     year = _first_int(series, "year")
-    title = None
-    if series_title:
-        title = _with_season(_with_year(series_title, year), _first_int(series, "season"))
-        if episode_title in {series_title, title}:
-            episode_title = None
+    title = full_series_title(parsed)
+    if episode_title in {series_title, title}:
+        episode_title = None
     return {
         "title": title,
         "episode": number,
@@ -297,13 +290,30 @@ def display_of(parsed: dict[str, Any] | None) -> dict[str, Any] | None:
     }
 
 
+def season_of(parsed: dict[str, Any] | None) -> int | None:
+    """The season aniparse reads from the first series of a parse result, if any."""
+    return _first_int(_first_series(parsed), "season")
+
+
+def full_series_title(parsed: dict[str, Any] | None, season: int | None = None) -> str | None:
+    """The series title of a parse result with its year and its season from 2 on, as AniList names them.
+
+    `season` stands in for the season when aniparse read none.
+    """
+    series = _first_series(parsed)
+    title = _stripped(series.get("title"))
+    if not title:
+        return None
+    return _with_season(_with_year(title, _first_int(series, "year")), season_of(parsed) or season)
+
+
 def playlist_displays(entries: list[str]) -> dict[str, dict[str, Any] | None]:
     """The display fields of the playlist entries, keyed by entry.
 
     Platform URLs and markers have no key.
     """
     return {
-        entry: display_of(_parse_cached(_basename(entry)))
+        entry: display_of(_parse_cached(file_name(entry)))
         for entry in entries
         if not resolve_title.is_platform_url(entry) and not playlist_markers.is_marker(entry)
     }

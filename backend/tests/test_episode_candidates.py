@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from urllib.parse import quote
 
 import pytest
 from flask import Flask
@@ -177,6 +178,16 @@ def test_other_shows_parts_and_episodes_are_excluded(tmp_path, monkeypatch):
 
     assert _flags(candidates.find_episode_candidates(JAPDUB)) == []
     assert _flags(candidates.find_episode_candidates(aot)) == [(aot_release, False, False, False)]
+
+
+def test_url_encoded_entry_is_matched_by_its_decoded_name(tmp_path, monkeypatch):
+    media = tmp_path / "media"
+    _media_setup(tmp_path, monkeypatch, [media], hits=(JAPDUB,))
+    (media / JAPDUB).touch()
+
+    payload = candidates.find_episode_candidates(f"https://example.org/d/{quote(JAPDUB)}")
+
+    assert _flags(payload) == [(JAPDUB, True, True, False)]
 
 
 def test_exact_local_file_is_matched_case_insensitively(tmp_path, monkeypatch):
