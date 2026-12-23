@@ -82,8 +82,11 @@ and `ftp._netrc_auth`.
 ## Parse pipeline
 
 `parse.py` reads release file names with aniparse.
-Every name is reduced to its base name first,
-for URLs the last segment of the URL path.
+Every name is reduced to its base name first (`parse.file_name`),
+for URLs the last segment of the URL path,
+and percent-decoded.
+The playlist displays, `targets.episode_of`, `overrides.series_key`
+and the download candidates all read that name.
 Then:
 
 1. The file name rules rewrite it (`name_rules.apply`).

@@ -134,15 +134,10 @@ def progress_target(match: dict[str, Any], episode: int | None) -> ProgressTarge
     return ProgressTarget(series_id, media_id, target_episode)
 
 
-def _basename(path: str) -> str:
-    path = (path or "").replace("\\", "/").rstrip("/")
-    return path.split("/")[-1] if path else ""
-
-
 def _aniparse_dict(name: str) -> dict[str, Any] | None:
     """Use server aniparse (the same reading as the playlist's display fields) when available."""
     try:
-        base = _basename(name)
+        base = _parse_media.file_name(name)
         if not base:
             return None
         if not getattr(_parse_media, "ANIPARSE_AVAILABLE", False):
@@ -180,7 +175,7 @@ def episode_of(source: str) -> int | None:
                 except TypeError, ValueError:
                     pass
     # Minimal fallback when aniparse is unavailable
-    stem = re.sub(r"\.[^.]+$", "", _basename(source))
+    stem = re.sub(r"\.[^.]+$", "", _parse_media.file_name(source))
     m = re.search(r"(?:^|[\s._-])(\d{1,4})v\d+\b", stem, re.IGNORECASE)
     if not m:
         m = re.search(r"[Ss]\d{1,2}[EeXx](\d{1,4})", stem)

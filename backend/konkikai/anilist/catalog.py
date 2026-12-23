@@ -213,7 +213,7 @@ def _aniparse_title(raw: str) -> tuple[str, int | None]:
     cleaned, season_from_name = _strip_release_noise(raw)
     try:
         if _parse_media is not None and getattr(_parse_media, "ANIPARSE_AVAILABLE", False):
-            base = _parse_media._basename(raw)
+            base = _parse_media.file_name(raw)
             parsed = _parse_media._parse_cached(base)
             if parsed:
                 series = None

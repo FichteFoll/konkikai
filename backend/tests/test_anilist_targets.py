@@ -59,6 +59,36 @@ def test_a_whole_float_episode_is_that_episode():
     assert (targets.episode_of(source), parse.episode_number(source)) == (5, 5)
 
 
+@pytest.mark.parametrize(
+    ("source", "name"),
+    [
+        ("https://example.org/d/Frieren%20-%2005.mkv?token=1", "Frieren - 05.mkv"),
+        ("https://example.org/d/Frieren%3F%20-%2005.mkv", "Frieren? - 05.mkv"),
+        ("https://example.org/d/a%5Cb.mkv", "a\\b.mkv"),
+        ("https://[Grp] Frieren - 05.mkv", "[Grp] Frieren - 05.mkv"),
+        ("C:\\media\\Frieren - 05.mkv", "Frieren - 05.mkv"),
+        ("/media/Frieren - 05.mkv/", "Frieren - 05.mkv"),
+        ("", ""),
+    ],
+)
+def test_file_name_decodes_the_last_path_segment(source, name):
+    assert parse.file_name(source) == name
+
+
+@pytest.mark.skipif(not ANIPARSE_AVAILABLE, reason="aniparse not installed")
+@pytest.mark.parametrize(
+    "source",
+    [
+        "https://example.org/d/Frieren%20-%2005.mkv",
+        "https://example.org/d/Frieren - 05.mkv?token=1",
+        "C:\\media\\Frieren - 05.mkv",
+    ],
+)
+def test_the_playlist_and_anilist_read_the_same_file_name(source):
+    assert (targets.episode_of(source), parse.episode_number(source)) == (5, 5)
+    assert targets.series_query(source) == "Frieren"
+
+
 @pytest.mark.skipif(not ANIPARSE_AVAILABLE, reason="aniparse not installed")
 def test_series_query_of_nested_aniparse_series():
     assert targets.series_query(POCKET_MONSTERS) == "Pocket Monsters (2023)"
