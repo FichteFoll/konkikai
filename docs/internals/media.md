@@ -94,7 +94,11 @@ and then answer `index_building`, while the build goes on and stores its result.
 which drops the stored result and the running build
 and bumps a generation counter;
 a build stores its result only while its generation is still current,
-so a walk running during the refresh may finish reading but stores nothing.
+so a walk running during the refresh,
+or replaced by a build for another key,
+stops before its next folder and stores nothing.
+A stored result is used only while it is fresh,
+also by a search that waited for a build that was then replaced.
 At most `MAX_RESULTS` (50) matches are returned, with `truncated` set when more matched.
 
 SFTP browsing and the size lookups of queued downloads share one paramiko session

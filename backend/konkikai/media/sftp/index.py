@@ -161,10 +161,16 @@ def _is_fresh(stored: _Index | _Failure) -> bool:
 
 
 def _stored_for(key: _Key) -> _Index | _Failure | None:
+    # Also checks the age: an expired result can outlive a build that was replaced before it stored.
     with _lock:
-        if _stored is not None and _stored.key == key:
+        if _stored is not None and _stored.key == key and _is_fresh(_stored):
             return _stored
         return None
+
+
+def _is_current(generation: int) -> bool:
+    with _lock:
+        return generation == _generation
 
 
 def _wait(build: _Build) -> None:
@@ -174,7 +180,7 @@ def _wait(build: _Build) -> None:
 def _run_build(build: _Build) -> None:
     global _stored, _running
     try:
-        result = _build(build.key)
+        result = _build(build.key, build.generation)
         with _lock:
             if build.generation == _generation:
                 _stored = result
@@ -186,10 +192,10 @@ def _run_build(build: _Build) -> None:
         build.done.set()
 
 
-def _build(key: _Key) -> _Index | _Failure:
+def _build(key: _Key, generation: int) -> _Index | _Failure:
     root = key[2]
     try:
-        paths, limits = _crawl(root)
+        paths, limits = _crawl(root, generation)
     except Exception as exc:
         logger.warning("SFTP index of %s failed: %s", root, exc)
         return _Failure(key=key, failed_at=time.monotonic(), error=str(exc))
@@ -203,9 +209,10 @@ def _build(key: _Key) -> _Index | _Failure:
     )
 
 
-def _crawl(root: str) -> tuple[list[str], list[str]]:
+def _crawl(root: str, generation: int) -> tuple[list[str], list[str]]:
     """Walk the server breadth-first from `root`; return the video paths and the limits hit.
 
+    Stops early once `generation` is no longer current, since its result would be dropped.
     Raises when `root` itself cannot be listed.
     """
     started = time.monotonic()
@@ -220,6 +227,9 @@ def _crawl(root: str) -> tuple[list[str], list[str]]:
     queue = deque([(root, 0)])
     while queue:
         folder, depth = queue.popleft()
+        if not _is_current(generation):
+            logger.debug("SFTP index of %s dropped after %d files", root, len(paths))
+            return paths, limits
         if time.monotonic() > deadline:
             hit("timeout")
             break

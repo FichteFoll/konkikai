@@ -273,6 +273,54 @@ def test_concurrent_searches_share_one_walk(fake_listing, monkeypatch):
     assert fake_listing.calls == ["/"]
 
 
+def test_cleared_walk_stops_before_its_next_folder(fake_listing):
+    fake_listing.dirs = {"/": ["A/", "B/"], "/A": ["Show - 01.mkv"], "/B": ["Show - 02.mkv"]}
+    release = threading.Event()
+    fake_listing.blocks["/"] = release
+    results: list[dict[str, Any]] = []
+    searcher = threading.Thread(target=lambda: results.append(sftp_index.search("show", "")))
+    searcher.start()
+
+    _wait_until(lambda: fake_listing.calls == ["/"])
+    dropped = sftp_index._running
+    assert dropped is not None
+    sftp_index.clear()
+    release.set()
+    searcher.join(WAIT_S)
+    dropped.thread.join(WAIT_S)
+
+    assert not dropped.thread.is_alive()
+    assert _paths(results[0]) == ["/A/Show - 01.mkv", "/B/Show - 02.mkv"]
+    # The dropped walk read only the root; the second walk read everything.
+    assert fake_listing.calls == ["/", "/", "/A", "/B"]
+
+
+def test_waiter_never_gets_an_expired_index_after_its_build_was_replaced(fake_listing, clock):
+    fake_listing.dirs = {"/": ["Old - 01.mkv"]}
+    assert _paths(sftp_index.search("01", "")) == ["/Old - 01.mkv"]
+    clock.now += sftp_index.INDEX_TTL_S + 1
+    fake_listing.dirs = {"/": ["New - 01.mkv"], "/other": ["Other - 01.mkv"]}
+    release_home, release_other = threading.Event(), threading.Event()
+    fake_listing.blocks = {"/": release_home, "/other": release_other}
+    home: list[dict[str, Any]] = []
+    other: list[dict[str, Any]] = []
+    home_search = threading.Thread(target=lambda: home.append(sftp_index.search("01", "")))
+    other_search = threading.Thread(target=lambda: other.append(sftp_index.search("01", "other")))
+
+    home_search.start()
+    _wait_until(lambda: fake_listing.calls == ["/", "/"])
+    # A search with another search folder replaces the running build for the home folder.
+    other_search.start()
+    _wait_until(lambda: "/other" in fake_listing.calls)
+    release_home.set()
+    home_search.join(WAIT_S)
+    release_other.set()
+    other_search.join(WAIT_S)
+
+    assert _paths(home[0]) == ["/New - 01.mkv"]
+    assert _paths(other[0]) == ["/other/Other - 01.mkv"]
+
+
 def test_search_gives_up_waiting_at_the_build_deadline(fake_listing, monkeypatch):
     monkeypatch.setattr(sftp_index, "INDEX_TIMEOUT_S", 0.05)
     monkeypatch.setattr(sftp_connection, "SFTP_OP_TIMEOUT_S", 0.05)
