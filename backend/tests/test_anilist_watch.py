@@ -934,6 +934,7 @@ def test_series_query_reads_the_nested_aniparse_title(name):
 
 def test_watching_next_ftp_adds_filename_without_downloading(monkeypatch):
     from konkikai.media import ftp as ftp_mod
+    from konkikai.media.sftp import search as sftp_search
 
     entry = {
         "progress": 2,
@@ -961,7 +962,7 @@ def test_watching_next_ftp_adds_filename_without_downloading(monkeypatch):
     def start_download(remote):
         raise AssertionError(f"must not download {remote}")
 
-    monkeypatch.setattr(ftp_mod, "unified_search", unified_search)
+    monkeypatch.setattr(sftp_search, "unified_search", unified_search)
     monkeypatch.setattr(ftp_mod, "start_download", start_download)
 
     response = server.app.test_client().post(

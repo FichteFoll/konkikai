@@ -9,7 +9,8 @@ import pytest
 from flask import Flask
 
 from konkikai import config
-from konkikai.media import candidates, ftp, name_rules
+from konkikai.media import candidates, name_rules
+from konkikai.media.sftp import search as sftp_search
 
 SHOW = "ReZero kara Hajimeru Isekai Seikatsu"
 JAPDUB = f"{SHOW} S4 E17 [1080p][AAC][JapDub][GerEngSub][Web-DL].mkv"
@@ -85,7 +86,7 @@ def test_episode_candidates_route(tmp_path, monkeypatch):
         queries.append(q)
         return search_result
 
-    monkeypatch.setattr(ftp, "unified_search", fake_search)
+    monkeypatch.setattr(sftp_search, "unified_search", fake_search)
     app = Flask(__name__)
     candidates.register_episode_candidates(app)
     client = app.test_client()
@@ -145,7 +146,7 @@ def _media_setup(tmp_path, monkeypatch, roots, hits=(), download_root=None):
     config.write_media_directories([str(r) for r in roots])
     monkeypatch.setenv("FTP_DOWNLOAD_DIR", str(downloads))
     results = [{"name": name, "path": f"/r/{name}", "source": "sftp"} for name in hits]
-    monkeypatch.setattr(ftp, "unified_search", lambda q: {"ok": True, "results": results})
+    monkeypatch.setattr(sftp_search, "unified_search", lambda q: {"ok": True, "results": results})
     return downloads
 
 
@@ -231,8 +232,8 @@ def test_entry_without_episode_is_searched_by_show_title(tmp_path, monkeypatch):
     hits = (other_release, "Kimi no Na wa - 01.mkv", "Tenki no Ko [1080p].mkv")
     _media_setup(tmp_path, monkeypatch, [tmp_path / "media"], hits)
     queries = []
-    search = ftp.unified_search
-    monkeypatch.setattr(ftp, "unified_search", lambda q: queries.append(q) or search(q))
+    search = sftp_search.unified_search
+    monkeypatch.setattr(sftp_search, "unified_search", lambda q: queries.append(q) or search(q))
 
     payload = candidates.find_episode_candidates(movie)
 
@@ -248,8 +249,8 @@ def test_special_is_searched_by_name_and_matches_only_itself(tmp_path, monkeypat
     hits = (same, f + "NCED 01.mkv", f + "NCOP.mkv", f + "02.mkv", "[Grp] Frieren.mkv")
     _media_setup(tmp_path, monkeypatch, [tmp_path / "media"], hits)
     queries = []
-    search = ftp.unified_search
-    monkeypatch.setattr(ftp, "unified_search", lambda q: queries.append(q) or search(q))
+    search = sftp_search.unified_search
+    monkeypatch.setattr(sftp_search, "unified_search", lambda q: queries.append(q) or search(q))
 
     payload = candidates.find_episode_candidates(entry)
 

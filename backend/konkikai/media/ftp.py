@@ -1,12 +1,6 @@
 """
 Catalog search + SFTP browse/download for konkikai.
 
-Search never walks the remote tree: it runs the configured ``searchScript``.
-
-Interactive browse lists one SFTP directory at a time (user navigation only).
-Folder listings are cached for ``LIST_CACHE_TTL_S`` per server and folder;
-``GET /api/ftp/list?refresh=1`` discards the whole cache before listing.
-
 Downloads run curl and report their progress (the local file size) every ``PROGRESS_INTERVAL_S``.
 The queue is one ordered priority list of pending downloads:
 the first ``downloads.max_concurrent`` entries that are not paused run.
@@ -45,7 +39,7 @@ from flask import Flask, jsonify, request
 
 from konkikai import winproc
 from konkikai.media import library
-from konkikai.media.sftp import connection, settings
+from konkikai.media.sftp import connection, listing, search, settings
 from konkikai.web import events, notifications
 from konkikai.web.request_body import json_object
 
@@ -122,31 +116,6 @@ def _publish_failure(name: str, path: str, error: str) -> None:
     )
 
 
-def unified_search(q: str) -> dict[str, Any]:
-    """Search via the configured searchScript."""
-    q = " ".join((q or "").split())
-    if len(q) < 2:
-        logger.debug("FTP search skipped, query too short: %r", q)
-        return {"ok": False, "error": "query_too_short", "results": []}
-
-    if not settings.search_script():
-        logger.warning("FTP search skipped, searchScript is not configured: %r", q)
-        return {
-            "ok": False,
-            "error": "not_configured",
-            "message": "Set downloads.search_script in config.toml",
-            "results": [],
-        }
-
-    script_hits = search_via_script(q)
-    return {
-        "ok": True,
-        "results": script_hits,
-        "count": len(script_hits),
-        "source": "script",
-    }
-
-
 def _lookup_total_async(remote_path: str, entry: dict[str, Any]) -> None:
     """Set `entry["total"]` from the remote size, unless the entry was replaced or finished meanwhile.
 
@@ -170,92 +139,6 @@ def _lookup_total_async(remote_path: str, entry: dict[str, Any]) -> None:
     threading.Thread(
         target=lookup, name=f"ftp-size-{connection.basename(remote_path)[:40]}", daemon=True
     ).start()
-
-
-LIST_CACHE_TTL_S = 600.0
-
-# (hostname, port, normalized path) -> (time.monotonic() at listing, listing).
-# Never held together with `_session_lock`.
-_list_cache: dict[tuple[str, int, str], tuple[float, dict[str, Any]]] = {}
-_list_cache_lock = threading.Lock()
-
-
-def _cached_listing(key: tuple[str, int, str]) -> dict[str, Any] | None:
-    with _list_cache_lock:
-        hit = _list_cache.get(key)
-        if hit is None:
-            return None
-        listed_at, result = hit
-        # Strict, so that a TTL of 0 never hits even when the clock has not advanced.
-        if time.monotonic() - listed_at < LIST_CACHE_TTL_S:
-            return result
-        del _list_cache[key]
-        return None
-
-
-def _listing_copy(listing: dict[str, Any], *, cached: bool) -> dict[str, Any]:
-    """Copy `listing` down to its entries, so that callers cannot change the cached one."""
-    return {**listing, "entries": [dict(e) for e in listing["entries"]], "cached": cached}
-
-
-def list_ftp_dir(path: str = "/", *, refresh: bool = False) -> dict:
-    """List one SFTP directory (non-recursive), from the cache unless it expired.
-
-    `refresh` discards the cached listings of all folders first.
-    """
-    target = connection.normalize_path(path)
-    if refresh:
-        with _list_cache_lock:
-            _list_cache.clear()
-        logger.debug("SFTP list cache cleared")
-    key = (connection.server_hostname(), connection.server_port(), target)
-    cached = _cached_listing(key)
-    if cached is not None:
-        logger.debug("SFTP list cache hit path=%s", target)
-        return _listing_copy(cached, cached=True)
-    result = _list_sftp_dir(target)
-    with _list_cache_lock:
-        _list_cache[key] = (time.monotonic(), result)
-    return _listing_copy(result, cached=False)
-
-
-def _list_sftp_dir(target: str) -> dict[str, Any]:
-    import stat as stat_mod
-
-    def list_with(sftp) -> dict:
-        remote = "." if target == "/" else target.lstrip("/")
-        try:
-            attrs = sftp.listdir_attr(remote or ".")
-        except FileNotFoundError:
-            attrs = sftp.listdir_attr(target)
-        entries: list[dict[str, str]] = []
-        for a in attrs:
-            name = a.filename
-            if not name or name in {".", ".."} or name.startswith("."):
-                continue
-            is_dir = bool(a.st_mode and stat_mod.S_ISDIR(a.st_mode))
-            entries.append({"name": name, "type": "dir" if is_dir else "file"})
-        dirs = sorted(
-            (e for e in entries if e["type"] == "dir"),
-            key=lambda e: e["name"].casefold(),
-        )
-        files = sorted(
-            (e for e in entries if e["type"] == "file"),
-            key=lambda e: e["name"].casefold(),
-        )
-        max_entries = 2000
-        combined = dirs + files
-        truncated = len(combined) > max_entries
-        combined = combined[:max_entries]
-        logger.debug("SFTP list ok path=%s entries=%d", target, len(combined))
-        return {
-            "ok": True,
-            "path": target,
-            "entries": combined,
-            "truncated": truncated,
-        }
-
-    return connection.with_sftp(list_with)
 
 
 def _incomplete_marker(local_path: Path) -> Path:
@@ -1133,7 +1016,7 @@ def register_ftp_search(app: Flask) -> None:
         path = request.args.get("path") or "/"
         refresh = request.args.get("refresh", "").lower() in {"1", "true"}
         try:
-            return jsonify(list_ftp_dir(path, refresh=refresh))
+            return jsonify(listing.list_dir(path, refresh=refresh))
         except Exception as e:
             logger.warning("FTP list failed for %r: %s", path, e)
             return jsonify(
@@ -1149,7 +1032,7 @@ def register_ftp_search(app: Flask) -> None:
     @app.get("/api/ftp/search")
     def ftp_search():
         q = (request.args.get("q") or "").strip()
-        result = unified_search(q)
+        result = search.unified_search(q)
         # Soft-fail: always 200 with ok flag so the UI can keep working
         return jsonify(result)
 
@@ -1228,153 +1111,3 @@ def register_ftp_search(app: Flask) -> None:
                 "download_dir": str(settings.download_dir()),
             }
         )
-
-
-def _resolve_search_script(script: str) -> str | None:
-    """Locate searchScript.
-
-    Order: absolute/expanded path if it is a file; else next to a frozen
-    executable (portable layout); else ``shutil.which``, which resolves a
-    value with a directory part against the cwd and, on Windows, also
-    searches the cwd for a bare name.
-    """
-    import shutil
-    import sys
-
-    raw = (script or "").strip()
-    if not raw:
-        return None
-    candidate = Path(raw).expanduser()
-    if candidate.is_absolute() and candidate.is_file():
-        return str(candidate.resolve())
-    if getattr(sys, "frozen", False) and not candidate.is_absolute():
-        hit = Path(sys.executable).parent / raw
-        if hit.is_file():
-            return str(hit.resolve())
-    if candidate.is_absolute():
-        return None
-    return shutil.which(raw)
-
-
-def _python_for_search_script() -> str | None:
-    """Interpreter for ``.py`` helpers.
-
-    Unfrozen: the running interpreter. Frozen: a real ``python`` / ``py -3``
-    on PATH — ``sys.executable`` is the app binary and must not be re-entered.
-    """
-    import shutil
-    import sys
-
-    if not getattr(sys, "frozen", False):
-        return sys.executable
-    for name in ("python", "python3", "py"):
-        found = shutil.which(name)
-        if found:
-            return found
-    return None
-
-
-def _search_script_argv(script_path: str) -> list[str] | None:
-    """Build argv for the helper, or None when it cannot be launched.
-
-    On Windows, ``.py`` needs an explicit interpreter (no reliable shebang).
-    On POSIX, an executable file keeps its shebang; only non-executable
-    ``.py`` files are prefixed with a Python. ``.ps1`` is Windows-only.
-    """
-    import os
-    import sys
-
-    path = Path(script_path)
-    suffix = path.suffix.lower()
-    if suffix == ".py":
-        needs_interpreter = sys.platform == "win32" or not os.access(path, os.X_OK)
-        if needs_interpreter:
-            python = _python_for_search_script()
-            if not python:
-                logger.warning(
-                    "searchScript %s needs Python on PATH (frozen builds do not embed one)",
-                    path,
-                )
-                return None
-            if Path(python).name.lower() in {"py", "py.exe"}:
-                return [python, "-3", str(path)]
-            return [python, str(path)]
-        return [str(path)]
-    if suffix == ".ps1":
-        if sys.platform != "win32":
-            logger.warning("searchScript .ps1 is only supported on Windows: %s", path)
-            return None
-        return [
-            "powershell.exe",
-            "-NoProfile",
-            "-ExecutionPolicy",
-            "Bypass",
-            "-File",
-            str(path),
-        ]
-    if suffix in {".bat", ".cmd"} and sys.platform == "win32":
-        # cmd.exe meta-characters in the query can inject commands; refuse.
-        logger.warning(
-            "searchScript .bat/.cmd is not supported (query quoting risk); use .py: %s",
-            path,
-        )
-        return None
-    return [str(path)]
-
-
-def search_via_script(query: str, *, limit: int = 50) -> list[dict[str, Any]]:
-    """Run configured searchScript with query; expect one result path per stdout line."""
-    import time
-
-    script = settings.search_script()
-    if not script:
-        return []
-    exe = _resolve_search_script(script)
-    if not exe:
-        logger.warning("searchScript not found: %s", script)
-        return []
-    argv = _search_script_argv(exe)
-    if not argv:
-        return []
-    logger.debug("searchScript run: %s %r", argv, query)
-    started = time.monotonic()
-    try:
-        proc = winproc.run(
-            [*argv, query],
-            capture_output=True,
-            text=True,
-            timeout=60,
-            check=False,
-        )
-    except Exception as e:
-        logger.warning("searchScript failed for %r: %s", query, e)
-        return []
-    elapsed = time.monotonic() - started
-    stderr = (proc.stderr or "").strip()
-    if proc.returncode != 0:
-        logger.warning(
-            "searchScript exited %d for %r after %.1fs: %s",
-            proc.returncode,
-            query,
-            elapsed,
-            stderr[-500:] or "(no stderr)",
-        )
-    elif stderr:
-        logger.debug("searchScript stderr for %r: %s", query, stderr[-500:])
-    out: list[dict[str, Any]] = []
-    for line in (proc.stdout or "").splitlines():
-        line = line.strip()
-        if not line:
-            continue
-        name = line.replace("\\", "/").rsplit("/", 1)[-1]
-        out.append({"name": name, "path": line, "source": "script"})
-        if len(out) >= limit:
-            break
-    logger.info(
-        "searchScript %r: %d result(s) in %.1fs (exit %d)",
-        query,
-        len(out),
-        elapsed,
-        proc.returncode,
-    )
-    return out

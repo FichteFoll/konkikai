@@ -9,8 +9,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from konkikai.media import ftp as ftp_search
 from konkikai.media.sftp import connection as sftp_connection
+from konkikai.media.sftp import listing as sftp_listing
 from konkikai.web import server
 
 
@@ -89,7 +89,7 @@ def sftp(monkeypatch):
     monkeypatch.setattr(sftp_connection, "_session_endpoint", None, raising=False)
     monkeypatch.setattr(sftp_connection, "_session_timer", None, raising=False)
     monkeypatch.setattr(sftp_connection, "_session_last_used", 0.0, raising=False)
-    monkeypatch.setattr(ftp_search, "_list_cache", {}, raising=False)
+    monkeypatch.setattr(sftp_listing, "_list_cache", {}, raising=False)
     yield state
     timer = getattr(sftp_connection, "_session_timer", None)
     if timer is not None:
@@ -97,9 +97,9 @@ def sftp(monkeypatch):
 
 
 def test_consecutive_operations_share_one_session(sftp):
-    ftp_search.list_ftp_dir("/a")
+    sftp_listing.list_dir("/a")
     size = sftp_connection.remote_size("/a/x.mkv")
-    ftp_search.list_ftp_dir("/b")
+    sftp_listing.list_dir("/b")
 
     assert size == 24
     assert len(sftp.created) == 1
@@ -111,7 +111,7 @@ def test_consecutive_operations_share_one_session(sftp):
 def test_idle_session_is_closed(sftp, monkeypatch):
     monkeypatch.setattr(sftp_connection, "SFTP_IDLE_TIMEOUT_S", 0.05, raising=False)
 
-    ftp_search.list_ftp_dir("/a")
+    sftp_listing.list_dir("/a")
 
     deadline = time.monotonic() + 2
     while sftp_connection._session is not None and time.monotonic() < deadline:
@@ -121,10 +121,10 @@ def test_idle_session_is_closed(sftp, monkeypatch):
 
 
 def test_dropped_session_is_reopened_once(sftp):
-    ftp_search.list_ftp_dir("/a")
+    sftp_listing.list_dir("/a")
     sftp.created[0]._konkikai_transport.active = False
 
-    listing = ftp_search.list_ftp_dir("/b")
+    listing = sftp_listing.list_dir("/b")
 
     assert len(sftp.created) == 2
     assert listing["ok"]
@@ -134,7 +134,7 @@ def test_dropped_session_is_reopened_once(sftp):
     sftp.dirs["/c"] = ["z.mkv"]
     sftp.fail_next.append(EOFError())
 
-    listing = ftp_search.list_ftp_dir("/c")
+    listing = sftp_listing.list_dir("/c")
 
     assert len(sftp.created) == 3
     assert listing["ok"]
@@ -150,12 +150,12 @@ def test_dropped_session_is_reopened_once(sftp):
 
 
 def test_second_connection_error_propagates(sftp):
-    ftp_search.list_ftp_dir("/a")
+    sftp_listing.list_dir("/a")
     sftp.dirs["/c"] = ["z.mkv"]
     sftp.fail_next.extend([EOFError(), EOFError()])
 
     with pytest.raises(EOFError):
-        ftp_search.list_ftp_dir("/c")
+        sftp_listing.list_dir("/c")
 
     assert len(sftp.created) == 2
     assert sftp.created[0].calls[-1] == ("listdir_attr", "c")
@@ -170,7 +170,7 @@ def test_failed_session_setup_closes_the_new_client(sftp, monkeypatch):
     monkeypatch.setattr(_FakeChannel, "settimeout", refuse)
 
     with pytest.raises(OSError, match="refused"):
-        ftp_search.list_ftp_dir("/a")
+        sftp_listing.list_dir("/a")
 
     assert sftp_connection._session is None
     assert not sftp.created[0]._konkikai_transport.is_active()
@@ -178,24 +178,24 @@ def test_failed_session_setup_closes_the_new_client(sftp, monkeypatch):
 
 def test_missing_folder_keeps_the_session(sftp):
     with pytest.raises(FileNotFoundError):
-        ftp_search.list_ftp_dir("/missing")
+        sftp_listing.list_dir("/missing")
 
-    assert ftp_search.list_ftp_dir("/a")["ok"]
+    assert sftp_listing.list_dir("/a")["ok"]
     assert len(sftp.created) == 1
 
 
 def test_endpoint_change_opens_a_new_session(sftp, monkeypatch):
-    ftp_search.list_ftp_dir("/a")
+    sftp_listing.list_dir("/a")
     monkeypatch.setattr(sftp_connection, "server_port", lambda: 22)
 
-    ftp_search.list_ftp_dir("/a")
+    sftp_listing.list_dir("/a")
 
     assert len(sftp.created) == 2
     assert not sftp.created[0]._konkikai_transport.is_active()
 
 
 def test_closing_the_session_cancels_its_idle_timer(sftp):
-    ftp_search.list_ftp_dir("/a")
+    sftp_listing.list_dir("/a")
 
     sftp_connection.close_session()
 
@@ -207,7 +207,7 @@ def test_closing_the_session_cancels_its_idle_timer(sftp):
 
 def test_shutdown_does_not_wait_for_a_busy_session(sftp, monkeypatch):
     monkeypatch.setattr(sftp_connection, "SFTP_SHUTDOWN_WAIT_S", 0.05, raising=False)
-    ftp_search.list_ftp_dir("/a")
+    sftp_listing.list_dir("/a")
     locked = threading.Event()
     released = threading.Event()
 
@@ -234,8 +234,8 @@ def _listdir_calls(sftp) -> list[str]:
 
 
 def test_listing_is_served_from_the_cache(sftp, monkeypatch):
-    first = ftp_search.list_ftp_dir("/a")
-    second = ftp_search.list_ftp_dir("/a")
+    first = sftp_listing.list_dir("/a")
+    second = sftp_listing.list_dir("/a")
 
     assert _listdir_calls(sftp) == ["a"]
     assert first["cached"] is False
@@ -244,7 +244,7 @@ def test_listing_is_served_from_the_cache(sftp, monkeypatch):
 
     monkeypatch.setattr(sftp_connection, "server_port", lambda: 22)
 
-    third = ftp_search.list_ftp_dir("/a")
+    third = sftp_listing.list_dir("/a")
 
     assert _listdir_calls(sftp) == ["a", "a"]
     assert third["cached"] is False
@@ -252,14 +252,14 @@ def test_listing_is_served_from_the_cache(sftp, monkeypatch):
 
 def test_expired_listing_is_listed_again(sftp, monkeypatch):
     now = [1000.0]
-    monkeypatch.setattr(ftp_search, "time", SimpleNamespace(monotonic=lambda: now[0]))
-    assert ftp_search.LIST_CACHE_TTL_S == 600.0
+    monkeypatch.setattr(sftp_listing, "time", SimpleNamespace(monotonic=lambda: now[0]))
+    assert sftp_listing.LIST_CACHE_TTL_S == 600.0
 
-    ftp_search.list_ftp_dir("/a")
+    sftp_listing.list_dir("/a")
     now[0] += 599.999
-    before_expiry = ftp_search.list_ftp_dir("/a")
+    before_expiry = sftp_listing.list_dir("/a")
     now[0] = 1000.0 + 600.0
-    at_expiry = ftp_search.list_ftp_dir("/a")
+    at_expiry = sftp_listing.list_dir("/a")
 
     assert before_expiry["cached"] is True
     assert at_expiry["cached"] is False
@@ -267,13 +267,13 @@ def test_expired_listing_is_listed_again(sftp, monkeypatch):
 
 
 def test_changing_a_returned_listing_leaves_the_cache_intact(sftp):
-    first = ftp_search.list_ftp_dir("/a")
+    first = sftp_listing.list_dir("/a")
     first["entries"][0]["name"] = "changed"
     first["entries"].clear()
-    second = ftp_search.list_ftp_dir("/a")
+    second = sftp_listing.list_dir("/a")
     second["entries"].append({"name": "added", "type": "file"})
 
-    third = ftp_search.list_ftp_dir("/a")
+    third = sftp_listing.list_dir("/a")
 
     assert third["cached"] is True
     assert third["entries"] == [{"name": "sub", "type": "dir"}, {"name": "x.mkv", "type": "file"}]

@@ -1796,10 +1796,10 @@ def _watching_next_batch(
     added: list[dict[str, Any]] = []
     skipped: list[dict[str, Any]] = []
     video_files = _video_rows()
-    ftp_mod = None
+    sftp_search = None
     if include_ftp:
         try:
-            from konkikai.media import ftp as ftp_mod
+            from konkikai.media.sftp import search as sftp_search
         except Exception as e:
             logger.warning("FTP module unavailable for watching batch: %s", e)
 
@@ -1850,7 +1850,7 @@ def _watching_next_batch(
                 )
                 continue
 
-            if not include_ftp or ftp_mod is None:
+            if not include_ftp or sftp_search is None:
                 skipped.append(
                     {
                         "title": show,
@@ -1864,7 +1864,7 @@ def _watching_next_batch(
             # FTP search: title + padded episode
             q = f"{show} {next_ep:02d}"
             try:
-                search = ftp_mod.unified_search(q)
+                search = sftp_search.unified_search(q)
             except Exception as e:
                 logger.warning("watching_next FTP search failed for %r: %s", q, e)
                 skipped.append(
@@ -1982,10 +1982,10 @@ def _media_episodes_batch(
     except TypeError, ValueError:
         total_i = None
 
-    ftp_mod = None
+    sftp_search = None
     if include_ftp:
         try:
-            from konkikai.media import ftp as ftp_mod
+            from konkikai.media.sftp import search as sftp_search
         except Exception as e:
             logger.warning("FTP module unavailable for media episodes: %s", e)
 
@@ -2012,14 +2012,14 @@ def _media_episodes_batch(
                     }
                 )
             continue
-        if not include_ftp or ftp_mod is None:
+        if not include_ftp or sftp_search is None:
             skipped.append(
                 {"title": show, "episode": ep, "reason": "no_local_file", "mediaId": media_id}
             )
             continue
         q = f"{show} {ep:02d}"
         try:
-            search = ftp_mod.unified_search(q) or {}
+            search = sftp_search.unified_search(q) or {}
         except Exception as e:
             skipped.append(
                 {

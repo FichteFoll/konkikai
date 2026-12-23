@@ -62,10 +62,10 @@ is also reported as partial.
   It returns at most `MAX_SEARCH_RESULTS` (400) hits.
   Video files are those with an extension in `browser._VIDEO_EXT` (`browser.is_video_filename`).
 - `GET /api/ftp/list` lists one SFTP directory, without hidden entries,
-  directories first, cut to 2000 entries (a bare literal in `ftp._list_sftp_dir`).
+  directories first, cut to 2000 entries (a bare literal in `sftp.listing._list_sftp_dir`).
   Listings are cached per host, port and directory for `LIST_CACHE_TTL_S` (600 s);
   `refresh=1` discards the whole cache first.
-- `GET /api/ftp/search` runs the search script (`ftp.unified_search`)
+- `GET /api/ftp/search` runs the search script (`sftp.search.unified_search`)
   with the whitespace-normalised query, at least 2 characters.
   The script's contract is described in [Downloads](../downloads.md).
 

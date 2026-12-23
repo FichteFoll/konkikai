@@ -34,7 +34,7 @@ from flask import Flask, jsonify, request
 
 from konkikai.anilist import catalog
 from konkikai.media import browser, ftp, library, name_rules, parse
-from konkikai.media.sftp import connection, settings
+from konkikai.media.sftp import connection, search, settings
 
 
 @dataclass(frozen=True)
@@ -212,11 +212,11 @@ def find_episode_candidates(name: str) -> dict[str, Any]:
 
     found = _local_candidates(matches)
     remote_error = None
-    search = ftp.unified_search(query)
-    if search.get("ok"):
-        _merge_remote(found, matches, search.get("results") or [])
+    result = search.unified_search(query)
+    if result.get("ok"):
+        _merge_remote(found, matches, result.get("results") or [])
     else:
-        remote_error = search.get("message") or search.get("error")
+        remote_error = result.get("message") or result.get("error")
 
     candidates = [
         {
