@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from konkikai import paths
+from konkikai.media import browser
 from konkikai.media import parse as _parse_media
 from konkikai.web import events
 
@@ -77,8 +78,6 @@ _COLON_MAP = str.maketrans(
 _NON_ALNUM = re.compile(r"[^\w\s]", re.UNICODE)
 _KEY_SEASON_RE = re.compile(r"\b(?:(\d{1,2})(?:st|nd|rd|th) season|season (\d{1,2})|s(\d{1,2}))\b")
 _KEY_PART_RE = re.compile(r"\b(?:part|cour) (\d+)\b")
-# Release file names that `overrides.series_key` keeps when aniparse finds no title in them.
-_MEDIA_EXTENSION_RE = re.compile(r"\.(?:mkv|mp4|avi|webm|mov|m4v|ts|m2ts|wmv|flv)$", re.IGNORECASE)
 
 
 def _catalog_path() -> Path:
@@ -516,7 +515,7 @@ def try_match(query: str) -> dict[str, Any] | None:
     # 1) title key. Only a file name is reduced to its series: aniparse reads
     # a trailing number of a title (`Steins;Gate 0`, `... Part 2`) as an episode
     # and drops it.
-    want = title_key(display if _MEDIA_EXTENSION_RE.search(query) else query)
+    want = title_key(display if browser.is_video_filename(query) else query)
     # The key does not read the season of a release stem such as `S02E05`.
     if want.season == 1 and season and season >= 2:
         want = replace(want, season=season)

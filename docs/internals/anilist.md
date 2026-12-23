@@ -256,6 +256,9 @@ for the file name parser (see [Media internals](media.md#parse-pipeline)).
 
 1. The title key (`title_key`): folded series words without spaces,
    the season (1 when unmarked) and the part.
+   A query naming a video file (`browser.is_video_filename`) is keyed by its series title,
+   any other query whole,
+   as aniparse would read a trailing number of a title such as `Steins;Gate 0` as an episode.
    A unique catalog entry with a title or synonym of the same key
    is a match (mode `catalog_key`);
    a query without a part matches part 1 or no part.

@@ -209,3 +209,17 @@ def test_search_skips_hidden_and_symlinked_entries_and_sorts_by_name(client, tmp
     }
     assert body["truncated"] is False
     assert body["scanned"] == 3
+
+
+@pytest.mark.parametrize(
+    ("name", "video"),
+    [
+        ("[Grp] Show - 05.mkv", True),
+        ("[Grp] Gochuumon wa Usagi Desu ka?? Bloom - 05.mkv", True),
+        ("https://example.org/d/Show - 05.mkv?token=1", True),
+        ("https://example.org/watch?v=x.mkv.html", False),
+        ("Show - 05.mkv.part", False),
+    ],
+)
+def test_video_file_names_are_told_apart(name, video):
+    assert media_browser.is_video_filename(name) is video

@@ -40,7 +40,7 @@ class LibraryFile:
     rel: str  # path relative to the root, "/" separators
     hidden: bool  # the name or a directory between root and file starts with "."
     symlink: bool  # the file itself is a symlink (to a regular file)
-    video: bool  # browser._is_video_filename(name)
+    video: bool  # browser.is_video_filename(name)
 
 
 @dataclass(frozen=True)
@@ -210,7 +210,7 @@ def _walk(roots: Iterable[Path]) -> list[LibraryFile]:
                                 rel=rel,
                                 hidden=hidden,
                                 symlink=symlink,
-                                video=browser._is_video_filename(name),
+                                video=browser.is_video_filename(name),
                             )
                         )
             except OSError as e:

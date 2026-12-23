@@ -160,7 +160,7 @@ def _merge_remote(
 ) -> None:
     for hit in hits:
         fn = hit.get("name") or ""
-        if not browser._is_video_filename(fn) or not matches(fn):
+        if not browser.is_video_filename(fn) or not matches(fn):
             continue
         entry = found.get(fn.casefold())
         if entry is None:

@@ -60,7 +60,7 @@ is also reported as partial.
   against the video files of the index that are neither hidden nor symlinks,
   using a snapshot no older than `MISS_REFRESH_S`.
   It returns at most `MAX_SEARCH_RESULTS` (400) hits.
-  Video files are those with an extension in `browser._VIDEO_EXT`.
+  Video files are those with an extension in `browser._VIDEO_EXT` (`browser.is_video_filename`).
 - `GET /api/ftp/list` lists one SFTP directory, without hidden entries,
   directories first, cut to 2000 entries (a bare literal in `ftp._list_sftp_dir`).
   Listings are cached per host, port and directory for `LIST_CACHE_TTL_S` (600 s);
