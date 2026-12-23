@@ -70,14 +70,14 @@ is also reported as partial.
   The script's contract is described in [Downloads](../downloads.md).
 
 SFTP browsing and the size lookups of queued downloads share one paramiko session
-(`ftp._with_sftp`), used by one operation at a time.
+(`sftp.connection.with_sftp`), used by one operation at a time.
 It is closed after `SFTP_IDLE_TIMEOUT_S` (60 s) without use,
 each operation times out after `SFTP_OP_TIMEOUT_S` (30 s),
 and a dropped connection is reopened once per operation.
 Its banner and authentication timeouts come from `FTP_TIMEOUT`
-(`ftp._sftp_connect`; see [Configuration](../configuration.md)).
-The SFTP endpoint, port and `~/.netrc` lookup are in `ftp._parse_sftp_endpoint`
-and `ftp._netrc_auth`.
+(`sftp.connection._connect`; see [Configuration](../configuration.md)).
+The SFTP endpoint, port and `~/.netrc` lookup are in `sftp.connection.parse_endpoint`
+and `sftp.connection.netrc_auth`.
 
 ## Parse pipeline
 

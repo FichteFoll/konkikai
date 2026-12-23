@@ -14,6 +14,8 @@ import pytest
 
 from konkikai.media import ftp as ftp_search
 from konkikai.media import library
+from konkikai.media.sftp import connection as sftp_connection
+from konkikai.media.sftp import settings as sftp_settings
 from konkikai.mpv.client import MpvEvent
 from konkikai.web import notifications, server
 
@@ -171,10 +173,10 @@ def downloads(tmp_path, monkeypatch):
         )
 
     monkeypatch.setenv("FTP_DOWNLOAD_DIR", str(tmp_path))
-    monkeypatch.setattr(ftp_search, "_ftp_host", lambda: "host")
-    monkeypatch.setattr(ftp_search, "_ftp_hostname", lambda: "host")
-    monkeypatch.setattr(ftp_search, "_ftp_port", lambda: 22)
-    monkeypatch.setattr(ftp_search, "_netrc_auth", lambda _host: ("user", "pw"))
+    monkeypatch.setattr(sftp_settings, "configured_host", lambda: "host")
+    monkeypatch.setattr(sftp_connection, "server_hostname", lambda: "host")
+    monkeypatch.setattr(sftp_connection, "server_port", lambda: 22)
+    monkeypatch.setattr(sftp_connection, "netrc_auth", lambda _host: ("user", "pw"))
     monkeypatch.setattr(ftp_search, "pump_download_queue", lambda: None)
     monkeypatch.setattr(ftp_search, "_downloads", {})
     monkeypatch.setattr(ftp_search, "_order", [], raising=False)
@@ -231,7 +233,7 @@ def test_speed_limit_is_passed_to_curl(downloads, monkeypatch, limit, expected):
         return curl(cmd, **kwargs)
 
     monkeypatch.setattr(subprocess, "Popen", popen)
-    monkeypatch.setattr(ftp_search, "_speed_limit", lambda: limit)
+    monkeypatch.setattr(sftp_settings, "speed_limit", lambda: limit)
     ftp_search._ftp_download("/dir/Show - 01.mkv", downloads.dir / "Show - 01.mkv")
 
     [cmd] = commands
@@ -252,7 +254,7 @@ def test_running_download_reports_progress(downloads, monkeypatch):
 
 def test_queued_download_gets_its_remote_size(downloads, monkeypatch):
     monkeypatch.setattr(ftp_search, "_lookup_total_async", downloads.originals.lookup_total_async)
-    monkeypatch.setattr(ftp_search, "_remote_size", lambda _path: 24, raising=False)
+    monkeypatch.setattr(sftp_connection, "remote_size", lambda _path: 24, raising=False)
 
     ftp_search.start_download("/dir/Show - 01.mkv")
     _join_threads("ftp-size-")
@@ -261,7 +263,7 @@ def test_queued_download_gets_its_remote_size(downloads, monkeypatch):
     assert (item["status"], item["total"]) == ("queued", 24)
     assert [("/dir/Show - 01.mkv", "queued", 0, 24)] in downloads.states
 
-    monkeypatch.setattr(ftp_search, "_remote_size", lambda _path: None)
+    monkeypatch.setattr(sftp_connection, "remote_size", lambda _path: None)
     ftp_search.start_download("/dir/Show - 02.mkv")
     _join_threads("ftp-size-")
 
@@ -311,7 +313,7 @@ def test_download_snapshot_lists_entries_without_local_paths(downloads, monkeypa
         ("/dir/Show - 02.mkv", "done", 8, 8),
     ]
 
-    monkeypatch.setattr(ftp_search, "_ftp_host", lambda: "")
+    monkeypatch.setattr(sftp_settings, "configured_host", lambda: "")
     assert ftp_search.downloads_snapshot()["configured"] is False
 
 
@@ -340,9 +342,9 @@ def test_sftp_endpoint_prefers_the_env_port_and_ignores_web_ports(
     monkeypatch.delenv("FTP_PORT", raising=False)
     for key, value in env.items():
         monkeypatch.setenv(key, value)
-    monkeypatch.setattr(ftp_search, "_ftp_host", lambda: ftp_host)
+    monkeypatch.setattr(sftp_settings, "configured_host", lambda: ftp_host)
 
-    assert ftp_search._parse_sftp_endpoint() == expected
+    assert sftp_connection.parse_endpoint() == expected
 
 
 def test_local_failure_reports_its_reason_without_the_local_path(downloads, monkeypatch):
@@ -525,7 +527,7 @@ def scheduler(downloads, monkeypatch):
     so this does not depend on timing: a displaced worker holds its slot until its `finally`.
     """
     monkeypatch.setattr(ftp_search, "pump_download_queue", downloads.originals.pump_download_queue)
-    monkeypatch.setattr(ftp_search, "_max_concurrent_downloads", lambda: 1)
+    monkeypatch.setattr(sftp_settings, "max_concurrent_downloads", lambda: 1)
     factory = _CurlFactory(chunks=1, until_killed=True)
     factory.held = []
 
@@ -577,12 +579,12 @@ def test_changing_the_limit_starts_or_displaces_downloads(downloads, scheduler, 
     ftp_search.start_download(b)
     assert _status(b) == "queued"
 
-    monkeypatch.setattr(ftp_search, "_max_concurrent_downloads", lambda: 2)
+    monkeypatch.setattr(sftp_settings, "max_concurrent_downloads", lambda: 2)
     ftp_search.pump_download_queue()
     _wait_for(lambda: _status(b) == "downloading")
     assert _status(a) == "downloading"
 
-    monkeypatch.setattr(ftp_search, "_max_concurrent_downloads", lambda: 1)
+    monkeypatch.setattr(sftp_settings, "max_concurrent_downloads", lambda: 1)
     ftp_search.pump_download_queue()
     _wait_for(lambda: _status(b) == "queued")
     assert _status(a) == "downloading"
@@ -739,7 +741,7 @@ def test_abort_wins_over_a_curl_failure_it_raced_with(downloads, monkeypatch):
 @pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")
 def test_a_failing_failure_announcement_does_not_stall_the_queue(downloads, monkeypatch):
     monkeypatch.setattr(ftp_search, "pump_download_queue", downloads.originals.pump_download_queue)
-    monkeypatch.setattr(ftp_search, "_max_concurrent_downloads", lambda: 1)
+    monkeypatch.setattr(sftp_settings, "max_concurrent_downloads", lambda: 1)
     a, b = "/dir/Show - 01.mkv", "/dir/Show - 02.mkv"
     release_a = threading.Event()
     started: list[str] = []
@@ -813,7 +815,7 @@ def test_a_download_invalidates_the_media_index_once_its_file_has_data(downloads
 
 
 def test_queue_position_counts_only_waiting_downloads(downloads, scheduler, monkeypatch):
-    monkeypatch.setattr(ftp_search, "_max_concurrent_downloads", lambda: 2)
+    monkeypatch.setattr(sftp_settings, "max_concurrent_downloads", lambda: 2)
     _start_running("/dir/Show - 01.mkv")
     _start_running("/dir/Show - 02.mkv")
 
@@ -1104,7 +1106,7 @@ def test_startup_lists_partials_as_paused(downloads):
 
 def test_startup_listing_looks_up_sizes(downloads, monkeypatch):
     monkeypatch.setattr(ftp_search, "_lookup_total_async", downloads.originals.lookup_total_async)
-    monkeypatch.setattr(ftp_search, "_remote_size", lambda _path: 24)
+    monkeypatch.setattr(sftp_connection, "remote_size", lambda _path: 24)
     _partial(downloads)
 
     ftp_search.discover_partials()
@@ -1158,9 +1160,9 @@ def test_broken_config_yields_the_default_download_dir(tmp_path, monkeypatch, ca
     monkeypatch.delenv("FTP_DOWNLOAD_DIR", raising=False)
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
 
-    with caplog.at_level("WARNING", logger="konkikai.media.ftp"):
+    with caplog.at_level("WARNING", logger="konkikai.media.sftp.settings"):
         assert (
-            ftp_search._download_dir() == (tmp_path / "home" / "Downloads" / "konkikai").resolve()
+            sftp_settings.download_dir() == (tmp_path / "home" / "Downloads" / "konkikai").resolve()
         )
     assert "using the default" in caplog.text
 
@@ -1169,7 +1171,7 @@ def test_download_dir_env_wins_over_a_broken_config(tmp_path, monkeypatch):
     _broken_config(tmp_path, monkeypatch)
     monkeypatch.setenv("FTP_DOWNLOAD_DIR", str(tmp_path / "dl"))
 
-    assert ftp_search._download_dir() == (tmp_path / "dl").resolve()
+    assert sftp_settings.download_dir() == (tmp_path / "dl").resolve()
 
 
 def test_resolve_search_script_prefers_frozen_exe_dir_over_cwd(tmp_path, monkeypatch):

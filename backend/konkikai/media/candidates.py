@@ -34,6 +34,7 @@ from flask import Flask, jsonify, request
 
 from konkikai.anilist import catalog
 from konkikai.media import browser, ftp, library, name_rules, parse
+from konkikai.media.sftp import connection, settings
 
 
 @dataclass(frozen=True)
@@ -125,7 +126,7 @@ def _search_query(name: str) -> str:
 
 
 def _local_candidates(matches: Callable[[str], bool]) -> dict[str, dict[str, Any]]:
-    download_dir = ftp._download_dir().resolve()
+    download_dir = settings.download_dir().resolve()
     found: dict[str, dict[str, Any]] = {}
     # Symlinked files are kept, as mpv's name resolution plays them.
     for f in library.snapshot(max_age_s=library.MISS_REFRESH_S).files:
@@ -151,7 +152,7 @@ def _local_entry(path: Path, download_dir: Path) -> dict[str, Any]:
         return entry
     remote = ftp._marker_remote(marker)
     entry["partial"] = True
-    entry["remote_path"] = ftp._download_key(remote) if remote else None
+    entry["remote_path"] = connection.download_key(remote) if remote else None
     return entry
 
 

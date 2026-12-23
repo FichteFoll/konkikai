@@ -17,6 +17,7 @@ from pathlib import Path
 
 from konkikai import init_syncplay, paths
 from konkikai.media import ftp
+from konkikai.media.sftp import connection
 from konkikai.mpv.client import get_mpv_client
 from konkikai.mpv.manager import MpvStartError, get_mpv_manager
 from konkikai.web import events
@@ -138,7 +139,7 @@ class Backend:
         except Exception:
             logger.exception("Stopping the downloads failed")
         try:
-            ftp.close_sftp_session()
+            connection.close_session()
         except Exception:
             logger.exception("Closing the SFTP session failed")
         # Leave the room first, so that mpv shutting down is not reported to it.

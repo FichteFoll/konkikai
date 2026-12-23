@@ -347,6 +347,7 @@ def register_media_browser(app: Flask) -> None:
         if not isinstance(names, list):
             return jsonify({"error": "names must be a list"}), 400
         from konkikai.media import ftp
+        from konkikai.media.sftp import settings
 
         out: dict[str, bool] = {}
         partial: dict[str, bool] = {}
@@ -355,7 +356,7 @@ def register_media_browser(app: Flask) -> None:
         def flag_if_partial(raw: str, base: str) -> None:
             nonlocal download_dir
             if download_dir is None:
-                download_dir = ftp._download_dir()
+                download_dir = settings.download_dir()
             if ftp._incomplete_marker(download_dir / base).exists():
                 partial[base] = True
                 partial[raw] = True

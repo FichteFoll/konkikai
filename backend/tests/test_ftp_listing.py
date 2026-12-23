@@ -10,6 +10,7 @@ from types import SimpleNamespace
 import pytest
 
 from konkikai.media import ftp as ftp_search
+from konkikai.media.sftp import connection as sftp_connection
 from konkikai.web import server
 
 
@@ -81,41 +82,41 @@ def sftp(monkeypatch):
         state.created.append(fake)
         return fake
 
-    monkeypatch.setattr(ftp_search, "_sftp_connect", connect)
-    monkeypatch.setattr(ftp_search, "_ftp_hostname", lambda: "host")
-    monkeypatch.setattr(ftp_search, "_ftp_port", lambda: 2222)
-    monkeypatch.setattr(ftp_search, "_session", None, raising=False)
-    monkeypatch.setattr(ftp_search, "_session_endpoint", None, raising=False)
-    monkeypatch.setattr(ftp_search, "_session_timer", None, raising=False)
-    monkeypatch.setattr(ftp_search, "_session_last_used", 0.0, raising=False)
+    monkeypatch.setattr(sftp_connection, "_connect", connect)
+    monkeypatch.setattr(sftp_connection, "server_hostname", lambda: "host")
+    monkeypatch.setattr(sftp_connection, "server_port", lambda: 2222)
+    monkeypatch.setattr(sftp_connection, "_session", None, raising=False)
+    monkeypatch.setattr(sftp_connection, "_session_endpoint", None, raising=False)
+    monkeypatch.setattr(sftp_connection, "_session_timer", None, raising=False)
+    monkeypatch.setattr(sftp_connection, "_session_last_used", 0.0, raising=False)
     monkeypatch.setattr(ftp_search, "_list_cache", {}, raising=False)
     yield state
-    timer = getattr(ftp_search, "_session_timer", None)
+    timer = getattr(sftp_connection, "_session_timer", None)
     if timer is not None:
         timer.cancel()
 
 
 def test_consecutive_operations_share_one_session(sftp):
     ftp_search.list_ftp_dir("/a")
-    size = ftp_search._remote_size("/a/x.mkv")
+    size = sftp_connection.remote_size("/a/x.mkv")
     ftp_search.list_ftp_dir("/b")
 
     assert size == 24
     assert len(sftp.created) == 1
     fake = sftp.created[0]
     assert fake._konkikai_transport.is_active()
-    assert fake.get_channel().timeout == ftp_search.SFTP_OP_TIMEOUT_S
+    assert fake.get_channel().timeout == sftp_connection.SFTP_OP_TIMEOUT_S
 
 
 def test_idle_session_is_closed(sftp, monkeypatch):
-    monkeypatch.setattr(ftp_search, "SFTP_IDLE_TIMEOUT_S", 0.05, raising=False)
+    monkeypatch.setattr(sftp_connection, "SFTP_IDLE_TIMEOUT_S", 0.05, raising=False)
 
     ftp_search.list_ftp_dir("/a")
 
     deadline = time.monotonic() + 2
-    while ftp_search._session is not None and time.monotonic() < deadline:
+    while sftp_connection._session is not None and time.monotonic() < deadline:
         time.sleep(0.01)
-    assert ftp_search._session is None
+    assert sftp_connection._session is None
     assert not sftp.created[0]._konkikai_transport.is_active()
 
 
@@ -143,7 +144,7 @@ def test_dropped_session_is_reopened_once(sftp):
 
     sftp.created[-1].get_channel().closed = True
 
-    assert ftp_search._remote_size("/a/x.mkv") == 24
+    assert sftp_connection.remote_size("/a/x.mkv") == 24
     assert len(sftp.created) == 4
     assert not sftp.created[2]._konkikai_transport.is_active()
 
@@ -171,7 +172,7 @@ def test_failed_session_setup_closes_the_new_client(sftp, monkeypatch):
     with pytest.raises(OSError, match="refused"):
         ftp_search.list_ftp_dir("/a")
 
-    assert ftp_search._session is None
+    assert sftp_connection._session is None
     assert not sftp.created[0]._konkikai_transport.is_active()
 
 
@@ -185,7 +186,7 @@ def test_missing_folder_keeps_the_session(sftp):
 
 def test_endpoint_change_opens_a_new_session(sftp, monkeypatch):
     ftp_search.list_ftp_dir("/a")
-    monkeypatch.setattr(ftp_search, "_ftp_port", lambda: 22)
+    monkeypatch.setattr(sftp_connection, "server_port", lambda: 22)
 
     ftp_search.list_ftp_dir("/a")
 
@@ -196,22 +197,22 @@ def test_endpoint_change_opens_a_new_session(sftp, monkeypatch):
 def test_closing_the_session_cancels_its_idle_timer(sftp):
     ftp_search.list_ftp_dir("/a")
 
-    ftp_search.close_sftp_session()
+    sftp_connection.close_session()
 
     assert not sftp.created[0]._konkikai_transport.is_active()
-    assert ftp_search._session is None
-    assert ftp_search._session_timer is None
-    ftp_search.close_sftp_session()
+    assert sftp_connection._session is None
+    assert sftp_connection._session_timer is None
+    sftp_connection.close_session()
 
 
 def test_shutdown_does_not_wait_for_a_busy_session(sftp, monkeypatch):
-    monkeypatch.setattr(ftp_search, "SFTP_SHUTDOWN_WAIT_S", 0.05, raising=False)
+    monkeypatch.setattr(sftp_connection, "SFTP_SHUTDOWN_WAIT_S", 0.05, raising=False)
     ftp_search.list_ftp_dir("/a")
     locked = threading.Event()
     released = threading.Event()
 
     def hold_the_session():
-        with ftp_search._session_lock:
+        with sftp_connection._session_lock:
             locked.set()
             released.wait(timeout=2.0)
 
@@ -219,7 +220,7 @@ def test_shutdown_does_not_wait_for_a_busy_session(sftp, monkeypatch):
     holder.start()
     locked.wait()
     started = time.monotonic()
-    ftp_search.close_sftp_session()
+    sftp_connection.close_session()
     waited = time.monotonic() - started
     released.set()
     holder.join()
@@ -241,7 +242,7 @@ def test_listing_is_served_from_the_cache(sftp, monkeypatch):
     assert second["cached"] is True
     assert second["entries"] == first["entries"]
 
-    monkeypatch.setattr(ftp_search, "_ftp_port", lambda: 22)
+    monkeypatch.setattr(sftp_connection, "server_port", lambda: 22)
 
     third = ftp_search.list_ftp_dir("/a")
 
