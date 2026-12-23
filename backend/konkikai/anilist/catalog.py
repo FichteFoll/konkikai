@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from konkikai import paths
+from konkikai.media import parse as _parse_media
 from konkikai.web import events
 
 logger = logging.getLogger(__name__)
@@ -33,10 +34,6 @@ except ImportError:  # pragma: no cover
     process = None  # type: ignore[assignment]
     _HAS_FUZZ = False
 
-try:
-    from konkikai.media import parse as _parse_media
-except Exception:  # pragma: no cover
-    _parse_media = None  # type: ignore[assignment]
 
 # High confidence — prefer miss over wrong show (S1 vs S2 is especially costly)
 FUZZ_MIN = 88
@@ -172,9 +169,9 @@ def _season_from_media_titles(titles: list[str]) -> int | None:
     return 1
 
 
-def _strip_release_noise(name: str) -> str:
+def _strip_release_noise(name: str) -> tuple[str, int | None]:
     """Drop fansub tags, resolution, hashes — keep series words + season markers."""
-    s = name.replace("\\", "/").split("/")[-1]
+    s = _parse_media.file_name(name)
     s = re.sub(r"\.[^.]+$", "", s)  # extension
     s = s.translate(_COLON_MAP)
     # [Group] tags
@@ -209,40 +206,16 @@ def _strip_release_noise(name: str) -> str:
 
 
 def _aniparse_title(raw: str) -> tuple[str, int | None]:
-    """Best-effort series title + season from aniparse when available."""
+    """The series title and season of a playlist source.
+
+    That is aniparse's title as the playlist shows it (`parse.full_series_title`),
+    or a regex reading of the name when aniparse finds no title or is not installed.
+    """
     cleaned, season_from_name = _strip_release_noise(raw)
-    try:
-        if _parse_media is not None and getattr(_parse_media, "ANIPARSE_AVAILABLE", False):
-            base = _parse_media.file_name(raw)
-            parsed = _parse_media._parse_cached(base)
-            if parsed:
-                series = None
-                if isinstance(parsed.get("series"), list):
-                    s0 = parsed["series"][0] if parsed["series"] else None
-                    if isinstance(s0, dict) and isinstance(s0.get("title"), str):
-                        series = s0["title"].strip()
-                season = season_from_name
-                if isinstance(parsed.get("series"), list) and parsed["series"]:
-                    s0 = parsed["series"][0]
-                    if isinstance(s0, dict):
-                        # aniparse splits "Pocket Monsters (2023)" into title and year,
-                        # but AniList names remakes with the year, too
-                        years = s0.get("year")
-                        if series and isinstance(years, list) and years:
-                            y = years[0].get("number") if isinstance(years[0], dict) else None
-                            if isinstance(y, int):
-                                series = f"{series} ({y})"
-                        seasons = s0.get("season")
-                        if isinstance(seasons, list) and seasons:
-                            n = seasons[0].get("number") if isinstance(seasons[0], dict) else None
-                            if isinstance(n, int) and n >= 1:
-                                season = n
-                if series:
-                    if season and season >= 2:
-                        return f"{series} S{season}", season
-                    return series, season or season_from_name
-    except Exception:
-        pass
+    parsed = _parse_media._parse_cached(_parse_media.file_name(raw))
+    season = _parse_media.season_of(parsed) or season_from_name
+    if title := _parse_media.full_series_title(parsed, season):
+        return title, season
     base, season = _parse_season(cleaned)
     season = season or season_from_name
     if season and season >= 2 and base and not re.search(r"\bS\d+\b", base, re.IGNORECASE):

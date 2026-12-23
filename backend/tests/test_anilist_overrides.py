@@ -9,6 +9,7 @@ import pytest
 from konkikai.anilist import catalog as anilist_catalog
 from konkikai.anilist import overrides, targets
 from konkikai.anilist import resolve as anilist_resolve
+from konkikai.media import parse, series_titles
 
 OSHI_SRC = "[Kumo] Oshi no Ko S2 - 03 (1080p) [ABCD1234].mkv"
 OSHI_S2 = {
@@ -74,6 +75,15 @@ def _manual(fields: dict) -> dict:
 )
 def test_series_key_keeps_season_and_year(source, key):
     assert overrides.series_key(source) == key
+
+
+@pytest.mark.skipif(not parse.ANIPARSE_AVAILABLE, reason="aniparse not installed")
+def test_series_key_never_repeats_a_season_the_title_ends_in():
+    # aniparse reads the configured title `Kimetsu S3` and no season from this name,
+    # so the season comes from the `S3` the regex reading finds.
+    series_titles.install(["Kimetsu S3 Part2"])
+
+    assert overrides.series_key("[Grp] Kimetsu S3 Part2 - 05.mkv") == "Kimetsu S3"
 
 
 def test_mapping_is_found_by_its_folded_title(hub):

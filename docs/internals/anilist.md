@@ -180,9 +180,10 @@ Every consumer that pairs a playlist source with AniList
 goes through `targets.py`:
 
 1. The series key: `targets.series_query(source)`, that is `overrides.series_key`,
-   the aniparse series title of the file name
+   the aniparse series title of the file name as the playlist shows it
+   (`parse.full_series_title`, called by `catalog._aniparse_title`):
    with the year appended as `(YYYY)` when aniparse read one,
-   and ` S<n>` for seasons from 2 on (`catalog._aniparse_title`).
+   and ` S<n>` for seasons from 2 on unless the title already ends in one.
    URLs on the yt-dlp hosts of `media/resolve_title.py` never get a key
    and stay unmatched.
 2. The manual mapping of that key, if any (`overrides.get_override`).

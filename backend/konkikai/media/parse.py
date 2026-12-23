@@ -278,11 +278,9 @@ def display_of(parsed: dict[str, Any] | None) -> dict[str, Any] | None:
     if not series_title and not episode_title and number is None and kind is None:
         return None
     year = _first_int(series, "year")
-    title = None
-    if series_title:
-        title = _with_season(_with_year(series_title, year), _first_int(series, "season"))
-        if episode_title in {series_title, title}:
-            episode_title = None
+    title = full_series_title(parsed)
+    if episode_title in {series_title, title}:
+        episode_title = None
     return {
         "title": title,
         "episode": number,
@@ -290,6 +288,23 @@ def display_of(parsed: dict[str, Any] | None) -> dict[str, Any] | None:
         "year": year,
         "kind": kind,
     }
+
+
+def season_of(parsed: dict[str, Any] | None) -> int | None:
+    """The season aniparse reads from the first series of a parse result, if any."""
+    return _first_int(_first_series(parsed), "season")
+
+
+def full_series_title(parsed: dict[str, Any] | None, season: int | None = None) -> str | None:
+    """The series title of a parse result with its year and its season from 2 on, as AniList names them.
+
+    `season` stands in for the season when aniparse read none.
+    """
+    series = _first_series(parsed)
+    title = _stripped(series.get("title"))
+    if not title:
+        return None
+    return _with_season(_with_year(title, _first_int(series, "year")), season_of(parsed) or season)
 
 
 def playlist_displays(entries: list[str]) -> dict[str, dict[str, Any] | None]:
