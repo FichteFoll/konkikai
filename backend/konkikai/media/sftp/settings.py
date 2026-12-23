@@ -60,3 +60,8 @@ def search_script() -> str:
     return (
         os.environ.get("KONKIKAI_SEARCH_SCRIPT") or app_settings().get("searchScript") or ""
     ).strip()
+
+
+def index_root() -> str:
+    """Folder the built-in search reads from, `""` for the SFTP home folder."""
+    return (app_settings().get("ftpIndexRoot") or "").strip()

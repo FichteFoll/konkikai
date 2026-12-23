@@ -32,8 +32,8 @@ Browse lists the folders of the media directories
   once you type two characters.
   When SFTP is set up, a button below the results switches between
   "SFTP search" and "Local search".
-  SFTP search runs the search script
-  (see [Downloads](downloads.md)).
+  SFTP search searches the server,
+  see [Searching the server](downloads.md#searching-the-server).
   Long result lists are cut off and say so; refine the search to narrow them.
 
 Tap files to select them, or use "Select all" for the files in view.
@@ -89,7 +89,8 @@ starting after your progress in each.
   The names are remembered per browser.
 - **Also search SFTP (add filenames only)**:
   shown when SFTP is set up.
-  Episodes that are not in the library are looked up with the search script,
+  Episodes that are not in the library are looked up with the
+  [SFTP search](downloads.md#searching-the-server),
   and only their file names are added;
   no download starts.
   Their rows show as missing,

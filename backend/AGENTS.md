@@ -44,10 +44,11 @@ konkikai/
                      next-item warmup,
                      episode candidates for the download picker
     sftp/            SFTP browsing, search and downloads
-      settings.py    config readers: host, download directory, limits, search script
+      settings.py    config readers: host, download directory, limits, search script and folder
       connection.py  endpoint, netrc credentials, shared paramiko session, remote paths
       listing.py     folder listings with their cache
       search.py      `unified_search` and the search script
+      index.py       the built-in search: an in-memory index of the server's video files
       downloads.py   download queue with progress, pausing, reordering and partial files
       routes.py      the `/api/ftp/*` routes
 tests/               pytest suite (`mise run test`)

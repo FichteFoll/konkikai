@@ -69,8 +69,10 @@ See [Configuration](configuration.md#files) for the full list.
 
 ## Search scripts on Windows
 
+A search script is optional:
+without one, konkikai uses its [built-in search](downloads.md#the-built-in-search).
 The search script lists files on the SFTP server for the add sheet's search;
-see [Downloads](downloads.md) for what it receives and must print.
+see [Downloads](downloads.md#the-search-script) for what it receives and must print.
 On Windows:
 
 - Where a relative name is looked up is described in the

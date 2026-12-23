@@ -1,8 +1,36 @@
-"""Search script resolution and invocation."""
+"""Search routing, and search script resolution and invocation."""
 
 from __future__ import annotations
 
+from konkikai.media.sftp import listing as sftp_listing
 from konkikai.media.sftp import search as sftp_search
+from konkikai.media.sftp import settings as sftp_settings
+
+
+def test_search_script_takes_precedence_over_the_index(monkeypatch):
+    listed: list[str] = []
+    hit = {"name": "Show - 01.mkv", "path": "/Show/Show - 01.mkv", "source": "script"}
+    monkeypatch.setattr(sftp_settings, "search_script", lambda: "x")
+    monkeypatch.setattr(sftp_settings, "configured_host", lambda: "host")
+    monkeypatch.setattr(sftp_search, "search_via_script", lambda q: [hit])
+    monkeypatch.setattr(sftp_listing, "list_dir", lambda path, **_: listed.append(path))
+
+    result = sftp_search.unified_search("show 01")
+
+    assert result == {"ok": True, "results": [hit], "count": 1, "source": "script"}
+    assert listed == []
+
+
+def test_search_without_script_or_host_is_not_configured(monkeypatch):
+    monkeypatch.setattr(sftp_settings, "search_script", lambda: "")
+    monkeypatch.setattr(sftp_settings, "configured_host", lambda: "")
+
+    result = sftp_search.unified_search("show 01")
+
+    assert result["ok"] is False
+    assert result["error"] == "not_configured"
+    assert "downloads.ftp_host" in result["message"]
+    assert result["results"] == []
 
 
 def test_resolve_search_script_prefers_frozen_exe_dir_over_cwd(tmp_path, monkeypatch):

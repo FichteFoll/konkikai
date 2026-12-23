@@ -655,6 +655,7 @@ LIBRARY_KEYS = (
     "ftpHost",
     "ftpDownloadDir",
     "searchScript",
+    "ftpIndexRoot",
     "maxConcurrentDownloads",
     "downloadSpeedLimit",
     "mpvPath",

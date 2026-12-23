@@ -65,9 +65,37 @@ is also reported as partial.
   directories first, cut to 2000 entries (a bare literal in `sftp.listing._list_sftp_dir`).
   Listings are cached per host, port and directory for `LIST_CACHE_TTL_S` (600 s);
   `refresh=1` discards the whole cache first.
-- `GET /api/ftp/search` runs the search script (`sftp.search.unified_search`)
-  with the whitespace-normalised query, at least 2 characters.
-  The script's contract is described in [Downloads](../downloads.md).
+- `GET /api/ftp/search` (`sftp.search.unified_search`) takes the whitespace-normalised query,
+  at least 2 characters,
+  and runs the search script when one is set,
+  or else answers from the index (`sftp.index.search`) when an SFTP host is set,
+  or else fails with `not_configured`.
+  The script's contract is described in [Downloads](../downloads.md#contract).
+
+The index (`sftp.index`) is kept per host, port and normalised search folder (`downloads.index_root`).
+One build walks the server breadth-first through `sftp.listing.list_dir`,
+one folder at a time,
+so it holds the shared session only per folder,
+uses and fills the listing cache,
+and inherits its 2000-entry cap, which counts as a limit hit.
+The walk stops at `INDEX_MAX_DEPTH`, `INDEX_MAX_FILES` and `INDEX_TIMEOUT_S`,
+keeps the video paths read so far,
+and each hit limit adds a warning to every search result.
+A sub-folder that cannot be listed is skipped;
+a failure on the search folder itself is stored
+and answered with `index_failed` for `INDEX_FAILURE_TTL_S`.
+An index is fresh for `INDEX_TTL_S` after its walk finished.
+The build runs in a daemon thread that all searches share,
+including the batches of the AniList tabs and the download picker.
+Searches wait for it until a deadline stored with the build,
+`INDEX_TIMEOUT_S + connection.SFTP_OP_TIMEOUT_S` after it started,
+and then answer `index_building`, while the build goes on and stores its result.
+`GET /api/ftp/list?refresh=1` calls `sftp.index.clear()`,
+which drops the stored result and the running build
+and bumps a generation counter;
+a build stores its result only while its generation is still current,
+so a walk running during the refresh may finish reading but stores nothing.
+At most `MAX_RESULTS` (50) matches are returned, with `truncated` set when more matched.
 
 SFTP browsing and the size lookups of queued downloads share one paramiko session
 (`sftp.connection.with_sftp`), used by one operation at a time.
@@ -172,7 +200,7 @@ the files of the same episode as a playlist entry:
   A file in the download directory with an `.incomplete` marker is partial
   and carries its remote path from the marker.
   A complete copy wins over a partial file of the same name.
-- Remote candidates are the matching video files among the search script's hits.
+- Remote candidates are the matching video files among the SFTP search's hits.
   The query is the entry's name without extension, bracketed tags,
   a `(year)`, release tokens such as `1080p`, and a trailing `S1`
   (`_search_query`, ported from the frontend's `lookupQueryFromFilename`),

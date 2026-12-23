@@ -2,7 +2,8 @@
 
 konkikai can fetch episodes from an SFTP server into a download folder on the host,
 where the playlist finds them by name.
-You browse the server or search it with a search script of your own,
+You browse the server or search it,
+either with konkikai's built-in search or with a search script of your own,
 and konkikai downloads the chosen files with curl,
 two at a time by default.
 A file can be played while it is still downloading.
@@ -51,22 +52,73 @@ and a folder shows at most 2000 entries.
 Folder listings are kept for 10 minutes;
 the refresh button reads them again.
 
-## The search script
+## Searching the server
 
-konkikai never walks the server to search it.
-Instead, it runs a search script that you provide,
-which can look up the files in whatever way suits your server,
-for example in an index file or a database.
-It is used by
+The SFTP search is used by
 
 - the add sheet's SFTP search,
 - "Also search SFTP" in the AniList tabs of the add sheet, and
 - the episode download picker (see [Downloading an episode](#downloading-an-episode)).
 
+konkikai searches the server itself with its built-in search,
+unless a [search script](#the-search-script) is set,
+which then takes precedence.
+
+### The built-in search
+
+Without a search script,
+konkikai reads the server once
+and keeps a list of its video files for 30 minutes,
+counted from when the reading finished.
+It starts at Settings, Library, "SFTP downloads", "Search folder" on the host
+(`downloads.index_root`, see [configuration](configuration.md));
+left empty, it starts at the SFTP home folder.
+The refresh button of the SFTP browser also discards the list,
+so the next search reads the server again.
+
+The first search waits while the server is read.
+Hidden files and folders are skipped,
+and symlinked folders are not followed.
+
+A file matches when its path contains every word of the query,
+ignoring case,
+with dots, underscores, dashes, colons, brackets and other punctuation counting as spaces:
+`Frieren - NCED 02` finds `Frieren.NCED.02.mkv`,
+and `Re:Zero` finds `Re Zero`.
+A search shows at most 50 results, sorted by path, ignoring case.
+
+Reading stops at these limits:
+
+- 8 folder levels below the search folder,
+- 50,000 video files,
+- 60 seconds for the whole read.
+
+Folders with more than 2000 entries are read in part.
+A hit limit keeps what was read so far,
+and the add sheet's SFTP search shows a warning below the results.
+Setting a search folder narrows the read.
+
+A search waits at most about 90 seconds for the read,
+and then says that the server is still being read;
+the read itself goes on, and a later search uses its result.
+When the search folder cannot be read,
+the search says why,
+and konkikai tries again only after a minute.
+
+> [!TIP]
+> For a large server, use a search script.
+> It can look up the files in an index file or a database
+> instead of reading the whole server.
+
+### The search script
+
+A search script that you provide
+can look up the files in whatever way suits your server,
+for example in an index file or a database.
 Set it in Settings, Library, "Search script" on the host,
 or with an environment variable (see [configuration](configuration.md)).
 
-### Contract
+#### Contract
 
 - **Lookup**: an absolute path (`~` is expanded) is the reliable form
   and is used when it is a file.
@@ -110,7 +162,7 @@ or with an environment variable (see [configuration](configuration.md)).
 
 See [Windows](windows.md) for search scripts on Windows.
 
-### Example
+#### Example
 
 A minimal script that searches a list of the server's files,
 kept in a text file with one remote path per line:
@@ -219,7 +271,7 @@ which opens the picker when the remote path is unknown.
 "Download" opens the "Download episode" picker,
 which lists the files of the same episode:
 local files in the media directories
-and the results of the search script,
+and the results of the SFTP search,
 with the same series, season and episode as the row.
 An entry with neither an episode number nor a special or OVA, OAD or ONA type,
 such as a movie,
@@ -236,8 +288,8 @@ The tags tell what picking a file does:
 - "remote": only on the server; picking it downloads it.
 
 Complete local files come before partial ones, and those before remote-only ones.
-When no search script is set,
-the picker says so above the local files.
+When the SFTP search fails,
+the picker shows why above the local files.
 Picking a file other than the row's own
 asks "Add to playlist?" to insert it below the row.
 

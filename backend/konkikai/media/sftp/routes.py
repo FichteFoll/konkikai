@@ -6,7 +6,7 @@ import logging
 
 from flask import Flask, jsonify, request
 
-from konkikai.media.sftp import connection, downloads, listing, search, settings
+from konkikai.media.sftp import connection, downloads, index, listing, search, settings
 from konkikai.web.request_body import json_object
 
 logger = logging.getLogger(__name__)
@@ -18,10 +18,12 @@ def register_routes(app: Flask) -> None:
         """List a single FTP directory for the FTP browse tab (non-recursive).
 
         Listings are served from the folder listing cache;
-        `refresh=1` (or `true`) discards that whole cache first.
+        `refresh=1` (or `true`) discards that whole cache and the search index first.
         """
         path = request.args.get("path") or "/"
         refresh = request.args.get("refresh", "").lower() in {"1", "true"}
+        if refresh:
+            index.clear()
         try:
             return jsonify(listing.list_dir(path, refresh=refresh))
         except Exception as e:
@@ -79,13 +81,13 @@ def register_routes(app: Flask) -> None:
     @app.post("/api/ftp/download/move")
     def ftp_download_move():
         body = json_object()
-        path, index = body.get("path"), body.get("index")
+        path, position = body.get("path"), body.get("index")
         if not isinstance(path, str):
             return jsonify({"ok": False, "error": "path required"}), 400
         # bool is an int subclass, but `true` is no position.
-        if not isinstance(index, int) or isinstance(index, bool):
+        if not isinstance(position, int) or isinstance(position, bool):
             return jsonify({"ok": False, "error": "index required"}), 400
-        body, status = downloads.move_download(path, index)
+        body, status = downloads.move_download(path, position)
         return jsonify(body), status
 
     @app.post("/api/ftp/partial/resume")
@@ -110,11 +112,19 @@ def register_routes(app: Flask) -> None:
     def ftp_status():
         return jsonify(
             {
-                "search_configured": bool(settings.search_script()),
+                "search_configured": bool(settings.search_script() or settings.configured_host()),
+                "search_source": _search_source(),
                 "search_script": settings.search_script() or None,
+                "index_root": settings.index_root() or None,
                 "ftp_host": connection.server_hostname() if settings.configured_host() else None,
                 "ftp_port": connection.server_port(),
                 "protocol": "sftp",
                 "download_dir": str(settings.download_dir()),
             }
         )
+
+
+def _search_source() -> str | None:
+    if settings.search_script():
+        return "script"
+    return "index" if settings.configured_host() else None

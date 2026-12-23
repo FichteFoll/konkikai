@@ -43,6 +43,7 @@ _APP_SETTINGS = {
     "ftpHost": ("downloads", "ftp_host"),
     "ftpDownloadDir": ("downloads", "download_dir"),
     "searchScript": ("downloads", "search_script"),
+    "ftpIndexRoot": ("downloads", "index_root"),
     "maxConcurrentDownloads": ("downloads", "max_concurrent"),
     "downloadSpeedLimit": ("downloads", "speed_limit"),
     "mpvPath": ("mpv", "path"),

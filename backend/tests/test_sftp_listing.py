@@ -11,6 +11,7 @@ import pytest
 
 from konkikai.media.sftp import connection as sftp_connection
 from konkikai.media.sftp import listing as sftp_listing
+from konkikai.media.sftp import settings as sftp_settings
 from konkikai.web import server
 
 
@@ -308,3 +309,21 @@ def test_failed_listing_is_not_cached(sftp):
 
     assert listed["ok"] is True
     assert listed["cached"] is False
+
+
+def test_search_without_script_answers_from_the_index(sftp, monkeypatch):
+    monkeypatch.setattr(sftp_settings, "search_script", lambda: "")
+    monkeypatch.setattr(sftp_settings, "configured_host", lambda: "host")
+    sftp.dirs = {"/": ["Show/", "notes.txt"], "/Show": ["Show - 01.mkv", "Show - 02.mkv"]}
+    client = server.app.test_client()
+
+    body = client.get("/api/ftp/search", query_string={"q": "show 01"}).get_json()
+
+    assert body["ok"] is True, body
+    assert body["source"] == "index"
+    assert [hit["path"] for hit in body["results"]] == ["/Show/Show - 01.mkv"]
+
+    client.get("/api/ftp/list", query_string={"path": "/", "refresh": "1"})
+    client.get("/api/ftp/search", query_string={"q": "show 01"})
+
+    assert _listdir_calls(sftp).count("Show") == 2

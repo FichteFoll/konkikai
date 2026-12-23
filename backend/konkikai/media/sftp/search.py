@@ -1,7 +1,9 @@
 """
 Search of the SFTP catalog.
 
-Search never walks the remote tree: it runs the configured ``searchScript``.
+Search runs the configured ``searchScript``,
+or else answers from the in-memory index of the server's video files
+(`konkikai.media.sftp.index`).
 """
 
 from __future__ import annotations
@@ -11,33 +13,36 @@ from pathlib import Path
 from typing import Any
 
 from konkikai import winproc
-from konkikai.media.sftp import settings
+from konkikai.media.sftp import index, settings
 
 logger = logging.getLogger(__name__)
 
 
 def unified_search(q: str) -> dict[str, Any]:
-    """Search via the configured searchScript."""
+    """Search via the configured searchScript, or else the index of the server's video files."""
     q = " ".join((q or "").split())
     if len(q) < 2:
         logger.debug("FTP search skipped, query too short: %r", q)
         return {"ok": False, "error": "query_too_short", "results": []}
 
-    if not settings.search_script():
-        logger.warning("FTP search skipped, searchScript is not configured: %r", q)
+    if settings.search_script():
+        script_hits = search_via_script(q)
         return {
-            "ok": False,
-            "error": "not_configured",
-            "message": "Set downloads.search_script in config.toml",
-            "results": [],
+            "ok": True,
+            "results": script_hits,
+            "count": len(script_hits),
+            "source": "script",
         }
 
-    script_hits = search_via_script(q)
+    if settings.configured_host():
+        return index.search(q, settings.index_root())
+
+    logger.warning("FTP search skipped, no SFTP host is configured: %r", q)
     return {
-        "ok": True,
-        "results": script_hits,
-        "count": len(script_hits),
-        "source": "script",
+        "ok": False,
+        "error": "not_configured",
+        "message": "Set downloads.ftp_host in config.toml",
+        "results": [],
     }
 
 
