@@ -116,8 +116,9 @@ The menu names the devices that hold an account on ("Kept on by ...").
 
 ### Host accounts
 
-The host UI lists every logged-in AniList account under "AniList accounts",
+Settings, AniList, lists every logged-in AniList account under "Accounts",
 with its devices.
+Only the host UI shows the list.
 A dot marks a device that holds the account on,
 and "(host)" marks an account that is logged in on the host.
 The "on"/"off" button switches the account's updates like "Update my list" in the host UI,

@@ -36,7 +36,9 @@ and below the controls in the column.
 On narrow remotes the page scrolls as a whole,
 with the controls (including the playlist button) pinned to the bottom of the viewport.
 In the wide column only the panel's tab content scrolls.
-The host UI has none of these.
+The host UI has no playback controls;
+the same info panel sits below its room panel,
+with Log, Series, Chapters and Tracks.
 
 See [`CONTRIBUTING.md`](../CONTRIBUTING.md) for the development setup
 and [`docs/interface.md`](../docs/interface.md) for the UI as users see it.
@@ -48,7 +50,7 @@ src/
   main.tsx                    entry point, mounts AppShell
   components/player/          application UI (app-shell.tsx is the root)
     add-sheet/                adding media from local directories, FTP and search
-    info-panel/               remote now-playing info panel and its tabs
+    info-panel/               info panel and its tabs, in the remote now-playing views and the host UI
     playlist/                 shared playlist with markers, drag and drop, selection
     settings/                 settings sheet: device, room, library, AniList and audio tabs
   components/ui/              shadcn-style primitives (Radix, Tailwind)

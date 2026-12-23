@@ -7,7 +7,7 @@ import { ConfirmDialog } from "@/components/player/confirm-dialog";
 import { ConnectionOverlay } from "@/components/player/connection-overlay";
 import { DownloadsButton } from "@/components/player/downloads-button";
 import { InfoPanel } from "@/components/player/info-panel/info-panel";
-import { LocalRoomActivity, LocalRoomPanel } from "@/components/player/local-room-panel";
+import { LocalRoomPanel } from "@/components/player/local-room-panel";
 import { MediaSessionAudio } from "@/components/player/media-session-audio";
 import { APP_MAX_WIDTH, WIDE_LAYOUT_QUERY } from "@/components/player/layout";
 import { NowPlaying } from "@/components/player/now-playing";
@@ -378,7 +378,7 @@ export function AppShell() {
           // Last in single-column mode, where the playlist matters more;
           // below the room panel in the left column otherwise.
           <section className="flex min-w-0 flex-col px-4 pb-6 md:col-span-5 xl:col-span-6 md:col-start-1 md:row-start-2 md:min-h-0 md:overflow-hidden md:px-6 md:pb-4">
-            <LocalRoomActivity log={room.log} />
+            <InfoPanel layout="host" anilistInfo={anilistInfo} anilistLoggedIn={anilist.loggedIn} />
           </section>
         ) : null}
 

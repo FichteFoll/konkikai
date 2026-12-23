@@ -184,7 +184,7 @@ The host UI shows
   A file name is shown in red when it differs from the room's current item,
   a length or size when it differs from your own copy of the same file.
   "Last paused by" names who paused, at which position and when,
-- the "Log": the latest 80 lines of the room log,
+- the "Log" tab of the info panel: the latest 80 lines of the room log,
   which keeps the last 200 lines while konkikai runs,
 - below the log, one line about the latest sync message from the server:
   the room's position and the member it was taken from,

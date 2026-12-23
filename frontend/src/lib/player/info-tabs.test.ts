@@ -19,6 +19,13 @@ describe("infoTabs", () => {
       ["series", "chapters", "room", "tracks"],
     );
   });
+
+  it("lists Log, Series, Chapters and Tracks in the host layout", () => {
+    assert.deepEqual(
+      infoTabs("host").map((tab) => tab.id),
+      ["log", "series", "chapters", "tracks"],
+    );
+  });
 });
 
 describe("defaultInfoTab", () => {
@@ -28,6 +35,10 @@ describe("defaultInfoTab", () => {
 
   it("is Series in the wide layout", () => {
     assert.equal(defaultInfoTab("wide"), "series");
+  });
+
+  it("is Log in the host layout", () => {
+    assert.equal(defaultInfoTab("host"), "log");
   });
 });
 
@@ -39,11 +50,13 @@ describe("resolveInfoTab", () => {
 
   it("falls back to the default when the layout lacks the stored tab", () => {
     assert.equal(resolveInfoTab("wide", "up-next"), "series");
+    assert.equal(resolveInfoTab("host", "room"), "log");
+    assert.equal(resolveInfoTab("narrow", "log"), "up-next");
   });
 
   it("falls back to the default for an unknown tab", () => {
-    assert.equal(resolveInfoTab("narrow", "log"), "up-next");
-    assert.equal(resolveInfoTab("wide", "log"), "series");
+    assert.equal(resolveInfoTab("narrow", "lyrics"), "up-next");
+    assert.equal(resolveInfoTab("wide", "lyrics"), "series");
   });
 
   it("falls back to the default when nothing is stored", () => {
