@@ -10,6 +10,7 @@ import { refreshFtpConfigured } from "@/lib/player/use-ftp-configured";
 
 type SearchKey =
   | "searchScript"
+  | "ftpIndexRoot"
   | "ftpHost"
   | "ftpDownloadDir"
   | "maxConcurrentDownloads"
@@ -140,7 +141,10 @@ export function LibraryTab() {
           }}
         />
       </SettingRow>
-      <SettingRow label="Search script" hint="Program that prints one path per line for a search.">
+      <SettingRow
+        label="Search script"
+        hint="Optional. Program that prints one path per line for a search. Without it, konkikai reads the SFTP server itself."
+      >
         <CommitInput
           value={value("searchScript")}
           placeholder="/path/to/search-script"
@@ -157,6 +161,12 @@ export function LibraryTab() {
               refreshFtpConfigured();
               return r;
             }}
+          />
+          <CommitInput
+            label="Search folder"
+            value={value("ftpIndexRoot")}
+            placeholder="home folder"
+            save={(v) => saveSetting("ftpIndexRoot", v)}
           />
           <CommitInput
             label="Download folder"

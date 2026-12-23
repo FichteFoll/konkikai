@@ -337,6 +337,14 @@ function AddSheetBody({
               Results truncated — refine your search
             </li>
           ) : null}
+          {search.warnings.map((warning) => (
+            <li
+              key={warning}
+              className="px-2 py-2 text-center text-[10px] text-muted-foreground"
+            >
+              {warning}
+            </li>
+          ))}
         </MediaList>
       );
     }
