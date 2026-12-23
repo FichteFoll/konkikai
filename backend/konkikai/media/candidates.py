@@ -118,8 +118,8 @@ def _search_query(name: str) -> str:
     s = re.sub(r"\{.*?\}", " ", s)
     s = re.sub(r"\(\d{4}\)", " ", s)
     s = _RELEASE_TOKEN_RE.sub(" ", s)
-    # Single dots separate words, but an ellipsis is part of the title
-    # and the search script only matches it verbatim.
+    # Single dots separate words, but an ellipsis is part of the title,
+    # and a search script may only match it verbatim.
     s = re.sub(r"_+|(?<!\.)\.(?!\.)", " ", s)
     s = " ".join(s.split())
     return re.sub(r"\s+S0*1\s*$", "", s, flags=re.IGNORECASE).strip()

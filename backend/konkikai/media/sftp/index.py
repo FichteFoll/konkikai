@@ -321,7 +321,7 @@ def _answer(stored: _Index | _Failure, query: str) -> dict[str, Any]:
 def _warning(limit: str) -> str:
     texts = {
         "depth": f"Only folders up to {INDEX_MAX_DEPTH} levels deep were read",
-        "files": f"Reading stopped after {INDEX_MAX_FILES} files",
+        "files": f"Reading stopped after {INDEX_MAX_FILES:,} files",
         "timeout": f"Reading stopped after {INDEX_TIMEOUT_S:.0f} seconds",
         "entries": "Folders with more than 2000 entries were read in part",
     }

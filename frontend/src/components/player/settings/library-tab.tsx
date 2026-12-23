@@ -143,7 +143,7 @@ export function LibraryTab() {
       </SettingRow>
       <SettingRow
         label="Search script"
-        hint="Optional. Program that prints one path per line for a search. Without it, konkikai reads the SFTP server itself."
+        hint="Optional. Program that prints one path per line for a search. Without it, konkikai reads the SFTP server itself, starting at the search folder below."
       >
         <CommitInput
           value={value("searchScript")}

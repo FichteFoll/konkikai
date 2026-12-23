@@ -86,7 +86,7 @@ a failure on the search folder itself is stored
 and answered with `index_failed` for `INDEX_FAILURE_TTL_S`.
 An index is fresh for `INDEX_TTL_S` after its walk finished.
 The build runs in a daemon thread that all searches share,
-including the batches of the AniList tabs and the download picker.
+including a batch of queries from the AniList tabs.
 Searches wait for it until a deadline stored with the build,
 `INDEX_TIMEOUT_S + connection.SFTP_OP_TIMEOUT_S` after it started,
 and then answer `index_building`, while the build goes on and stores its result.
