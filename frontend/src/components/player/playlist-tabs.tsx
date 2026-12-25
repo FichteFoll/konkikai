@@ -1,4 +1,11 @@
-import { Fragment, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import {
+  Fragment,
+  useCallback,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type PointerEvent,
+} from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -26,6 +33,7 @@ import {
   type SubplaylistAction,
   type SubplaylistActionResult,
 } from "@/lib/player/api";
+import { vibrate } from "@/lib/player/feedback";
 import { useShownList, useSubplaylistStore } from "@/lib/player/subplaylist-store";
 import {
   actionErrorText,
@@ -44,6 +52,30 @@ const PERSISTENCE_WARNING =
   "Sub-playlists are lost once no konkikai is in the room: this server does not keep rooms";
 
 type SubplaylistList = SubplaylistsSnapshot["lists"][number];
+
+/**
+ * A pressed sub-playlist tab; `armed` once it may be dragged, `active` once it is.
+ * `order` is the sub-playlists' order while it is dragged, `base` the snapshot's order before.
+ */
+type TabDrag = {
+  id: string;
+  x: number;
+  y: number;
+  touch: boolean;
+  armed: boolean;
+  active: boolean;
+  order: string[];
+  base: string;
+};
+
+/** How far a pointer moves before a pressed tab follows it. */
+const DRAG_START_PX = 6;
+
+/** `lists` in the order of `ids`. */
+function orderLists(lists: readonly SubplaylistList[], ids: readonly string[]): SubplaylistList[] {
+  const byId = new Map(lists.map((list) => [list.id, list]));
+  return ids.flatMap((id) => byId.get(id) ?? []);
+}
 type ActionOk = Extract<SubplaylistActionResult, { ok: true }>;
 
 /** Runs a sub-playlist action; on failure shows why and returns null. */
@@ -141,11 +173,32 @@ export function PlaylistTabs() {
   const [deleting, setDeleting] = useState<SubplaylistList | null>(null);
   const longPress = useRef<{ timer: number; x: number; y: number } | null>(null);
   const tabRefs = useRef(new Map<string, HTMLButtonElement>());
+  const drag = useRef<TabDrag | null>(null);
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+  /** The sub-playlists' order while a tab is dragged. */
+  const [dragOrder, setDragOrder] = useState<string[] | null>(null);
+  /** The dropped order, shown until the snapshot's order `base` changes. */
+  const [droppedOrder, setDroppedOrder] = useState<{ ids: string[]; base: string } | null>(null);
+  /** Set by a drag, so that the click that may follow does not select the tab. */
+  const suppressClick = useRef(false);
+  const rowRef = useCallback((el: HTMLDivElement | null) => {
+    if (!el) return;
+    // The row scrolls by touch (touch-action pan-x), and only a non-passive listener
+    // can keep it from scrolling while a held tab is dragged.
+    const onTouchMove = (e: TouchEvent) => {
+      if (drag.current?.touch && drag.current.armed) e.preventDefault();
+    };
+    el.addEventListener("touchmove", onTouchMove, { passive: false });
+    return () => el.removeEventListener("touchmove", onTouchMove);
+  }, []);
 
   const { lists } = snapshot;
   if (lists.length === 0) return null;
 
-  const tabs = [{ id: "main", name: "Main" }, ...lists];
+  const listsKey = lists.map((list) => list.id).join("\n");
+  const order = dragOrder ?? (droppedOrder?.base === listsKey ? droppedOrder.ids : null);
+  const ordered = order ? orderLists(lists, order) : lists;
+  const tabs = [{ id: "main", name: "Main" }, ...ordered];
   const blocked = createBlockedReason(snapshot);
 
   const cancelLongPress = () => {
@@ -153,24 +206,109 @@ export function PlaylistTabs() {
     longPress.current = null;
   };
 
+  /**
+   * A sub-playlist tab follows the mouse once it moves a little.
+   * By touch it has to be held first: then moving drags it and lifting opens its menu.
+   */
   const onTabPointerDown = (id: string, e: PointerEvent<HTMLButtonElement>) => {
     // Keeps the menu trigger from opening on a plain press: a click selects the tab.
     e.preventDefault();
     cancelLongPress();
-    if (id === "main" || e.pointerType === "mouse") return;
+    drag.current = null;
+    suppressClick.current = false;
+    if (id === "main" || e.button > 0) return;
+    const touch = e.pointerType === "touch";
+    drag.current = {
+      id,
+      x: e.clientX,
+      y: e.clientY,
+      touch,
+      armed: !touch,
+      active: false,
+      order: [],
+      base: listsKey,
+    };
+    if (!touch) return;
     const timer = window.setTimeout(() => {
       longPress.current = null;
-      setMenuId(id);
+      if (drag.current?.id !== id) return;
+      drag.current.armed = true;
+      vibrate(10);
     }, LONG_PRESS_MS);
     longPress.current = { timer, x: e.clientX, y: e.clientY };
   };
 
   const onTabPointerMove = (e: PointerEvent<HTMLButtonElement>) => {
-    const start = longPress.current;
-    if (!start) return;
-    if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > LONG_PRESS_SLOP_PX) {
-      cancelLongPress();
+    const d = drag.current;
+    if (!d || d.active) return;
+    const moved = Math.hypot(e.clientX - d.x, e.clientY - d.y);
+    if (!d.armed) {
+      // Moved before the long press: the row scrolls instead.
+      if (moved > LONG_PRESS_SLOP_PX) {
+        cancelLongPress();
+        drag.current = null;
+      }
+      return;
     }
+    if (moved > DRAG_START_PX) startTabDrag(d, e.clientX);
+  };
+
+  /**
+   * Follows the pointer on the window: the tabs reorder under it,
+   * and moving its button in the DOM releases any pointer capture.
+   */
+  const startTabDrag = (d: TabDrag, x: number) => {
+    d.active = true;
+    d.order = ordered.map((list) => list.id);
+    setDraggingId(d.id);
+    setDragOrder(d.order);
+    const onMove = (ev: globalThis.PointerEvent) => moveTabDrag(d, ev.clientX);
+    const onEnd = (ev: globalThis.PointerEvent) => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onEnd);
+      window.removeEventListener("pointercancel", onEnd);
+      finishTabDrag(d, ev.type === "pointercancel");
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onEnd);
+    window.addEventListener("pointercancel", onEnd);
+    moveTabDrag(d, x);
+  };
+
+  /** Puts the dragged tab between the tabs whose middles are left and right of `x`. */
+  const moveTabDrag = (d: TabDrag, x: number) => {
+    const others = d.order.filter((id) => id !== d.id);
+    const before = others.filter((id) => {
+      const rect = tabRefs.current.get(id)?.getBoundingClientRect();
+      return rect !== undefined && rect.left + rect.width / 2 < x;
+    }).length;
+    const next = [...others];
+    next.splice(before, 0, d.id);
+    if (next.join("\n") === d.order.join("\n")) return;
+    d.order = next;
+    setDragOrder(next);
+  };
+
+  /** Ends a drag; unless `cancelled`, a changed order is saved. */
+  const finishTabDrag = (d: TabDrag, cancelled: boolean) => {
+    if (drag.current === d) drag.current = null;
+    suppressClick.current = true;
+    setDragOrder(null);
+    setDraggingId(null);
+    if (cancelled || d.order.join("\n") === d.base) return;
+    setDroppedOrder({ ids: d.order, base: d.base });
+    void runAction({ action: "reorder", ids: d.order }).then((res) => {
+      if (!res) setDroppedOrder(null);
+    });
+  };
+
+  /** Ends a press that did not become a drag: a held touch opens the tab's menu. */
+  const endTabPress = (cancelled: boolean) => {
+    cancelLongPress();
+    const d = drag.current;
+    if (!d || d.active) return;
+    drag.current = null;
+    if (!cancelled && d.touch && d.armed) setMenuId(d.id);
   };
 
   const onTabKeyDown = (index: number, e: KeyboardEvent<HTMLButtonElement>) => {
@@ -189,7 +327,7 @@ export function PlaylistTabs() {
   };
 
   const move = (id: string, step: -1 | 1) => {
-    const ids = lists.map((list) => list.id);
+    const ids = ordered.map((list) => list.id);
     const from = ids.indexOf(id);
     const to = from + step;
     if (from < 0 || to < 0 || to >= ids.length) return;
@@ -229,6 +367,7 @@ export function PlaylistTabs() {
   return (
     <>
       <div
+        ref={rowRef}
         data-playlist-tabs
         className="-mx-4 flex touch-pan-x overflow-x-auto px-4 md:-mx-6 md:px-6"
       >
@@ -254,16 +393,25 @@ export function PlaylistTabs() {
                     selected
                       ? "border-foreground font-bold text-foreground"
                       : "border-transparent font-medium text-muted-foreground hover:text-foreground",
+                    draggingId === tab.id && "cursor-grabbing opacity-60",
                   )}
-                  onClick={() => selectList(tab.id)}
+                  onClick={() => {
+                    if (suppressClick.current) {
+                      suppressClick.current = false;
+                      return;
+                    }
+                    selectList(tab.id);
+                  }}
                   onPointerDown={(e) => onTabPointerDown(tab.id, e)}
                   onPointerMove={onTabPointerMove}
-                  onPointerUp={cancelLongPress}
-                  onPointerCancel={cancelLongPress}
+                  onPointerUp={() => endTabPress(false)}
+                  onPointerCancel={() => endTabPress(true)}
                   onKeyDown={(e) => onTabKeyDown(index, e)}
                   onContextMenu={(e) => {
                     if (tab.id === "main") return;
                     e.preventDefault();
+                    // A held tab opens its menu when lifted, unless it was dragged.
+                    if (drag.current?.touch) return;
                     cancelLongPress();
                     setMenuId(tab.id);
                   }}
@@ -311,7 +459,7 @@ export function PlaylistTabs() {
                     </DropdownMenuItem>
                     <DropdownMenuItem
                       className="gap-2"
-                      disabled={position === lists.length - 1}
+                      disabled={position === ordered.length - 1}
                       onSelect={() => move(list.id, 1)}
                     >
                       <ArrowRight className="size-3.5" />

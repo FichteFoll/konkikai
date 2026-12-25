@@ -331,6 +331,11 @@ when the room name is too long
 - **Rename**, **Move left**, **Move right**:
   in the tab's menu, which opens with a right click or a long press.
   Moving changes the order for everyone in the room.
+- **Reorder by drag and drop**:
+  drag a sub-playlist tab along the row with the mouse;
+  by touch, hold it first, then move it.
+  Lifting a held tab without moving it opens its menu instead.
+  The "Main" tab stays first.
 - **Clear played**:
   in the tab's menu, removes the played section (see below) with its markers.
   Played entries stay until you do this.
