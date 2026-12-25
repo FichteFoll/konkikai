@@ -122,7 +122,7 @@ export function PlaylistHeader({
         ref={stickyRef}
         data-playlist-sticky
         className={cn(
-          "sticky top-0 z-20 -mx-4 mb-3 flex flex-col gap-2 border-b border-border/40 bg-background px-4 pb-2.5 md:-mx-6 md:px-6 md:pt-4",
+          "sticky top-0 z-20 flex flex-col gap-2 border-b border-border bg-background px-4 pb-2.5 md:px-6 md:pt-4",
           // The sheet covers the notch area (viewport-fit=cover) and drags by this header.
           onCollapse ? "touch-none pt-safe" : "pt-4",
         )}
@@ -168,9 +168,9 @@ export function PlaylistHeader({
                   <ChevronDown className="size-4" />
                 </Button>
               ) : null}
-              <h2 className="truncate text-base font-medium tracking-tight text-muted-foreground">
+              <h2 className="truncate text-xl font-black text-foreground">
                 Playlist
-                <span className="ml-2 font-mono text-sm font-normal tabular-nums opacity-80">
+                <span className="ml-2 font-mono text-sm font-normal text-muted-foreground tabular-nums">
                   {filtering
                     ? `${filterCounts.matches} / ${filterCounts.total}`
                     : filterCounts.total}

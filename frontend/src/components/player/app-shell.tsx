@@ -373,8 +373,8 @@ export function AppShell() {
             data-playlist-root
             className={
               isLocal
-                ? "flex flex-col px-4 pb-4 pt-0 [overflow-anchor:none] md:col-span-7 xl:col-span-6 md:col-start-6 xl:col-start-7 md:row-span-2 md:row-start-1 md:min-h-0 md:max-h-dvh md:overflow-y-auto md:overscroll-contain md:border-l md:border-border md:px-6 md:pb-4 md:pt-0"
-                : "flex flex-col px-4 pb-4 pt-0 [overflow-anchor:none] md:col-span-7 xl:col-span-6 md:min-h-0 md:max-h-dvh md:overflow-y-auto md:overscroll-contain md:border-l md:border-border md:px-6 md:pb-4 md:pt-0"
+                ? "flex flex-col pb-4 [overflow-anchor:none] md:col-span-7 xl:col-span-6 md:col-start-6 xl:col-start-7 md:row-span-2 md:row-start-1 md:min-h-0 md:max-h-dvh md:overflow-y-auto md:overscroll-contain md:border-l md:border-border md:pb-4"
+                : "flex flex-col pb-4 [overflow-anchor:none] md:col-span-7 xl:col-span-6 md:min-h-0 md:max-h-dvh md:overflow-y-auto md:overscroll-contain md:border-l md:border-border md:pb-4"
             }
           >
             {playlistContent}

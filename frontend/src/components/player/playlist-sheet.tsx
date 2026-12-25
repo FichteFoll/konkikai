@@ -101,7 +101,7 @@ export function PlaylistSheet({
       aria-label="Playlist"
       inert={!open}
       className={cn(
-        "fixed inset-0 z-[55] flex flex-col overflow-y-auto overscroll-contain bg-background px-4 pb-[max(1rem,env(safe-area-inset-bottom))] [overflow-anchor:none]",
+        "fixed inset-0 z-[55] flex flex-col overflow-y-auto overscroll-contain bg-background pb-[max(1rem,env(safe-area-inset-bottom))] [overflow-anchor:none]",
         !dragging && "transition-transform duration-200 ease-out",
       )}
       style={{ transform, visibility: !open && slidOut ? "hidden" : undefined }}

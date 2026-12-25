@@ -262,14 +262,18 @@ export class DragLayout {
     rows.forEach((el, n) => {
       const i = rowIndex(el);
       const r = rects[n]!;
+      const sectionEnd = el.dataset.sectionEnd != null;
       // `hiddenBy` is fixed at drag start, but a row can still get hidden
       // mid-drag (e.g. the playing row changes inside a collapsed group);
       // its empty rect at y=0 must not become a target.
-      if (r.height === 0) return;
+      // A section's closing row has no height either, but is laid out.
+      if (r.height === 0 && !(sectionEnd && el.getClientRects().length > 0)) return;
       bottom = r.bottom;
       const slot = this.slotRanks.get(i);
       const header = this.headerRanks.get(i);
-      if (slot != null) slots.push({ rank: slot, y: r.top });
+      // The closing row's slot shares its edge with the slot of the row below:
+      // half a pixel up, the section's end wins above that edge and the slot after it below.
+      if (slot != null) slots.push({ rank: slot, y: sectionEnd ? r.top - 0.5 : r.top });
       if (header != null) {
         bands.push({
           el,
