@@ -101,6 +101,32 @@ const PARTIAL = ENTRIES[7]!;
 /** Not under any media directory: the Missing badge. */
 const MISSING = ENTRIES[9]!;
 
+/** The `GET /api/subplaylists` snapshot with two lists set up; the main tab is selected. */
+export const SUBPLAYLISTS = {
+  state: "ready",
+  reason: null,
+  room: ROOM,
+  persistent: true,
+  max_room_name_length: 35,
+  has_metadata: true,
+  lists: [
+    { id: "cozy", name: "Cozy" },
+    { id: "isekai-backlog", name: "Isekai backlog" },
+  ],
+  played_rule: { position_percent: 50.0, played_percent: 25.0 },
+  contents: {
+    cozy: {
+      playlist: [episodeFile(SHOWS.lantern, 4), episodeFile(SHOWS.lantern, 5)],
+      displays: {},
+    },
+    "isekai-backlog": {
+      playlist: [episodeFile(SHOWS.harbor, 11), episodeFile(SHOWS.harbor, 12)],
+      displays: {},
+    },
+  },
+  loading: [],
+};
+
 const PLAYLIST_FILES = [
   ...ENTRIES.slice(0, 5).map((e) => e.file),
   FRIDAY_START,

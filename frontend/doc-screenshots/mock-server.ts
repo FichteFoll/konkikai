@@ -33,20 +33,6 @@ const STREAM_TOPICS = [
   "subplaylists",
 ] as const satisfies readonly StreamTopic[];
 
-/** The snapshot of `GET /api/subplaylists` while no sub-playlist is set up. */
-const SUBPLAYLISTS_OFF = {
-  state: "off",
-  reason: null,
-  room: "",
-  persistent: true,
-  max_room_name_length: 35,
-  has_metadata: false,
-  lists: [],
-  played_rule: { position_percent: 50.0, played_percent: 25.0 },
-  contents: {},
-  loading: [],
-};
-
 const TOPIC_VALUES: Record<(typeof STREAM_TOPICS)[number], unknown> = {
   playlist: fixtures.PLAYLIST,
   anilist: { rev: 1, watchEnabled: true, listRev: 1, mappingRev: 1 },
@@ -58,7 +44,7 @@ const TOPIC_VALUES: Record<(typeof STREAM_TOPICS)[number], unknown> = {
   tracks: fixtures.TRACKS,
   chapters: fixtures.CHAPTERS,
   parsing: { rev: 1 },
-  subplaylists: SUBPLAYLISTS_OFF,
+  subplaylists: fixtures.SUBPLAYLISTS,
 };
 
 /** Same as `KEEPALIVE_S` in `backend/konkikai/web/events.py`. */
@@ -118,7 +104,7 @@ function getRoutes(local: boolean): Record<string, () => unknown> {
     "/api/series_titles": () => ({ ok: true, titles: [] }),
     "/api/media_directories": () => ({ ok: true, directories: [] }),
     "/api/audio/sinks": () => ({ ok: true, available: false, sinks: [], default: null }),
-    "/api/subplaylists": () => SUBPLAYLISTS_OFF,
+    "/api/subplaylists": () => fixtures.SUBPLAYLISTS,
   };
 }
 
