@@ -323,7 +323,6 @@ export function AppShell() {
               layout="wide"
               anilistInfo={anilistInfo}
               anilistLoggedIn={anilist.loggedIn}
-              className="md:min-h-0 md:flex-1"
               infoPanel={
                 <InfoPanel
                   layout="wide"

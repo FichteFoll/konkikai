@@ -41,8 +41,8 @@ const TAB_ICONS: Record<InfoTabId, ComponentType<{ className?: string }>> = {
  * Tabbed details next to the playback controls of the remote now-playing views,
  * and below the room panel of the host UI.
  * Only the active tab's content is mounted, so inactive tabs make no requests.
- * In the wide column and on the host, the panel takes the free height and its tab content scrolls;
- * on the narrow page, the tab content grows the page, which scrolls as a whole.
+ * On the host, the panel takes the free height and its tab content scrolls;
+ * in the remote views, the tab content grows the page or the wide column, which scrolls as a whole.
  */
 export function InfoPanel({
   layout,
@@ -60,7 +60,7 @@ export function InfoPanel({
   const [choice, setChoice] = useState(() => loadPersistedSettings().nowPlayingTab);
   const tabs = infoTabs(layout);
   const tab = resolveInfoTab(layout, choice);
-  const fillsHeight = layout !== "narrow";
+  const fillsHeight = layout === "host";
   const empty: Record<InfoTabId, boolean> = {
     "up-next": useUpNextIsEmpty(),
     series: useSeriesIsEmpty(anilistInfo),

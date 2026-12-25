@@ -19,7 +19,6 @@ From top to bottom:
 - **Thumbnail**: a frame of the current video, extracted on the host,
   or a placeholder with the title's first letter when there is none.
   It has a coloured ring while playing.
-  In the wide layout it shrinks or disappears when the window is too low.
 - **Title**: the series title in your AniList title language, as in the playlist,
   followed by the episode number,
   coloured as in the [playlist](playlist.md#anilist-colours).

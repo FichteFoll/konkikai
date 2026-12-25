@@ -59,9 +59,8 @@ The remote UI switches between two layouts at a page width of 768 px.
 
 From 768 px on, the now-playing view fills the left column
 and the playlist the right one.
-The now-playing column fits the window's height:
-when space runs short, the thumbnail shrinks first, then disappears,
-and only then is the info panel hidden.
+When the now-playing column is taller than the window,
+it scrolls as a whole, controls included.
 The info panel sits below the controls and has no "Up next" tab,
 since the playlist is next to it.
 See [Playback](playback.md) for the now-playing view.
