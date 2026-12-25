@@ -485,7 +485,7 @@ export const Playlist = memo(function Playlist({
 
   return (
     <>
-      <ul ref={listRef} className="flex select-none flex-col [overflow-anchor:none]">
+      <ul ref={listRef} className="relative flex select-none flex-col [overflow-anchor:none]">
         {items.map((item, index) => {
           if (sectionEnds.has(index)) {
             return (

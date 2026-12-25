@@ -397,6 +397,14 @@
 [data-drag-origin="bottom"]::after {
   bottom: 0;
 }
+/* Positioned by DragLayout over the open gap, in the list, which is `relative`. */
+[data-drag-origin-box] {
+  position: absolute;
+  right: 0;
+  border: 2px dashed var(--playing);
+  pointer-events: none;
+  z-index: 20;
+}
 
 /* Sonner lives at the top; container must not steal hits or paint over the UI. */
 [data-sonner-toaster] {

@@ -59,6 +59,12 @@ export class DragLayout {
   private readonly headerRanks = new Map<number, number>();
   /** The row edge marked as where a consecutive block came from, if it can drop back there. */
   private readonly originMark: { index: number; edge: "top" | "bottom" } | null;
+  /** The row carrying the origin mark. */
+  private originRow: HTMLElement | null = null;
+  /** Where the origin mark's edge sits in the list root, measured with the slots. */
+  private originOffset: { top: number; left: number } | null = null;
+  /** Dashed box over the gap while the block would drop back where it came from. */
+  private originBox: HTMLElement | null = null;
 
   constructor(
     private readonly root: HTMLElement,
@@ -114,6 +120,7 @@ export class DragLayout {
     this.markHeader(band?.el ?? null);
     this.applyRowShifts(band ? Infinity : this.insert);
     this.markOrigin();
+    this.showOrigin();
   }
 
   /** Dragged ids in playlist order. */
@@ -134,6 +141,7 @@ export class DragLayout {
     this.insert = next;
     this.markHeader(header);
     this.applyRowShifts(header ? Infinity : next);
+    this.showOrigin();
   }
 
   /**
@@ -169,6 +177,8 @@ export class DragLayout {
       el.style.outlineOffset = "";
       delete el.dataset.dragOrigin;
     });
+    this.originBox?.remove();
+    this.originBox = null;
     this.header = null;
   }
 
@@ -198,8 +208,39 @@ export class DragLayout {
     const mark = this.originMark;
     if (!mark) return;
     playlistRows(this.root).forEach((el) => {
-      if (rowIndex(el) === mark.index) el.dataset.dragOrigin = mark.edge;
+      if (rowIndex(el) === mark.index) this.originRow = el;
     });
+  }
+
+  /**
+   * The origin as a dashed line at its edge, or, while the gap is open there,
+   * as a dashed box filling the gap, so that the empty space reads as the block's old place.
+   * The box is a list item of its own, since the rows clip their content.
+   */
+  private showOrigin() {
+    const mark = this.originMark;
+    const row = this.originRow;
+    if (!mark || !row) return;
+    const offset = this.originOffset;
+    const filled = offset != null && this.header == null && this.insert === this.origin;
+    if (filled) delete row.dataset.dragOrigin;
+    else row.dataset.dragOrigin = mark.edge;
+    if (!filled) {
+      if (this.originBox) this.originBox.style.display = "none";
+      return;
+    }
+    if (!this.originBox) {
+      // Styled by `[data-drag-origin-box]` in the global stylesheet.
+      this.originBox = document.createElement("li");
+      this.originBox.setAttribute("aria-hidden", "true");
+      this.originBox.dataset.dragOriginBox = "";
+      this.root.appendChild(this.originBox);
+    }
+    const box = this.originBox.style;
+    box.display = "";
+    box.top = `${offset.top}px`;
+    box.left = `${offset.left}px`;
+    box.height = `${this.blockHeight}px`;
   }
 
   private markHeader(el: HTMLElement | null) {
@@ -285,7 +326,21 @@ export class DragLayout {
     });
     if (this.endRank != null && bottom != null) slots.push({ rank: this.endRank, y: bottom });
     this.slots = slots;
+    this.originOffset = this.measureOriginOffset(rows, rects, rootRect);
     this.headerBands = bands;
+  }
+
+  /** The origin mark's edge relative to the list root; scrolling moves both alike. */
+  private measureOriginOffset(rows: HTMLElement[], rects: DOMRect[], rootRect: DOMRect) {
+    const mark = this.originMark;
+    if (!mark) return null;
+    const n = rows.findIndex((el) => rowIndex(el) === mark.index);
+    const r = rects[n];
+    if (!r) return null;
+    return {
+      top: (mark.edge === "top" ? r.top : r.bottom) - rootRect.top,
+      left: r.left - rootRect.left,
+    };
   }
 
   private shiftDropSlots(dy: number) {

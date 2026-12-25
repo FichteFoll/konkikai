@@ -232,7 +232,8 @@ or a tap or click outside the playlist leaves multi-select.
 ## Drag and drop
 
 Drag a row by its grip on the left to move it.
-A dashed line marks where it came from, so you can drop it back there,
+A dashed line marks where it came from, so you can drop it back there;
+while the gap is open there, a dashed box fills it.
 and the list scrolls when you drag near its top or bottom edge.
 
 - Dragging a section's marker moves the section with all its rows.
