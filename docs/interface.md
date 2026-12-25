@@ -39,6 +39,9 @@ The left column holds, from top to bottom:
   (see [Info panel](playback.md#info-panel)).
 
 The playlist fills the right column (see [Playlist](playlist.md)).
+Once the room has sub-playlists,
+a tab row sits above the playlist header
+(see [Sub-playlists](playlist.md#sub-playlists)).
 
 Below 768 px width, everything is stacked in one column:
 the room panel, then the playlist, then the info panel.
@@ -59,7 +62,8 @@ The remote UI switches between two layouts at a page width of 768 px.
 <img src="images/remote-wide.png" alt="The wide remote UI: now playing on the left, playlist on the right" width="720">
 
 From 768 px on, the now-playing view fills the left column
-and the playlist the right one.
+and the playlist the right one,
+with the tab row of the sub-playlists above its header.
 When the now-playing column is taller than the window,
 it scrolls as a whole, controls included.
 The info panel sits below the controls and has no "Up next" tab,
@@ -84,6 +88,8 @@ The sheet closes by:
 - the browser's back button or back gesture.
 
 The filter shortcut, Ctrl+F or Cmd+F, opens the sheet as well.
+The tab row of the sub-playlists sits in the sheet's header
+(see [Sub-playlists](playlist.md#sub-playlists)).
 
 ## Header
 
@@ -132,7 +138,11 @@ each tab names that scope at its top.
 - **Room** (host UI only), shared by everyone using this konkikai:
   the username, the recent rooms,
   trusted domains and "Import from Syncplay".
-  See [Rooms](rooms.md).
+  While the room has sub-playlists, the "Sub-playlists" group sets
+  the rule for when an entry counts as played
+  (two percentages, whole numbers from 1 to 100, empty for the default),
+  and says "Applies to room `<room>` and every konkikai in it".
+  See [Rooms](rooms.md) and [Sub-playlists](playlist.md#the-played-section).
 - **Library** (host UI only), settings of the host computer:
   media directories, series titles, file name rules, the search script,
   SFTP downloads, and the mpv binary and arguments.

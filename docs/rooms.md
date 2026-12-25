@@ -164,10 +164,30 @@ who is in the room and who left,
 "playlist loaded",
 "The server rejected the playlist change, probably because the playlist is too long"
 (which also comes as a notification),
+the lines about sub-playlists, listed below,
 who changed the playlist selection,
 "Seeking to room position ..." after joining or a file change,
 your own pauses and playlist changes,
 and AniList progress updates (see [AniList](anilist.md)).
+The lines about sub-playlists
+(see [Sub-playlists and hidden rooms](#sub-playlists-and-hidden-rooms)),
+where `<name>` is a sub-playlist:
+
+- `Created sub-playlist "<name>"`,
+  `Renamed sub-playlist "<old>" to "<new>"`,
+  `Deleted sub-playlist "<name>"`,
+  `Restored sub-playlist "<name>"` (after "Undo")
+  and `Cleared the played section of <name>`.
+- "`<editor>` added ... to `<name>`", "`<editor>` removed ... from `<name>`"
+  and "`<editor>` moved ... in `<name>`",
+  with the file name or the number of items, for example "`<editor>` added 3 items to `<name>`".
+  Only edits made while konkikai is connected to that sub-playlist are seen.
+- `Moved "<file>" to the played section of <name>`.
+- `The server rejected the change of sub-playlist "<name>", probably because the playlist is too long`,
+  which also comes as a notification.
+
+They are never shown on the OSD.
+
 konkikai cannot send chat messages,
 but chat the server relays appears in the log
 with the sender's name in angle brackets,
@@ -206,6 +226,42 @@ and without your file line, since now playing shows your file.
 Like the host UI's card, it lists the members whose file differs below the chips.
 It also shows a toast whenever the host joins another room or server or leaves the room.
 The message of the day and the room log are only shown in the host UI.
+
+## Sub-playlists and hidden rooms
+
+Sub-playlists (see [Sub-playlists](playlist.md#sub-playlists))
+are kept on the Syncplay server in hidden rooms,
+so they work with any Syncplay 1.7.6 server and alongside the official client.
+
+- `<room>_knk` holds the names and order of the sub-playlists
+  and the shared played rule.
+- `<room>_<id>` holds one sub-playlist, `<id>` being three digits.
+
+For each of these rooms konkikai joins as a member named `<name>.knk`
+(the server adds `_` for further connections of the same name).
+konkikai never shows these members.
+Users of the official Syncplay client may see them
+in their user list and message pane under the hidden rooms,
+and when they join or leave.
+Official clients never join the hidden rooms
+and see nothing of the sub-playlists in the room itself.
+
+konkikai stays in `<room>_knk` as long as it is in the room.
+It connects to a sub-playlist when a UI shows it
+and disconnects a minute after nobody needs it.
+
+- **Room name limit**:
+  the two suffixes take up to 4 characters,
+  so sub-playlists are disabled when the room name is longer
+  than the server's limit for room names minus 4,
+  which is 31 characters on a default server.
+  The "+" button then explains this in its tooltip.
+- **Servers without persistent rooms**:
+  such a server deletes a room once nobody is in it,
+  and with it the sub-playlists.
+  konkikai then keeps every sub-playlist connected while it is in the room,
+  and the tab row shows a warning icon:
+  "Sub-playlists are lost once no konkikai is in the room: this server does not keep rooms".
 
 ## Reconnects
 
