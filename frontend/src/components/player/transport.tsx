@@ -16,6 +16,8 @@ import { usePlayerStore } from "@/lib/player/store";
 /** Sizes of the buttons in `PlaybackControls`, which scale with the row's width. */
 const FLUID_SIZE = "size-[clamp(2.25rem,12cqi,3rem)]";
 const FLUID_LARGE_SIZE = "size-[clamp(3rem,16cqi,4rem)]";
+/** The play button of narrow pages, clearly larger than the others. */
+const FLUID_PLAY_SIZE = "size-[clamp(3.5rem,18cqi,4.25rem)]";
 
 function TransportButton({
   label,
@@ -42,11 +44,11 @@ function TransportButton({
       title={label}
       disabled={disabled}
       className={cn(
-        "inline-flex shrink-0 items-center justify-center rounded-full transition-[background-color,transform,opacity] duration-150 ease-out active:not-disabled:scale-[0.96] disabled:opacity-35",
+        "inline-flex shrink-0 items-center justify-center transition-[background-color,transform,opacity] duration-150 ease-out active:not-disabled:scale-[0.96] disabled:opacity-35",
         sizeClassName ?? (large ? "size-16" : "size-12"),
         primary
-          ? "bg-primary text-primary-foreground"
-          : "bg-secondary text-foreground hover:bg-secondary/80",
+          ? "rounded-[10px] bg-foreground text-background"
+          : "rounded-md bg-transparent text-foreground hover:bg-secondary",
       )}
       onClick={onClick}
     >
@@ -119,8 +121,9 @@ function useTransportState() {
  * previous playlist item and chapter, skip back, play/pause, skip forward,
  * next chapter and playlist item.
  * The row is a size container, so the buttons shrink to fit narrow columns.
+ * `large` makes the play button clearly larger than the others, for narrow pages.
  */
-export function PlaybackControls() {
+export function PlaybackControls({ large }: { large?: boolean }) {
   const { status, hasTrack, skipSeconds, playPause, skipBack, skipForward } = useTransportState();
   const chapters = usePlayerStore((s) => s.chapters);
   const chapterIndex = usePlayerStore((s) => s.chapterIndex);
@@ -166,7 +169,7 @@ export function PlaybackControls() {
           onClick={playPause}
           disabled={!hasTrack}
           primary
-          sizeClassName={FLUID_LARGE_SIZE}
+          sizeClassName={large ? FLUID_PLAY_SIZE : FLUID_LARGE_SIZE}
         >
           <PlayPauseIcon playing={playing} />
         </TransportButton>

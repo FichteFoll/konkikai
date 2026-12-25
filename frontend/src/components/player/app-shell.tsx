@@ -321,6 +321,8 @@ export function AppShell() {
           ) : wide ? (
             <NowPlaying
               layout="wide"
+              anilistInfo={anilistInfo}
+              anilistLoggedIn={anilist.loggedIn}
               className="md:min-h-0 md:flex-1"
               infoPanel={
                 <InfoPanel
@@ -339,6 +341,8 @@ export function AppShell() {
           ) : (
             <NowPlaying
               layout="narrow"
+              anilistInfo={anilistInfo}
+              anilistLoggedIn={anilist.loggedIn}
               className="flex-1"
               infoPanel={
                 <InfoPanel

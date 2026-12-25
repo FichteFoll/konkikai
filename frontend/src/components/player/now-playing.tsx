@@ -3,8 +3,12 @@ import { Thumbnail } from "@/components/player/thumbnail";
 import { SeekBar } from "@/components/player/seek-bar";
 import { PlaybackControls } from "@/components/player/transport";
 import { VolumeControl } from "@/components/player/volume-control";
+import type { AnilistRowInfo } from "@/components/player/playlist/use-anilist-row-info";
+import { displayTitle } from "@/lib/player/anilist-title-language";
+import { ANILIST_TONE_CLASS, anilistEpisodeTone } from "@/lib/player/anilist-tones";
 import { konkikaiApi } from "@/lib/player/api";
 import { fitNowPlaying, type FitInput } from "@/lib/player/now-playing-fit";
+import { nowPlayingDetail, nowPlayingHeading } from "@/lib/player/now-playing-lines";
 import { getActiveTrack } from "@/lib/player/player-runtime";
 import { usePlayerStore } from "@/lib/player/store";
 import { cn } from "@/lib/utils";
@@ -70,6 +74,8 @@ export function NowPlaying({
   onToggleMute,
   onToggleRemaining,
   volumeAccessory,
+  anilistInfo,
+  anilistLoggedIn,
 }: {
   /**
    * `narrow` (the page of narrow remotes) scrolls with the document as a whole:
@@ -100,6 +106,9 @@ export function NowPlaying({
   onToggleRemaining: () => void;
   /** Shown at the right end of the volume row, taking width from the slider. */
   volumeAccessory?: ReactNode;
+  /** AniList info by source, for the series title and the episode number's colour. */
+  anilistInfo: Record<string, AnilistRowInfo>;
+  anilistLoggedIn: boolean;
 }) {
   const playback = usePlayerStore((s) => s.playback);
   const playlist = usePlayerStore((s) => s.playlist);
@@ -121,7 +130,17 @@ export function NowPlaying({
     kind: "video",
   };
 
-  const title = track?.title ?? "No media";
+  const titleLanguage = usePlayerStore((s) => s.anilistTitleLanguage);
+  const info = track ? anilistInfo[track.source] : undefined;
+  const heading = track ? nowPlayingHeading(track, playlist[currentIndex]) : null;
+  const title = heading ? displayTitle(heading.title, info?.names, titleLanguage) : "No media";
+  const episodeTone =
+    anilistLoggedIn && info?.inList && info.effectiveEpisode != null
+      ? anilistEpisodeTone(info.effectiveEpisode, info.progress ?? null, {
+          aboveCurrent: false,
+          isCurrent: true,
+        })
+      : null;
   const itemId = track?.id ?? null;
   const [titleExpanded, setTitleExpanded] = useState(false);
   const [titleItemId, setTitleItemId] = useState(itemId);
@@ -175,23 +194,33 @@ export function NowPlaying({
             overflow-wrap: anywhere also helps flex/grid min-content not expand the column
             for release-style names with no spaces.
           */}
-          <h1 className="font-display w-full text-xl leading-tight tracking-tight [overflow-wrap:anywhere] [word-break:normal] sm:text-2xl">
+          <h1 className="w-full text-xl font-black leading-tight tracking-tight [overflow-wrap:anywhere] [word-break:normal] sm:text-2xl">
             <button
               type="button"
               aria-expanded={titleExpanded}
-              title={track?.title}
+              title={track ? title : undefined}
               className="block w-full cursor-pointer text-left"
               onClick={() => setTitleExpanded((expanded) => !expanded)}
             >
               {/* The clamp sits on a block inside the button, since line-clamp is unreliable
                   on the button's own anonymous content box. */}
-              <span className={cn("block", !titleExpanded && "line-clamp-3")}>{title}</span>
+              <span className={cn("block", !titleExpanded && "line-clamp-3")}>
+                {title}
+                {heading?.episodeLabel ? (
+                  <span
+                    className={cn(
+                      "ml-2 whitespace-nowrap font-mono text-base font-semibold tracking-normal sm:text-lg",
+                      episodeTone ? ANILIST_TONE_CLASS[episodeTone] : "text-muted-foreground",
+                    )}
+                  >
+                    {heading.episodeLabel}
+                  </span>
+                ) : null}
+              </span>
             </button>
           </h1>
           <p className="mt-1 w-full text-sm text-muted-foreground [overflow-wrap:anywhere] [word-break:normal]">
-            {track
-              ? [track.artist, track.year].filter(Boolean).join(" · ") || " "
-              : "Nothing in the playlist"}
+            {track ? nowPlayingDetail(track) || " " : "Nothing in the playlist"}
           </p>
         </div>
         {onMenuSlot ? <div ref={onMenuSlot} className="shrink-0" /> : null}
@@ -211,7 +240,17 @@ export function NowPlaying({
           showRemaining={showRemaining}
           onToggleRemaining={onToggleRemaining}
         />
-        <PlaybackControls />
+        {layout === "narrow" ? (
+          // Lifts the row so that the seek times sit beside the top of the play button,
+          // above the smaller outer buttons: those are centred in the row, so they start
+          // (play - outer) / 2, about 10 px, below its top, and the gap above is 20 px.
+          // 24 px leaves them about 6 px below the times.
+          <div className="-mt-6">
+            <PlaybackControls large />
+          </div>
+        ) : (
+          <PlaybackControls />
+        )}
         {volumeAccessory ? (
           <div className="flex items-center gap-2">
             <div className="min-w-0 flex-1">{volumeControl}</div>

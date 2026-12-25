@@ -20,10 +20,14 @@ From top to bottom:
   or a placeholder with the title's first letter when there is none.
   It has a coloured ring while playing.
   In the wide layout it shrinks or disappears when the window is too low.
-- **Title**: shortened to three lines;
+- **Title**: the series title in your AniList title language, as in the playlist,
+  followed by the episode number,
+  coloured as in the [playlist](playlist.md#anilist-colours).
+  It is shortened to three lines;
   tap or click it to show it in full.
   It collapses again when the next item starts.
-  A second line shows details such as a URL's domain.
+  A second line shows the full file name of a local file,
+  or details such as the domain for a URL.
   The button next to the title opens the current item's menu,
   the same as the row menu in the [playlist](playlist.md).
 - **Info panel**, between title and controls on narrow pages,
@@ -58,6 +62,8 @@ skip forward, next chapter and next playlist item.
   and at the first or last chapter respectively.
 - **Skip back** and **Skip forward** by the seek step, 10 seconds by default.
 - **Play** / **Pause**, in the middle.
+  On narrow pages it is larger than the other buttons,
+  and the seek times sit above the smaller buttons beside it.
 
 All but the chapter buttons are disabled while there is no current item.
 
