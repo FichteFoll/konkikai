@@ -121,8 +121,9 @@ Tabs that have nothing to show are dimmed.
   who paused last,
   and a status line of the latest Syncplay ping
   (room position, your position, the difference and the round trip time).
-- **Tracks**: the audio and subtitle tracks of the current file;
-  pick one, or "Off".
+- **Tracks**: the audio and subtitle tracks of the current file as buttons,
+  "Off" and one per track,
+  with a flag for the track's language where konkikai knows one.
 - **Log** (host UI only, the default there):
   the room log and the status line of the latest Syncplay ping,
   see [Rooms](rooms.md).
