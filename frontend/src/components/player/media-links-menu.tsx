@@ -279,7 +279,7 @@ function MediaLinksMenuInner({
           aria-label={`Options for ${label}`}
           className={
             triggerClassName ??
-            "inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground opacity-80 transition-opacity hover:bg-secondary hover:text-foreground"
+            "inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground opacity-80 transition-opacity hover:bg-secondary hover:text-foreground data-[state=open]:bg-foreground data-[state=open]:text-background data-[state=open]:opacity-100"
           }
           onClick={(e) => e.stopPropagation()}
           onPointerDown={(e) => {
