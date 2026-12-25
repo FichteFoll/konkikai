@@ -3,7 +3,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
-  CommitInput,
+  PercentInput,
   SelectSetting,
   SettingRow,
   ToggleRow,
@@ -189,11 +189,6 @@ function TitleLanguageSetting() {
 
 type PercentKey = "anilistPositionPercent" | "anilistPlayedPercent";
 
-function validatePercent(raw: string): string | null {
-  const parsed = parsePercentField(raw);
-  return parsed.ok ? null : parsed.error;
-}
-
 async function savePercent(key: PercentKey, raw: string): Promise<FieldSaveResult<string>> {
   const parsed = parsePercentField(raw);
   if (!parsed.ok) return parsed;
@@ -270,35 +265,5 @@ function ProgressSettings() {
         />
       ) : null}
     </>
-  );
-}
-
-/** A number field inside the progress rule sentence; empty means the server default. */
-function PercentInput({
-  label,
-  placeholder,
-  value,
-  save,
-  errorContainer,
-}: {
-  label: string;
-  placeholder: string;
-  value: string | undefined;
-  save: (value: string) => Promise<FieldSaveResult<string>>;
-  errorContainer: HTMLElement | null;
-}) {
-  return (
-    <CommitInput
-      ariaLabel={label}
-      value={value}
-      inputMode="numeric"
-      placeholder={placeholder}
-      validate={validatePercent}
-      save={save}
-      className="w-auto"
-      inputClassName="w-14 text-center"
-      suffix={<span className="pl-0.5 text-sm">%</span>}
-      errorContainer={errorContainer}
-    />
   );
 }

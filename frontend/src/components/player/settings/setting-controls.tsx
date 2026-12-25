@@ -12,6 +12,7 @@ import { createPortal } from "react-dom";
 import { Check, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Input } from "@/components/ui/input";
+import { parsePercentField } from "@/lib/player/percent-field";
 import {
   fieldReducer,
   initialFieldState,
@@ -535,5 +536,40 @@ function FieldError({ id, error }: { id: string; error: string | undefined }) {
     <p id={id} aria-live="polite" className="mt-1 text-xs text-destructive empty:hidden">
       {error}
     </p>
+  );
+}
+
+function validatePercent(raw: string): string | null {
+  const parsed = parsePercentField(raw);
+  return parsed.ok ? null : parsed.error;
+}
+
+/** A number field inside the progress rule sentence; empty means the server default. */
+export function PercentInput({
+  label,
+  placeholder,
+  value,
+  save,
+  errorContainer,
+}: {
+  label: string;
+  placeholder: string;
+  value: string | undefined;
+  save: (value: string) => Promise<FieldSaveResult<string>>;
+  errorContainer: HTMLElement | null;
+}) {
+  return (
+    <CommitInput
+      ariaLabel={label}
+      value={value}
+      inputMode="numeric"
+      placeholder={placeholder}
+      validate={validatePercent}
+      save={save}
+      className="w-auto"
+      inputClassName="w-14 text-center"
+      suffix={<span className="pl-0.5 text-sm">%</span>}
+      errorContainer={errorContainer}
+    />
   );
 }

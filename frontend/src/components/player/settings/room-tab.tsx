@@ -5,11 +5,14 @@ import { Button } from "@/components/ui/button";
 import {
   CommitInput,
   CommitTextarea,
+  PercentInput,
   SettingRow,
   ToggleRow,
 } from "@/components/player/settings/setting-controls";
 import { konkikaiApi, type TrustedDomains as TrustSettings } from "@/lib/player/api";
+import { parsePercentField } from "@/lib/player/percent-field";
 import { formatRoomAddress, type RecentRoom } from "@/lib/player/room-address";
+import { useSubplaylistStore } from "@/lib/player/subplaylist-store";
 import { importSyncplaySettings, SYNCPLAY_SETTINGS_IMPORTED } from "@/lib/player/syncplay-import";
 import { saveTrustedDomains, TRUSTED_DOMAINS_CHANGED } from "@/lib/player/trusted-domains";
 
@@ -28,6 +31,7 @@ export function RoomTab() {
     <>
       <SyncplayName key={`name-${settingsEpoch}`} />
       <RecentRooms key={`rooms-${settingsEpoch}`} />
+      <SubplaylistsGroup />
       <TrustedDomains key={`trust-${settingsEpoch}`} />
       <ImportFromSyncplay />
     </>
@@ -127,6 +131,74 @@ function RecentRooms() {
           })}
         </ul>
       ) : null}
+    </SettingRow>
+  );
+}
+
+type PlayedRuleKey = "positionPercent" | "playedPercent";
+
+const PLAYED_RULE_DEFAULTS: Record<PlayedRuleKey, number> = {
+  positionPercent: 50,
+  playedPercent: 25,
+};
+
+/** The played rule shared by every konkikai in the room; shown once the room's metadata exists. */
+function SubplaylistsGroup() {
+  const snapshot = useSubplaylistStore((s) => s.snapshot);
+  const [errorContainer, setErrorContainer] = useState<HTMLDivElement | null>(null);
+  if (snapshot.state !== "ready" || !snapshot.hasMetadata) return null;
+
+  // The other value is sent unchanged; an empty field sends its default.
+  const save = async (key: PlayedRuleKey, raw: string) => {
+    const parsed = parsePercentField(raw);
+    if (!parsed.ok) return parsed;
+    const rule = {
+      ...snapshot.playedRule,
+      [key]: parsed.value ? Number(parsed.value) : PLAYED_RULE_DEFAULTS[key],
+    };
+    const r = await konkikaiApi.subplaylistAction({
+      action: "played_rule",
+      position_percent: rule.positionPercent,
+      played_percent: rule.playedPercent,
+    });
+    if (r.ok) return { ok: true as const, value: parsed.value };
+    return {
+      ok: false as const,
+      error: r.error === "invalid_value" ? "Enter a whole number from 1 to 100" : r.error,
+    };
+  };
+
+  const value = (key: PlayedRuleKey) => String(snapshot.playedRule[key]);
+
+  return (
+    <SettingRow
+      label="Sub-playlists"
+      hint={`Applies to room ${snapshot.room} and every konkikai in it`}
+      stacked
+    >
+      <div className="flex flex-col gap-2 text-sm">
+        <div className="flex items-center justify-between gap-3">
+          <span>Percentage of the length that marks an entry played</span>
+          <PercentInput
+            label="Percentage of the length that marks an entry played"
+            placeholder="50"
+            value={value("positionPercent")}
+            save={(v) => save("positionPercent", v)}
+            errorContainer={errorContainer}
+          />
+        </div>
+        <div className="flex items-center justify-between gap-3">
+          <span>Percentage of the length that must have been played</span>
+          <PercentInput
+            label="Percentage of the length that must have been played"
+            placeholder="25"
+            value={value("playedPercent")}
+            save={(v) => save("playedPercent", v)}
+            errorContainer={errorContainer}
+          />
+        </div>
+        <div ref={setErrorContainer} />
+      </div>
     </SettingRow>
   );
 }
