@@ -80,6 +80,7 @@ and the controls pinned to the bottom of the screen within thumb reach.
 
 The playlist is a full-screen sheet.
 The button at the end of the volume row, showing the number of playlist items, opens it.
+While the room has sub-playlists, it shows their number as well, after a layers icon.
 The sheet closes by:
 
 - the chevron button in its header ("Close playlist"),

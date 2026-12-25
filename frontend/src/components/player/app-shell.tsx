@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ListMusic, Loader2, Settings } from "lucide-react";
+import { Layers, ListMusic, Loader2, Settings } from "lucide-react";
 import { toast } from "sonner";
 import { AddSheet } from "@/components/player/add-sheet/add-sheet";
 import { AnilistMenu } from "@/components/player/anilist-menu";
@@ -620,20 +620,30 @@ function PlaylistButton({
   expanded: boolean;
   onOpen: () => void;
 }) {
+  const subCount = useSubplaylistStore((s) => s.snapshot.lists.length);
+  const subLabel =
+    subCount > 0 ? `${subCount} sub-playlist${subCount === 1 ? "" : "s"}` : null;
   return (
     <Button
       type="button"
       variant="secondary"
       size="sm"
       className="shrink-0"
-      aria-label="Open playlist"
-      title="Playlist"
+      aria-label={subLabel ? `Open playlist, ${subLabel}` : "Open playlist"}
+      title={subLabel ? `Playlist and ${subLabel}` : "Playlist"}
       aria-haspopup="dialog"
       aria-expanded={expanded}
       onClick={onOpen}
     >
       <ListMusic className="size-4" />
       <span className="font-mono text-xs tabular-nums opacity-70">{count}</span>
+      {subLabel ? (
+        <>
+          <span aria-hidden="true" className="h-3.5 w-px bg-current opacity-25" />
+          <Layers className="size-3.5" />
+          <span className="font-mono text-xs tabular-nums opacity-70">{subCount}</span>
+        </>
+      ) : null}
     </Button>
   );
 }
