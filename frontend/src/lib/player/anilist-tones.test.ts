@@ -10,6 +10,8 @@ import {
   episodeNumberFromLabel,
   episodeOrderWarningIds,
   episodePositionsByMedia,
+  rowEpisodeTone,
+  type EpisodePosition,
 } from "./anilist-tones.ts";
 import type { MediaItem } from "./types.ts";
 
@@ -135,6 +137,38 @@ describe("episodePositionsByMedia", () => {
     });
     assert.deepEqual(positions.get(1), [{ ep: 7, index: 0 }]);
     assert.equal(positions.size, 1);
+  });
+});
+
+describe("rowEpisodeTone", () => {
+  const none = new Map<number, EpisodePosition[]>();
+
+  it("has no tone without a list entry or a target episode", () => {
+    assert.equal(rowEpisodeTone(undefined, 0, 0, none), null);
+    assert.equal(rowEpisodeTone({ effectiveEpisode: 5, progress: 4 }, 0, 0, none), null);
+    const notInList = { inList: false, effectiveEpisode: 5, progress: 4 };
+    assert.equal(rowEpisodeTone(notInList, 0, 0, none), null);
+    assert.equal(rowEpisodeTone({ inList: true, progress: 4 }, 0, 0, none), null);
+  });
+
+  it("warns about an unwatched episode above the current row", () => {
+    const info = { inList: true, effectiveEpisode: 5, progress: 4, mediaId: 1 };
+    assert.equal(rowEpisodeTone(info, 0, 2, none), "red");
+  });
+
+  it("marks the next episode below the current row", () => {
+    const info = { inList: true, effectiveEpisode: 5, progress: 4, mediaId: 1 };
+    assert.equal(rowEpisodeTone(info, 3, 1, none), "green");
+  });
+
+  it("warns about a gap that the playlist does not fill", () => {
+    const items = [item("a", "A", "EP5"), item("b", "A", "EP7")];
+    const infoBySource = {
+      "a.mkv": { inList: true, mediaId: 1, effectiveEpisode: 5, progress: 4 },
+      "b.mkv": { inList: true, mediaId: 1, effectiveEpisode: 7, progress: 4 },
+    };
+    const positions = episodePositionsByMedia(items, infoBySource);
+    assert.equal(rowEpisodeTone(infoBySource["b.mkv"], 1, 0, positions), "yellow");
   });
 });
 
