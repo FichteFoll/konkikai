@@ -53,6 +53,8 @@ SETTLE_FALLBACK_S = 10.0
 IDLE_CLOSE_S = 60.0
 POLL_VIEW_S = 60.0
 LOAD_TIMEOUT_S = 5.0
+PLAYED_SLOT_MIN_S = 10.0
+PLAYED_SLOT_PER_LIST_S = 3.0
 
 DEFAULT_MAX_ROOM_NAME_LENGTH = 35
 TOPIC = "subplaylists"
@@ -85,6 +87,8 @@ class _Target:
     server: str
     room: str
     name: str
+    # Set once the manager leaves the room, to end the waits of played moves for it.
+    left: threading.Event = field(default_factory=threading.Event, compare=False)
 
 
 @dataclass(eq=False)
@@ -102,6 +106,8 @@ class _Pooled:
     # The latest of them is the base of the next read-modify-write,
     # as the echo of an older one sets the connection's playlist back.
     pending: list[list[str]] = field(default_factory=list)
+    # Those of `pending` that log a line of their own, so that their echo logs no diff.
+    quiet: list[list[str]] = field(default_factory=list)
 
     def latest(self) -> list[str] | None:
         return list(self.pending[-1]) if self.pending else self.conn.playlist
@@ -115,8 +121,8 @@ class _Held:
     entry: _Pooled
     files: list[str] = field(default_factory=list)
 
-    def write(self, files: list[str]) -> None:
-        self.manager._write(self.entry, files)
+    def write(self, files: list[str], *, quiet: bool = False) -> None:
+        self.manager._write(self.entry, files, quiet=quiet)
         self.files = list(files)
 
 
@@ -177,13 +183,16 @@ class SubplaylistManager:
         main: Callable[[], Any] = _live_main,
         connect: Callable[..., IdleConnection] = IdleConnection,
         clock: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], object] | None = None,
     ) -> None:
         self._main = main
         self._connect = connect
         self._clock = clock
+        self._sleep = sleep
         self._lock = threading.Lock()
         self._meta_lock = threading.Lock()
         self._room_locks: dict[str, threading.Lock] = {}
+        self._played_lock = threading.Lock()
         self._stopping = threading.Event()
         self._thread: threading.Thread | None = None
         # The main connection seen last, since when, for the settle fallback,
@@ -291,6 +300,8 @@ class SubplaylistManager:
         and a view of a list the room does not have is ignored.
         """
         closing = [entry.conn for entry in self._pool]
+        if self._target is not None:
+            self._target.left.set()
         if self._meta_conn is not None:
             closing.append(self._meta_conn)
         self._target = target
@@ -534,14 +545,17 @@ class SubplaylistManager:
             return self._room_locks.setdefault(room, threading.Lock())
 
     @contextmanager
-    def _editing(self, list_id: str) -> Iterator[_Held]:
+    def _editing(self, list_id: str, expected: _Target | None = None) -> Iterator[_Held]:
         """Hold the list's sub-room for a read-modify-write against its latest playlist.
 
-        Raises ``SubplaylistUnavailable`` when the room is not held within ``LOAD_TIMEOUT_S``.
+        Raises ``SubplaylistUnavailable`` when the room is not held within ``LOAD_TIMEOUT_S``,
+        and ``SubplaylistError(409)`` when the manager is not in the ``expected`` room.
         """
         with self._lock:
             self._require_ready_locked()
             target = self._target
+            if expected is not None and target is not expected:
+                raise SubplaylistError(409, "unavailable")
             room = sub_room(target.room, list_id)
         with self._room_lock(room):
             with self._lock:
@@ -562,17 +576,20 @@ class SubplaylistManager:
                     entry.busy -= 1
                     entry.last_needed = self._clock()
 
-    def _write(self, entry: _Pooled, files: list[str]) -> None:
+    def _write(self, entry: _Pooled, files: list[str], *, quiet: bool = False) -> None:
         record = list(files)
         with self._lock:
             # Before sending, as the echo can arrive before `set_playlist` returns.
             entry.pending.append(record)
+            if quiet:
+                entry.quiet.append(record)
         try:
             entry.conn.set_playlist(files)
         except (OSError, RuntimeError) as e:
             logger.warning("could not write a sub-room: %s", e)
             with self._lock:
                 entry.pending = [p for p in entry.pending if p is not record]
+                entry.quiet = [p for p in entry.quiet if p is not record]
             raise SubplaylistUnavailable from None
         self._notify()
 
@@ -597,13 +614,17 @@ class SubplaylistManager:
                 return
             previous = entry.seen_files if entry.seen_room == room else None
             entry.seen_room, entry.seen_files = room, list(files)
+            quiet = False
             if files in entry.pending:
-                del entry.pending[: entry.pending.index(files) + 1]
+                echoed = entry.pending.index(files)
+                quiet = any(record is entry.pending[echoed] for record in entry.quiet)
+                del entry.pending[: echoed + 1]
             else:
                 # Someone else's change, which the server applied before the own writes.
                 entry.pending.clear()
+            entry.quiet = [r for r in entry.quiet if any(r is p for p in entry.pending)]
             name = self._name_of_room_locked(room)
-            if previous is not None and name is not None:
+            if previous is not None and name is not None and not quiet:
                 lines = _change_lines(_editor(user), name, previous, files)
             main = self._target.main
         for line in lines:
@@ -620,6 +641,7 @@ class SubplaylistManager:
             main = self._target.main
             # The connection holds the server's playlist again.
             entry.pending.clear()
+            entry.quiet.clear()
         line = (
             f'The server rejected the change of sub-playlist "{name}",'
             " probably because the playlist is too long"
@@ -732,6 +754,55 @@ class SubplaylistManager:
         members = self.konkikai_members()
         user = None if conn is None else conn.user
         return members.index(user) if user in members else 0
+
+    def played_slot_s(self) -> float:
+        """The time each turn of the played move gets, longer than a pass over every sub-room."""
+        with self._lock:
+            lists = len(self._meta.lists)
+        return max(PLAYED_SLOT_MIN_S, PLAYED_SLOT_PER_LIST_S * lists)
+
+    # The played move
+
+    def mark_played(self, entry: str) -> None:
+        """Move ``entry`` into the played section of every sub-playlist holding it, in this host's turn.
+
+        Every konkikai whose mpv met the played rule calls this;
+        the turns keep them from writing a sub-room at the same time,
+        and as the move is idempotent, a later turn finds the work done.
+        """
+        with self._lock:
+            if self._state != "ready" or not self._meta.lists:
+                return
+            target = self._target
+        threading.Thread(
+            target=self._played_turn, args=(target, entry), name="subplaylists-played", daemon=True
+        ).start()
+
+    def _played_turn(self, target: _Target, entry: str) -> None:
+        delay = self.own_rank() * self.played_slot_s()
+        if delay > 0:
+            if self._sleep is None:
+                target.left.wait(delay)
+            else:
+                self._sleep(delay)
+        with self._lock:
+            if self._target is not target or target.left.is_set():
+                return
+        names: dict[str, str] = {}
+
+        def move(item: SubList, files: list[str]) -> list[str] | None:
+            names[item.id] = item.name
+            return entries.move_to_played(files, entry)
+
+        try:
+            with self._played_lock:
+                written = self._visit(move, quiet=True, expected=target)
+        except SubplaylistError as e:
+            # The room was left or its metadata lost during the pass.
+            logger.info("played move of %r stopped: %s", entry, e.error)
+            return
+        for list_id in written:
+            self._log(f"Moved {_label(entry)} to the played section of {names[list_id]}")
 
     # Actions
 
@@ -936,24 +1007,33 @@ class SubplaylistManager:
         return removed, written
 
     def _visit(
-        self, edit: Callable[[SubList, list[str]], list[str] | None]
+        self,
+        edit: Callable[[SubList, list[str]], list[str] | None],
+        *,
+        quiet: bool = False,
+        expected: _Target | None = None,
     ) -> dict[str, list[str]]:
         """Apply ``edit`` to every listed sub-playlist in turn, through the hopping pool.
 
         ``edit`` returns the new playlist, or ``None`` to leave it alone.
         A list that cannot be loaded is skipped. Returns the sub-playlists written, in list order.
+        ``quiet`` writes log no diff when their echo arrives, as the caller logs them itself.
+        With ``expected``, only the sub-rooms of that target are written:
+        once the manager left its room, ``SubplaylistError(409)`` ends the pass.
         """
         with self._lock:
             self._require_ready_locked()
+            if expected is not None and self._target is not expected:
+                raise SubplaylistError(409, "unavailable")
             lists = list(self._meta.lists)
         written = {}
         for item in lists:
             try:
-                with self._editing(item.id) as held:
+                with self._editing(item.id, expected) as held:
                     files = edit(item, held.files)
                     if files is None or files == held.files:
                         continue
-                    held.write(files)
+                    held.write(files, quiet=quiet)
                     written[item.id] = files
             except SubplaylistUnavailable:
                 logger.warning("sub-playlist %s skipped: its room is unavailable", item.name)

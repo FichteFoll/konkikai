@@ -683,3 +683,61 @@ whose echo has not arrived yet, like the metadata writes,
 since the echo of an older write sets the connection's playlist back;
 a playlist from someone else or a rejection drops the pending writes,
 and a connection with pending writes is not hopped.
+The echo of a quiet write (`_Pooled.quiet`, used by the played move below) logs no diff.
+
+### The played move
+
+An entry of the main playlist moves into the played section of the sub-playlists
+once the room has played it.
+This applies to any played item whose entry key matches a sub-playlist row,
+whether it was pulled from that sub-playlist or added to the main playlist otherwise.
+The played rule is shared by the room:
+the `played <p> <q>` line of `R_knk` (`SubplaylistManager.played_rule`, defaults 50 and 25),
+independent of the AniList settings.
+
+`PlayedTracker` (`subplaylists/played.py`) ticks every 2 s on the `subplaylists-played-tracker` thread,
+started and stopped by `Backend` with the manager,
+whether or not anyone is logged in to AniList.
+It follows the main connection's current item
+and accumulates the time this host's mpv really played it,
+with `PlayedTime` and `threshold_met` from `playback_progress.py`
+like the AniList tracker:
+only while mpv plays and its path has the item's base name (`entry_key`),
+never for a marker line.
+Once the position and the played time reach their shares of the length,
+the item is marked as met;
+a change of the current item to another item then calls `mark_played` with the item played.
+A changed current item resets the evaluation,
+and a change of server or room, or a disconnect, forgets the item without a move.
+
+Every konkikai whose own mpv met the rule performs the move,
+in turns, so that they do not write a sub-room at the same time
+(a read-modify-write from a stale playlist could drop an edit made in between):
+
+- The instances are ranked by the members of `R_knk`,
+  which are exactly the konkikai instances in the room,
+  sorted case-insensitively (`konkikai_members`);
+  `own_rank` is the index of the metadata connection's own server-assigned name.
+  With `isolateRooms` the user list holds the own room only, which is `R_knk` itself.
+- `mark_played` waits `own_rank() * played_slot_s()` on a `subplaylists-played` thread,
+  with `played_slot_s() = max(PLAYED_SLOT_MIN_S, PLAYED_SLOT_PER_LIST_S * <lists>)` (10 s, 3 s per list),
+  longer than one pass over the sub-rooms.
+  The wait ends early when the manager leaves the room, and then nothing is written.
+  The pass writes only the sub-rooms of the room it waited for (`_visit` and `_editing` with `expected`):
+  a room change before or during the pass ends it.
+- It then visits every sub-room through the hopping pool (`_visit`)
+  and moves the entry wherever it is found outside the played section
+  (`entries.move_to_played`, normalized).
+  An entry already in the played section is left alone,
+  so a later turn finds the work done and writes nothing;
+  a host that did not meet the rule never acts,
+  and one that leaves mid-pass leaves the remaining rooms to the next turn.
+  Moves are serialized by one lock.
+
+The played section is the first section whose start marker is named exactly `played`;
+when none exists, one is created at the top of the sub-playlist,
+and moved entries go to its end.
+Each sub-playlist changed logs `Moved "<file>" to the played section of <name>`.
+These writes are quiet: besides `pending`, the connection's entry keeps them in `_Pooled.quiet`,
+and the echo of a quiet write logs no diff of its own,
+which would only list the markers and the moved entry.
