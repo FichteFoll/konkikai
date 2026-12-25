@@ -7,6 +7,7 @@ import {
   subscribeTopic,
 } from "@/lib/player/event-stream";
 import { formatTime } from "@/lib/player/format";
+import { cn } from "@/lib/utils";
 
 type SyncPayload = Awaited<ReturnType<typeof konkikaiApi.roomSync>>;
 
@@ -18,7 +19,7 @@ function formatDrift(seconds: number) {
 }
 
 /** The latest Syncplay ping exchange in one muted line: room playhead and its source, our reply, drift. */
-export function RoomSyncStatus() {
+export function RoomSyncStatus({ className }: { className?: string }) {
   const [sync, setSync] = useState<SyncPayload | null>(null);
   /** `performance.now()` at which `sync` arrived, to age it without the backend. */
   const [receivedAt, setReceivedAt] = useState(0);
@@ -80,7 +81,7 @@ export function RoomSyncStatus() {
 
   if (!sync?.ok || sync.room_position == null || sync.position == null) {
     return (
-      <p className="mt-2 shrink-0 font-mono text-[10px] text-muted-foreground/60">
+      <p className={cn("shrink-0 font-mono text-[10px] text-muted-foreground/60", className)}>
         no room ping yet
       </p>
     );
@@ -101,11 +102,12 @@ export function RoomSyncStatus() {
   const line = parts.join(" · ");
   return (
     <p
-      className={
+      className={cn(
         stale
-          ? "mt-2 shrink-0 truncate font-mono text-[10px] text-amber-600/80 dark:text-amber-400/80"
-          : "mt-2 shrink-0 truncate font-mono text-[10px] text-muted-foreground/60"
-      }
+          ? "shrink-0 truncate font-mono text-[10px] text-warn/80"
+          : "shrink-0 truncate font-mono text-[10px] text-muted-foreground/60",
+        className,
+      )}
       title={`${line}\n\nLatest Syncplay ping: room playhead and the user the server took it from, our reply, their difference and the round trip`}
     >
       {line}

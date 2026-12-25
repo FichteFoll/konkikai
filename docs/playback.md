@@ -115,17 +115,16 @@ Tabs that have nothing to show are dimmed.
   See [AniList](anilist.md) for matching and scores.
 - **Chapters**: the chapters of the current file with their start times;
   the current one is highlighted, and clicking one seeks there.
-- **Room** (remote UI only): the host's room as `host[:port]/room`, or "Not in a room",
-  the users in the Syncplay room,
-  their files and play state,
-  who paused last,
-  and a status line of the latest Syncplay ping
-  (room position, your position, the difference and the round trip time).
+- **Room** (remote UI only): the room card with the host's room as `host[:port]/room`, or "Not in a room",
+  the users in the Syncplay room as chips with their play state,
+  the files that differ,
+  and a footer with who paused last and the status line of the latest Syncplay ping,
+  see [Rooms](rooms.md#the-room-in-the-host-ui-and-the-remote-ui).
 - **Tracks**: the audio and subtitle tracks of the current file as buttons,
   "Off" and one per track,
   with a flag for the track's language where konkikai knows one.
 - **Log** (host UI only, the default there):
-  the room log and the status line of the latest Syncplay ping,
+  the room log,
   see [Rooms](rooms.md).
 
 The browser remembers the last tab you picked.

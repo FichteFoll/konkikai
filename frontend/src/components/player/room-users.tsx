@@ -1,110 +1,157 @@
+import { RoomSyncStatus } from "@/components/player/room-sync-status";
 import type { konkikaiApi } from "@/lib/player/api";
-import { formatFileSize, formatTime } from "@/lib/player/format";
+import { formatTime } from "@/lib/player/format";
+import { formatRoomAddress } from "@/lib/player/room-address";
+import { formatFileFacts, roomCardModel, type RoomChip } from "@/lib/player/room-card";
 import { cn } from "@/lib/utils";
 
 type RoomPayload = Awaited<ReturnType<typeof konkikaiApi.room>>;
 export type RoomUser = RoomPayload["users"][number];
 export type LastPause = NonNullable<RoomPayload["last_pause"]>;
 
-function hasLength(u: RoomUser): u is RoomUser & { file_duration: number } {
-  return typeof u.file_duration === "number" && u.file_duration > 0;
+type Facts = { duration: number | null; size: number | null };
+
+/** The raw seconds and bytes behind formatted facts, for their tooltip. */
+function rawFactsTitle({ duration, size }: Facts): string | undefined {
+  const parts = [
+    duration != null ? `${Math.round(duration)} s` : null,
+    size != null ? `${size.toLocaleString()} bytes` : null,
+  ].filter(Boolean);
+  return parts.length ? parts.join(" · ") : undefined;
 }
 
 /**
- * The Syncplay room's users with their file, its length and size and their play state.
- * `card` frames them with a heading; `plain` lists them without either,
- * for the now-playing info panel, whose tab label already names the room.
+ * The Syncplay room in one card: its address, the users as chips with their play state,
+ * the files that differ, and a footer with the last pause and the latest sync line.
+ * `showSharedFile` adds your own file once above the chips;
+ * the remote UI leaves it out, since now playing shows it.
+ * `location` shows the room's address in the head; the host UI leaves it out,
+ * since its join control above the card shows the room.
  */
-export function RoomUsers({
+export function RoomCard({
   users,
   lastPause,
-  variant = "card",
+  location,
+  showSharedFile,
 }: {
   users: RoomUser[];
   lastPause: LastPause | null;
-  variant?: "card" | "plain";
+  location?: { server: string | undefined; room: string; connected: boolean };
+  showSharedFile: boolean;
 }) {
-  const card = variant === "card";
+  const model = roomCardModel(users, { showSharedFile });
   return (
-    <div className={cn("shrink-0", card && "rounded-xl border border-border bg-secondary/40 p-4")}>
-      {card ? (
-        <h3 className="mb-2 text-sm font-medium">
-          Users in room
-          <span className="ml-2 font-mono text-xs font-normal opacity-70">{users.length}</span>
-        </h3>
+    <div className="shrink-0 rounded-md border border-border bg-card">
+      <div className={cn("flex items-baseline gap-2 px-3.5 pt-2.5", !model.shared && "pb-2.5")}>
+        <h3 className="shrink-0 text-[15px] font-black">Users in room</h3>
+        <span className="shrink-0 font-bold text-muted-foreground">{users.length}</span>
+        {location ? <RoomLocation {...location} /> : null}
+      </div>
+      {model.shared ? (
+        <div className="grid items-start gap-x-4 gap-y-1 px-3.5 pt-2 pb-2.5 text-[13px] sm:grid-cols-[1fr_auto]">
+          <span className="[overflow-wrap:anywhere]">{model.shared.file}</span>
+          <span className="whitespace-nowrap text-muted-foreground" title={rawFactsTitle(model.shared)}>
+            {formatFileFacts(model.shared)}
+          </span>
+        </div>
       ) : null}
-      {users.length === 0 ? (
-        <p className="text-xs text-muted-foreground">No peers yet (or still connecting).</p>
+      {model.chips.length === 0 ? (
+        <p className="px-3.5 pb-3 text-xs text-muted-foreground">No peers yet (or still connecting).</p>
       ) : (
-        <ul className="space-y-2">
-          {users.map((u) => (
+        <ul className="flex flex-wrap gap-1.5 px-3.5 pb-3">
+          {model.chips.map((chip) => (
+            <UserChip key={chip.name} chip={chip} />
+          ))}
+        </ul>
+      )}
+      {model.others.length ? (
+        <ul className="grid gap-1.5 px-3.5 pb-3">
+          {model.others.map((other) => (
             <li
-              key={u.name}
-              className={cn(
-                "flex flex-col gap-0.5 text-sm",
-                card && "rounded-lg bg-background/60 px-2.5 py-1.5",
-              )}
+              key={other.name}
+              className="grid items-baseline gap-x-2.5 gap-y-1 border-l-[3px] border-al-red py-0.5 pl-2.5 text-[13px] sm:grid-cols-[auto_1fr_auto]"
             >
-              <div className="flex items-center gap-2">
-                <span className="font-medium">
-                  {u.name}
-                  {u.is_self ? (
-                    <span className="ml-1 text-xs font-normal text-muted-foreground">(you)</span>
-                  ) : null}
-                </span>
-                {hasLength(u) || u.file_size ? (
-                  <span className="ml-auto shrink-0 font-mono text-xs">
-                    {hasLength(u) ? (
-                      <span
-                        className={
-                          u.duration_matches === false
-                            ? "text-destructive"
-                            : "text-muted-foreground"
-                        }
-                        title={`${Math.round(u.file_duration)} s`}
-                      >
-                        {formatTime(u.file_duration)}
-                      </span>
-                    ) : null}
-                    {hasLength(u) && u.file_size ? (
-                      <span className="text-muted-foreground"> · </span>
-                    ) : null}
-                    {u.file_size ? (
-                      <span
-                        className={
-                          u.size_matches === false ? "text-destructive" : "text-muted-foreground"
-                        }
-                        title={`${u.file_size.toLocaleString()} bytes`}
-                      >
-                        {formatFileSize(u.file_size)}
-                      </span>
-                    ) : null}
-                  </span>
-                ) : null}
-              </div>
-              <span
-                className="truncate font-mono text-xs text-muted-foreground"
-                title={u.file ?? undefined}
-              >
-                <span className={u.file_matches === false ? "text-destructive" : undefined}>
-                  {u.file || "—"}
-                </span>
-                {u.paused === true ? " · paused" : u.paused === false ? " · playing" : ""}
+              <span className="font-bold text-al-red">{other.name}</span>
+              <span className="[overflow-wrap:anywhere]">{other.file}</span>
+              <span className="whitespace-nowrap text-muted-foreground" title={rawFactsTitle(other)}>
+                {formatFileFacts(other)}
               </span>
             </li>
           ))}
         </ul>
-      )}
-      {lastPause ? <LastPauseLine pause={lastPause} /> : null}
+      ) : null}
+      <div className="flex flex-wrap gap-x-4 gap-y-0.5 border-t border-border px-3.5 py-1.5 text-xs text-fg-subtle">
+        {lastPause ? <LastPauseLine pause={lastPause} /> : null}
+        {/* `shrink` overrides the line's own `shrink-0`, so it truncates in this row instead of overflowing. */}
+        <RoomSyncStatus className="ml-auto min-w-0 shrink" />
+      </div>
     </div>
+  );
+}
+
+function RoomLocation({
+  server,
+  room,
+  connected,
+}: {
+  server: string | undefined;
+  room: string;
+  connected: boolean;
+}) {
+  const inRoom = connected && !!room;
+  const address = server ? formatRoomAddress({ server, room }) : room;
+  return (
+    <span
+      className="ml-auto min-w-0 truncate font-mono text-[13px] text-muted-foreground"
+      title={inRoom ? address : undefined}
+    >
+      {inRoom ? address : "Not in a room"}
+    </span>
+  );
+}
+
+function UserChip({ chip }: { chip: RoomChip }) {
+  return (
+    <li
+      className={cn(
+        "inline-flex h-7 items-center gap-1.5 rounded-sm border border-border px-2.5 text-[13px]",
+        chip.otherFile && "border-al-red",
+      )}
+      title={chip.otherFile ? "Plays another file" : undefined}
+    >
+      <span className={cn("font-bold", chip.otherFile && "text-al-red")}>
+        {chip.name}
+        {chip.isSelf ? <span className="font-normal text-muted-foreground"> (you)</span> : null}
+      </span>
+      {chip.state ? (
+        <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+          <span
+            className={cn(
+              "size-[7px] rounded-full",
+              chip.state === "playing" ? "bg-playing" : "bg-fg-subtle",
+            )}
+            aria-hidden
+          />
+          {chip.state}
+        </span>
+      ) : null}
+      {chip.note ? (
+        <span
+          className="text-xs text-warn"
+          title={rawFactsTitle({ duration: chip.noteDuration, size: chip.noteSize })}
+        >
+          {chip.note}
+        </span>
+      ) : null}
+    </li>
   );
 }
 
 function LastPauseLine({ pause }: { pause: LastPause }) {
   const at = new Date(pause.at * 1000);
   return (
-    <p className="mt-2 text-xs text-muted-foreground">
-      Last paused by <span className="font-medium text-foreground">{pause.by}</span> at{" "}
+    <p>
+      Last paused by <span className="font-bold text-muted-foreground">{pause.by}</span> at{" "}
       <span className="font-mono">{formatTime(pause.position)}</span>
       <span title={at.toLocaleString()}>
         {" "}
