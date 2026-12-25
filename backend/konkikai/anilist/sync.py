@@ -53,6 +53,8 @@ from konkikai.anilist import list_update, sessions, targets, user_lists
 from konkikai.anilist import relations as anime_relations
 from konkikai.anilist import resolve as anilist_resolve
 from konkikai.anilist.scores import known_format, normalize_format, validate_score
+from konkikai.playback_progress import PlayedTime, threshold_met
+from konkikai.playback_progress import playback_snapshot as _playback_snapshot
 from konkikai.web import client_identity, notifications
 from konkikai.web.dual_server import is_local_request
 from konkikai.web.request_body import json_object
@@ -991,9 +993,7 @@ def _room_log(msg: str) -> None:
 # Playing time here and push AniList updates for every account with enabled updates.
 
 _watch_lock = threading.Lock()
-_watch_source: str | None = None
-_watch_accum = 0.0
-_watch_last_tick: float | None = None
+_watch_time = PlayedTime()
 _watch_thread_started = False
 _watch_logged_no_ep: set[str] = set()
 _watch_logged_threshold: set[str] = set()
@@ -1053,71 +1053,14 @@ def _note_watch_enabled(enabled: bool, settings_read: bool) -> None:
 def progress_threshold_met(
     position: float | None, played: float, duration: float, settings: WatchSettings
 ) -> bool:
-    if duration <= 0 or position is None:
-        return False
-    return (
-        position >= duration * settings.position_percent / 100
-        and played >= duration * settings.played_percent / 100
+    return threshold_met(
+        position, played, duration, settings.position_percent, settings.played_percent
     )
 
 
 def _basename(path: str) -> str:
     path = (path or "").replace("\\", "/").rstrip("/")
     return path.split("/")[-1] if path else ""
-
-
-def _playback_snapshot() -> tuple[str | None, bool, float, float | None]:
-    """Return (source_path, is_playing, duration_seconds, position_seconds).
-
-    The position is ``None`` when no source reports it.
-    """
-    source: str | None = None
-    paused: bool | None = None
-    duration = 0.0
-    position: float | None = None
-
-    # 1) Syncplay current item + playhead
-    try:
-        from konkikai import syncplay_connection as sc
-
-        if sc is not None:
-            item = sc.get_current_item()
-            if item:
-                source = str(item)
-            try:
-                sc_pos, sc_paused = sc.get_playhead()
-                position = float(sc_pos)
-                paused = bool(sc_paused)
-            except Exception:
-                pass
-            with contextlib.suppress(Exception):
-                duration = float(sc.get_duration() or 0.0)
-    except Exception:
-        pass
-
-    # 2) mpv IPC — authoritative pause/path/duration/position when available
-    try:
-        from konkikai.mpv import client as mpv_client
-
-        client = mpv_client.get_mpv_client()
-        if client.connected:
-            mpv_paused = client.get("pause")
-            if mpv_paused is not None:
-                paused = bool(mpv_paused)
-            pdata = client.get("path")
-            if isinstance(pdata, str) and pdata.strip():
-                source = pdata.strip()
-            d = client.get("duration")
-            if d is not None:
-                duration = float(d)
-            pos = client.position()
-            if pos is not None:
-                position = float(pos)
-    except Exception:
-        pass
-
-    is_playing = paused is False
-    return source, is_playing, duration, position
 
 
 def _sync_session_keys() -> list[str]:
@@ -1127,7 +1070,7 @@ def _sync_session_keys() -> list[str]:
 
 
 def _watch_tick() -> None:
-    global _watch_source, _watch_accum, _watch_last_tick, _watch_settings_error
+    global _watch_settings_error
     try:
         settings = read_watch_settings()
     except (OSError, config.ConfigError) as e:
@@ -1142,7 +1085,7 @@ def _watch_tick() -> None:
     _note_watch_enabled(enabled, settings_read=settings is not None)
     if not enabled:
         with _watch_lock:
-            _watch_last_tick = None
+            _watch_time.forget_tick()
         return
 
     source_raw, is_playing, duration, position = _playback_snapshot()
@@ -1153,14 +1096,10 @@ def _watch_tick() -> None:
         source = source_raw
 
     with _watch_lock:
-        if not source or not is_playing:
-            _watch_last_tick = None
-            return
-
-        if source != _watch_source:
-            _watch_source = source
-            _watch_accum = 0.0
-            _watch_last_tick = now
+        accum = _watch_time.observe(source, is_playing, now)
+        if accum is None:
+            if not _watch_time.restarted:
+                return
             _watch_logged_no_ep.discard(source)
             for k in list(_watch_logged_threshold):
                 if k.startswith(source + "::"):
@@ -1170,12 +1109,6 @@ def _watch_tick() -> None:
                 source[:120],
             )
             return
-
-        if _watch_last_tick is not None:
-            # Cap per tick so a stalled thread does not dump minutes at once
-            _watch_accum += min(5.0, now - _watch_last_tick)
-        _watch_last_tick = now
-        accum = _watch_accum
 
     if not progress_threshold_met(position, accum, duration, settings):
         return

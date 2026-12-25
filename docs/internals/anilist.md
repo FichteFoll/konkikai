@@ -92,7 +92,7 @@ Each tick:
    a change of that state is pushed on the `anilist` event topic.
    Percentages outside `(0, 100]` fall back to
    `DEFAULT_POSITION_PERCENT` (50.0) and `DEFAULT_PLAYED_PERCENT` (25.0).
-2. Takes a playback snapshot (`_playback_snapshot`):
+2. Takes a playback snapshot (`playback_snapshot`):
    the Syncplay current item and playhead,
    overridden by mpv's `pause`, `path`, `duration` and position when mpv is connected.
 3. Identifies the source by its base name,
@@ -100,9 +100,9 @@ Each tick:
    A new source resets the accumulated played time.
    While paused or stopped no time accumulates.
    Each tick adds the monotonic wall-clock time since the previous tick,
-   at most 5 seconds (a bare literal in `_watch_tick`),
+   at most 5 seconds (`PlayedTime.MAX_STEP_S`),
    so played time is not scaled by the playback speed.
-4. Checks `progress_threshold_met`:
+4. Checks `progress_threshold_met`, which applies `threshold_met`:
    the position is at least `position_percent` of the duration
    and the played time is at least `played_percent` of it.
    A source without a known duration or position never meets it.
@@ -110,6 +110,11 @@ Each tick:
    which is `None` for special episodes (`parse.is_special`),
    and calls `try_update_progress` once per enabled account,
    with the browser `pick_browser` chose (`_sync_session_keys`).
+
+The snapshot, the played time (`PlayedTime`) and the rule (`threshold_met`)
+live in `playback_progress.py`,
+shared with the played rule of the sub-playlists;
+`sync.py` keeps the AniList settings, the episode lookup and the reporting.
 
 `_reported` remembers, per AniList user and file base name,
 the highest episode already handled,

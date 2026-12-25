@@ -50,6 +50,7 @@ and `player/` stands for `frontend/src/components/player/`.
 | mpv process, IPC and lifecycle (`mpv/manager.py`, `mpv/client.py`, `mpv/ipc.py`, `mpv/winpipe.py`) | `docs/internals/architecture.md`, and `docs/playback.md` or `docs/configuration.md` where users notice it |
 | thumbnails and audio devices (`mpv/thumbnail.py`, `mpv/audio_devices.py`) | `docs/internals/media.md`, `docs/playback.md`, `docs/interface.md` |
 | AniList login, progress sync, matching, scores, notifications (`anilist/`, `web/notifications.py`, `player/anilist/`, `player/anilist-menu.tsx`, `player/anilist-accounts.tsx`, `player/anilist-token-field.tsx`, `player/anilist-icon.tsx`, `player/score-dialog.tsx`) | `docs/anilist.md`, `docs/internals/anilist.md` |
+| played-time evaluation shared by AniList and the sub-playlists' played rule (`playback_progress.py`) | `docs/internals/anilist.md`, `docs/internals/syncplay.md` |
 | SFTP, search script, downloads, candidates, media index (`media/`, `player/download-queue.tsx`, `player/downloads-button.tsx`) | `docs/downloads.md`, `docs/internals/media.md` |
 | visible UI changes | screenshots, `mise run screenshots` (see `CONTRIBUTING.md`) |
 | a new page or a page's scope | `docs/README.md` and the "Docs to update" table here |

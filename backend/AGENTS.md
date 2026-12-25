@@ -23,6 +23,7 @@ konkikai/
   logutil.py         logging helpers
   config.py          settings in `config.toml`, read and written with tomlkit
   paths.py           XDG config, cache, data and state directories
+  playback_progress.py  played time and progress rule of the current item, shared by AniList and sub-playlists
   syncplay_import.py  map Syncplay's syncplay.ini to config.toml keys for the UI's import
   web/               Flask app and routes (server.py), dual listeners, SSE hub,
                      notification log

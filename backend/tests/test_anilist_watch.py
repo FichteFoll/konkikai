@@ -20,6 +20,7 @@ from konkikai.anilist import sessions, targets, user_lists
 from konkikai.anilist import sync as anilist_sync
 from konkikai.anilist.sync import WatchSettings
 from konkikai.media.parse import ANIPARSE_AVAILABLE
+from konkikai.playback_progress import PlayedTime
 from konkikai.web import events, notifications, server
 from konkikai.web.dual_server import ENV_KEY
 
@@ -145,9 +146,7 @@ def watch(monkeypatch):
     monkeypatch.setattr(anilist_sync, "_get_session", lambda key=None: {"user_id": 1})
     monkeypatch.setattr(anilist_sync, "try_update_progress", record)
     monkeypatch.setattr(anilist_sync, "read_watch_settings", lambda: state.settings)
-    monkeypatch.setattr(anilist_sync, "_watch_source", None)
-    monkeypatch.setattr(anilist_sync, "_watch_accum", 0.0)
-    monkeypatch.setattr(anilist_sync, "_watch_last_tick", None)
+    monkeypatch.setattr(anilist_sync, "_watch_time", PlayedTime())
     monkeypatch.setattr(anilist_sync, "_watch_logged_no_ep", set())
     monkeypatch.setattr(anilist_sync, "_watch_logged_threshold", set())
     monkeypatch.setattr(anilist_sync, "_watch_settings_error", None)
