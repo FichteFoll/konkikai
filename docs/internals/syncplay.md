@@ -652,7 +652,7 @@ the main playlist's through `apply_playlist_ops`,
 a sub-playlist's through `SubplaylistManager.apply_list_ops`,
 which applies them with `playlist_ops.apply_ops` to the room's latest playlist,
 normalizes the result and writes it when it changed.
-Three ops work across lists:
+Four ops work across lists:
 
 - `send_back` (on `main`, with `to` and `paths`)
   removes the paths from the main playlist
@@ -660,6 +660,8 @@ Three ops work across lists:
 - `move_to` (on a sub-playlist, with `to` and `paths`)
   removes the paths from that list and appends the missing ones to `to`;
   a move to the same list does nothing.
+- `copy_to` (on any list, with `to` and `paths`)
+  appends the missing ones to `to` and leaves the list it is sent for alone.
 - `remove_everywhere` (on `main`, with `paths`)
   removes the exact paths from the main playlist
   and every entry with the same entry key from every sub-playlist,
@@ -667,6 +669,8 @@ Three ops work across lists:
   The sub-playlists are visited one after another through the hopping pool (`_visit`);
   one whose room cannot be loaded is skipped.
 
+Markers among the paths are appended too, so a section moves or copies as a whole;
+one whose hyphen count `to` already has gets hyphens added (`unique_marker`).
 `send_back` on a sub-playlist, `remove_everywhere` on a sub-playlist
 or `move_to` on `main` answer `400 invalid_op`;
 an unknown list answers `404 unknown_list`,

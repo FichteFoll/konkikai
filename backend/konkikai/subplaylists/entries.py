@@ -6,7 +6,9 @@ from konkikai.syncplay.playlist_markers import (
     format_section_marker,
     is_marker,
     is_section_end,
+    padding_length,
     section_marker,
+    unique_marker,
 )
 from konkikai.syncplay.playlist_ops import normalize_playlist
 
@@ -87,10 +89,17 @@ def remove_matching(files: list[str], keys: set[str]) -> tuple[list[str], list[t
 
 
 def append_missing(files: list[str], paths: list[str]) -> list[str]:
-    """`files` plus the paths whose entry it lacks; markers are appended as given."""
+    """`files` plus the paths whose entry it lacks.
+
+    Markers are appended, with hyphens added where `files` has a marker with as many.
+    """
     out = list(files)
     seen = {entry_key(line) for line in files}
+    taken = {padding_length(line) for line in files if is_marker(line)}
     for path in paths:
+        if is_marker(path):
+            out.append(unique_marker(path, taken))
+            continue
         key = entry_key(path)
         if key is not None and key in seen:
             continue

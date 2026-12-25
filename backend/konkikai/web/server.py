@@ -421,7 +421,7 @@ def update_syncplay_playlist():
         return jsonify({"error": str(e)}), 500
 
 
-_CROSS_LIST_OPS = frozenset({"send_back", "move_to", "remove_everywhere"})
+_CROSS_LIST_OPS = frozenset({"send_back", "move_to", "copy_to", "remove_everywhere"})
 
 
 def _op_kind(op: object) -> str:
@@ -460,7 +460,7 @@ def _cross_list_paths(op: dict) -> list[str] | None:
     """The op's paths, or ``None`` when the op does not belong to its list."""
     kind, on_main = _op_kind(op), _op_list(op) == "main"
     paths = op.get("paths")
-    if (kind == "move_to") == on_main or not isinstance(paths, list):
+    if not isinstance(paths, list) or (kind != "copy_to" and (kind == "move_to") == on_main):
         return None
     return [p for p in paths if isinstance(p, str) and p.strip()]
 
@@ -483,6 +483,8 @@ def _apply_list_ops(ops: list):
                 lists |= manager.send_back(main, op.get("to"), _cross_list_paths(op))
             elif kind == "move_to":
                 lists |= manager.move_to(list_id, op.get("to"), _cross_list_paths(op))
+            elif kind == "copy_to":
+                lists |= manager.copy_to(op.get("to"), _cross_list_paths(op))
             elif kind == "remove_everywhere":
                 found, written = manager.remove_everywhere(main, _cross_list_paths(op))
                 removed = (removed or []) + found

@@ -57,6 +57,20 @@ def _closing_marker(name: str, taken: set[int]) -> str:
     return line
 
 
+def padding_length(line: str) -> int:
+    """The hyphens of a marker outside its brackets, which must differ between markers."""
+    return _padding_length(line)
+
+
+def unique_marker(line: str, taken: set[int]) -> str:
+    """The marker ``line`` with hyphens appended until no count in ``taken`` matches;
+    its count is added to ``taken``."""
+    while _padding_length(line) in taken:
+        line += "-"
+    taken.add(_padding_length(line))
+    return line
+
+
 def format_section_marker(name: str, existing: list[str]) -> str:
     """Start marker for a section called ``name``, the mirror of the frontend's
     ``formatPlaylistMarker``: brackets are stripped from the name and trailing

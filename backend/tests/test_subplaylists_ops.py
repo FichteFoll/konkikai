@@ -160,6 +160,51 @@ def test_move_to_removes_from_the_source_and_skips_what_the_target_has(room):
     assert room.main.ops == []
 
 
+def test_copy_to_appends_the_missing_entries_and_keeps_the_source(room):
+    cozy = room.create("Cozy", ["a.mkv", "b.mkv"])
+    backlog = room.create("Backlog", ["/srv/b.mkv"])
+    room.main.playlist = ["m.mkv"]
+
+    from_sub = room.post(
+        [{"op": "copy_to", "to": backlog, "paths": ["a.mkv", "b.mkv"], "list": cozy}]
+    )
+    from_main = room.post([{"op": "copy_to", "to": cozy, "paths": ["m.mkv"]}])
+
+    assert from_sub == (
+        200,
+        {
+            "message": "Playlist updated successfully",
+            "playlist": ["m.mkv"],
+            "lists": {backlog: ["/srv/b.mkv", "a.mkv"]},
+        },
+    )
+    assert from_main[0] == 200
+    assert from_main[1]["lists"] == {cozy: ["a.mkv", "b.mkv", "m.mkv"]}
+    _wait_until(lambda: room.files(cozy) == ["a.mkv", "b.mkv", "m.mkv"])
+    assert room.main.playlist == ["m.mkv"]
+    assert room.main.ops == []
+
+
+def test_a_moved_group_takes_its_markers_along_without_hyphen_clashes(room):
+    start, end = "-" * 25 + "[Friday]" + "-" * 25, "-" * 25 + "[/Friday]" + "-" * 26
+    clash = "-" * 25 + "[Other]" + "-" * 25
+    cozy = room.create("Cozy", [clash, "x.mkv", "-" * 25 + "[/Other]" + "-" * 26])
+    room.main.playlist = ["m.mkv", start, "a.mkv", "b.mkv", end]
+
+    status, answer = room.post(
+        [{"op": "send_back", "to": cozy, "paths": [start, "a.mkv", "b.mkv", end]}]
+    )
+
+    assert status == 200
+    assert answer["playlist"] == ["m.mkv"]
+    moved = answer["lists"][cozy]
+    assert moved[3:] == [moved[3], "a.mkv", "b.mkv", moved[6]]
+    assert "[Friday]" in moved[3]
+    assert "[/Friday]" in moved[6]
+    hyphens = [line.count("-") for line in moved if line.startswith("-")]
+    assert len(hyphens) == len(set(hyphens))
+
+
 def test_remove_everywhere_removes_from_main_and_every_sub_playlist(room):
     played = move_to_played(["c.mkv", "/srv/a.mkv"], "/srv/a.mkv")
     cozy = room.create("Cozy", played)

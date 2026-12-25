@@ -993,6 +993,12 @@ class SubplaylistManager:
             main.apply_playlist_ops([{"op": "remove", "paths": paths}])
             return self._append_missing(held, to, paths)
 
+    def copy_to(self, to: str, paths: list[str]) -> dict[str, list[str]]:
+        """Append to ``to`` the entries of ``paths`` it lacks; returns the sub-playlists written."""
+        self._listed(to)
+        with self._editing(to) as held:
+            return self._append_missing(held, to, paths)
+
     def move_to(self, source: str, to: str, paths: list[str]) -> dict[str, list[str]]:
         """Remove ``paths`` from ``source`` and append to ``to`` the entries it lacks.
 
