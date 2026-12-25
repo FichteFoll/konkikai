@@ -47,8 +47,14 @@ An OVA, OAD or ONA episode,
 or a tagged episode such as `03 (NCOP)`,
 keeps its episode number and shows the type or tag in the second line
 (see [File names](file-names.md#special-episodes)).
-The playing row is highlighted and marked "Now" while it plays.
-When the show is matched on AniList, its cover is faded in at the right edge of the row.
+All rows have the same height and sit in a list separated by thin lines.
+The playing row is highlighted
+and shows a playing glyph in place of its drag handle,
+which stands still while playback is paused.
+Rows above the playing one have a dimmed title.
+When the show is matched on AniList,
+its cover is shown in a strip at the right end of the row,
+next to the menu button.
 
 An episode number with a warning sign
 means that the episodes of this show are out of order in the playlist,
@@ -60,6 +66,7 @@ except for links to video sites such as YouTube or Vimeo, whose titles konkikai 
 
 - **missing**:
   the file is not found in the media directories.
+  The title is red and the cover is dimmed as well.
   Playing it opens the download picker,
   which also opens by itself whenever the room switches to a missing entry,
   whoever switched.
@@ -84,9 +91,10 @@ so a file that was copied in by hand loses its badge on its own.
 ### AniList colours
 
 While you are logged in to AniList,
-the episode number and the title of each matched row are coloured
-after your AniList list.
-Hover over them to see the list status behind the colour,
+the episode number of each matched row is coloured after your AniList list,
+and a bar at the left edge of the row shows the show's list status.
+Hover over the episode number, the bar or the title
+to see the list status behind the colour,
 for example "AniList: 3/12 (CURRENT)".
 The playlist help (see [Help](#help)) shows the same legend.
 
@@ -103,13 +111,13 @@ The current row is green when it is the next episode for AniList,
 yellow when it would skip unwatched episodes,
 and plain once AniList counts it as watched.
 
-Show titles:
+Show status bar:
 
 - **red**: Dropped.
 - **orange**: not on your list.
 - **yellow**: Completed.
 - **blue**: Paused or Planning.
-- plain: Watching or Rewatching.
+- no bar: Watching or Rewatching.
 
 How matching works and how to fix a wrong match is described in [AniList](anilist.md).
 
@@ -123,10 +131,10 @@ and other Syncplay clients show them as plain lines.
 - A marker with a name in square brackets, such as `-----[Friday]-----`,
   starts a **section**,
   which konkikai calls a group.
+  The rows of a section are indented below its name.
 - A section ends at its closing marker, such as `-----[/Friday]-----`,
   or at the next marker of any kind.
-  konkikai draws the closing marker as a small tick
-  at the end of the section's accent bar.
+  konkikai does not draw the closing marker.
 
 The backend adds a closing marker to every section that ends implicitly,
 and renames closing markers after the section they close,
@@ -224,7 +232,8 @@ or a tap or click outside the playlist leaves multi-select.
 ## Drag and drop
 
 Drag a row by its grip on the left to move it.
-A dashed line marks where it came from, so you can drop it back there,
+A dashed line marks where it came from, so you can drop it back there;
+while the gap is open there, a dashed box fills it.
 and the list scrolls when you drag near its top or bottom edge.
 
 - Dragging a section's marker moves the section with all its rows.

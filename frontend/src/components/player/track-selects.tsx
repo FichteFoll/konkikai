@@ -1,58 +1,67 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { AudioLines, Captions } from "lucide-react";
 import { konkikaiApi, type MpvTrack } from "@/lib/player/api";
 import {
   shouldPollTopic,
   subscribePollState,
   subscribeTopic,
 } from "@/lib/player/event-stream";
+import { languageFlag } from "@/lib/player/language-flag";
 import { cn } from "@/lib/utils";
 
-function TrackSelect({
+function TrackButtons({
   label,
-  icon,
   tracks,
   value,
   disabled,
   onChange,
 }: {
   label: string;
-  icon: ReactNode;
   tracks: MpvTrack[];
   value: number | null;
   disabled?: boolean;
   onChange: (id: number | null) => void;
 }) {
+  const button = "h-8 rounded-md border border-border bg-card px-3 text-sm disabled:opacity-50";
+  const selectedClass = "border-foreground bg-foreground font-bold text-background";
   return (
-    <label className="flex min-w-0 flex-1 items-center gap-2">
-      <span
-        className="inline-flex size-8 shrink-0 items-center justify-center text-muted-foreground"
-        title={label}
-      >
-        {icon}
-        <span className="sr-only">{label}</span>
-      </span>
-      <select
-        className={cn(
-          "h-9 min-w-0 flex-1 truncate rounded-lg border border-border bg-secondary/40 px-2 text-sm outline-none",
-          "focus:ring-2 focus:ring-playing/40 disabled:opacity-50",
-        )}
-        value={value == null ? "off" : String(value)}
-        disabled={disabled}
-        aria-label={label}
-        onChange={(e) => {
-          const v = e.target.value;
-          onChange(v === "off" ? null : Number(v));
-        }}
-      >
-        <option value="off">Off</option>
-        {tracks.map((t) => (
-          <option key={t.id} value={String(t.id)}>
-            {t.label}
-          </option>
-        ))}
-      </select>
-    </label>
+    <div role="group" aria-label={label} className="min-w-0">
+      <div className="mb-1.5 text-[13px] font-medium text-muted-foreground">{label}</div>
+      <div className="flex flex-wrap gap-1.5">
+        <button
+          type="button"
+          aria-pressed={value == null}
+          disabled={disabled}
+          onClick={() => onChange(null)}
+          className={cn(
+            button,
+            "mr-1.5",
+            value == null ? selectedClass : "border-dashed bg-transparent text-muted-foreground",
+          )}
+        >
+          Off
+        </button>
+        {tracks.map((t) => {
+          const flag = languageFlag(t.lang);
+          return (
+            <button
+              key={t.id}
+              type="button"
+              aria-pressed={value === t.id}
+              disabled={disabled}
+              onClick={() => onChange(t.id)}
+              className={cn(button, value === t.id && selectedClass)}
+            >
+              {flag && (
+                <>
+                  <span aria-hidden>{flag}</span>{" "}
+                </>
+              )}
+              {t.label}
+            </button>
+          );
+        })}
+      </div>
+    </div>
   );
 }
 
@@ -63,14 +72,11 @@ function TrackSelect({
 export function TrackSelects({
   refreshKey,
   fallback = null,
-  stacked = false,
 }: {
   /** Bump when the playing file may have changed (title / index). */
   refreshKey?: string | number;
   /** Rendered instead while no track list is available. */
   fallback?: ReactNode;
-  /** One select per line instead of both side by side. */
-  stacked?: boolean;
 }) {
   const [available, setAvailable] = useState(false);
   const [audio, setAudio] = useState<MpvTrack[]>([]);
@@ -157,18 +163,16 @@ export function TrackSelects({
   if (!available) return fallback;
 
   return (
-    <div className={cn("flex min-w-0 gap-3", stacked ? "flex-col" : "items-center")}>
-      <TrackSelect
+    <div className="flex min-w-0 flex-col gap-3.5">
+      <TrackButtons
         label="Audio"
-        icon={<AudioLines className="size-4" aria-hidden />}
         tracks={audio}
         value={aid}
         disabled={busy}
         onChange={(id) => void setTrack("audio", id)}
       />
-      <TrackSelect
+      <TrackButtons
         label="Subtitles"
-        icon={<Captions className="size-4" aria-hidden />}
         tracks={sub}
         value={sid}
         disabled={busy}

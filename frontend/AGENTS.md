@@ -35,7 +35,7 @@ between the title and the controls on narrow pages
 and below the controls in the column.
 On narrow remotes the page scrolls as a whole,
 with the controls (including the playlist button) pinned to the bottom of the viewport.
-In the wide column only the panel's tab content scrolls.
+The wide column scrolls as a whole, controls included.
 The host UI has no playback controls;
 the same info panel sits below its room panel,
 with Log, Series, Chapters and Tracks.

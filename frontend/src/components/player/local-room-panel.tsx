@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { RoomJoinControl } from "@/components/player/room-join-control";
-import { RoomUsers } from "@/components/player/room-users";
+import { RoomCard } from "@/components/player/room-users";
 import { Button } from "@/components/ui/button";
 import { konkikaiApi } from "@/lib/player/api";
 import type { RoomSnapshot } from "@/lib/player/use-room-snapshot";
@@ -47,7 +47,11 @@ export function LocalRoomPanel({ room }: { room: RoomSnapshot }) {
         </div>
       </div>
       {room.motd ? <RoomMotd motd={room.motd} /> : null}
-      <RoomUsers users={room.users} lastPause={room.lastPause} />
+      <RoomCard
+        users={room.users}
+        lastPause={room.lastPause}
+        showSharedFile
+      />
     </div>
   );
 }
@@ -77,7 +81,7 @@ function RoomMotd({ motd }: { motd: string }) {
   };
 
   return (
-    <div className="shrink-0 rounded-xl border border-border bg-secondary/40 p-4">
+    <div className="shrink-0 rounded-xl border border-border border-l-4 border-l-muted-foreground bg-secondary/40 p-4">
       <div className="mb-2 flex items-center justify-between gap-2">
         <h3 className="text-sm font-medium">Message of the day</h3>
         <Button

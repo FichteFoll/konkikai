@@ -8,7 +8,8 @@ import { useClock } from "@/lib/player/use-clock";
 
 /**
  * The current file's chapters. With `scrollToCurrent`, the current chapter is scrolled
- * into view once; the narrow page leaves it off, since there it would scroll the page.
+ * into view once; the narrow page and the wide remote column leave it off,
+ * since there it would scroll the page (only the host UI fills the height).
  */
 export function ChaptersTab({ scrollToCurrent }: { scrollToCurrent: boolean }) {
   const chapters = usePlayerStore((s) => s.chapters);
@@ -47,12 +48,12 @@ export function ChaptersTab({ scrollToCurrent }: { scrollToCurrent: boolean }) {
               aria-current={isCurrent ? "true" : undefined}
               onClick={() => seekChapter(c.index)}
               className={cn(
-                "flex w-full items-baseline justify-between gap-3 px-3 py-2 text-left text-sm hover:bg-accent",
-                isCurrent && "text-playing",
+                "flex h-[34px] w-full items-center justify-between gap-3 border-b border-border px-2.5 text-left text-sm hover:bg-secondary",
+                isCurrent && "bg-current-row font-bold",
               )}
             >
               <span className="min-w-0 truncate">{chapterLabel(c)}</span>
-              <span className="shrink-0 font-mono text-xs">{formatTime(c.time)}</span>
+              <span className="shrink-0 font-mono text-xs text-muted-foreground">{formatTime(c.time)}</span>
             </button>
           </li>
         );

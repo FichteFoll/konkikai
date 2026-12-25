@@ -19,11 +19,14 @@ From top to bottom:
 - **Thumbnail**: a frame of the current video, extracted on the host,
   or a placeholder with the title's first letter when there is none.
   It has a coloured ring while playing.
-  In the wide layout it shrinks or disappears when the window is too low.
-- **Title**: shortened to three lines;
+- **Title**: the series title in your AniList title language, as in the playlist,
+  followed by the episode number,
+  coloured as in the [playlist](playlist.md#anilist-colours).
+  It is shortened to three lines;
   tap or click it to show it in full.
   It collapses again when the next item starts.
-  A second line shows details such as a URL's domain.
+  A second line shows the full file name of a local file,
+  or details such as the domain for a URL.
   The button next to the title opens the current item's menu,
   the same as the row menu in the [playlist](playlist.md).
 - **Info panel**, between title and controls on narrow pages,
@@ -58,6 +61,8 @@ skip forward, next chapter and next playlist item.
   and at the first or last chapter respectively.
 - **Skip back** and **Skip forward** by the seek step, 10 seconds by default.
 - **Play** / **Pause**, in the middle.
+  On narrow pages it is larger than the other buttons,
+  and the seek times sit above the smaller buttons beside it.
 
 All but the chapter buttons are disabled while there is no current item.
 
@@ -86,10 +91,9 @@ It is stored per browser.
 The info panel shows details of the current item in tabs,
 in the now-playing view of the remote UI
 and below the room panel of the [host UI](interface.md#host-ui),
-switched by the icon buttons at its top right
+switched by the tabs at its top
 or with the arrow keys once a tab button has focus.
-The name of the open tab is shown on the left.
-Icons of tabs that have nothing to show are dimmed.
+Tabs that have nothing to show are dimmed.
 
 - **Up next** (narrow layout only, the default there):
   the items that will play automatically after the current one, up to ten,
@@ -98,6 +102,8 @@ Icons of tabs that have nothing to show are dimmed.
   at a separator, before or at the end of a section,
   at the end of the playlist, or before a URL on an untrusted domain.
   See [Playlist](playlist.md) for separators and sections.
+  Each item shows the show's AniList status as a bar
+  and its episode number coloured, both as in the playlist.
 - **Series** (the default in the wide layout):
   the AniList entry the current item is matched to,
   with its cover, title, format, season and synopsis,
@@ -109,16 +115,16 @@ Icons of tabs that have nothing to show are dimmed.
   See [AniList](anilist.md) for matching and scores.
 - **Chapters**: the chapters of the current file with their start times;
   the current one is highlighted, and clicking one seeks there.
-- **Room** (remote UI only): the host's room as `host[:port]/room`, or "Not in a room",
-  the users in the Syncplay room,
-  their files and play state,
-  who paused last,
-  and a status line of the latest Syncplay ping
-  (room position, your position, the difference and the round trip time).
-- **Tracks**: the audio and subtitle tracks of the current file;
-  pick one, or "Off".
+- **Room** (remote UI only): the room card with the host's room as `host[:port]/room`, or "Not in a room",
+  the users in the Syncplay room as chips with their play state,
+  the files that differ,
+  and a footer with who paused last and the status line of the latest Syncplay ping,
+  see [Rooms](rooms.md#the-room-in-the-host-ui-and-the-remote-ui).
+- **Tracks**: the audio and subtitle tracks of the current file as buttons,
+  "Off" and one per track,
+  with a flag for the track's language where konkikai knows one.
 - **Log** (host UI only, the default there):
-  the room log and the status line of the latest Syncplay ping,
+  the room log,
   see [Rooms](rooms.md).
 
 The browser remembers the last tab you picked.

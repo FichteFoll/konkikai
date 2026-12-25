@@ -13,12 +13,14 @@ import { openScoreDialog } from "@/lib/player/score-dialog-request";
 import { MarkerLine } from "@/components/player/playlist/marker-rows";
 import { SWIPE_THRESHOLD, useRowGestures } from "@/components/player/playlist/use-row-gestures";
 import {
+  ANILIST_TONE_BAR_CLASS,
   ANILIST_TONE_CLASS,
   episodeNumberFromLabel,
   type AnilistListTone,
 } from "@/lib/player/anilist-tones";
 import { formatTime, isNetworkMediaPath, isResolvableVideoUrl } from "@/lib/player/format";
 import { parsePlaylistMarker } from "@/lib/player/playlist-markers";
+import { rowTitleState, type RowTitleState } from "@/lib/player/playlist-row-style";
 import { domainOf } from "@/lib/player/trusted-domains";
 import { swipeActionFor, swipeRevealLabel, type SwipeActionId } from "@/lib/player/swipe-actions";
 import type { MediaItem } from "@/lib/player/types";
@@ -101,11 +103,10 @@ const RowMenu = memo(function RowMenu({
       onRemove={onRemove}
       onResetSwipe={onResetSwipe}
       showLookups={!isMarker}
-      triggerClassName={
-        isMarker
-          ? "inline-flex h-7 w-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground opacity-80 transition-opacity hover:bg-secondary hover:text-foreground"
-          : undefined
-      }
+      // The trigger spans the row's height, so the menu opens right at the row's edge.
+      menuSideOffset={0}
+      // The trigger fills its cell, which clips an outer outline: the focus ring is inset.
+      triggerClassName="flex h-full w-full items-center justify-center border-l border-border text-muted-foreground hover:bg-secondary hover:text-foreground data-[state=open]:bg-foreground data-[state=open]:text-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
       missingLocal={missingLocal}
       sftpConfigured={sftpConfigured}
       partialLocal={partialLocal}
@@ -116,6 +117,17 @@ const RowMenu = memo(function RowMenu({
     />
   );
 });
+
+/** The AniList cover in the art column: cropped near the top, fading in from the left. */
+function coverStyle(url: string): CSSProperties {
+  const fade = "linear-gradient(to right, transparent, black 40%)";
+  return {
+    backgroundImage: `url(${url})`,
+    backgroundPosition: "center 25%",
+    WebkitMaskImage: fade,
+    maskImage: fade,
+  };
+}
 
 const SWIPE_ICONS: Record<Exclude<SwipeActionId, "none">, ComponentType<{ className?: string }>> = {
   playNext: ListPlus,
@@ -166,13 +178,43 @@ function SwipeReveal({
 }
 
 const LOCAL_FILE_BADGE_CLASS =
-  "shrink-0 self-center rounded-full border px-1.5 text-[10px] font-semibold uppercase leading-4 tracking-wide";
+  "shrink-0 self-center rounded-[3px] border-[1.5px] px-1.5 text-[10px] font-semibold uppercase leading-4 tracking-wide";
+
+const TITLE_STATE_CLASS: Record<Exclude<RowTitleState, null>, string> = {
+  missing: "text-al-red",
+  network: "text-purple-400",
+  played: "text-muted-foreground font-medium",
+};
+
+/** Height and columns of a row's sliding sheet: bar, grip, body (title and art), menu. */
+function sheetLayout(marker: ReturnType<typeof parsePlaylistMarker>) {
+  if (!marker) {
+    return "h-[52px] grid-cols-[5px_34px_minmax(0,1fr)_7rem_2rem] sm:grid-cols-[5px_34px_minmax(0,1fr)_148px_32px]";
+  }
+  return cn(
+    "grid-cols-[5px_34px_minmax(0,1fr)_2rem]",
+    marker.kind === "section" ? "h-10" : "h-[26px]",
+  );
+}
+
+/** The current row's grip: a "playing" glyph, still while paused. */
+function PlayingGlyph({ playing }: { playing: boolean }) {
+  return (
+    <span aria-hidden className="flex items-end gap-0.5">
+      {[0, 1, 2].map((n) => (
+        // An empty string, not a boolean: `data-paused="false"` would still match the selector.
+        <span key={n} className="eq-bar" data-paused={playing ? undefined : ""} />
+      ))}
+    </span>
+  );
+}
 
 export const PlaylistRow = memo(function PlaylistRow({
   item,
   index,
   active,
   playing,
+  played = false,
   selecting,
   selected,
   onPlay,
@@ -222,6 +264,8 @@ export const PlaylistRow = memo(function PlaylistRow({
   index: number;
   active: boolean;
   playing: boolean;
+  /** Row lies above the current row. */
+  played?: boolean;
   selecting: boolean;
   selected: boolean;
   onPlay: (index: number) => void;
@@ -358,13 +402,19 @@ export const PlaylistRow = memo(function PlaylistRow({
   const meta = item.subtitle || item.artist || "";
   const dur = item.duration > 0 ? formatTime(item.duration) : "";
   const sub = [meta, dur].filter(Boolean).join(" · ");
+  const titleState = rowTitleState({
+    missing: missingLocal,
+    network: isNetworkMediaPath(item.source) && !isResolvableVideoUrl(item.source),
+    played,
+  });
 
   return (
     <li
       data-playlist-index={index}
       aria-current={active ? "true" : undefined}
       className={cn(
-        "group relative overflow-hidden rounded-xl bg-background select-none",
+        "group relative overflow-hidden border-b border-border bg-background select-none",
+        inSection && "ml-7",
         hidden && "hidden",
         selecting && selected && "ring-1 ring-inset ring-playing/50",
       )}
@@ -387,38 +437,29 @@ export const PlaylistRow = memo(function PlaylistRow({
       <div
         style={sheetStyle}
         className={cn(
-          "relative z-10 flex items-center gap-1 overflow-hidden pr-1",
-          inSection ? "pl-4" : "pl-1",
-          marker ? "py-0.5" : "py-1.5",
-          selecting && selected ? "bg-playing/10" : active ? "bg-secondary" : "bg-background",
+          "relative z-10 grid items-center overflow-hidden",
+          sheetLayout(marker),
+          selecting && selected
+            ? "bg-playing/10"
+            : active
+              ? "bg-current-row"
+              : marker
+                ? "bg-background"
+                : "bg-card",
         )}
       >
-        {inSection ? (
-          <span
-            aria-hidden
-            className="pointer-events-none absolute inset-y-1.5 left-1.5 z-[1] w-0.5 rounded-full bg-playing/50"
-          />
-        ) : null}
-        {anilistCoverUrl ? (
-          <span
-            aria-hidden
-            className="pointer-events-none absolute inset-y-0 left-0 right-0 z-0 overflow-hidden"
-          >
-            <span
-              className="absolute inset-y-0 right-0 w-[min(50%,9rem)] bg-cover bg-center opacity-[0.28] dark:opacity-[0.34]"
-              style={{
-                backgroundImage: `url(${anilistCoverUrl})`,
-                WebkitMaskImage: "linear-gradient(to left, black 55%, transparent 100%)",
-                maskImage: "linear-gradient(to left, black 55%, transparent 100%)",
-              }}
-            />
-          </span>
-        ) : null}
+        <span
+          className={cn(
+            "self-stretch",
+            !marker && anilistTitleToneClass && ANILIST_TONE_BAR_CLASS[anilistTitleToneClass],
+          )}
+          title={marker ? undefined : anilistTitleTooltip}
+        />
         <button
           type="button"
           className={cn(
-            "relative z-[1] inline-flex w-11 shrink-0 touch-none items-center justify-center rounded-lg text-muted-foreground active:bg-secondary/80",
-            marker ? "h-7" : "h-11",
+            "inline-flex w-[34px] touch-none items-center justify-center rounded-lg text-muted-foreground active:bg-secondary/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70",
+            marker && marker.kind !== "section" ? "h-[26px]" : "h-10",
             selecting && selected && "text-playing",
           )}
           aria-label={
@@ -431,11 +472,19 @@ export const PlaylistRow = memo(function PlaylistRow({
           style={{ touchAction: "none" }}
           onPointerDown={(e) => onGripPointerDown(index, e)}
         >
-          <GripVertical className={marker ? "size-4" : "size-5"} />
+          {active && !marker ? (
+            <PlayingGlyph playing={playing} />
+          ) : (
+            <GripVertical className={marker ? "size-4" : "size-5"} />
+          )}
         </button>
 
         <div
-          className="relative z-[1] flex min-w-0 flex-1 touch-pan-y select-none items-center gap-1"
+          className={cn(
+            "min-w-0 touch-pan-y select-none items-center self-stretch",
+            // Title and art share the gesture area, so gestures also start on the art.
+            marker ? "flex" : "col-span-2 grid grid-cols-subgrid",
+          )}
           {...handlers}
           title={
             marker
@@ -463,19 +512,13 @@ export const PlaylistRow = memo(function PlaylistRow({
               onToggle={handleToggleSection}
             />
           ) : (
-            <div className="min-w-0 flex-1 py-1.5 text-left">
+            <div className="min-w-0 pr-2 text-left">
               <div className="flex min-w-0 items-baseline gap-1.5 overflow-hidden">
                 <span
                   className={cn(
-                    "min-w-0 truncate text-sm font-medium",
-                    // Priority: network purple > anilist > default
-                    isNetworkMediaPath(item.source) && !isResolvableVideoUrl(item.source)
-                      ? "text-purple-400"
-                      : anilistTitleToneClass
-                        ? ANILIST_TONE_CLASS[anilistTitleToneClass]
-                        : active
-                          ? "text-foreground"
-                          : "text-foreground/90",
+                    "min-w-0 truncate text-[15px] leading-tight",
+                    titleState ? TITLE_STATE_CLASS[titleState] : "text-foreground",
+                    titleState !== "played" && "font-bold",
                   )}
                   title={[
                     displayTitle,
@@ -509,7 +552,7 @@ export const PlaylistRow = memo(function PlaylistRow({
                   <span
                     className={cn(
                       LOCAL_FILE_BADGE_CLASS,
-                      "border-red-500/60 bg-red-500/10 text-red-600 dark:text-red-400",
+                      "border-al-red bg-card text-al-red",
                     )}
                     title="Not found under media directories; playing it opens the download picker"
                   >
@@ -519,7 +562,7 @@ export const PlaylistRow = memo(function PlaylistRow({
                   <span
                     className={cn(
                       LOCAL_FILE_BADGE_CLASS,
-                      "border-amber-500/60 bg-amber-500/10 text-amber-600 dark:text-amber-400",
+                      "border-warn bg-card text-warn",
                     )}
                     title="Partially downloaded; playing it resumes the download"
                   >
@@ -537,52 +580,56 @@ export const PlaylistRow = memo(function PlaylistRow({
                     untrusted
                   </span>
                 ) : null}
-                {playing && active ? (
-                  <span className="shrink-0 text-[10px] font-medium tracking-widest text-playing uppercase">
-                    Now
-                  </span>
-                ) : null}
               </div>
               {sub ? (
-                <p className="truncate text-xs text-muted-foreground" title={item.source}>
+                <p className="truncate text-xs leading-4 text-muted-foreground" title={item.source}>
                   {sub}
                 </p>
               ) : null}
             </div>
           )}
-
-          {!selecting ? (
-            <RowMenu
-              key={`rm-${item.id}-${missingLocal ? "miss" : partialLocal ? "partial" : "ok"}`}
-              title={item.title}
-              anilistSource={item.source}
-              imdbQuery={seriesTitleForAnilist(item)}
-              anilistMediaId={anilistMediaId}
-              afterEpisode={episodeNumberFromLabel(item.episodeLabel)}
-              anilistNextFollows={anilistNextFollows}
-              anilistNextEpisode={anilistNextEpisode}
-              onEdit={handleEdit}
-              onFixMatch={marker ? undefined : handleFixMatch}
-              markWatchedEpisode={markWatchedEpisode}
-              onMarkWatched={marker || markWatchedEpisode == null ? undefined : handleMarkWatched}
-              onScore={marker || scoreMediaId == null ? undefined : handleScore}
-              onRemove={handleRemove}
-              onResetSwipe={resetSwipe}
-              anilistUsername={anilistUsername}
-              onAddPath={onAddAfterRow ? handleAddPath : undefined}
-              onAddMarker={handleAddMarker}
-              isMarker={marker != null}
-              isSection={marker?.kind === "section"}
-              missingLocal={missingLocal}
-              sftpConfigured={sftpConfigured}
-              partialLocal={showPartial}
-              sourceName={item.source}
-              onDownload={marker ? undefined : handleDownload}
-              untrustedDomain={untrustedDomain}
-              onTrustDomain={onTrustDomain ? handleTrustDomain : undefined}
+          {marker ? null : (
+            <span
+              aria-hidden
+              className={cn("self-stretch bg-cover", missingLocal && "opacity-45")}
+              style={anilistCoverUrl ? coverStyle(anilistCoverUrl) : undefined}
             />
-          ) : null}
+          )}
         </div>
+
+        {!selecting ? (
+          <RowMenu
+            key={`rm-${item.id}-${missingLocal ? "miss" : partialLocal ? "partial" : "ok"}`}
+            title={item.title}
+            anilistSource={item.source}
+            imdbQuery={seriesTitleForAnilist(item)}
+            anilistMediaId={anilistMediaId}
+            afterEpisode={episodeNumberFromLabel(item.episodeLabel)}
+            anilistNextFollows={anilistNextFollows}
+            anilistNextEpisode={anilistNextEpisode}
+            onEdit={handleEdit}
+            onFixMatch={marker ? undefined : handleFixMatch}
+            markWatchedEpisode={markWatchedEpisode}
+            onMarkWatched={marker || markWatchedEpisode == null ? undefined : handleMarkWatched}
+            onScore={marker || scoreMediaId == null ? undefined : handleScore}
+            onRemove={handleRemove}
+            onResetSwipe={resetSwipe}
+            anilistUsername={anilistUsername}
+            onAddPath={onAddAfterRow ? handleAddPath : undefined}
+            onAddMarker={handleAddMarker}
+            isMarker={marker != null}
+            isSection={marker?.kind === "section"}
+            missingLocal={missingLocal}
+            sftpConfigured={sftpConfigured}
+            partialLocal={showPartial}
+            sourceName={item.source}
+            onDownload={marker ? undefined : handleDownload}
+            untrustedDomain={untrustedDomain}
+            onTrustDomain={onTrustDomain ? handleTrustDomain : undefined}
+          />
+        ) : (
+          <span aria-hidden />
+        )}
       </div>
     </li>
   );

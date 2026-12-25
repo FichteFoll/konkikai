@@ -17,12 +17,11 @@ const FEATURE_DESCRIPTION =
 type MenuState = "on" | "off" | "blocked" | "notice" | "loggedOut";
 
 const TRIGGER_TONE: Record<MenuState, string> = {
-  on: "bg-playing/15 text-playing ring-1 ring-inset ring-playing/60 hover:bg-playing/25",
+  on: "border-2 border-al-teal bg-al-teal/15 text-al-teal hover:bg-al-teal/25",
   off: "",
-  blocked: "bg-amber-500/10 text-amber-700 hover:bg-amber-500/20 dark:text-amber-300",
-  notice:
-    "bg-destructive/10 text-destructive ring-1 ring-inset ring-destructive/60 hover:bg-destructive/20",
-  loggedOut: "text-muted-foreground",
+  blocked: "border-2 border-al-amber text-al-amber hover:bg-al-amber/10",
+  notice: "border-2 border-al-red text-al-red hover:bg-al-red/10",
+  loggedOut: "border-dashed bg-transparent text-fg-subtle",
 };
 
 function menuState(
@@ -111,9 +110,15 @@ export function AnilistMenu({
           size="icon"
           aria-label={label}
           title={label}
-          className={cn("shrink-0", TRIGGER_TONE[state])}
+          className={cn("relative shrink-0", TRIGGER_TONE[state])}
         >
           <AnilistIcon className="size-4" />
+          {state === "notice" ? (
+            <span
+              aria-hidden
+              className="absolute -top-1 -right-1 size-2.5 rounded-full bg-al-red ring-2 ring-background"
+            />
+          ) : null}
         </Button>
       </PopoverTrigger>
       <PopoverContent className="flex w-80 max-w-[calc(100vw-2rem)] flex-col p-0">

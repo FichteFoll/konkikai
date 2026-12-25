@@ -31,8 +31,9 @@ The left column holds, from top to bottom:
   (see [Rooms](rooms.md) and [LAN clients](lan-clients.md)),
 - the server's message of the day,
   which can be dismissed and comes back when the server sends a different one,
-- "Users in room", with each user's file, its length and size, and whether they play or pause;
-  file names, lengths and sizes that differ from yours are shown in red,
+- the room card, "Users in room", with your file, the users as chips with their play state,
+  the files that differ, who paused last and the sync line
+  (see [Rooms](rooms.md#the-room-in-the-host-ui-and-the-remote-ui)),
 - the info panel, which fills the rest of the column
   and shows the room's "Log" by default
   (see [Info panel](playback.md#info-panel)).
@@ -48,6 +49,9 @@ which work in the host UI as well.
 
 ## Remote UI
 
+Its browser tab is titled "konkikai remote",
+so it can be told apart from the host UI's "konkikai".
+
 The remote UI switches between two layouts at a page width of 768 px.
 
 ### Wide layout
@@ -56,9 +60,8 @@ The remote UI switches between two layouts at a page width of 768 px.
 
 From 768 px on, the now-playing view fills the left column
 and the playlist the right one.
-The now-playing column fits the window's height:
-when space runs short, the thumbnail shrinks first, then disappears,
-and only then is the info panel hidden.
+When the now-playing column is taller than the window,
+it scrolls as a whole, controls included.
 The info panel sits below the controls and has no "Up next" tab,
 since the playlist is next to it.
 See [Playback](playback.md) for the now-playing view.
@@ -84,7 +87,7 @@ The filter shortcut, Ctrl+F or Cmd+F, opens the sheet as well.
 
 ## Header
 
-Both variants share the header with the konkikai title and up to three buttons:
+Both variants share the header with the konkikai wheel and title and up to three buttons:
 
 - the AniList menu, for logging in and switching progress updates for your account
   (see [AniList](anilist.md)),

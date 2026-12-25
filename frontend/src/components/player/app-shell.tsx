@@ -22,6 +22,7 @@ import { SyncplayImportPrompt } from "@/components/player/syncplay-import-prompt
 import { Button } from "@/components/ui/button";
 import type { SettingsTabId } from "@/lib/player/settings-tabs";
 import { vibrate } from "@/lib/player/feedback";
+import { faviconHref } from "@/lib/player/season";
 import { isQueueAction } from "@/lib/player/playlist-markers";
 import { startPlayerBackendSync } from "@/lib/player/backend-sync";
 import { usePlayerStore } from "@/lib/player/store";
@@ -108,6 +109,10 @@ export function AppShell() {
   useEffect(() => {
     return startPlayerBackendSync();
   }, []);
+
+  useEffect(() => {
+    document.title = isLocal ? "konkikai" : "konkikai remote";
+  }, [isLocal]);
 
   const clearSelection = useCallback(() => setSelectionClearEpoch((e) => e + 1), []);
 
@@ -280,8 +285,10 @@ export function AppShell() {
           }
         >
           <header className="flex shrink-0 items-center justify-between gap-3">
-            <div className="shrink-0">
-              <h1 className="text-xl font-semibold tracking-tight">konkikai</h1>
+            <div className="flex shrink-0 items-center gap-2.5">
+              <img src={faviconHref(new Date())} alt="" className="size-7 shrink-0" />
+              {/* Zen Kaku Gothic New sits low in its line box; the lift centres the lowercase title on the wheel. */}
+              <h1 className="-translate-y-0.5 text-xl font-black tracking-tight">konkikai</h1>
             </div>
             <div className="flex min-w-0 items-center gap-2">
               <AnilistMenu
@@ -314,7 +321,8 @@ export function AppShell() {
           ) : wide ? (
             <NowPlaying
               layout="wide"
-              className="md:min-h-0 md:flex-1"
+              anilistInfo={anilistInfo}
+              anilistLoggedIn={anilist.loggedIn}
               infoPanel={
                 <InfoPanel
                   layout="wide"
@@ -332,6 +340,8 @@ export function AppShell() {
           ) : (
             <NowPlaying
               layout="narrow"
+              anilistInfo={anilistInfo}
+              anilistLoggedIn={anilist.loggedIn}
               className="flex-1"
               infoPanel={
                 <InfoPanel
@@ -366,8 +376,8 @@ export function AppShell() {
             data-playlist-root
             className={
               isLocal
-                ? "flex flex-col px-4 pb-4 pt-0 [overflow-anchor:none] md:col-span-7 xl:col-span-6 md:col-start-6 xl:col-start-7 md:row-span-2 md:row-start-1 md:min-h-0 md:max-h-dvh md:overflow-y-auto md:overscroll-contain md:border-l md:border-border md:px-6 md:pb-4 md:pt-0"
-                : "flex flex-col px-4 pb-4 pt-0 [overflow-anchor:none] md:col-span-7 xl:col-span-6 md:min-h-0 md:max-h-dvh md:overflow-y-auto md:overscroll-contain md:border-l md:border-border md:px-6 md:pb-4 md:pt-0"
+                ? "flex flex-col pb-4 [overflow-anchor:none] md:col-span-7 xl:col-span-6 md:col-start-6 xl:col-start-7 md:row-span-2 md:row-start-1 md:min-h-0 md:max-h-dvh md:overflow-y-auto md:overscroll-contain md:border-l md:border-border md:pb-4"
+                : "flex flex-col pb-4 [overflow-anchor:none] md:col-span-7 xl:col-span-6 md:min-h-0 md:max-h-dvh md:overflow-y-auto md:overscroll-contain md:border-l md:border-border md:pb-4"
             }
           >
             {playlistContent}

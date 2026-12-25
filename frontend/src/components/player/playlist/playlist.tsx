@@ -35,13 +35,13 @@ import {
   type MarkWatchedChoice,
 } from "@/lib/player/anilist-mark";
 import {
-  anilistEpisodeTone,
   anilistEpisodeTooltip,
   anilistTitleTone,
   anilistTitleTooltip,
   episodeNumberFromLabel,
   episodeOrderWarningIds,
   episodePositionsByMedia,
+  rowEpisodeTone,
   type EpisodePosition,
 } from "@/lib/player/anilist-tones";
 import { displayTitle } from "@/lib/player/anilist-title-language";
@@ -464,7 +464,7 @@ export const Playlist = memo(function Playlist({
 
   if (items.length === 0) {
     return (
-      <div className="flex flex-1 flex-col items-center justify-center rounded-2xl border border-dashed border-border px-6 py-16 text-center">
+      <div className="m-4 flex flex-1 flex-col items-center justify-center rounded-2xl border border-dashed border-border px-6 py-16 text-center">
         <p className="text-sm font-medium">Playlist is empty</p>
         <p className="mt-1 text-xs text-muted-foreground">
           Add a path or URL to start a Syncplay queue.
@@ -485,7 +485,7 @@ export const Playlist = memo(function Playlist({
 
   return (
     <>
-      <ul ref={listRef} className="flex select-none flex-col gap-0.5 [overflow-anchor:none]">
+      <ul ref={listRef} className="relative flex select-none flex-col [overflow-anchor:none]">
         {items.map((item, index) => {
           if (sectionEnds.has(index)) {
             return (
@@ -498,18 +498,7 @@ export const Playlist = memo(function Playlist({
             );
           }
           const info = anilistInfo[item.source];
-          const epNum = info?.effectiveEpisode;
-          const epTone =
-            info && epNum != null && info.inList
-              ? anilistEpisodeTone(epNum, info.progress ?? null, {
-                  aboveCurrent: currentIndex >= 0 && index < currentIndex,
-                  isCurrent: item.id === currentId,
-                  epPositions:
-                    info.mediaId != null ? (epPositionsByMedia.get(info.mediaId) ?? null) : null,
-                  thisIndex: index,
-                  currentIndex,
-                })
-              : null;
+          const epTone = rowEpisodeTone(info, index, currentIndex, epPositionsByMedia);
           const titleTone =
             info != null ? anilistTitleTone(info.inList, info.status, info.matched) : null;
           const markEpisode = anilistLoggedIn ? markWatchedTarget(info) : null;
@@ -521,6 +510,7 @@ export const Playlist = memo(function Playlist({
               index={index}
               active={item.id === currentId}
               playing={playing && item.id === currentId}
+              played={currentIndex >= 0 && index < currentIndex}
               selecting={selecting}
               selected={selected}
               onPlay={playRow}

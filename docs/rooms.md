@@ -178,24 +178,31 @@ The host UI shows
 
 - the join control and the LAN button (see [LAN clients](lan-clients.md)),
 - the server's message of the day (see below),
-- "Users in room": each member with their file,
-  its length and size, and whether they are playing or paused,
-  with "(you)" after your own name.
-  A file name is shown in red when it differs from the room's current item,
-  a length or size when it differs from your own copy of the same file.
-  "Last paused by" names who paused, at which position and when,
+- the room card, "Users in room" with the number of members
+  (the room itself is in the join control above it):
+  - your file once, with its length and size,
+  - each member as a chip with their name and whether they are playing or paused,
+    with "(you)" after your own name,
+  - a length or size that differs from your own copy of the same file
+    as an amber note on that member's chip,
+  - a member whose file differs from the room's current item
+    as a red chip, with their file, its length and size listed below the chips,
+  - a footer with "Last paused by", naming who paused, at which position and when,
+    and one line about the latest sync message from the server:
+    the room's position and the member it was taken from,
+    your position, the difference between them and the round trip time.
+    The line turns amber and shows how long ago that message arrived
+    when the last one is 10 or more seconds old,
+    which means the connection has stalled,
 - the "Log" tab of the info panel: the latest 80 lines of the room log,
-  which keeps the last 200 lines while konkikai runs,
-- below the log, one line about the latest sync message from the server:
-  the room's position and the member it was taken from,
-  your position, the difference between them and the round trip time.
-  It turns amber and shows how long ago that message arrived
-  when the last one is 10 or more seconds old,
-  which means the connection has stalled.
+  which keeps the last 200 lines while konkikai runs.
 
-The remote UI shows the room and server, the room members and the sync line
-in the "Room" tab of the info panel (see [Playback](playback.md)),
-and a toast whenever the host joins another room or server or leaves the room.
+The remote UI shows the same room card in the "Room" tab of the info panel
+(see [Playback](playback.md)),
+with the room address in its head
+and without your file line, since now playing shows your file.
+Like the host UI's card, it lists the members whose file differs below the chips.
+It also shows a toast whenever the host joins another room or server or leaves the room.
 The message of the day and the room log are only shown in the host UI.
 
 ## Reconnects

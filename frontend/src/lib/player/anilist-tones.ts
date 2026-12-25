@@ -51,11 +51,20 @@ export function episodeOrderWarningIds(items: MediaItem[]): Set<string> {
 export type AnilistListTone = "red" | "orange" | "yellow" | "green" | "blue" | null;
 
 export const ANILIST_TONE_CLASS: Record<Exclude<AnilistListTone, null>, string> = {
-  red: "text-rose-400 dark:text-rose-300",
-  orange: "text-orange-500 dark:text-orange-400",
-  yellow: "text-yellow-500 dark:text-yellow-300",
-  green: "text-emerald-600 dark:text-emerald-400",
-  blue: "text-blue-600 dark:text-blue-400",
+  red: "text-al-red",
+  orange: "text-al-orange",
+  yellow: "text-al-yellow",
+  green: "text-al-green",
+  blue: "text-al-blue",
+};
+
+/** Colors the show-status bar at the left edge of playlist and Up next rows. */
+export const ANILIST_TONE_BAR_CLASS: Record<Exclude<AnilistListTone, null>, string> = {
+  red: "bg-al-red",
+  orange: "bg-al-orange",
+  yellow: "bg-al-yellow",
+  green: "bg-al-green",
+  blue: "bg-al-blue",
 };
 
 export const ANILIST_EPISODE_TONE_MEANING: Record<"red" | "yellow" | "green" | "blue", string> = {
@@ -176,6 +185,28 @@ export function episodePositionsByMedia(
     arr.push({ ep, index });
   });
   return positions;
+}
+
+/**
+ * Episode number color of a playlist row, shared by the playlist and Up next
+ * so that a row shows the same color in both.
+ */
+export function rowEpisodeTone(
+  info:
+    | { inList?: boolean; effectiveEpisode?: number; progress?: number | null; mediaId?: number }
+    | undefined,
+  index: number,
+  currentIndex: number,
+  positions: Map<number, EpisodePosition[]>,
+): AnilistListTone {
+  if (!info?.inList || info.effectiveEpisode == null) return null;
+  return anilistEpisodeTone(info.effectiveEpisode, info.progress ?? null, {
+    aboveCurrent: currentIndex >= 0 && index < currentIndex,
+    isCurrent: index === currentIndex,
+    epPositions: info.mediaId != null ? (positions.get(info.mediaId) ?? null) : null,
+    thisIndex: index,
+    currentIndex,
+  });
 }
 
 export type AnilistTooltipInfo = {

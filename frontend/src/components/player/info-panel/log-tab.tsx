@@ -1,8 +1,7 @@
-import { RoomSyncStatus } from "@/components/player/room-sync-status";
 import { useRoomSnapshot } from "@/lib/player/use-room-snapshot";
 import { useStickToBottom } from "@/lib/player/use-stick-to-bottom";
 
-/** The room log, pinned to its newest line, and the latest sync status below it. */
+/** The room log, pinned to its newest line. */
 export function LogTab() {
   const { log } = useRoomSnapshot(true);
   const logRef = useStickToBottom<HTMLPreElement>(log);
@@ -16,7 +15,6 @@ export function LogTab() {
       >
         {log.length ? log.join("\n") : "—"}
       </pre>
-      <RoomSyncStatus />
     </div>
   );
 }

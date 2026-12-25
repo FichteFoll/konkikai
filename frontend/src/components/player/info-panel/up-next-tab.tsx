@@ -1,13 +1,29 @@
 import { useMemo } from "react";
+import {
+  ANILIST_TONE_BAR_CLASS,
+  ANILIST_TONE_CLASS,
+  anilistTitleTone,
+  episodePositionsByMedia,
+  rowEpisodeTone,
+  type AnilistListTone,
+  type EpisodePosition,
+} from "@/lib/player/anilist-tones";
 import type { AnilistRowInfo } from "@/components/player/playlist/use-anilist-row-info";
 import { useUntrustedSources } from "@/components/player/playlist/use-untrusted-sources";
 import { displayTitle, type AnilistTitleLanguage } from "@/lib/player/anilist-title-language";
+import { cn } from "@/lib/utils";
 import { usePlayerStore } from "@/lib/player/store";
 import type { MediaItem } from "@/lib/player/types";
 import { upNext, type UpNextEnd } from "@/lib/player/up-next";
 
 /** The playlist items that follow the current one until playback stops. */
-export function UpNextTab({ anilistInfo }: { anilistInfo: Record<string, AnilistRowInfo> }) {
+export function UpNextTab({
+  anilistInfo,
+  anilistLoggedIn,
+}: {
+  anilistInfo: Record<string, AnilistRowInfo>;
+  anilistLoggedIn: boolean;
+}) {
   const playlist = usePlayerStore((s) => s.playlist);
   const playlistPaths = usePlayerStore((s) => s.playlistPaths);
   const currentIndex = usePlayerStore((s) => s.currentIndex);
@@ -16,6 +32,14 @@ export function UpNextTab({ anilistInfo }: { anilistInfo: Record<string, Anilist
   const next = useMemo(
     () => upNext(playlistPaths, currentIndex, isUntrusted),
     [playlistPaths, currentIndex, isUntrusted],
+  );
+
+  const positions = useMemo(
+    () =>
+      anilistLoggedIn
+        ? episodePositionsByMedia(playlist, anilistInfo)
+        : new Map<number, EpisodePosition[]>(),
+    [playlist, anilistInfo, anilistLoggedIn],
   );
 
   if (!next) return <p className="p-3 text-sm text-muted-foreground">Nothing is playing</p>;
@@ -35,15 +59,22 @@ export function UpNextTab({ anilistInfo }: { anilistInfo: Record<string, Anilist
   const untrustedNoteShown = end.kind === "untrusted" && more === 0;
   return (
     <div className="p-3">
-      <ol className="flex flex-col gap-2">
+      <ol className="border-t border-border">
         {indices.map((index) => {
           const item = playlist[index];
           if (!item) return null;
+          const info = anilistInfo[item.source];
           return (
             <UpNextItem
               key={item.id}
               item={item}
-              info={anilistInfo[item.source]}
+              info={info}
+              titleTone={
+                anilistLoggedIn && info ? anilistTitleTone(info.inList, info.status, info.matched) : null
+              }
+              episodeTone={
+                anilistLoggedIn ? rowEpisodeTone(info, index, currentIndex, positions) : null
+              }
               language={language}
               stopsBefore={untrustedNoteShown && index === lastIndex}
             />
@@ -61,31 +92,34 @@ export function UpNextTab({ anilistInfo }: { anilistInfo: Record<string, Anilist
 function UpNextItem({
   item,
   info,
+  titleTone,
+  episodeTone,
   language,
   stopsBefore,
 }: {
   item: MediaItem;
   info: AnilistRowInfo | undefined;
+  titleTone: AnilistListTone;
+  episodeTone: AnilistListTone;
   language: AnilistTitleLanguage;
   stopsBefore: boolean;
 }) {
+  const fade = "linear-gradient(to right, transparent, black 40%)";
   return (
-    <li className="flex items-center gap-3">
-      {info?.coverImage ? (
-        <img
-          src={info.coverImage}
-          alt=""
-          loading="lazy"
-          className="size-10 shrink-0 rounded object-cover object-[center_25%]"
-        />
-      ) : null}
-      <div className="min-w-0 flex-1">
+    <li className="grid min-h-12 grid-cols-[5px_minmax(0,1fr)_7rem] items-center border-b border-border bg-card">
+      <span className={cn("self-stretch", titleTone && ANILIST_TONE_BAR_CLASS[titleTone])} />
+      <div className="min-w-0 py-1.5 pl-3">
         <div className="flex items-baseline gap-2">
-          <span className="min-w-0 flex-1 truncate text-sm font-medium">
+          <span className="min-w-0 flex-1 truncate text-[15px] font-bold">
             {displayTitle(item.title, info?.names, language)}
           </span>
           {item.episodeLabel ? (
-            <span className="shrink-0 font-mono text-xs font-semibold tabular-nums text-muted-foreground">
+            <span
+              className={cn(
+                "shrink-0 font-mono text-xs font-semibold tabular-nums",
+                episodeTone ? ANILIST_TONE_CLASS[episodeTone] : "text-muted-foreground",
+              )}
+            >
               {item.episodeLabel}
             </span>
           ) : null}
@@ -97,6 +131,15 @@ function UpNextItem({
           <p className="text-xs text-muted-foreground">Playback stops before this untrusted URL</p>
         ) : null}
       </div>
+      <span
+        className="self-stretch bg-cover"
+        style={{
+          backgroundImage: info?.coverImage ? `url(${info.coverImage})` : undefined,
+          backgroundPosition: "center 25%",
+          maskImage: fade,
+          WebkitMaskImage: fade,
+        }}
+      />
     </li>
   );
 }

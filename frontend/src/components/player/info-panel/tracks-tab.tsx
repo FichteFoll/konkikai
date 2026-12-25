@@ -3,7 +3,7 @@ import { TrackSelects } from "@/components/player/track-selects";
 import { getActiveTrack } from "@/lib/player/player-runtime";
 import { usePlayerStore } from "@/lib/player/store";
 
-/** The audio and subtitle selects. */
+/** The audio and subtitle track buttons. */
 export function TracksTab() {
   const playback = usePlayerStore((s) => s.playback);
   const playlist = usePlayerStore((s) => s.playlist);
@@ -17,7 +17,6 @@ export function TracksTab() {
       <TrackSelects
         refreshKey={`${track?.source ?? ""}|${track?.title ?? ""}|${playback.status}`}
         fallback={<p className="text-sm text-muted-foreground">No audio or subtitle tracks</p>}
-        stacked
       />
     </div>
   );
