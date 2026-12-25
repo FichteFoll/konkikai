@@ -21,14 +21,34 @@ import { SettingsSheet } from "@/components/player/settings/settings-sheet";
 import { SyncplayImportPrompt } from "@/components/player/syncplay-import-prompt";
 import { Button } from "@/components/ui/button";
 import { subplaylistSequence } from "@/lib/player/anilist-tones";
+import { konkikaiApi, type PlaylistOpsResult } from "@/lib/player/api";
 import type { SettingsTabId } from "@/lib/player/settings-tabs";
 import { vibrate } from "@/lib/player/feedback";
 import { faviconHref } from "@/lib/player/season";
-import { isQueueAction } from "@/lib/player/playlist-markers";
+import type { PlaylistOp } from "@/lib/player/list-editor";
+import { grantPlaylistIndexTrust } from "@/lib/player/local-trust";
+import {
+  removeRows,
+  reorderRows,
+  restoreRows,
+  type PlaylistState,
+} from "@/lib/player/playlist-edits";
+import { isQueueAction, isQueueActionForAppended } from "@/lib/player/playlist-markers";
+import { enrichPlaylistTitles } from "@/lib/player/playlist-titles";
 import { startPlayerBackendSync } from "@/lib/player/backend-sync";
 import { usePlayerStore } from "@/lib/player/store";
 import { useShownList, useSubplaylistStore } from "@/lib/player/subplaylist-store";
-import { subRowStates } from "@/lib/player/subplaylists";
+import {
+  actionErrorText,
+  entryKey,
+  pullOps,
+  pullOrder,
+  pullPlan,
+  restoreRemovedOps,
+  subRowStates,
+  type PullAction,
+  type RemovedEntry,
+} from "@/lib/player/subplaylists";
 import type { MediaItem } from "@/lib/player/types";
 import { useAnilistAccount } from "@/lib/player/use-anilist-account";
 import { useKeyboardShortcuts } from "@/lib/player/use-keyboard-shortcuts";
@@ -95,6 +115,13 @@ export function AppShell() {
   );
   const shownListName = useSubplaylistStore((s) =>
     sub ? (s.snapshot.lists.find((list) => list.id === shownList)?.name ?? null) : null,
+  );
+  const subLists = useSubplaylistStore((s) => s.snapshot.lists);
+  const hasSubLists = subLists.length > 0;
+  /** Where "Move to ..." sends rows: every sub-playlist but the shown one. */
+  const moveTargets = useMemo(
+    () => subLists.filter((list) => list.id !== shownList),
+    [subLists, shownList],
   );
   // Sub rows need AniList info as well.
   const anilistRows = useMemo(
@@ -236,6 +263,37 @@ export function AppShell() {
     [playNext],
   );
 
+  /** Sub variant: copy rows into the room's playlist. */
+  const pullRows = useCallback(
+    (ids: string[], action: PullAction) =>
+      pullIntoMain(entryRows(subListState(shownList), ids).paths, action),
+    [shownList],
+  );
+
+  const moveRowsToList = useCallback(
+    (ids: string[], to: string) => {
+      moveToList(shownList, ids, to);
+      clearSelection();
+    },
+    [shownList, clearSelection],
+  );
+
+  const dropRowsOnList = useCallback(
+    (ids: string[], to: string) => {
+      dropOnList(shownList, ids, to);
+      clearSelection();
+    },
+    [shownList, clearSelection],
+  );
+
+  const removeRowsEverywhere = useCallback(
+    (ids: string[]) => {
+      removeEverywhere(ids);
+      clearSelection();
+    },
+    [clearSelection],
+  );
+
   const onUpdateItem = useCallback(
     (id: string, next: string) => {
       if (!next.trim()) {
@@ -286,6 +344,19 @@ export function AppShell() {
         items={shownItems}
         sub={sub}
         editor={editor}
+        onPlaySelectionNext={
+          sub
+            ? () => {
+                pullRows(playlistSelectedIds, "auto");
+                clearSelection();
+              }
+            : undefined
+        }
+        moveTargets={moveTargets}
+        onMoveSelection={(to) => moveRowsToList(playlistSelectedIds, to)}
+        onRemoveSelectionEverywhere={
+          !sub && hasSubLists ? () => removeRowsEverywhere(playlistSelectedIds) : undefined
+        }
       />
       {pendingDeleteIds ? (
         <ConfirmDialog
@@ -324,6 +395,10 @@ export function AppShell() {
           onPlay={noop}
           onPlayNext={noop}
           onPlayNextMany={noop}
+          onPull={pullRows}
+          moveTargets={moveTargets}
+          onMoveTo={moveRowsToList}
+          onDropOnList={dropRowsOnList}
           onRemoveMany={removeItems}
           onReorderMany={editor.reorderMany}
           selectionClearEpoch={selectionClearEpoch}
@@ -357,6 +432,10 @@ export function AppShell() {
           currentItemMenuTarget={itemMenuSlot}
           onAddAfterRow={editor.addAfterRow}
           editor={editor}
+          moveTargets={moveTargets}
+          onMoveTo={moveRowsToList}
+          onRemoveEverywhere={hasSubLists ? removeRowsEverywhere : undefined}
+          onDropOnList={hasSubLists ? dropRowsOnList : undefined}
         />
       )}
     </>
@@ -496,6 +575,7 @@ export function AppShell() {
           onOpenChange={setAddOpen}
           onAdd={(value) => editor.add(value)}
           targetName={sub ? (shownListName ?? "sub-playlist") : null}
+          onPullIntoRoom={sub ? (paths) => pullIntoMain(paths, "auto", true) : undefined}
           anilistUsername={anilist.username}
           anilistLoggedIn={anilist.loggedIn}
           anilistAccountName={anilist.accountName}
@@ -556,4 +636,178 @@ function PlaylistButton({
       <span className="font-mono text-xs tabular-nums opacity-70">{count}</span>
     </Button>
   );
+}
+
+/** Name of sub-playlist `id` for the toasts. */
+function listName(id: string): string {
+  const list = useSubplaylistStore.getState().snapshot.lists.find((l) => l.id === id);
+  return list?.name ?? "the sub-playlist";
+}
+
+/** Sub-playlist `id` as the playlist edits take it; nothing in it plays. */
+function subListState(id: string): PlaylistState {
+  const playlist = useSubplaylistStore.getState().items[id] ?? [];
+  return { playlist, playlistPaths: playlist.map((item) => item.source), currentIndex: -1 };
+}
+
+/** The rows `ids` of `state` that are entries, not markers, in list order. */
+function entryRows(state: PlaylistState, ids: readonly string[]) {
+  const idSet = new Set(ids);
+  const rows = state.playlist.flatMap((item, i) => {
+    const path = state.playlistPaths[i]!;
+    return idSet.has(item.id) && entryKey(path) !== null ? [{ id: item.id, path }] : [];
+  });
+  return { ids: rows.map((row) => row.id), paths: rows.map((row) => row.path) };
+}
+
+/** Shows the main playlist as `next` until the server's answer, like the main editor does. */
+function setMainOptimistic(next: PlaylistState, added: boolean): void {
+  if (next.currentIndex !== usePlayerStore.getState().currentIndex) {
+    grantPlaylistIndexTrust(next.currentIndex);
+  }
+  usePlayerStore.setState(next);
+  if (added) enrichPlaylistTitles(usePlayerStore);
+}
+
+/** Op kinds that write sub-playlists besides the list they are sent for. */
+const CROSS_LIST_OPS = new Set(["send_back", "move_to", "remove_everywhere"]);
+
+/** Whether `ops` write a sub-playlist, not only the room's playlist. */
+function touchesSubLists(ops: PlaylistOp[]): boolean {
+  return ops.some(
+    (op) => (op.list != null && op.list !== "main") || CROSS_LIST_OPS.has(String(op.op)),
+  );
+}
+
+/**
+ * Sends playlist ops that may span lists. On an error answer or none at all it says why,
+ * reloads every list the ops changed optimistically, and returns null:
+ * a refused request changes nothing on the server, so no update would restore them.
+ */
+async function sendListOps(ops: PlaylistOp[]): Promise<PlaylistOpsResult | null> {
+  const subLists = touchesSubLists(ops);
+  try {
+    const res = await konkikaiApi.applyPlaylistOpsResult(ops);
+    if (!res.error) return res;
+    toast.error(
+      subLists ? actionErrorText(res.error) : `The playlist change failed (${res.error})`,
+    );
+  } catch {
+    toast.error("Could not reach the backend");
+  }
+  void usePlayerStore.getState().refreshPlaylist();
+  if (subLists) {
+    void konkikaiApi.subplaylists().then(
+      (data) => useSubplaylistStore.getState().applySnapshot(data),
+      () => undefined,
+    );
+  }
+  return null;
+}
+
+/**
+ * Copies sub-playlist entries into the room's playlist, moving the copies it already holds,
+ * and says where they went. "Play now" places them next and then plays the first.
+ */
+function pullIntoMain(paths: readonly string[], action: PullAction, quiet = false): void {
+  const state = usePlayerStore.getState();
+  const mode = action === "now" ? "next" : action;
+  const plan = pullPlan(paths, state.playlistPaths, state.currentIndex, mode);
+  const ops = pullOps(plan);
+  if (ops.length === 0) {
+    if (!quiet) toast(paths.length === 1 ? "Already playing" : "Nothing to add");
+    return;
+  }
+  setMainOptimistic(reorderRows(state, pullOrder(state.playlistPaths, plan)), plan.add.length > 0);
+  const sent = sendListOps(ops);
+  vibrate(10);
+  if (action === "now") {
+    const first = plan.move[0] ?? plan.add[0]!;
+    void sent.then((res) => {
+      const index = res?.playlist?.indexOf(first) ?? -1;
+      if (index >= 0) usePlayerStore.getState().setPlaylistIndex(index);
+    });
+    return;
+  }
+  if (quiet) return;
+  const queue =
+    mode === "queue" ||
+    (mode === "auto" && isQueueActionForAppended(state.playlistPaths, state.currentIndex));
+  const count = plan.add.length + plan.move.length;
+  if (count === 1) toast(queue ? "Queued" : "Play next");
+  else toast(queue ? `Queued ${count}` : `${count} play next`);
+}
+
+/** Appends the sub-playlist entries the room's playlist lacks to its end. */
+function appendToMain(paths: readonly string[]): void {
+  const state = usePlayerStore.getState();
+  const { add } = pullPlan(paths, state.playlistPaths, state.currentIndex, "auto");
+  if (add.length === 0) {
+    toast("Already in the room's playlist");
+    return;
+  }
+  setMainOptimistic(reorderRows(state, [...state.playlistPaths.keys(), ...add]), true);
+  void sendListOps([{ op: "add", paths: add }]);
+  toast(
+    add.length === 1
+      ? "Added to the room's playlist"
+      : `Added ${add.length} items to the room's playlist`,
+  );
+}
+
+/**
+ * Moves rows of list `from` into sub-playlist `to`, which gets the entries it lacks:
+ * from the main playlist a send-back, from another sub-playlist a move.
+ */
+function moveToList(from: string, ids: readonly string[], to: string): void {
+  if (from === to) return;
+  const state = from === "main" ? usePlayerStore.getState() : subListState(from);
+  const rows = entryRows(state, ids);
+  const removal = removeRows(state, rows.ids);
+  if (!removal) return;
+  if (from === "main") {
+    setMainOptimistic(removal.next, false);
+  } else {
+    useSubplaylistStore.setState((s) => ({ items: { ...s.items, [from]: removal.next.playlist } }));
+  }
+  const { paths } = rows;
+  const op =
+    from === "main" ? { op: "send_back", to, paths } : { op: "move_to", to, paths, list: from };
+  void sendListOps([op]).then((res) => {
+    if (res) toast(`Moved to ${listName(to)}`);
+  });
+}
+
+/**
+ * Removes main playlist rows there and every entry with the same key from the sub-playlists.
+ * Its toast's "Undo" puts each back at its former position.
+ */
+function removeEverywhere(ids: readonly string[]): void {
+  const removal = removeRows(usePlayerStore.getState(), [...ids]);
+  if (!removal) return;
+  setMainOptimistic(removal.next, false);
+  void sendListOps([{ op: "remove_everywhere", paths: removal.removed }]).then((res) => {
+    if (!res) return;
+    const removed = res.removed ?? [];
+    toast("Removed everywhere", {
+      action: { label: "Undo", onClick: () => restoreEverywhere(removed) },
+    });
+  });
+}
+
+function restoreEverywhere(removed: readonly RemovedEntry[]): void {
+  const mainRows = removed.filter((entry) => entry.list === "main");
+  const restore = restoreRows(usePlayerStore.getState(), mainRows);
+  if (restore) setMainOptimistic(restore.next, true);
+  void sendListOps(restoreRemovedOps(removed));
+}
+
+/** Rows of list `from` dropped on the tab of list `to`, appended there. */
+function dropOnList(from: string, ids: readonly string[], to: string): void {
+  if (from === to) return;
+  if (to === "main") {
+    appendToMain(entryRows(subListState(from), ids).paths);
+    return;
+  }
+  moveToList(from, ids, to);
 }

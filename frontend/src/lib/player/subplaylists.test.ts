@@ -5,7 +5,12 @@ import {
   EMPTY_SUBPLAYLISTS,
   entryKey,
   parseSubplaylistsSnapshot,
+  pullOps,
+  pullOrder,
+  pullPlan,
   resolveSelectedList,
+  restoreRemovedOps,
+  subplaylistAppendIndex,
   subRowStates,
   type SubplaylistsSnapshot,
 } from "./subplaylists.ts";
@@ -230,5 +235,162 @@ describe("actionErrorText", () => {
 
   it("names an unknown code", () => {
     assert.equal(actionErrorText("bogus"), "The sub-playlist change failed (bogus)");
+  });
+});
+
+describe("subplaylistAppendIndex", () => {
+  const SEP = "----------";
+  const withMarker = ["A.mkv", "B.mkv", "C.mkv", SEP, "D.mkv"];
+  const plain = ["A.mkv", "B.mkv", "C.mkv"];
+
+  it("puts next right after the playing row", () => {
+    assert.equal(subplaylistAppendIndex(withMarker, 1, "next"), 2);
+    assert.equal(subplaylistAppendIndex(plain, 1, "next"), 2);
+  });
+
+  it("queues at the end of the playing row's region", () => {
+    assert.equal(subplaylistAppendIndex(withMarker, 1, "queue"), 3);
+    assert.equal(subplaylistAppendIndex(plain, 1, "queue"), 3);
+  });
+
+  it("queues on auto only when a marker follows the playing row's region", () => {
+    assert.equal(subplaylistAppendIndex(withMarker, 1, "auto"), 3);
+    assert.equal(subplaylistAppendIndex(plain, 1, "auto"), 2);
+    assert.equal(subplaylistAppendIndex(withMarker, 4, "auto"), 5);
+  });
+
+  it("appends without a current row", () => {
+    for (const mode of ["next", "queue", "auto"] as const) {
+      assert.equal(subplaylistAppendIndex(withMarker, -1, mode), 5);
+      assert.equal(subplaylistAppendIndex(withMarker, 5, mode), 5);
+      assert.equal(subplaylistAppendIndex([], 0, mode), 0);
+    }
+  });
+});
+
+describe("pullPlan", () => {
+  const SEP = "----------";
+  const main = ["A.mkv", "B.mkv", "C.mkv", SEP, "D.mkv"];
+
+  it("adds entries missing from the main playlist at the append index", () => {
+    assert.deepEqual(pullPlan(["/srv/X.mkv"], main, 1, "auto"), {
+      add: ["/srv/X.mkv"],
+      at: 3,
+      move: [],
+    });
+    assert.deepEqual(pullPlan(["/srv/X.mkv"], main, 1, "next"), {
+      add: ["/srv/X.mkv"],
+      at: 2,
+      move: [],
+    });
+  });
+
+  it("moves an already queued copy instead of adding a second one", () => {
+    // Counted in the main playlist without the moved row: A, B, C, SEP.
+    assert.deepEqual(pullPlan(["/srv/D.mkv"], main, 1, "auto"), {
+      add: [],
+      at: 3,
+      move: ["D.mkv"],
+    });
+  });
+
+  it("moves a copy above the current row as well, as the main playlist holds no duplicates", () => {
+    // Without A, B is the current row at 0 and its region ends at the marker.
+    assert.deepEqual(pullPlan(["/srv/A.mkv"], main, 1, "auto"), {
+      add: [],
+      at: 2,
+      move: ["A.mkv"],
+    });
+  });
+
+  it("leaves the current row alone", () => {
+    assert.deepEqual(pullPlan(["/srv/B.mkv"], main, 1, "next"), { add: [], at: 2, move: [] });
+  });
+
+  it("skips markers and entries listed twice", () => {
+    assert.deepEqual(pullPlan([PLAYED, "/x/X.mkv", "X.mkv", PLAYED_END], main, 1, "next"), {
+      add: ["/x/X.mkv"],
+      at: 2,
+      move: [],
+    });
+  });
+
+  it("splits a mixed selection, keeping the order of each part", () => {
+    assert.deepEqual(pullPlan(["/s/Y.mkv", "/srv/D.mkv", "/s/X.mkv"], main, 1, "auto"), {
+      add: ["/s/Y.mkv", "/s/X.mkv"],
+      at: 3,
+      move: ["D.mkv"],
+    });
+  });
+
+  it("appends without a current row", () => {
+    assert.deepEqual(pullPlan(["/srv/X.mkv"], main, -1, "next"), {
+      add: ["/srv/X.mkv"],
+      at: 5,
+      move: [],
+    });
+    assert.deepEqual(pullPlan(["/srv/X.mkv"], [], 0, "auto"), {
+      add: ["/srv/X.mkv"],
+      at: 0,
+      move: [],
+    });
+  });
+});
+
+describe("pullOps", () => {
+  it("sends one add with its index", () => {
+    assert.deepEqual(pullOps({ add: ["X.mkv"], at: 3, move: [] }), [
+      { op: "add", paths: ["X.mkv"], at: 3 },
+    ]);
+  });
+
+  it("moves the copies first and adds behind them", () => {
+    assert.deepEqual(pullOps({ add: ["X.mkv", "Y.mkv"], at: 3, move: ["D.mkv"] }), [
+      { op: "move_paths", paths: ["D.mkv"], to: 3 },
+      { op: "add", paths: ["X.mkv", "Y.mkv"], at: 4 },
+    ]);
+  });
+
+  it("sends nothing for an empty plan", () => {
+    assert.deepEqual(pullOps({ add: [], at: 2, move: [] }), []);
+  });
+});
+
+describe("pullOrder", () => {
+  const main = ["A.mkv", "B.mkv", "C.mkv", "----------", "D.mkv"];
+
+  it("is the main playlist after the ops of the plan", () => {
+    assert.deepEqual(pullOrder(main, { add: ["/s/X.mkv"], at: 3, move: ["D.mkv"] }), [
+      0,
+      1,
+      2,
+      4,
+      "/s/X.mkv",
+      3,
+    ]);
+    assert.deepEqual(pullOrder(main, { add: [], at: 2, move: ["A.mkv"] }), [1, 2, 0, 3, 4]);
+  });
+});
+
+describe("restoreRemovedOps", () => {
+  it("re-adds each entry at its former index, the main playlist first, ascending per list", () => {
+    const ops = restoreRemovedOps([
+      { list: "042", index: 3, path: "p3" },
+      { list: "main", index: 5, path: "m5" },
+      { list: "917", index: 2, path: "q2" },
+      { list: "main", index: 1, path: "m1" },
+      { list: "042", index: 0, path: "p0" },
+    ]);
+    assert.deepEqual(ops, [
+      { op: "add", list: "main", paths: ["m1"], at: 1 },
+      { op: "add", list: "main", paths: ["m5"], at: 5 },
+      { op: "add", list: "042", paths: ["p0"], at: 0 },
+      { op: "add", list: "042", paths: ["p3"], at: 3 },
+      { op: "add", list: "917", paths: ["q2"], at: 2 },
+    ]);
+  });
+
+  it("sends nothing when nothing was removed", () => {
+    assert.deepEqual(restoreRemovedOps([]), []);
   });
 });

@@ -5,13 +5,16 @@ export function SelectionBar({
   count,
   queueLabel,
   target = null,
+  canQueue = true,
   onAdd,
 }: {
   count: number;
   /** "Queue" when a marker follows the playing row, else "Next". */
   queueLabel: string;
-  /** Name of the sub-playlist the files go to; it has no queue, so only "Add to <name>" shows. */
+  /** Name of the sub-playlist the files go to, shown as "Add to <name>". */
   target?: string | null;
+  /** Offer "Add & Next/Queue", which for a sub-playlist also copies into the room's playlist. */
+  canQueue?: boolean;
   onAdd: (queue: boolean) => void;
 }) {
   return (
@@ -27,7 +30,7 @@ export function SelectionBar({
             <>Add {count}</>
           )}
         </Button>
-        {target != null ? null : (
+        {!canQueue ? null : (
           <Button
             type="button"
             variant="secondary"

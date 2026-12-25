@@ -1,10 +1,17 @@
 /**
  * Sub-playlists: the snapshot of `GET /api/subplaylists` and the `subplaylists` topic,
- * the entry identity shared with the backend, and the derived row states.
+ * the entry identity shared with the backend, the derived row states,
+ * and the playlist ops of edits across lists.
  * Kept free of `@/` imports so that it runs under `node --experimental-strip-types`.
  */
 import type { ParseDisplay } from "./api.ts";
-import { parsePlaylistMarker, sectionBlock } from "./playlist-markers.ts";
+import type { PlaylistOp } from "./list-editor.ts";
+import {
+  isQueueActionForAppended,
+  parsePlaylistMarker,
+  playlistRegion,
+  sectionBlock,
+} from "./playlist-markers.ts";
 
 export type SubplaylistsState = "off" | "disabled" | "connecting" | "ready";
 
@@ -189,4 +196,110 @@ const ACTION_ERROR_TEXTS: Record<string, string> = {
 /** A readable text for an `error` code of `POST /api/subplaylists` or a sub-playlist edit. */
 export function actionErrorText(error: string): string {
   return ACTION_ERROR_TEXTS[error] ?? `The sub-playlist change failed (${error})`;
+}
+
+/** Where "Play next" or "Queue" puts a copy; `auto` queues like rows added from the add sheet. */
+export type PullMode = "next" | "queue" | "auto";
+
+/** What a sub-playlist row's "Play next", "Queue" or "Play now" asks for. */
+export type PullAction = PullMode | "now";
+
+/**
+ * A pull into the main playlist: its rows `move` (main paths) and the new entries `add`,
+ * in this order as one block at index `at` of the main playlist without the moved rows.
+ */
+export type PullPlan = { add: string[]; at: number; move: string[] };
+
+/**
+ * The main playlist index a copy pulled with `mode` goes to:
+ * right after the playing row, or at the end of its region between markers.
+ */
+export function subplaylistAppendIndex(
+  mainPaths: readonly string[],
+  current: number,
+  mode: PullMode,
+): number {
+  if (current < 0 || current >= mainPaths.length) return mainPaths.length;
+  const queue =
+    mode === "queue" || (mode === "auto" && isQueueActionForAppended(mainPaths, current));
+  return queue ? playlistRegion(mainPaths, current)[1] : current + 1;
+}
+
+/**
+ * How sub-playlist entries `paths` get into the main playlist.
+ * An entry the main playlist already holds (by `entryKey`) has its copy moved there
+ * instead of a second one added, since the main playlist keeps no duplicates;
+ * the current row stays where it is. Markers are skipped.
+ */
+export function pullPlan(
+  paths: readonly string[],
+  mainPaths: readonly string[],
+  current: number,
+  mode: PullMode,
+): PullPlan {
+  const playing = current >= 0 && current < mainPaths.length ? current : -1;
+  const mainIndexByKey = new Map<string, number>();
+  mainPaths.forEach((path, index) => {
+    const key = entryKey(path);
+    if (key === null) return;
+    const known = mainIndexByKey.get(key);
+    // A queued copy wins over one above the current row.
+    if (known === undefined || (known < playing && index >= playing)) {
+      mainIndexByKey.set(key, index);
+    }
+  });
+  const seen = new Set<string>();
+  const add: string[] = [];
+  const moved: number[] = [];
+  for (const path of paths) {
+    const key = entryKey(path);
+    if (key === null || seen.has(key)) continue;
+    seen.add(key);
+    const index = mainIndexByKey.get(key);
+    if (index === undefined) add.push(path);
+    else if (index !== playing) moved.push(index);
+  }
+  const movedSet = new Set(moved);
+  const rest = mainPaths.filter((_, index) => !movedSet.has(index));
+  const restCurrent = playing < 0 ? -1 : playing - moved.filter((i) => i < playing).length;
+  return {
+    add,
+    at: subplaylistAppendIndex(rest, restCurrent, mode),
+    move: moved.map((index) => mainPaths[index]!),
+  };
+}
+
+/** The main playlist ops of a pull: the moved copies first, the new entries behind them. */
+export function pullOps(plan: PullPlan): PlaylistOp[] {
+  const ops: PlaylistOp[] = [];
+  if (plan.move.length > 0) ops.push({ op: "move_paths", paths: plan.move, to: plan.at });
+  if (plan.add.length > 0) {
+    ops.push({ op: "add", paths: plan.add, at: plan.at + plan.move.length });
+  }
+  return ops;
+}
+
+/** The main playlist after a pull, as `reorderRows` takes it: former indices and new paths. */
+export function pullOrder(mainPaths: readonly string[], plan: PullPlan): (number | string)[] {
+  const moving = new Set(plan.move);
+  const rest = mainPaths.flatMap((path, index) => (moving.has(path) ? [] : [index]));
+  const moved = plan.move.map((path) => mainPaths.indexOf(path));
+  return [...rest.slice(0, plan.at), ...moved, ...plan.add, ...rest.slice(plan.at)];
+}
+
+/** An entry `remove_everywhere` removed, with its index before the removal. */
+export type RemovedEntry = { list: string; index: number; path: string };
+
+/**
+ * Undo of `remove_everywhere`: re-add every entry at its former index,
+ * the main playlist first, then each sub-playlist, ascending per list.
+ */
+export function restoreRemovedOps(removed: readonly RemovedEntry[]): PlaylistOp[] {
+  const lists = [...new Set(["main", ...removed.map((entry) => entry.list)])];
+  return lists.flatMap((list) =>
+    removed
+      .filter((entry) => entry.list === list)
+      .sort((a, b) => a.index - b.index)
+      .map((entry) => ({ op: "add", list, paths: [entry.path], at: entry.index })),
+  );
 }

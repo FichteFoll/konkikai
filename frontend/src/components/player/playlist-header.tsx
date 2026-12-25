@@ -4,8 +4,10 @@ import {
   ArrowUp,
   ChevronDown,
   CircleHelp,
+  FolderInput,
   Group,
   ListPlus,
+  ListX,
   Plus,
   Search,
   Trash2,
@@ -18,10 +20,16 @@ import { PlaylistHelpSheet } from "@/components/player/playlist/playlist-help-sh
 import { useCurrentRowDirection } from "@/components/player/playlist/use-current-row-direction";
 import { centerCurrentRow } from "@/components/player/playlist/use-follow-current-row";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import type { ListEditor } from "@/lib/player/list-editor";
 import { playlistFilterCounts, type PlaylistTitleNames } from "@/lib/player/playlist-filter";
-import { isQueueAction } from "@/lib/player/playlist-markers";
+import { isQueueAction, isQueueActionForAppended } from "@/lib/player/playlist-markers";
 import { usePlayerStore } from "@/lib/player/store";
 import type { MediaItem } from "@/lib/player/types";
 import { cn } from "@/lib/utils";
@@ -43,6 +51,10 @@ export function PlaylistHeader({
   items,
   sub = false,
   editor,
+  onPlaySelectionNext,
+  moveTargets = [],
+  onMoveSelection,
+  onRemoveSelectionEverywhere,
 }: {
   selecting: boolean;
   selectedIds: string[];
@@ -61,8 +73,19 @@ export function PlaylistHeader({
   sub?: boolean;
   /** Editor of the shown list, for grouping the selection. */
   editor: ListEditor;
+  /** Sub-playlist: copies the selection into the room's playlist instead of the main play-next. */
+  onPlaySelectionNext?: () => void;
+  /** Sub-playlists "Move to ..." offers; without any the button is left out. */
+  moveTargets?: readonly { id: string; name: string }[];
+  onMoveSelection?: (to: string) => void;
+  /** "Remove, including sub-playlists" of the selection; left out when not given. */
+  onRemoveSelectionEverywhere?: () => void;
 }) {
   const currentIndex = usePlayerStore((s) => s.currentIndex);
+  // A sub-playlist's rows go into the room's playlist like rows appended from the add sheet.
+  const subQueue = usePlayerStore(
+    (s) => sub && isQueueActionForAppended(s.playlistPaths, s.currentIndex),
+  );
   const playNextMany = usePlayerStore((s) => s.playNextMany);
   const playlistFilter = usePlayerStore((s) => s.playlistFilter);
   const playlistFilterOpen = usePlayerStore((s) => s.playlistFilterOpen);
@@ -96,13 +119,19 @@ export function PlaylistHeader({
   const filtering = playlistFilter.trim() !== "";
 
   const count = selectedIds.length;
-  const queue = isQueueAction(
-    selectedIds.map((id) => items.findIndex((it) => it.id === id)).filter((i) => i >= 0),
-    items.map((it) => it.source),
-    currentIndex,
-  );
+  const queue = sub
+    ? subQueue
+    : isQueueAction(
+        selectedIds.map((id) => items.findIndex((it) => it.id === id)).filter((i) => i >= 0),
+        items.map((it) => it.source),
+        currentIndex,
+      );
 
   const playSelectionNext = () => {
+    if (onPlaySelectionNext) {
+      onPlaySelectionNext();
+      return;
+    }
     playNextMany(selectedIds);
     toast(
       count === 1
@@ -234,7 +263,7 @@ export function PlaylistHeader({
               className="flex shrink-0 items-center justify-end gap-1.5"
               data-playlist-selection-actions
             >
-              {sub ? null : (
+              {sub && !onPlaySelectionNext ? null : (
                 <Button
                   type="button"
                   variant="secondary"
@@ -251,6 +280,31 @@ export function PlaylistHeader({
                   ) : null}
                 </Button>
               )}
+              {moveTargets.length > 0 && onMoveSelection ? (
+                <DropdownMenu modal={false}>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      disabled={count === 0}
+                      aria-label="Move to ..."
+                      title="Move to ..."
+                    >
+                      <FolderInput className="size-4" />
+                      <ActionLabel>Move to ...</ActionLabel>
+                    </Button>
+                  </DropdownMenuTrigger>
+                  {/* An overlay of the selection, so that picking a list does not clear it first. */}
+                  <DropdownMenuContent data-overlay align="end" className="w-52">
+                    {moveTargets.map((list) => (
+                      <DropdownMenuItem key={list.id} onSelect={() => onMoveSelection(list.id)}>
+                        <span className="truncate">{list.name}</span>
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              ) : null}
               <Button
                 type="button"
                 variant="secondary"
@@ -276,6 +330,20 @@ export function PlaylistHeader({
                 <Trash2 className="size-4" />
                 <ActionLabel>Delete</ActionLabel>
               </Button>
+              {onRemoveSelectionEverywhere ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  className="text-destructive hover:text-destructive"
+                  disabled={count === 0}
+                  onClick={onRemoveSelectionEverywhere}
+                  aria-label="Remove, including sub-playlists"
+                  title="Remove, including sub-playlists"
+                >
+                  <ListX className="size-4" />
+                </Button>
+              ) : null}
             </div>
           ) : (
             <Button

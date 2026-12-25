@@ -247,8 +247,10 @@ export function PlaylistTabs() {
                   role="tab"
                   aria-selected={selected}
                   tabIndex={selected ? 0 : -1}
+                  // A drop target for dragged playlist rows, see `usePlaylistDrag`.
+                  data-playlist-tab={tab.id}
                   className={cn(
-                    "-mb-px inline-flex max-w-48 shrink-0 items-center border-b-2 py-2 text-sm whitespace-nowrap transition-colors focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-ring/70 focus-visible:outline-none",
+                    "-mb-px inline-flex max-w-48 shrink-0 items-center border-b-2 py-2 text-sm whitespace-nowrap transition-colors focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-ring/70 focus-visible:outline-none data-[drop-over]:border-playing data-[drop-over]:text-foreground",
                     selected
                       ? "border-foreground font-bold text-foreground"
                       : "border-transparent font-medium text-muted-foreground hover:text-foreground",

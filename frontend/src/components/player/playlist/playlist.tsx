@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { useFtpConfigured } from "@/lib/player/use-ftp-configured";
 import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/player/confirm-dialog";
+import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 import { MarkerDialog } from "@/components/player/marker-dialog";
 import { MediaLinksMenu } from "@/components/player/media-links-menu";
 import { AnilistMappingDialog } from "@/components/player/playlist/anilist-mapping-dialog";
@@ -51,6 +52,7 @@ import { playlistView } from "@/lib/player/playlist-filter";
 import {
   formatPlaylistMarker,
   isQueueAction,
+  isQueueActionForAppended,
   markerInsertIndex,
   parsePlaylistMarker,
   playlistSections,
@@ -64,7 +66,7 @@ import type { ListEditor } from "@/lib/player/list-editor";
 import type { PathAdd } from "@/lib/player/playlist-edits";
 import { openScoreDialog } from "@/lib/player/score-dialog-request";
 import { usePlayerStore } from "@/lib/player/store";
-import { PLAYED_SECTION } from "@/lib/player/subplaylists";
+import { PLAYED_SECTION, type PullAction } from "@/lib/player/subplaylists";
 import { domainOf, trustDomain } from "@/lib/player/trusted-domains";
 import type { SwipeActionId } from "@/lib/player/swipe-actions";
 import type { MediaItem } from "@/lib/player/types";
@@ -96,6 +98,11 @@ export const Playlist = memo(function Playlist({
   queuedIds = NO_IDS,
   playedIds = NO_IDS,
   toneSequence,
+  onPull,
+  moveTargets = NO_TARGETS,
+  onMoveTo,
+  onRemoveEverywhere,
+  onDropOnList,
 }: {
   items: MediaItem[];
   currentId: string | null;
@@ -129,6 +136,18 @@ export const Playlist = memo(function Playlist({
   playedIds?: ReadonlySet<string>;
   /** Sub variant: the combined sequence that rates the AniList colours and order warnings. */
   toneSequence?: SubplaylistSequence;
+  /**
+   * Sub variant: copies rows into the room's playlist ("Play next", "Queue", "Play now"),
+   * which takes the place of playing them.
+   */
+  onPull?: (ids: string[], action: PullAction) => void;
+  /** Sub-playlists a row can be moved to with "Move to ..."; none hides the entry. */
+  moveTargets?: readonly MoveTarget[];
+  onMoveTo?: (ids: string[], to: string) => void;
+  /** Main variant while sub-playlists exist: "Remove, including sub-playlists". */
+  onRemoveEverywhere?: (ids: string[]) => void;
+  /** Rows dropped on a playlist tab, by the tab's list id. */
+  onDropOnList?: (ids: string[], list: string) => void;
 }) {
   const sub = variant === "sub";
   const { configured: sftpConfigured } = useFtpConfigured();
@@ -210,6 +229,9 @@ export const Playlist = memo(function Playlist({
     onPlayNextMany,
     onRemoveMany,
     onAddAfterRow,
+    onPull,
+    onMoveTo,
+    onRemoveEverywhere,
   };
   const latestRef = useRef(latest);
   latestRef.current = latest;
@@ -242,18 +264,38 @@ export const Playlist = memo(function Playlist({
     isPartialLocal,
   );
   const { openForFocus: openDownloadForFocus } = downloadPrompt;
-  /** Offer download only when the file is fully absent — not when a partial is already playing. */
+  /** Sub variant: id of the row whose double-click popup is open. */
+  const [pullMenuId, setPullMenuId] = useState<string | null>(null);
+  /**
+   * Offer download only when the file is fully absent — not when a partial is already playing.
+   * A sub-playlist row does not play itself: it asks how to get into the room's playlist instead.
+   */
   const playRow = useCallback(
     (index: number) => {
       const { items, isMissingLocal, isPartialLocal, onPlay } = latestRef.current;
       const item = items[index];
-      // A sub-playlist row does not play itself, so it does not offer a download either.
-      if (!sub && item && isMissingLocal(item.source) && !isPartialLocal(item.source)) {
+      if (sub) {
+        if (item) setPullMenuId(item.id);
+        return;
+      }
+      if (item && isMissingLocal(item.source) && !isPartialLocal(item.source)) {
         openDownloadForFocus(item);
       }
       onPlay(index);
     },
     [sub, openDownloadForFocus],
+  );
+  const pullRow = useCallback(
+    (id: string, action: PullAction) => latestRef.current.onPull?.([id], action),
+    [],
+  );
+  const moveRowTo = useCallback(
+    (id: string, to: string) => latestRef.current.onMoveTo?.([id], to),
+    [],
+  );
+  const removeRowEverywhere = useCallback(
+    (id: string) => latestRef.current.onRemoveEverywhere?.([id]),
+    [],
   );
   const insertFiles = useCallback(
     (files: File[], insertAt: number) => {
@@ -291,10 +333,11 @@ export const Playlist = memo(function Playlist({
     (id: string) => {
       // play-next reorders rows; without this the scrollport jumps under the finger.
       preserveScroll(() => {
-        const { items, currentId, selecting, selectedIds, onPlayNext, onPlayNextMany } =
+        const { items, currentId, selecting, selectedIds, onPlayNext, onPlayNextMany, onPull } =
           latestRef.current;
         if (!selecting) {
-          onPlayNext(id);
+          if (sub) onPull?.([id], "auto");
+          else onPlayNext(id);
           return;
         }
         const paths = items.map((it) => it.source);
@@ -302,6 +345,12 @@ export const Playlist = memo(function Playlist({
           selectedIds.has(id) && selectedIds.size > 0
             ? items.filter((i) => selectedIds.has(i.id)).map((i) => i.id)
             : [id];
+        if (sub) {
+          onPull?.(ids, "auto");
+          onSharedSwipeOffset(0, false);
+          exitSelect();
+          return;
+        }
         const indices = ids
           .map((rowId) => items.findIndex((it) => it.id === rowId))
           .filter((i) => i >= 0);
@@ -320,7 +369,7 @@ export const Playlist = memo(function Playlist({
         exitSelect();
       });
     },
-    [preserveScroll, onSharedSwipeOffset, exitSelect],
+    [sub, preserveScroll, onSharedSwipeOffset, exitSelect],
   );
 
   /** "Select" swipe action: select or deselect this row only, never the whole group. */
@@ -377,7 +426,8 @@ export const Playlist = memo(function Playlist({
           swipeRemove(id);
           return;
         case "playNow":
-          playRow(index);
+          if (sub) pullRow(id, "now");
+          else playRow(index);
           return;
         case "openAnilist": {
           const mediaId = anilistInfoRef.current[item.source]?.mediaId;
@@ -402,7 +452,7 @@ export const Playlist = memo(function Playlist({
           return;
       }
     },
-    [swipePlayNext, swipeToggleSelect, swipeRemove, playRow, runLookupOnce],
+    [sub, swipePlayNext, swipeToggleSelect, swipeRemove, playRow, pullRow, runLookupOnce],
   );
 
   const { overlayRef, cancelZoneRef, onGripPointerDown } = usePlaylistDrag({
@@ -412,6 +462,7 @@ export const Playlist = memo(function Playlist({
     selection,
     onReorderMany,
     onMoveWithSections: editor.moveWithSections,
+    onDropOnList,
   });
   const { zoneRef: fileDropZoneRef } = usePlaylistFileDrop({
     items,
@@ -431,7 +482,14 @@ export const Playlist = memo(function Playlist({
     [items, currentId],
   );
   const toneCurrentIndex = toneSequence?.currentIndex ?? currentIndex;
-  const queueActions = useMemo(() => queueActionsByRow(lines, currentIndex), [lines, currentIndex]);
+  // A sub-playlist's rows go into the room's playlist like rows appended from the add sheet.
+  const subQueue = usePlayerStore(
+    (s) => sub && isQueueActionForAppended(s.playlistPaths, s.currentIndex),
+  );
+  const queueActions = useMemo(
+    () => (sub ? lines.map(() => subQueue) : queueActionsByRow(lines, currentIndex)),
+    [sub, subQueue, lines, currentIndex],
+  );
   const epPositionsByMedia = useMemo(
     () =>
       anilistLoggedIn
@@ -442,8 +500,6 @@ export const Playlist = memo(function Playlist({
   /** Index of a row in `toneItems`; a sub row missing from the sequence (a marker) gets none. */
   const toneIndex = (item: MediaItem, index: number) =>
     toneSequence ? toneSequence.indexBySubId.get(item.id) : index;
-  const swipeLeftAction = sub ? withoutPlayAction(swipeLeft) : swipeLeft;
-  const swipeRightAction = sub ? withoutPlayAction(swipeRight) : swipeRight;
 
   if (items.length === 0) {
     return (
@@ -467,6 +523,7 @@ export const Playlist = memo(function Playlist({
     currentItem && parsePlaylistMarker(currentItem.source) == null ? currentItem : null;
   const menuMissing = menuItem != null && isMissingLocal(menuItem.source);
   const menuPartial = menuItem != null && isPartialLocal(menuItem.source);
+  const pullMenuIndex = pullMenuId == null ? -1 : items.findIndex((it) => it.id === pullMenuId);
 
   return (
     <>
@@ -510,8 +567,8 @@ export const Playlist = memo(function Playlist({
               markWatchedEpisode={markEpisode ?? undefined}
               onMarkWatched={markRowWatched}
               onDownload={downloadPrompt.openFromMenu}
-              swipeLeft={swipeLeftAction}
-              swipeRight={swipeRightAction}
+              swipeLeft={swipeLeft}
+              swipeRight={swipeRight}
               queueAction={queueActions[index]}
               anilistUsername={anilistUsername}
               anilistMediaId={info?.mediaId ?? null}
@@ -549,10 +606,30 @@ export const Playlist = memo(function Playlist({
               sharedSwiping={selected && bulkSwiping}
               onSharedSwipeOffset={onSharedSwipeOffset}
               onSwipeAction={runSwipeAction}
+              onPull={sub && onPull ? pullRow : undefined}
+              moveTargets={onMoveTo ? moveTargets : NO_TARGETS}
+              onMoveTo={moveRowTo}
+              onRemoveEverywhere={onRemoveEverywhere ? removeRowEverywhere : undefined}
             />
           );
         })}
       </ul>
+
+      {sub && pullMenuIndex >= 0 ? (
+        <PullPopup
+          key={pullMenuId}
+          anchor={
+            listRef.current?.querySelector<HTMLElement>(
+              `li[data-playlist-index="${pullMenuIndex}"]`,
+            ) ?? null
+          }
+          onChoose={(action) => {
+            setPullMenuId(null);
+            pullRow(items[pullMenuIndex]!.id, action);
+          }}
+          onClose={() => setPullMenuId(null)}
+        />
+      ) : null}
 
       <DragGhost ref={overlayRef} />
       <DragCancelZone ref={cancelZoneRef} />
@@ -655,15 +732,57 @@ export const Playlist = memo(function Playlist({
 
 const NO_IDS: ReadonlySet<string> = new Set();
 
+type MoveTarget = { id: string; name: string };
+const NO_TARGETS: readonly MoveTarget[] = [];
+
 /** The start marker of a sub-playlist's played section, which starts collapsed. */
 function isPlayedSectionStart(line: string): boolean {
   const marker = parsePlaylistMarker(line);
   return marker?.kind === "section" && marker.name === PLAYED_SECTION;
 }
 
-/** A sub-playlist row does not play, so its play swipes do nothing. */
-function withoutPlayAction(action: SwipeActionId): SwipeActionId {
-  return action === "playNext" || action === "playNow" ? "none" : action;
+const PULL_CHOICES: { action: PullAction; label: string }[] = [
+  { action: "next", label: "Play next" },
+  { action: "queue", label: "Queue" },
+  { action: "now", label: "Play now" },
+];
+
+/**
+ * What a double-click on a sub-playlist row offers, at the row:
+ * how its entry gets into the room's playlist. Escape or a click outside closes it.
+ */
+function PullPopup({
+  anchor,
+  onChoose,
+  onClose,
+}: {
+  anchor: HTMLElement | null;
+  onChoose: (action: PullAction) => void;
+  onClose: () => void;
+}) {
+  const anchorRef = useMemo(() => ({ current: anchor }), [anchor]);
+  return (
+    <Popover
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      <PopoverAnchor virtualRef={anchorRef} />
+      <PopoverContent align="center" sideOffset={0} className="flex w-40 flex-col">
+        {PULL_CHOICES.map(({ action, label }) => (
+          <button
+            key={action}
+            type="button"
+            className="rounded-lg px-2 py-1.5 text-left text-sm hover:bg-secondary focus-visible:bg-secondary focus-visible:outline-none"
+            onClick={() => onChoose(action)}
+          >
+            {label}
+          </button>
+        ))}
+      </PopoverContent>
+    </Popover>
+  );
 }
 
 function trustRowDomain(domain: string) {

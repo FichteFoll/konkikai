@@ -145,6 +145,17 @@ export class DragLayout {
   }
 
   /**
+   * Closes the gap while the pointer is away from the list, over a playlist tab;
+   * the next `update` opens it again.
+   */
+  hideGap() {
+    if (this.insert === -1) return;
+    this.insert = -1;
+    this.markHeader(null);
+    this.applyRowShifts(Infinity);
+  }
+
+  /**
    * Follows the slots after the list scrolled under the pointer.
    * Scrolling moves all rows with the list root, so the slots shift by the
    * root's offset; only a changed list height (rows appeared or disappeared)

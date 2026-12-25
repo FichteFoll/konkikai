@@ -33,6 +33,11 @@ type AddSheetProps = {
   onAdd: (value: string) => MediaItem | null;
   /** Name of the selected sub-playlist the entries go to; null for the room's playlist. */
   targetName?: string | null;
+  /**
+   * Sub-playlist target: copies added entries into the room's playlist for "Add & Next/Queue".
+   * Without it that action is left out for a sub-playlist.
+   */
+  onPullIntoRoom?: (paths: string[]) => void;
   anilistUsername?: string;
   anilistLoggedIn?: boolean;
   /** The logged-in AniList account, used by the AniList tabs. */
@@ -81,6 +86,7 @@ function AddSheetBody({
   onOpenChange,
   onAdd,
   targetName = null,
+  onPullIntoRoom,
   anilistUsername = "",
   anilistLoggedIn = false,
   anilistAccountName = "",
@@ -145,8 +151,18 @@ function AddSheetBody({
 
   const finishAdd = (added: MediaItem[], skipped: number, queue: boolean) => {
     if (added.length > 0) {
-      if (queue) playNextMany(added.map((i) => i.id));
       const extra = skipped > 0 ? ` (${skipped} already in ${listName})` : "";
+      if (queue && targetName != null) {
+        // Added to the sub-playlist, and copied from there into the room's playlist.
+        onPullIntoRoom?.(added.map((i) => i.source));
+        const where = queueOrNextLabel === "Queue" ? "queued" : "playing next";
+        const what = added.length === 1 ? "" : ` ${added.length} items`;
+        toast(`Added${what} to ${targetName}, ${where}${extra}`);
+        vibrate(10);
+        close();
+        return;
+      }
+      if (queue) playNextMany(added.map((i) => i.id));
       const verb = queue ? (queueOrNextLabel === "Queue" ? "Queued" : "Added next") : "Added";
       const single = targetName == null ? `${verb} in Syncplay playlist` : `Added to ${targetName}`;
       toast((added.length === 1 ? single : `${verb} ${added.length} items`) + extra);
@@ -456,6 +472,7 @@ function AddSheetBody({
           count={selectedCount}
           queueLabel={queueOrNextLabel}
           target={targetName}
+          canQueue={targetName == null || onPullIntoRoom != null}
           onAdd={addSelected}
         />
       ) : null}

@@ -23,6 +23,7 @@ import { parsePlaylistMarker } from "@/lib/player/playlist-markers";
 import { rowTitleState, type RowTitleState } from "@/lib/player/playlist-row-style";
 import { domainOf } from "@/lib/player/trusted-domains";
 import { swipeActionFor, swipeRevealLabel, type SwipeActionId } from "@/lib/player/swipe-actions";
+import type { PullAction } from "@/lib/player/subplaylists";
 import type { MediaItem } from "@/lib/player/types";
 import { seriesTitleForAnilist } from "@/lib/player/use-anilist-sync";
 import { cn } from "@/lib/utils";
@@ -54,6 +55,12 @@ const RowMenu = memo(function RowMenu({
   onDownload,
   untrustedDomain,
   onTrustDomain,
+  pullLabel,
+  onPullNext,
+  onPlayNow,
+  moveTargets,
+  onMoveTo,
+  onRemoveEverywhere,
 }: {
   title: string;
   anilistSource: string;
@@ -81,6 +88,12 @@ const RowMenu = memo(function RowMenu({
   onDownload?: () => void;
   untrustedDomain?: string | null;
   onTrustDomain?: () => void;
+  pullLabel?: string;
+  onPullNext?: () => void;
+  onPlayNow?: () => void;
+  moveTargets?: readonly { id: string; name: string }[];
+  onMoveTo?: (to: string) => void;
+  onRemoveEverywhere?: () => void;
 }) {
   return (
     <MediaLinksMenu
@@ -114,6 +127,12 @@ const RowMenu = memo(function RowMenu({
       onDownload={onDownload}
       untrustedDomain={untrustedDomain}
       onTrustDomain={onTrustDomain}
+      pullLabel={pullLabel}
+      onPullNext={onPullNext}
+      onPlayNow={onPlayNow}
+      moveTargets={moveTargets}
+      onMoveTo={onMoveTo}
+      onRemoveEverywhere={onRemoveEverywhere}
     />
   );
 });
@@ -260,6 +279,10 @@ export const PlaylistRow = memo(function PlaylistRow({
   collapsed = false,
   sectionSize = 0,
   onToggleSection,
+  onPull,
+  moveTargets,
+  onMoveTo,
+  onRemoveEverywhere,
 }: {
   item: MediaItem;
   index: number;
@@ -333,6 +356,13 @@ export const PlaylistRow = memo(function PlaylistRow({
   /** Section marker rows: number of rows in their section that match the filter. */
   sectionSize?: number;
   onToggleSection?: (index: number) => void;
+  /** Sub-playlist rows: copy the entry into the room's playlist. */
+  onPull?: (id: string, action: PullAction) => void;
+  /** Sub-playlists the row can be moved to; empty hides "Move to ...". */
+  moveTargets?: readonly { id: string; name: string }[];
+  onMoveTo?: (id: string, to: string) => void;
+  /** Main playlist rows while sub-playlists exist: "Remove, including sub-playlists". */
+  onRemoveEverywhere?: (id: string) => void;
 }) {
   const episodeLabelTitle =
     [
@@ -357,6 +387,13 @@ export const PlaylistRow = memo(function PlaylistRow({
     [onAddAfterRow, item.id],
   );
   const handleAddMarker = useCallback(() => onAddMarker(index), [onAddMarker, index]);
+  const handlePullNext = useCallback(() => onPull?.(item.id, "auto"), [onPull, item.id]);
+  const handlePlayNow = useCallback(() => onPull?.(item.id, "now"), [onPull, item.id]);
+  const handleMoveTo = useCallback((to: string) => onMoveTo?.(item.id, to), [onMoveTo, item.id]);
+  const handleRemoveEverywhere = useCallback(
+    () => onRemoveEverywhere?.(item.id),
+    [onRemoveEverywhere, item.id],
+  );
   const marker = parsePlaylistMarker(item.source);
   const handleToggleSection = useCallback(() => onToggleSection?.(index), [onToggleSection, index]);
   const untrustedDomain = untrusted ? domainOf(item.source) : null;
@@ -501,7 +538,9 @@ export const PlaylistRow = memo(function PlaylistRow({
                     "Clear exits multi-select",
                   ].join(" · ")
                 : [
-                    "Double-click to play",
+                    onPull
+                      ? "Double-click for Play next, Queue or Play now"
+                      : "Double-click to play",
                     ...swipeHints,
                     "Long-press to copy title",
                     "Shift+click to multi-select",
@@ -641,6 +680,14 @@ export const PlaylistRow = memo(function PlaylistRow({
             onDownload={marker ? undefined : handleDownload}
             untrustedDomain={untrustedDomain}
             onTrustDomain={onTrustDomain ? handleTrustDomain : undefined}
+            pullLabel={queueAction ? "Queue" : "Play next"}
+            onPullNext={onPull && !marker ? handlePullNext : undefined}
+            onPlayNow={onPull && !marker ? handlePlayNow : undefined}
+            moveTargets={marker ? undefined : moveTargets}
+            onMoveTo={onMoveTo && !marker ? handleMoveTo : undefined}
+            onRemoveEverywhere={
+              onRemoveEverywhere && !marker ? handleRemoveEverywhere : undefined
+            }
           />
         ) : (
           <span aria-hidden />

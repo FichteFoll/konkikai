@@ -30,6 +30,14 @@ const EDGE = 64;
 /** Auto-scroll speed at the very edge, px per frame. */
 const MAX_PX = 22;
 
+/** The playlist tab under the pointer, or null. */
+function tabAt(x: number, y: number): HTMLElement | null {
+  return document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-playlist-tab]") ?? null;
+}
+
+/** A playlist tab under a dragged row; `own` for the selected tab, which shows the row already. */
+type DropTab = { list: string; own: boolean };
+
 /** A section start marker drags its rows and closing marker along. */
 function sectionDragBlock(items: MediaItem[], index: number): DragBlock | null {
   const marker = parsePlaylistMarker(items[index]?.source ?? "");
@@ -88,6 +96,7 @@ function selectionDragBlock(items: MediaItem[], selected: Set<string>): DragBloc
  *
  * Multi-select: long-press the grip (without moving) to enter selection mode.
  * Escape or a drop onto the cancel zone ends a drag without moving anything.
+ * With `onDropOnList`, a drop on another playlist tab hands the rows to that list.
  */
 export function usePlaylistDrag({
   items,
@@ -96,6 +105,7 @@ export function usePlaylistDrag({
   selection,
   onReorderMany,
   onMoveWithSections,
+  onDropOnList,
 }: {
   items: MediaItem[];
   /** Visibility of each row, from the playlist view; drop slots follow it. */
@@ -105,14 +115,30 @@ export function usePlaylistDrag({
   onReorderMany: (ids: string[], to: number) => void;
   /** Moves rows that include whole sections, `to` counted as for `onReorderMany`. */
   onMoveWithSections: (ids: string[], to: number) => void;
+  /** Rows dropped on the playlist tab of list `list` (`data-playlist-tab`). */
+  onDropOnList?: (ids: string[], list: string) => void;
 }) {
   const { selecting, selectedIdsRef, enterSelect, toggleSelect, shiftSelect } = selection;
   /**
    * Latest props for the grip handler, which stays stable for the memoized rows.
    * A gesture uses the values of its pointer-down throughout.
    */
-  const latestRef = useRef({ items, hiddenBy, selecting, onReorderMany, onMoveWithSections });
-  latestRef.current = { items, hiddenBy, selecting, onReorderMany, onMoveWithSections };
+  const latestRef = useRef({
+    items,
+    hiddenBy,
+    selecting,
+    onReorderMany,
+    onMoveWithSections,
+    onDropOnList,
+  });
+  latestRef.current = {
+    items,
+    hiddenBy,
+    selecting,
+    onReorderMany,
+    onMoveWithSections,
+    onDropOnList,
+  };
   const overlayRef = useRef<HTMLDivElement>(null);
   const cancelZoneRef = useRef<HTMLDivElement>(null);
   /** Bounds of the cancel zone while a drag is in progress. */
@@ -190,9 +216,28 @@ export function usePlaylistDrag({
     return over;
   }, []);
 
-  /** Ends the drag, moving the dragged rows to the drop position on `commit`. */
+  /** The tab highlighted as the drop target while a drag is over it. */
+  const dropTabRef = useRef<HTMLElement | null>(null);
+
+  /** Pointer over a playlist tab; highlights it unless it is the selected one. */
+  const hoverDropTab = useCallback((x: number, y: number): DropTab | null => {
+    const tab = latestRef.current.onDropOnList ? tabAt(x, y) : null;
+    const own = tab?.getAttribute("aria-selected") === "true";
+    const target = own ? null : tab;
+    if (target !== dropTabRef.current) {
+      dropTabRef.current?.removeAttribute("data-drop-over");
+      target?.setAttribute("data-drop-over", "");
+      dropTabRef.current = target;
+    }
+    return tab ? { list: tab.dataset.playlistTab ?? "", own } : null;
+  }, []);
+
+  /**
+   * Ends the drag, moving the dragged rows to the drop position on `commit`,
+   * or into list `dropList` when they were dropped on its tab.
+   */
   const endDrag = useCallback(
-    (commit: boolean) => {
+    (commit: boolean, dropList: string | null = null) => {
       const layout = layoutRef.current;
       if (!layout) return;
       layoutRef.current = null;
@@ -201,6 +246,8 @@ export function usePlaylistDrag({
       if (overlayRef.current) overlayRef.current.style.display = "none";
       if (cancelZoneRef.current) cancelZoneRef.current.style.display = "none";
       cancelZoneRectRef.current = null;
+      dropTabRef.current?.removeAttribute("data-drop-over");
+      dropTabRef.current = null;
 
       document.documentElement.style.overscrollBehavior = "";
       document.body.style.overscrollBehavior = "";
@@ -208,6 +255,10 @@ export function usePlaylistDrag({
 
       const ids = layout.draggedIds();
       if (!commit || ids.length === 0) return;
+      if (dropList != null) {
+        latestRef.current.onDropOnList?.(ids, dropList);
+        return;
+      }
       // `insert` is an index among the rows that were not dragged
       if (layout.block.keepsSections) latestRef.current.onMoveWithSections(ids, layout.insert);
       else latestRef.current.onReorderMany(ids, layout.insert);
@@ -261,6 +312,7 @@ export function usePlaylistDrag({
       let moved = false;
       let finished = false;
       let cancelled = false;
+      let dropList: string | null = null;
       longPressFiredRef.current = false;
       const { items, hiddenBy, selecting: inSelectMode } = latestRef.current;
       const item = items[index];
@@ -306,7 +358,7 @@ export function usePlaylistDrag({
         clearLongPress();
         cleanup();
         if (dragging) {
-          endDrag(!cancelled);
+          endDrag(!cancelled, dropList);
           return;
         }
         // Multi-select only: zero-movement grip click toggles that row,
@@ -343,6 +395,11 @@ export function usePlaylistDrag({
           stopAutoScroll();
           return;
         }
+        if (hoverDropTab(e.clientX, e.clientY)) {
+          stopAutoScroll();
+          layoutRef.current?.hideGap();
+          return;
+        }
         // Edge auto-scroll of the playlist column (viewport-relative scroller edges)
         ensureAutoScroll(e.clientY);
         layoutRef.current?.update(e.clientY);
@@ -350,7 +407,10 @@ export function usePlaylistDrag({
 
       const onUp = (e: PointerEvent) => {
         if (e.pointerId !== pointerId) return;
-        if (hoverCancelZone(e.clientX, e.clientY)) cancelled = true;
+        const tab = dragging ? hoverDropTab(e.clientX, e.clientY) : null;
+        // A drop on the shown list's own tab changes nothing, like one on the cancel zone.
+        if (hoverCancelZone(e.clientX, e.clientY) || tab?.own) cancelled = true;
+        else dropList = tab?.list ?? null;
         finish();
       };
 
@@ -396,6 +456,7 @@ export function usePlaylistDrag({
       ensureAutoScroll,
       stopAutoScroll,
       hoverCancelZone,
+      hoverDropTab,
     ],
   );
 
