@@ -22,7 +22,7 @@ import re
 import threading
 import time
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager, suppress
+from contextlib import ExitStack, contextmanager, suppress
 from dataclasses import dataclass, field
 from typing import Any, TypeVar
 
@@ -44,7 +44,7 @@ from konkikai.subplaylists.metadata import (
 )
 from konkikai.syncplay.playlist_diff import diff_playlists
 from konkikai.syncplay.playlist_markers import is_marker
-from konkikai.syncplay.playlist_ops import normalize_playlist
+from konkikai.syncplay.playlist_ops import apply_ops, normalize_playlist
 
 logger = logging.getLogger(__name__)
 
@@ -98,6 +98,13 @@ class _Pooled:
     # The last playlist the server sent for `seen_room` on this connection, to log edits against.
     seen_room: str | None = None
     seen_files: list[str] | None = None
+    # Own writes whose echo has not arrived yet, oldest first.
+    # The latest of them is the base of the next read-modify-write,
+    # as the echo of an older one sets the connection's playlist back.
+    pending: list[list[str]] = field(default_factory=list)
+
+    def latest(self) -> list[str] | None:
+        return list(self.pending[-1]) if self.pending else self.conn.playlist
 
 
 @dataclass
@@ -109,13 +116,8 @@ class _Held:
     files: list[str] = field(default_factory=list)
 
     def write(self, files: list[str]) -> None:
-        try:
-            self.entry.conn.set_playlist(files)
-        except (OSError, RuntimeError) as e:
-            logger.warning("could not write a sub-room: %s", e)
-            raise SubplaylistUnavailable from None
+        self.manager._write(self.entry, files)
         self.files = list(files)
-        self.manager._notify()
 
 
 def _live_main() -> Any:
@@ -473,7 +475,12 @@ class SubplaylistManager:
         needed = self._needed_locked()
         for entry in self._pool:
             # A hop drops the answer to an unconfirmed write, so such a connection stays.
-            if entry.list_id in needed or entry.busy or entry.conn.confirmed != entry.conn.playlist:
+            if (
+                entry.list_id in needed
+                or entry.busy
+                or entry.pending
+                or entry.conn.confirmed != entry.conn.playlist
+            ):
                 continue
             entry.list_id, entry.seen_room, entry.seen_files = list_id, None, None
             return entry, "hop"
@@ -545,14 +552,29 @@ class SubplaylistManager:
                 entry.busy += 1
             try:
                 self._activate(entry, action, room)
-                files = entry.conn.wait_ready(room, LOAD_TIMEOUT_S)
-                if files is None:
+                if entry.conn.wait_ready(room, LOAD_TIMEOUT_S) is None:
                     raise SubplaylistUnavailable
+                with self._lock:
+                    files = entry.latest()
                 yield _Held(self, entry, files)
             finally:
                 with self._lock:
                     entry.busy -= 1
                     entry.last_needed = self._clock()
+
+    def _write(self, entry: _Pooled, files: list[str]) -> None:
+        record = list(files)
+        with self._lock:
+            # Before sending, as the echo can arrive before `set_playlist` returns.
+            entry.pending.append(record)
+        try:
+            entry.conn.set_playlist(files)
+        except (OSError, RuntimeError) as e:
+            logger.warning("could not write a sub-room: %s", e)
+            with self._lock:
+                entry.pending = [p for p in entry.pending if p is not record]
+            raise SubplaylistUnavailable from None
+        self._notify()
 
     def _load(self, list_id: str) -> list[str]:
         """The list's latest playlist, connecting its sub-room through the pool."""
@@ -575,6 +597,11 @@ class SubplaylistManager:
                 return
             previous = entry.seen_files if entry.seen_room == room else None
             entry.seen_room, entry.seen_files = room, list(files)
+            if files in entry.pending:
+                del entry.pending[: entry.pending.index(files) + 1]
+            else:
+                # Someone else's change, which the server applied before the own writes.
+                entry.pending.clear()
             name = self._name_of_room_locked(room)
             if previous is not None and name is not None:
                 lines = _change_lines(_editor(user), name, previous, files)
@@ -591,6 +618,8 @@ class SubplaylistManager:
                 return
             name = self._name_of_room_locked(room) or room
             main = self._target.main
+            # The connection holds the server's playlist again.
+            entry.pending.clear()
         line = (
             f'The server rejected the change of sub-playlist "{name}",'
             " probably because the playlist is too long"
@@ -657,7 +686,11 @@ class SubplaylistManager:
         with self._lock:
             room = self._target.room if self._target is not None else None
             listed = {item.id for item in self._meta.lists}
-            pool = [(entry.list_id, entry.conn) for entry in self._pool if entry.list_id in listed]
+            pool = [
+                (entry.list_id, entry.conn, list(entry.pending[-1]) if entry.pending else None)
+                for entry in self._pool
+                if entry.list_id in listed
+            ]
             viewed = self._viewed_locked() & listed
             out = {
                 "state": self._state,
@@ -673,8 +706,8 @@ class SubplaylistManager:
                 },
             }
         held = {}
-        for list_id, conn in pool:
-            files = conn.playlist
+        for list_id, conn, pending in pool:
+            files = pending if pending is not None else conn.playlist
             if room is not None and conn.room == sub_room(room, list_id) and files is not None:
                 held[list_id] = files
         out["contents"] = {
@@ -812,3 +845,124 @@ class SubplaylistManager:
             meta.custom_rule = meta.rule != PlayedRule()
 
         self._edit_meta(edit)
+
+    # Edits of sub-playlists (`POST /api/syncplay_playlist`)
+
+    def apply_list_ops(self, list_id: str, ops: list) -> list[str]:
+        """Apply playlist ops to a sub-playlist as one write; returns its new playlist."""
+        self._listed(list_id)
+        with self._editing(list_id) as held:
+            files = normalize_playlist(apply_ops(held.files, ops)[0])
+            if files != held.files:
+                held.write(files)
+            return files
+
+    def require_main(self, main: Any) -> None:
+        """Raise ``SubplaylistError(409)`` unless the sub-playlists belong to ``main``'s room.
+
+        Right after the main connection is replaced, they still do to the former one
+        until the next ``tick``, and a cross-list edit would write to two rooms.
+        """
+        with self._lock:
+            self._require_ready_locked()
+            if self._target is None or self._target.main is not main:
+                raise SubplaylistError(409, "unavailable")
+
+    def send_back(self, main: Any, to: str, paths: list[str]) -> dict[str, list[str]]:
+        """Remove ``paths`` from the main playlist and append to ``to`` the entries it lacks.
+
+        ``to`` is loaded before the main playlist changes, so that a failure loses nothing.
+        Returns the sub-playlists written.
+        """
+        self._listed(to)
+        with self._editing(to) as held:
+            main.apply_playlist_ops([{"op": "remove", "paths": paths}])
+            return self._append_missing(held, to, paths)
+
+    def move_to(self, source: str, to: str, paths: list[str]) -> dict[str, list[str]]:
+        """Remove ``paths`` from ``source`` and append to ``to`` the entries it lacks.
+
+        Both lists are loaded before either is written. Returns the sub-playlists written.
+        """
+        self._listed(source)
+        if source == to:
+            return {}
+        self._listed(to)
+        with ExitStack() as stack:
+            # Room locks in a fixed order, so that opposite moves do not deadlock.
+            held = {
+                list_id: stack.enter_context(self._editing(list_id))
+                for list_id in sorted((source, to))
+            }
+            written = {}
+            gone = set(paths)
+            files = normalize_playlist([f for f in held[source].files if f not in gone])
+            if files != held[source].files:
+                held[source].write(files)
+                written[source] = files
+            return written | self._append_missing(held[to], to, paths)
+
+    def remove_everywhere(
+        self, main: Any, paths: list[str]
+    ) -> tuple[list[dict], dict[str, list[str]]]:
+        """Remove the exact ``paths`` from the main playlist and their entries from every sub-playlist.
+
+        Returns the removals (``{list, index, path}``, indices before the removal)
+        and the sub-playlists written.
+        """
+        with self._lock:
+            self._require_ready_locked()
+        exact = set(paths)
+        removed = [
+            {"list": "main", "index": index, "path": path}
+            for index, path in enumerate(main.get_playlist())
+            if path in exact
+        ]
+        if removed:
+            main.apply_playlist_ops([{"op": "remove", "paths": paths}])
+        keys = {entries.entry_key(path) for path in paths} - {None}
+        found: dict[str, list[tuple[int, str]]] = {}
+
+        def remove(item: SubList, files: list[str]) -> list[str] | None:
+            rest, found[item.id] = entries.remove_matching(files, keys)
+            return normalize_playlist(rest) if found[item.id] else None
+
+        written = self._visit(remove)
+        removed += [
+            {"list": list_id, "index": index, "path": path}
+            for list_id in written
+            for index, path in found[list_id]
+        ]
+        return removed, written
+
+    def _visit(
+        self, edit: Callable[[SubList, list[str]], list[str] | None]
+    ) -> dict[str, list[str]]:
+        """Apply ``edit`` to every listed sub-playlist in turn, through the hopping pool.
+
+        ``edit`` returns the new playlist, or ``None`` to leave it alone.
+        A list that cannot be loaded is skipped. Returns the sub-playlists written, in list order.
+        """
+        with self._lock:
+            self._require_ready_locked()
+            lists = list(self._meta.lists)
+        written = {}
+        for item in lists:
+            try:
+                with self._editing(item.id) as held:
+                    files = edit(item, held.files)
+                    if files is None or files == held.files:
+                        continue
+                    held.write(files)
+                    written[item.id] = files
+            except SubplaylistUnavailable:
+                logger.warning("sub-playlist %s skipped: its room is unavailable", item.name)
+        return written
+
+    @staticmethod
+    def _append_missing(held: _Held, list_id: str, paths: list[str]) -> dict[str, list[str]]:
+        files = normalize_playlist(entries.append_missing(held.files, paths))
+        if files == held.files:
+            return {}
+        held.write(files)
+        return {list_id: files}

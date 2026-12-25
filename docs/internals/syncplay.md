@@ -630,3 +630,56 @@ The first playlist after a join or hop is not logged.
 A rejected change logs `The server rejected the change of sub-playlist "<name>", probably because the playlist is too long`
 and publishes it as a `playlist_rejected` notification.
 Edits made while no connection holds the room are not seen.
+
+### Editing sub-playlists
+
+Every op of `POST /api/syncplay_playlist` may carry `list`:
+`main` (the default) or a sub-playlist id.
+A body without any `list` and without the ops below
+goes to the main connection's `apply_playlist_ops` exactly as before.
+Otherwise the ops are applied in order,
+consecutive ops of one list as one write:
+the main playlist's through `apply_playlist_ops`,
+a sub-playlist's through `SubplaylistManager.apply_list_ops`,
+which applies them with `playlist_ops.apply_ops` to the room's latest playlist,
+normalizes the result and writes it when it changed.
+Three ops work across lists:
+
+- `send_back` (on `main`, with `to` and `paths`)
+  removes the paths from the main playlist
+  and appends to `to` every path whose entry `to` lacks (`entries.append_missing`).
+- `move_to` (on a sub-playlist, with `to` and `paths`)
+  removes the paths from that list and appends the missing ones to `to`;
+  a move to the same list does nothing.
+- `remove_everywhere` (on `main`, with `paths`)
+  removes the exact paths from the main playlist
+  and every entry with the same entry key from every sub-playlist,
+  the played section included.
+  The sub-playlists are visited one after another through the hopping pool (`_visit`);
+  one whose room cannot be loaded is skipped.
+
+`send_back` on a sub-playlist, `remove_everywhere` on a sub-playlist
+or `move_to` on `main` answer `400 invalid_op`;
+an unknown list answers `404 unknown_list`,
+sub-playlists that are not ready, or not yet following a replaced main connection
+(`require_main`, until the next tick), `409 unavailable`
+and a room that cannot be loaded in time `503 subplaylist_unavailable`.
+The answer carries the main `playlist`,
+the new contents of every sub-playlist the request wrote as `lists`,
+and for `remove_everywhere` the `removed` entries as `{list, index, path}`,
+indices before the removal and ascending per list.
+The frontend undoes `remove_everywhere` with ordinary `add` ops
+carrying each removal's `list` and `index` as `at`.
+
+Cross-list writes are not atomic.
+`send_back` and `move_to` load every sub-playlist they write before writing any,
+so an unknown or unavailable list changes nothing;
+the main playlist is written first, then the sub-playlists.
+Own writes are logged like any other edit when their echo arrives,
+under the main connection's name.
+
+A read-modify-write of a sub-room starts from the latest own write
+whose echo has not arrived yet, like the metadata writes,
+since the echo of an older write sets the connection's playlist back;
+a playlist from someone else or a rejection drops the pending writes,
+and a connection with pending writes is not hopped.
