@@ -4,6 +4,7 @@ import {
   ArrowUp,
   ChevronDown,
   CircleHelp,
+  Copy,
   FolderInput,
   Group,
   ListPlus,
@@ -24,6 +25,10 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuPortal,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
@@ -53,7 +58,7 @@ export function PlaylistHeader({
   editor,
   onPlaySelectionNext,
   moveTargets = [],
-  onMoveSelection,
+  onSendSelection,
   onRemoveSelectionEverywhere,
 }: {
   selecting: boolean;
@@ -75,9 +80,9 @@ export function PlaylistHeader({
   editor: ListEditor;
   /** Sub-playlist: copies the selection into the room's playlist instead of the main play-next. */
   onPlaySelectionNext?: () => void;
-  /** Sub-playlists "Move to ..." offers; without any the button is left out. */
+  /** Sub-playlists "Move to ..." and "Copy to ..." offer; without any the buttons are left out. */
   moveTargets?: readonly { id: string; name: string }[];
-  onMoveSelection?: (to: string) => void;
+  onSendSelection?: (to: string, copy: boolean) => void;
   /** "Remove, including sub-playlists" of the selection; left out when not given. */
   onRemoveSelectionEverywhere?: () => void;
 }) {
@@ -280,7 +285,8 @@ export function PlaylistHeader({
                   ) : null}
                 </Button>
               )}
-              {moveTargets.length > 0 && onMoveSelection ? (
+              {moveTargets.length > 0 && onSendSelection ? (
+                // One button for both, so that the phone's header keeps its width.
                 <DropdownMenu modal={false}>
                   <DropdownMenuTrigger asChild>
                     <Button
@@ -288,19 +294,35 @@ export function PlaylistHeader({
                       variant="secondary"
                       size="sm"
                       disabled={count === 0}
-                      aria-label="Move to ..."
-                      title="Move to ..."
+                      aria-label="Move or copy to ..."
+                      title="Move or copy to ..."
                     >
                       <FolderInput className="size-4" />
-                      <ActionLabel>Move to ...</ActionLabel>
+                      <ActionLabel>Move or copy</ActionLabel>
                     </Button>
                   </DropdownMenuTrigger>
                   {/* An overlay of the selection, so that picking a list does not clear it first. */}
-                  <DropdownMenuContent data-overlay align="end" className="w-52">
-                    {moveTargets.map((list) => (
-                      <DropdownMenuItem key={list.id} onSelect={() => onMoveSelection(list.id)}>
-                        <span className="truncate">{list.name}</span>
-                      </DropdownMenuItem>
+                  <DropdownMenuContent data-overlay align="end" className="w-44">
+                    {([false, true] as const).map((copy) => (
+                      <DropdownMenuSub key={copy ? "copy" : "move"}>
+                        <DropdownMenuSubTrigger className="gap-2">
+                          {copy ? <Copy className="size-3.5" /> : <FolderInput className="size-3.5" />}
+                          {copy ? "Copy to ..." : "Move to ..."}
+                        </DropdownMenuSubTrigger>
+                        {/* In a portal and an overlay too, like its parent menu. */}
+                        <DropdownMenuPortal>
+                          <DropdownMenuSubContent data-overlay className="w-52">
+                            {moveTargets.map((list) => (
+                              <DropdownMenuItem
+                                key={list.id}
+                                onSelect={() => onSendSelection(list.id, copy)}
+                              >
+                                <span className="truncate">{list.name}</span>
+                              </DropdownMenuItem>
+                            ))}
+                          </DropdownMenuSubContent>
+                        </DropdownMenuPortal>
+                      </DropdownMenuSub>
                     ))}
                   </DropdownMenuContent>
                 </DropdownMenu>

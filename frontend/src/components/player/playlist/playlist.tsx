@@ -100,7 +100,7 @@ export const Playlist = memo(function Playlist({
   toneSequence,
   onPull,
   moveTargets = NO_TARGETS,
-  onMoveTo,
+  onSendTo,
   onRemoveEverywhere,
   onDropOnList,
 }: {
@@ -141,9 +141,10 @@ export const Playlist = memo(function Playlist({
    * which takes the place of playing them.
    */
   onPull?: (ids: string[], action: PullAction) => void;
-  /** Sub-playlists a row can be moved to with "Move to ..."; none hides the entry. */
+  /** Sub-playlists "Move to ..." and "Copy to ..." offer; none hides both. */
   moveTargets?: readonly MoveTarget[];
-  onMoveTo?: (ids: string[], to: string) => void;
+  /** Moves the rows `ids` to sub-playlist `to`, or copies them with `copy`. */
+  onSendTo?: (ids: string[], to: string, copy: boolean) => void;
   /** Main variant while sub-playlists exist: "Remove, including sub-playlists". */
   onRemoveEverywhere?: (ids: string[]) => void;
   /** Rows dropped on a playlist tab, by the tab's list id. */
@@ -230,7 +231,7 @@ export const Playlist = memo(function Playlist({
     onRemoveMany,
     onAddAfterRow,
     onPull,
-    onMoveTo,
+    onSendTo,
     onRemoveEverywhere,
   };
   const latestRef = useRef(latest);
@@ -289,8 +290,8 @@ export const Playlist = memo(function Playlist({
     (id: string, action: PullAction) => latestRef.current.onPull?.([id], action),
     [],
   );
-  const moveRowTo = useCallback(
-    (id: string, to: string) => latestRef.current.onMoveTo?.([id], to),
+  const sendRowTo = useCallback(
+    (id: string, to: string, copy: boolean) => latestRef.current.onSendTo?.([id], to, copy),
     [],
   );
   const removeRowEverywhere = useCallback(
@@ -607,8 +608,8 @@ export const Playlist = memo(function Playlist({
               onSharedSwipeOffset={onSharedSwipeOffset}
               onSwipeAction={runSwipeAction}
               onPull={sub && onPull ? pullRow : undefined}
-              moveTargets={onMoveTo ? moveTargets : NO_TARGETS}
-              onMoveTo={moveRowTo}
+              moveTargets={onSendTo ? moveTargets : NO_TARGETS}
+              onSendTo={sendRowTo}
               onRemoveEverywhere={onRemoveEverywhere ? removeRowEverywhere : undefined}
             />
           );

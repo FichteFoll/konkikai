@@ -12,6 +12,7 @@ import {
   restoreRemovedOps,
   subplaylistAppendIndex,
   subRowStates,
+  transferIndices,
   type SubplaylistsSnapshot,
 } from "./subplaylists.ts";
 
@@ -392,5 +393,21 @@ describe("restoreRemovedOps", () => {
 
   it("sends nothing when nothing was removed", () => {
     assert.deepEqual(restoreRemovedOps([]), []);
+  });
+});
+
+describe("transferIndices", () => {
+  const lines = [PLAYED, "ep1.mkv", PLAYED_END, "ep2.mkv", OTHER, "ep3.mkv", "ep4.mkv", OTHER_END];
+
+  it("takes a selected section along with its rows and closing marker", () => {
+    assert.deepEqual(transferIndices(lines, new Set([4])), [4, 5, 6, 7]);
+  });
+
+  it("keeps selected rows and plain markers in list order", () => {
+    assert.deepEqual(transferIndices(lines, new Set([6, 3])), [3, 6]);
+  });
+
+  it("leaves the played section's markers behind, but not its selected rows", () => {
+    assert.deepEqual(transferIndices(lines, new Set([0, 1, 2])), [1]);
   });
 });

@@ -1,6 +1,7 @@
 import { useState, type ComponentType, type MouseEvent } from "react";
 import {
   CheckCheck,
+  Copy,
   Download,
   FolderInput,
   Link2,
@@ -156,7 +157,7 @@ function MediaLinksMenuInner({
   onPullNext,
   onPlayNow,
   moveTargets = [],
-  onMoveTo,
+  onSendTo,
   onRemoveEverywhere,
 }: {
   /** Accessible name for the trigger (usually the filename or title). */
@@ -217,9 +218,9 @@ function MediaLinksMenuInner({
   onPullNext?: () => void;
   /** Sub-playlist row: copy the entry next into the room's playlist and play it. */
   onPlayNow?: () => void;
-  /** Sub-playlists "Move to ..." offers; the entry is left out without any. */
+  /** Sub-playlists "Move to ..." and "Copy to ..." offer; both are left out without any. */
   moveTargets?: readonly { id: string; name: string }[];
-  onMoveTo?: (to: string) => void;
+  onSendTo?: (to: string, copy: boolean) => void;
   /** "Remove, including sub-playlists". */
   onRemoveEverywhere?: () => void;
 }) {
@@ -426,24 +427,26 @@ function MediaLinksMenuInner({
             Add marker below
           </DropdownMenuItem>
         ) : null}
-        {onMoveTo && moveTargets.length > 0 ? (
-          <DropdownMenuSub>
-            <DropdownMenuSubTrigger className="gap-2">
-              <FolderInput className="size-3.5" />
-              Move to ...
-            </DropdownMenuSubTrigger>
-            {/* In a portal, so that the menu's clipping does not cut it off. */}
-            <DropdownMenuPortal>
-              <DropdownMenuSubContent className="w-52">
-                {moveTargets.map((list) => (
-                  <DropdownMenuItem key={list.id} onSelect={() => onMoveTo(list.id)}>
-                    <span className="truncate">{list.name}</span>
-                  </DropdownMenuItem>
-                ))}
-              </DropdownMenuSubContent>
-            </DropdownMenuPortal>
-          </DropdownMenuSub>
-        ) : null}
+        {onSendTo && moveTargets.length > 0
+          ? ([false, true] as const).map((copy) => (
+              <DropdownMenuSub key={copy ? "copy" : "move"}>
+                <DropdownMenuSubTrigger className="gap-2">
+                  {copy ? <Copy className="size-3.5" /> : <FolderInput className="size-3.5" />}
+                  {copy ? "Copy to ..." : "Move to ..."}
+                </DropdownMenuSubTrigger>
+                {/* In a portal, so that the menu's clipping does not cut it off. */}
+                <DropdownMenuPortal>
+                  <DropdownMenuSubContent className="w-52">
+                    {moveTargets.map((list) => (
+                      <DropdownMenuItem key={list.id} onSelect={() => onSendTo(list.id, copy)}>
+                        <span className="truncate">{list.name}</span>
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuSubContent>
+                </DropdownMenuPortal>
+              </DropdownMenuSub>
+            ))
+          : null}
         {onEdit ? (
           <DropdownMenuItem onSelect={onEdit} className="gap-2">
             <Pencil className="size-3.5" />

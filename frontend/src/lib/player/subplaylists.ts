@@ -148,6 +148,33 @@ function playedSectionRows(lines: readonly string[]): Set<number> {
   return new Set(start < 0 ? [] : sectionBlock(lines, start));
 }
 
+/**
+ * The line indices "Move to ..." and "Copy to ..." take for the `selected` ones, in list order:
+ * a selected section start brings its rows and closing marker along,
+ * while the played section's markers stay where they are.
+ */
+export function transferIndices(lines: readonly string[], selected: ReadonlySet<number>): number[] {
+  const played = lines.findIndex((line) => {
+    const marker = parsePlaylistMarker(line);
+    return marker?.kind === "section" && marker.name === PLAYED_SECTION;
+  });
+  const playedMarkers = new Set(
+    played < 0
+      ? []
+      : sectionBlock(lines, played).filter((index) => parsePlaylistMarker(lines[index]!) !== null),
+  );
+  const out = new Set<number>();
+  for (const index of selected) {
+    if (playedMarkers.has(index)) continue;
+    if (parsePlaylistMarker(lines[index] ?? "")?.kind === "section") {
+      for (const member of sectionBlock(lines, index)) out.add(member);
+    } else {
+      out.add(index);
+    }
+  }
+  return [...out].sort((a, b) => a - b);
+}
+
 /** The derived state of each row of a sub-playlist against the main playlist. */
 export function subRowStates(
   subPaths: readonly string[],

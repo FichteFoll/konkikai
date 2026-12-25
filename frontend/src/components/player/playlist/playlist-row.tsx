@@ -23,7 +23,7 @@ import { parsePlaylistMarker } from "@/lib/player/playlist-markers";
 import { rowTitleState, type RowTitleState } from "@/lib/player/playlist-row-style";
 import { domainOf } from "@/lib/player/trusted-domains";
 import { swipeActionFor, swipeRevealLabel, type SwipeActionId } from "@/lib/player/swipe-actions";
-import type { PullAction } from "@/lib/player/subplaylists";
+import { PLAYED_SECTION, type PullAction } from "@/lib/player/subplaylists";
 import type { MediaItem } from "@/lib/player/types";
 import { seriesTitleForAnilist } from "@/lib/player/use-anilist-sync";
 import { cn } from "@/lib/utils";
@@ -59,7 +59,7 @@ const RowMenu = memo(function RowMenu({
   onPullNext,
   onPlayNow,
   moveTargets,
-  onMoveTo,
+  onSendTo,
   onRemoveEverywhere,
 }: {
   title: string;
@@ -92,7 +92,7 @@ const RowMenu = memo(function RowMenu({
   onPullNext?: () => void;
   onPlayNow?: () => void;
   moveTargets?: readonly { id: string; name: string }[];
-  onMoveTo?: (to: string) => void;
+  onSendTo?: (to: string, copy: boolean) => void;
   onRemoveEverywhere?: () => void;
 }) {
   return (
@@ -131,7 +131,7 @@ const RowMenu = memo(function RowMenu({
       onPullNext={onPullNext}
       onPlayNow={onPlayNow}
       moveTargets={moveTargets}
-      onMoveTo={onMoveTo}
+      onSendTo={onSendTo}
       onRemoveEverywhere={onRemoveEverywhere}
     />
   );
@@ -281,7 +281,7 @@ export const PlaylistRow = memo(function PlaylistRow({
   onToggleSection,
   onPull,
   moveTargets,
-  onMoveTo,
+  onSendTo,
   onRemoveEverywhere,
 }: {
   item: MediaItem;
@@ -358,9 +358,9 @@ export const PlaylistRow = memo(function PlaylistRow({
   onToggleSection?: (index: number) => void;
   /** Sub-playlist rows: copy the entry into the room's playlist. */
   onPull?: (id: string, action: PullAction) => void;
-  /** Sub-playlists the row can be moved to; empty hides "Move to ...". */
+  /** Sub-playlists the row can be moved or copied to; empty hides "Move to ..." and "Copy to ...". */
   moveTargets?: readonly { id: string; name: string }[];
-  onMoveTo?: (id: string, to: string) => void;
+  onSendTo?: (id: string, to: string, copy: boolean) => void;
   /** Main playlist rows while sub-playlists exist: "Remove, including sub-playlists". */
   onRemoveEverywhere?: (id: string) => void;
 }) {
@@ -389,12 +389,18 @@ export const PlaylistRow = memo(function PlaylistRow({
   const handleAddMarker = useCallback(() => onAddMarker(index), [onAddMarker, index]);
   const handlePullNext = useCallback(() => onPull?.(item.id, "auto"), [onPull, item.id]);
   const handlePlayNow = useCallback(() => onPull?.(item.id, "now"), [onPull, item.id]);
-  const handleMoveTo = useCallback((to: string) => onMoveTo?.(item.id, to), [onMoveTo, item.id]);
+  const handleSendTo = useCallback(
+    (to: string, copy: boolean) => onSendTo?.(item.id, to, copy),
+    [onSendTo, item.id],
+  );
   const handleRemoveEverywhere = useCallback(
     () => onRemoveEverywhere?.(item.id),
     [onRemoveEverywhere, item.id],
   );
   const marker = parsePlaylistMarker(item.source);
+  // A section moves or copies with its rows; the played section stays where it is.
+  const transferable =
+    !marker || (marker.kind === "section" && marker.name !== PLAYED_SECTION);
   const handleToggleSection = useCallback(() => onToggleSection?.(index), [onToggleSection, index]);
   const untrustedDomain = untrusted ? domainOf(item.source) : null;
   const handleTrustDomain = useCallback(() => {
@@ -683,8 +689,8 @@ export const PlaylistRow = memo(function PlaylistRow({
             pullLabel={queueAction ? "Queue" : "Play next"}
             onPullNext={onPull && !marker ? handlePullNext : undefined}
             onPlayNow={onPull && !marker ? handlePlayNow : undefined}
-            moveTargets={marker ? undefined : moveTargets}
-            onMoveTo={onMoveTo && !marker ? handleMoveTo : undefined}
+            moveTargets={transferable ? moveTargets : undefined}
+            onSendTo={onSendTo && transferable ? handleSendTo : undefined}
             onRemoveEverywhere={
               onRemoveEverywhere && !marker ? handleRemoveEverywhere : undefined
             }

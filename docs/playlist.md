@@ -226,7 +226,8 @@ Rows hidden by the filter or a collapsed section are never selected.
 While selecting, the header shows the number of selected rows
 and offers "Next" or "Queue", "Group" and "Delete".
 Delete asks first when several rows are selected.
-While the room has sub-playlists, it also offers "Move to ..."
+While the room has sub-playlists, it also offers "Move or copy",
+whose menu has "Move to ..." and "Copy to ..." as in the row menu,
 and "Remove, including sub-playlists"
 (see [Sub-playlists](#sub-playlists)).
 The X in the header, deselecting the last row,
@@ -416,7 +417,8 @@ offer these actions on sub-playlist rows:
 - Double-clicking or double-tapping a row opens a popup
   with "Play next", "Queue" and "Play now".
   Escape or a click outside closes it without a change.
-- "Move to ..." moves the entry to another sub-playlist.
+- "Move to ..." moves the entry to another sub-playlist,
+  "Copy to ..." copies it there and keeps it here.
   It is added there only when the target lacks it.
 - "Remove" removes the entry from the sub-playlist only.
 
@@ -434,14 +436,28 @@ a toast says why and the list goes back to what the room holds.
 While sub-playlists exist,
 the room's playlist offers more:
 
-- "Move to ..." in the row menu and the selection header
+- "Move to ..." in the row menu and under the selection header's "Move or copy"
   sends entries back into a sub-playlist:
   they leave the room's playlist and are added there when the target lacks them.
+- "Copy to ..." adds them to a sub-playlist that lacks them
+  and keeps them in the room's playlist.
 - "Remove, including sub-playlists" removes the entry
   from the room's playlist and from every sub-playlist that holds it,
   the played sections included.
   Its "Undo" toast restores all of them at their former positions.
 - A plain "Remove" in the room's playlist never touches sub-playlists.
+
+### Moving and copying groups
+
+A group's row menu offers "Move to ..." and "Copy to ..." as well,
+in the room's playlist and in sub-playlists,
+and a group in the selection is taken along with its rows.
+The group arrives at the end of the target with its name;
+entries the target already holds stay where they are there
+and are left out of the arriving group.
+Dragging a group onto a sub-playlist's tab moves it the same way.
+The played section of a sub-playlist cannot be moved or copied as a whole,
+only its entries.
 
 ### Drag and drop on tabs
 

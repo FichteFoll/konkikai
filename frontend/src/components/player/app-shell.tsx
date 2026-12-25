@@ -46,6 +46,7 @@ import {
   pullPlan,
   restoreRemovedOps,
   subRowStates,
+  transferIndices,
   type PullAction,
   type RemovedEntry,
 } from "@/lib/player/subplaylists";
@@ -118,7 +119,7 @@ export function AppShell() {
   );
   const subLists = useSubplaylistStore((s) => s.snapshot.lists);
   const hasSubLists = subLists.length > 0;
-  /** Where "Move to ..." sends rows: every sub-playlist but the shown one. */
+  /** Where "Move to ..." and "Copy to ..." send rows: every sub-playlist but the shown one. */
   const moveTargets = useMemo(
     () => subLists.filter((list) => list.id !== shownList),
     [subLists, shownList],
@@ -270,9 +271,11 @@ export function AppShell() {
     [shownList],
   );
 
-  const moveRowsToList = useCallback(
-    (ids: string[], to: string) => {
-      moveToList(shownList, ids, to);
+  /** "Move to ..." or, with `copy`, "Copy to ...": rows of the shown list into sub-playlist `to`. */
+  const sendRowsToList = useCallback(
+    (ids: string[], to: string, copy: boolean) => {
+      if (copy) copyToList(shownList, ids, to);
+      else moveToList(shownList, ids, to);
       clearSelection();
     },
     [shownList, clearSelection],
@@ -353,7 +356,7 @@ export function AppShell() {
             : undefined
         }
         moveTargets={moveTargets}
-        onMoveSelection={(to) => moveRowsToList(playlistSelectedIds, to)}
+        onSendSelection={(to, copy) => sendRowsToList(playlistSelectedIds, to, copy)}
         onRemoveSelectionEverywhere={
           !sub && hasSubLists ? () => removeRowsEverywhere(playlistSelectedIds) : undefined
         }
@@ -397,7 +400,7 @@ export function AppShell() {
           onPlayNextMany={noop}
           onPull={pullRows}
           moveTargets={moveTargets}
-          onMoveTo={moveRowsToList}
+          onSendTo={sendRowsToList}
           onDropOnList={dropRowsOnList}
           onRemoveMany={removeItems}
           onReorderMany={editor.reorderMany}
@@ -433,7 +436,7 @@ export function AppShell() {
           onAddAfterRow={editor.addAfterRow}
           editor={editor}
           moveTargets={moveTargets}
-          onMoveTo={moveRowsToList}
+          onSendTo={sendRowsToList}
           onRemoveEverywhere={hasSubLists ? removeRowsEverywhere : undefined}
           onDropOnList={hasSubLists ? dropRowsOnList : undefined}
         />
@@ -670,6 +673,17 @@ function entryRows(state: PlaylistState, ids: readonly string[]) {
   return { ids: rows.map((row) => row.id), paths: rows.map((row) => row.path) };
 }
 
+/** The rows `ids` of `state` that "Move to ..." and "Copy to ..." take, see `transferIndices`. */
+function transferRows(state: PlaylistState, ids: readonly string[]) {
+  const idSet = new Set(ids);
+  const selected = new Set(state.playlist.flatMap((item, i) => (idSet.has(item.id) ? [i] : [])));
+  const indices = transferIndices(state.playlistPaths, selected);
+  return {
+    ids: indices.map((i) => state.playlist[i]!.id),
+    paths: indices.map((i) => state.playlistPaths[i]!),
+  };
+}
+
 /** Shows the main playlist as `next` until the server's answer, like the main editor does. */
 function setMainOptimistic(next: PlaylistState, added: boolean): void {
   if (next.currentIndex !== usePlayerStore.getState().currentIndex) {
@@ -680,7 +694,7 @@ function setMainOptimistic(next: PlaylistState, added: boolean): void {
 }
 
 /** Op kinds that write sub-playlists besides the list they are sent for. */
-const CROSS_LIST_OPS = new Set(["send_back", "move_to", "remove_everywhere"]);
+const CROSS_LIST_OPS = new Set(["send_back", "move_to", "copy_to", "remove_everywhere"]);
 
 /** Whether `ops` write a sub-playlist, not only the room's playlist. */
 function touchesSubLists(ops: PlaylistOp[]): boolean {
@@ -768,11 +782,12 @@ function appendToMain(paths: readonly string[]): void {
 /**
  * Moves rows of list `from` into sub-playlist `to`, which gets the entries it lacks:
  * from the main playlist a send-back, from another sub-playlist a move.
+ * A section goes along with its rows.
  */
 function moveToList(from: string, ids: readonly string[], to: string): void {
   if (from === to) return;
   const state = from === "main" ? usePlayerStore.getState() : subListState(from);
-  const rows = entryRows(state, ids);
+  const rows = transferRows(state, ids);
   const removal = removeRows(state, rows.ids);
   if (!removal) return;
   if (from === "main") {
@@ -785,6 +800,18 @@ function moveToList(from: string, ids: readonly string[], to: string): void {
     from === "main" ? { op: "send_back", to, paths } : { op: "move_to", to, paths, list: from };
   void sendListOps([op]).then((res) => {
     if (res) toast(`Moved to ${listName(to)}`);
+  });
+}
+
+/** Copies rows of list `from` into sub-playlist `to`, which gets the entries it lacks. */
+function copyToList(from: string, ids: readonly string[], to: string): void {
+  if (from === to) return;
+  const state = from === "main" ? usePlayerStore.getState() : subListState(from);
+  const { paths } = transferRows(state, ids);
+  if (paths.length === 0) return;
+  const op = from === "main" ? { op: "copy_to", to, paths } : { op: "copy_to", to, paths, list: from };
+  void sendListOps([op]).then((res) => {
+    if (res) toast(`Copied to ${listName(to)}`);
   });
 }
 
