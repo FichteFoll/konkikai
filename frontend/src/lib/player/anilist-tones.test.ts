@@ -11,7 +11,9 @@ import {
   episodeOrderWarningIds,
   episodePositionsByMedia,
   rowEpisodeTone,
+  subplaylistSequence,
   type EpisodePosition,
+  type SubplaylistSequence,
 } from "./anilist-tones.ts";
 import type { MediaItem } from "./types.ts";
 
@@ -279,5 +281,144 @@ describe("title tone meanings", () => {
       "red",
       "yellow",
     ]);
+  });
+});
+
+describe("subplaylistSequence", () => {
+  const info = (episode: number, progress: number) => ({
+    mediaId: 1,
+    effectiveEpisode: episode,
+    progress,
+    inList: true,
+  });
+  const marker = (id: string): MediaItem => ({ ...item(id, id), source: "-".repeat(12) });
+
+  /** Rates a sub row the way the sub-playlist view does. */
+  function rate(
+    seq: SubplaylistSequence,
+    id: string,
+    infoBySource: Record<string, ReturnType<typeof info>>,
+  ) {
+    const index = seq.indexBySubId.get(id);
+    assert.notEqual(index, undefined);
+    const row = seq.items[index as number];
+    return {
+      tone: rowEpisodeTone(
+        infoBySource[row.source],
+        index as number,
+        seq.currentIndex,
+        episodePositionsByMedia(seq.items, infoBySource),
+      ),
+      warned: episodeOrderWarningIds(seq.items).has(row.id),
+    };
+  }
+
+  const none = { playedIds: new Set<string>(), mainIndexBySubId: new Map<string, number>() };
+
+  it("does not flag a sub row whose predecessor is queued in main", () => {
+    const main = [item("m4", "Show", "EP4"), item("m5", "Show", "EP5")];
+    const seq = subplaylistSequence({
+      main,
+      mainCurrentIndex: 0,
+      sub: [item("s6", "Show", "EP6")],
+      ...none,
+    });
+    assert.deepEqual(
+      seq.items.map((it) => it.id),
+      ["m4", "m5", "s6"],
+    );
+    assert.equal(seq.currentIndex, 0);
+    assert.equal(seq.indexBySubId.get("s6"), 2);
+    const infos = { "m4.mkv": info(4, 3), "m5.mkv": info(5, 3), "s6.mkv": info(6, 3) };
+    assert.deepEqual(rate(seq, "s6", infos), { tone: null, warned: false });
+  });
+
+  it("flags the same sub row when the predecessor is missing", () => {
+    const seq = subplaylistSequence({
+      main: [item("m4", "Show", "EP4")],
+      mainCurrentIndex: 0,
+      sub: [item("s6", "Show", "EP6")],
+      ...none,
+    });
+    const infos = { "m4.mkv": info(4, 3), "s6.mkv": info(6, 3) };
+    assert.equal(rate(seq, "s6", infos).tone, "yellow");
+  });
+
+  it("rates the next episode of a sub row green", () => {
+    const seq = subplaylistSequence({
+      main: [item("m4", "Show", "EP4")],
+      mainCurrentIndex: 0,
+      sub: [item("s5", "Show", "EP5")],
+      ...none,
+    });
+    const infos = { "m4.mkv": info(4, 4), "s5.mkv": info(5, 4) };
+    assert.equal(rate(seq, "s5", infos).tone, "green");
+  });
+
+  it("maps a sub row with a main match to that main row", () => {
+    const main = [item("m3", "Show", "EP3"), item("m4", "Show", "EP4")];
+    const seq = subplaylistSequence({
+      main,
+      mainCurrentIndex: 1,
+      sub: [item("s3", "Show", "EP3")],
+      playedIds: new Set(["s3"]),
+      mainIndexBySubId: new Map([["s3", 0]]),
+    });
+    assert.deepEqual(
+      seq.items.map((it) => it.id),
+      ["m3", "m4"],
+    );
+    assert.equal(seq.currentIndex, 1);
+    assert.equal(seq.indexBySubId.get("s3"), 0);
+  });
+
+  it("puts an unmatched played row before main, above the current row", () => {
+    const main = [item("m4", "Show", "EP4")];
+    const seq = subplaylistSequence({
+      main,
+      mainCurrentIndex: 0,
+      sub: [item("s2", "Show", "EP2")],
+      playedIds: new Set(["s2"]),
+      mainIndexBySubId: new Map(),
+    });
+    assert.deepEqual(
+      seq.items.map((it) => it.id),
+      ["s2", "m4"],
+    );
+    assert.equal(seq.currentIndex, 1);
+    assert.equal(seq.indexBySubId.get("s2"), 0);
+    const infos = { "s2.mkv": info(2, 1), "m4.mkv": info(4, 1) };
+    assert.equal(rate(seq, "s2", infos).tone, "red");
+  });
+
+  it("warns about an unmatched sub row ahead of a later main row", () => {
+    const main = [item("m1", "Show", "EP1"), item("m5", "Show", "EP5")];
+    const seq = subplaylistSequence({
+      main,
+      mainCurrentIndex: 0,
+      sub: [item("s2", "Show", "EP2")],
+      playedIds: new Set(),
+      mainIndexBySubId: new Map(),
+    });
+    const infos = { "m1.mkv": info(1, 1), "m5.mkv": info(5, 1), "s2.mkv": info(2, 1) };
+    // The sub row comes after episode 5 in the combined sequence
+    assert.equal(rate(seq, "s2", infos).warned, true);
+  });
+
+  it("skips sub markers and reports no current row as -1", () => {
+    const seq = subplaylistSequence({
+      main: [item("m1", "Show", "EP1")],
+      mainCurrentIndex: -1,
+      sub: [marker("mk"), item("s2", "Show", "EP2")],
+      playedIds: new Set(),
+      mainIndexBySubId: new Map(),
+    });
+    assert.deepEqual(
+      seq.items.map((it) => it.id),
+      ["m1", "s2"],
+    );
+    assert.equal(seq.currentIndex, -1);
+    assert.equal(seq.indexBySubId.has("mk"), false);
+    assert.equal(seq.indexBySubId.get("s2"), 1);
   });
 });
