@@ -3,21 +3,12 @@ import { konkikaiApi } from "./api";
 import { streamHasTopic } from "./event-stream";
 import { clamp } from "./format";
 import { createLatestSender } from "./latest-sender";
-import { isPlaylistSeparator, moveWithSections, wrapInSection } from "./playlist-markers";
+import { createListEditor, type ListEditor } from "./list-editor";
+import { isPlaylistSeparator } from "./playlist-markers";
 import {
-  insertPath,
-  listedPathIndex,
   moveRow,
-  moveRowsTo,
   moveRowsToEnd,
-  nextEpisodeInsertIndex,
   playRowsNext,
-  removeRows,
-  renameSection,
-  reorderRows,
-  replacePath,
-  restoreRows,
-  rowIndices,
   type PathAdd,
   type RemovedRow,
   type RowsMove,
@@ -91,6 +82,8 @@ export interface PlayerStoreState {
   playlistFilterFocusEpoch: number;
   /** Whether the playlist help sheet is shown. */
   playlistHelpOpen: boolean;
+  /** Editor of the main playlist, behind the playlist edit actions below; not persisted. */
+  listEditor: ListEditor;
 
   playPause: () => void;
   play: () => void;
@@ -203,6 +196,15 @@ function applyRowsMove(move: RowsMove | null): void {
     { op: "move_paths", paths: move.paths, to: move.to },
   ]);
 }
+
+const mainEditor = createListEditor({
+  get: () => usePlayerStore.getState(),
+  set: (next) => usePlayerStore.setState(next),
+  sendOps: (ops) => void konkikaiApi.applySyncplayPlaylistOps(ops),
+  sendFull: (paths) => void konkikaiApi.setSyncplayPlaylist(paths),
+  onIndexChanged: (index) => grantPlaylistIndexTrust(index),
+  onAdded: () => enrichPlaylistTitles(usePlayerStore),
+});
 
 function refreshStatusAfterTrust(): void {
   window.setTimeout(() => void usePlayerStore.getState().refreshStatus(), LOCAL_TRUST_MS + 50);
@@ -350,6 +352,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
   playlistFilterOpen: false,
   playlistFilterFocusEpoch: 0,
   playlistHelpOpen: false,
+  listEditor: mainEditor,
 
   playPause: () => {
     const playing = get().playback.status === "Playing";
@@ -435,116 +438,29 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
 
   moveToEndMany: (ids) => applyRowsMove(moveRowsToEnd(get(), ids)),
 
-  reorderMany: (ids, to) => applyRowsMove(moveRowsTo(get(), ids, to)),
+  reorderMany: (ids, to) => mainEditor.reorderMany(ids, to),
 
-  moveWithSections: (ids, to) => {
-    const state = get();
-    const moving = rowIndices(state, ids);
-    if (moving.size === 0) return;
-    const order = moveWithSections(state.playlistPaths, moving, to);
-    if (order.every((e, i) => e === i)) return;
-    const next = reorderRows(state, order);
-    set(next);
-    void konkikaiApi.setSyncplayPlaylist(next.playlistPaths);
-  },
+  moveWithSections: (ids, to) => mainEditor.moveWithSections(ids, to),
 
-  insertSection: (name, ids, at) => {
-    const state = get();
-    if (!name.trim()) return false;
-    const order = wrapInSection(state.playlistPaths, rowIndices(state, ids), name, at);
-    if (!order) return false;
-    const next = reorderRows(state, order);
-    set(next);
-    void konkikaiApi.setSyncplayPlaylist(next.playlistPaths);
-    return true;
-  },
+  insertSection: (name, ids, at) => mainEditor.insertSection(name, ids, at),
 
-  removeMany: (ids) => {
-    const removal = removeRows(get(), ids);
-    if (!removal) return null;
-    // Hold the rebound index until the server rebinds current-by-path.
-    grantPlaylistIndexTrust(removal.next.currentIndex);
-    set(removal.next);
-    void konkikaiApi.applySyncplayPlaylistOps([{ op: "remove", paths: removal.removed }]);
-    return removal.rows;
-  },
+  removeMany: (ids) => mainEditor.removeMany(ids),
 
-  restoreRows: (rows) => {
-    const restore = restoreRows(get(), rows);
-    if (!restore) return;
-    grantPlaylistIndexTrust(restore.next.currentIndex);
-    set(restore.next);
-    // Incremental adds, not a full replace, so concurrent edits of other clients survive.
-    void konkikaiApi.applySyncplayPlaylistOps(
-      restore.inserted.map((row) => ({ op: "add", paths: [row.path], at: row.index })),
-    );
-    enrichPlaylistTitles(usePlayerStore);
-  },
+  restoreRows: (rows) => mainEditor.restoreRows(rows),
 
-  addToPlaylist: (input) => {
-    const state = get();
-    const insertion = insertPath(state, state.playlistPaths.length, input);
-    if (!insertion) return null;
-    set(insertion.next);
-    void konkikaiApi.applySyncplayPlaylistOps([{ op: "add", paths: [insertion.path] }]);
-    enrichPlaylistTitles(usePlayerStore);
-    return insertion.item;
-  },
+  addToPlaylist: (input) => mainEditor.add(input),
 
-  insertIntoPlaylist: (index, input) => {
-    const insertion = insertPath(get(), index, input);
-    if (!insertion) return null;
-    set(insertion.next);
-    void konkikaiApi.setSyncplayPlaylist(insertion.next.playlistPaths);
-    enrichPlaylistTitles(usePlayerStore);
-    return insertion.item;
-  },
+  insertIntoPlaylist: (index, input) => mainEditor.insertAt(index, input),
 
-  addAfterRow: (id, input) => {
-    const state = get();
-    const rowIndex = state.playlist.findIndex((item) => item.id === id);
-    const length = state.playlistPaths.length;
-    const index = nextEpisodeInsertIndex(rowIndex, state.currentIndex, length);
-    if (rowIndex < 0 || index === length) return get().addToPlaylist(input) ? "added" : null;
-    return get().placeInPlaylist(index, input);
-  },
+  addAfterRow: (id, input) => mainEditor.addAfterRow(id, input),
 
-  placeInPlaylist: (index, input) => {
-    const state = get();
-    const existing = listedPathIndex(state.playlistPaths, input.trim());
-    if (existing < 0) return get().insertIntoPlaylist(index, input) ? "added" : null;
-    // `moveRowsTo` counts the target among the rows without the moved one.
-    const to = existing < index ? index - 1 : index;
-    const move = moveRowsTo(state, [state.playlist[existing]!.id], to);
-    if (!move) return null;
-    applyRowsMove(move);
-    return "moved";
-  },
+  placeInPlaylist: (index, input) => mainEditor.placeAt(index, input),
 
-  updatePlaylistItem: (id, nextRaw) => {
-    const state = get();
-    const index = state.playlist.findIndex((item) => item.id === id);
-    if (index < 0) return;
-    const trimmed = nextRaw.trim();
-    if (!trimmed) {
-      get().removeFromPlaylist(id);
-      return;
-    }
-    const prevPath = state.playlistPaths[index]!;
-    set(replacePath(state, index, trimmed));
-    void konkikaiApi.applySyncplayPlaylistOps([{ op: "replace", old: prevPath, new: trimmed }]);
-    enrichPlaylistTitles(usePlayerStore);
-  },
+  updatePlaylistItem: (id, nextRaw) => mainEditor.updateItem(id, nextRaw),
 
-  renameSection: (id, name) => {
-    const rename = renameSection(get(), id, name);
-    if (!rename) return false;
-    set(rename.next);
-    void konkikaiApi.applySyncplayPlaylistOps(rename.ops);
-    return true;
-  },
+  renameSection: (id, name) => mainEditor.renameSection(id, name),
 
-  removeFromPlaylist: (id) => get().removeMany([id]),
+  removeFromPlaylist: (id) => mainEditor.removeMany([id]),
 
   setSkipSeconds: (value) => {
     set({ skipSeconds: value });

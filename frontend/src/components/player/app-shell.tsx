@@ -86,12 +86,7 @@ export function AppShell() {
   const setPlaylistIndex = usePlayerStore((s) => s.setPlaylistIndex);
   const playNext = usePlayerStore((s) => s.playNext);
   const playNextMany = usePlayerStore((s) => s.playNextMany);
-  const removeMany = usePlayerStore((s) => s.removeMany);
-  const restoreRows = usePlayerStore((s) => s.restoreRows);
-  const reorderMany = usePlayerStore((s) => s.reorderMany);
-  const addToPlaylist = usePlayerStore((s) => s.addToPlaylist);
-  const addAfterRow = usePlayerStore((s) => s.addAfterRow);
-  const updatePlaylistItem = usePlayerStore((s) => s.updatePlaylistItem);
+  const editor = usePlayerStore((s) => s.listEditor);
   const setSkipSeconds = usePlayerStore((s) => s.setSkipSeconds);
   const setTheme = usePlayerStore((s) => s.setTheme);
   const setKeepAwake = usePlayerStore((s) => s.setKeepAwake);
@@ -147,15 +142,15 @@ export function AppShell() {
 
   const removeItems = useCallback(
     (ids: string[], message?: string) => {
-      const rows = removeMany(ids);
+      const rows = editor.removeMany(ids);
       clearSelection();
       if (!rows) return;
       const fallback = ids.length === 1 ? "Removed from playlist" : `Removed ${ids.length} items`;
       toast(message ?? fallback, {
-        action: { label: "Undo", onClick: () => restoreRows(rows) },
+        action: { label: "Undo", onClick: () => editor.restoreRows(rows) },
       });
     },
-    [removeMany, restoreRows, clearSelection],
+    [editor, clearSelection],
   );
 
   const deleteSelected = useCallback(() => {
@@ -193,10 +188,10 @@ export function AppShell() {
         removeItems([id]);
         return;
       }
-      updatePlaylistItem(id, next);
+      editor.updateItem(id, next);
       toast("Updated");
     },
-    [removeItems, updatePlaylistItem],
+    [removeItems, editor],
   );
 
   useKeyboardShortcuts({
@@ -232,6 +227,7 @@ export function AppShell() {
         onCollapse={narrowRemote ? closePlaylist : undefined}
         active={narrowRemote ? playlistOpen : true}
         titleNames={anilistInfo}
+        editor={editor}
       />
       {pendingDeleteIds ? (
         <ConfirmDialog
@@ -250,7 +246,7 @@ export function AppShell() {
         onPlayNext={onPlayNext}
         onPlayNextMany={playNextMany}
         onRemoveMany={removeItems}
-        onReorderMany={reorderMany}
+        onReorderMany={editor.reorderMany}
         selectionClearEpoch={selectionClearEpoch}
         onSelectionChange={onSelectionChange}
         onUpdateItem={onUpdateItem}
@@ -258,7 +254,8 @@ export function AppShell() {
         anilistLoggedIn={anilist.loggedIn}
         anilistInfo={anilistInfo}
         currentItemMenuTarget={itemMenuSlot}
-        onAddAfterRow={addAfterRow}
+        onAddAfterRow={editor.addAfterRow}
+        editor={editor}
       />
     </>
   );
@@ -395,7 +392,7 @@ export function AppShell() {
         <AddSheet
           open={addOpen}
           onOpenChange={setAddOpen}
-          onAdd={(value) => addToPlaylist(value)}
+          onAdd={(value) => editor.add(value)}
           anilistUsername={anilist.username}
           anilistLoggedIn={anilist.loggedIn}
           anilistAccountName={anilist.accountName}

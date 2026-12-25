@@ -59,6 +59,7 @@ import {
 import { anilistMediaUrl } from "@/lib/player/external-links";
 import { openExternalSync } from "@/lib/player/open-external";
 import { addEpisodeAfter } from "@/lib/player/row-lookups";
+import type { ListEditor } from "@/lib/player/list-editor";
 import type { PathAdd } from "@/lib/player/playlist-edits";
 import { openScoreDialog } from "@/lib/player/score-dialog-request";
 import { usePlayerStore } from "@/lib/player/store";
@@ -88,6 +89,7 @@ export const Playlist = memo(function Playlist({
   anilistInfo,
   onAddAfterRow,
   currentItemMenuTarget,
+  editor,
 }: {
   items: MediaItem[];
   currentId: string | null;
@@ -108,6 +110,8 @@ export const Playlist = memo(function Playlist({
   onAddAfterRow?: (id: string, path: string) => PathAdd;
   /** Element that receives the current item's menu through a portal, if any. */
   currentItemMenuTarget?: HTMLElement | null;
+  /** Editor of the shown list, for file drops, markers, sections, drags and downloads. */
+  editor: ListEditor;
 }) {
   const { configured: sftpConfigured } = useFtpConfigured();
 
@@ -277,22 +281,18 @@ export const Playlist = memo(function Playlist({
     },
     [openDownloadForFocus],
   );
-  const insertIntoPlaylist = usePlayerStore((s) => s.insertIntoPlaylist);
-  const placeInPlaylist = usePlayerStore((s) => s.placeInPlaylist);
-  const insertSection = usePlayerStore((s) => s.insertSection);
-  const renameSection = usePlayerStore((s) => s.renameSection);
   const insertFiles = useCallback(
     (files: File[], insertAt: number) => {
       let at = insertAt;
       for (const f of files) {
-        if (f.name && insertIntoPlaylist(at, f.name)) at += 1;
+        if (f.name && editor.insertAt(at, f.name)) at += 1;
       }
       if (at === insertAt) return;
       toast.success(
         at - insertAt === 1 ? `Added ${files[0]?.name}` : `Added ${at - insertAt} files`,
       );
     },
-    [insertIntoPlaylist],
+    [editor],
   );
 
   /** Keep playlist scroll position stable across reorder / selection chrome changes. */
@@ -437,6 +437,7 @@ export const Playlist = memo(function Playlist({
     listRef,
     selection,
     onReorderMany,
+    onMoveWithSections: editor.moveWithSections,
   });
   const { zoneRef: fileDropZoneRef } = usePlaylistFileDrop({
     items,
@@ -576,8 +577,8 @@ export const Playlist = memo(function Playlist({
             const lines = items.map((it) => it.source);
             const at = markerInsertIndex(lines, markerAfter);
             const added = name.trim()
-              ? insertSection(name, [], at)
-              : insertIntoPlaylist(at, formatPlaylistMarker("", lines));
+              ? editor.insertSection(name, [], at)
+              : editor.insertAt(at, formatPlaylistMarker("", lines));
             if (!added) toast.error("Could not add marker");
           }}
         />
@@ -600,7 +601,7 @@ export const Playlist = memo(function Playlist({
           saveLabel="Rename"
           onClose={() => setEditing(null)}
           onSave={(name) => {
-            if (!renameSection(editing.id, name)) return;
+            if (!editor.renameSection(editing.id, name)) return;
             renameCollapsedSection(editing.source, name);
             toast("Renamed");
           }}
@@ -639,7 +640,7 @@ export const Playlist = memo(function Playlist({
               toast.error("The playlist entry is gone");
               return;
             }
-            const placed = placeInPlaylist(index + 1, name);
+            const placed = editor.placeAt(index + 1, name);
             if (placed) toast.success(placed === "moved" ? "Moved below" : "Added below");
             else toast.error("Already in playlist");
           }}

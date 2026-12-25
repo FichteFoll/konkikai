@@ -7,7 +7,6 @@ import {
   withSectionBlocks,
 } from "@/lib/player/playlist-markers";
 import type { RowHiddenBy } from "@/lib/player/playlist-filter";
-import { usePlayerStore } from "@/lib/player/store";
 import type { MediaItem } from "@/lib/player/types";
 import type { PlaylistSelection } from "@/components/player/playlist/use-playlist-selection";
 import {
@@ -96,6 +95,7 @@ export function usePlaylistDrag({
   listRef,
   selection,
   onReorderMany,
+  onMoveWithSections,
 }: {
   items: MediaItem[];
   /** Visibility of each row, from the playlist view; drop slots follow it. */
@@ -103,15 +103,16 @@ export function usePlaylistDrag({
   listRef: RefObject<HTMLUListElement | null>;
   selection: PlaylistSelection;
   onReorderMany: (ids: string[], to: number) => void;
+  /** Moves rows that include whole sections, `to` counted as for `onReorderMany`. */
+  onMoveWithSections: (ids: string[], to: number) => void;
 }) {
   const { selecting, selectedIdsRef, enterSelect, toggleSelect, shiftSelect } = selection;
   /**
    * Latest props for the grip handler, which stays stable for the memoized rows.
    * A gesture uses the values of its pointer-down throughout.
    */
-  const latestRef = useRef({ items, hiddenBy, selecting, onReorderMany });
-  latestRef.current = { items, hiddenBy, selecting, onReorderMany };
-  const moveWithSections = usePlayerStore((s) => s.moveWithSections);
+  const latestRef = useRef({ items, hiddenBy, selecting, onReorderMany, onMoveWithSections });
+  latestRef.current = { items, hiddenBy, selecting, onReorderMany, onMoveWithSections };
   const overlayRef = useRef<HTMLDivElement>(null);
   const cancelZoneRef = useRef<HTMLDivElement>(null);
   /** Bounds of the cancel zone while a drag is in progress. */
@@ -208,10 +209,10 @@ export function usePlaylistDrag({
       const ids = layout.draggedIds();
       if (!commit || ids.length === 0) return;
       // `insert` is an index among the rows that were not dragged
-      if (layout.block.keepsSections) moveWithSections(ids, layout.insert);
+      if (layout.block.keepsSections) latestRef.current.onMoveWithSections(ids, layout.insert);
       else latestRef.current.onReorderMany(ids, layout.insert);
     },
-    [moveWithSections, stopAutoScroll],
+    [stopAutoScroll],
   );
 
   const beginDrag = useCallback(

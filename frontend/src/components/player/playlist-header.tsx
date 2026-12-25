@@ -18,6 +18,7 @@ import { useCurrentRowDirection } from "@/components/player/playlist/use-current
 import { centerCurrentRow } from "@/components/player/playlist/use-follow-current-row";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import type { ListEditor } from "@/lib/player/list-editor";
 import { playlistFilterCounts, type PlaylistTitleNames } from "@/lib/player/playlist-filter";
 import { isQueueAction } from "@/lib/player/playlist-markers";
 import { usePlayerStore } from "@/lib/player/store";
@@ -37,6 +38,7 @@ export function PlaylistHeader({
   onCollapse,
   active = true,
   titleNames,
+  editor,
 }: {
   selecting: boolean;
   selectedIds: string[];
@@ -49,11 +51,12 @@ export function PlaylistHeader({
   active?: boolean;
   /** AniList names of the matched rows, which the filter also searches. */
   titleNames?: PlaylistTitleNames;
+  /** Editor of the shown list, for grouping the selection. */
+  editor: ListEditor;
 }) {
   const playlist = usePlayerStore((s) => s.playlist);
   const currentIndex = usePlayerStore((s) => s.currentIndex);
   const playNextMany = usePlayerStore((s) => s.playNextMany);
-  const insertSection = usePlayerStore((s) => s.insertSection);
   const playlistFilter = usePlayerStore((s) => s.playlistFilter);
   const playlistFilterOpen = usePlayerStore((s) => s.playlistFilterOpen);
   const playlistFilterFocusEpoch = usePlayerStore((s) => s.playlistFilterFocusEpoch);
@@ -316,7 +319,7 @@ export function PlaylistHeader({
           allowSeparator={false}
           onClose={() => setGroupOpen(false)}
           onSave={(name) => {
-            if (!insertSection(name, selectedIds)) {
+            if (!editor.insertSection(name, selectedIds)) {
               toast.error("Only separators and markers are selected");
               return;
             }
