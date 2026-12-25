@@ -48,7 +48,7 @@ _CLIENT_FEATURES = {
     "featureList": True,
     "readiness": True,
     "managedRooms": False,
-    "persistentRooms": False,
+    "persistentRooms": True,
     "setOthersReadiness": False,
     "uiMode": "konkikai",
 }
@@ -181,6 +181,8 @@ class SyncplayConnection:
         self.room_users: dict[str, dict] = {}
         # Message of the day from the server's Hello, None when there is none.
         self.motd: str | None = None
+        # Features of the server's Hello, updated by later Set.features messages.
+        self.server_features: dict = {}
         # Ring buffer of human-readable log lines for the local UI
         self._log_lines: list[str] = []
         self._log_max = 200
@@ -382,6 +384,10 @@ class SyncplayConnection:
         self._load_wanted.set()
         self._teardown_connection()
 
+    def server_feature(self, name: str, default=None):
+        with self.lock:
+            return self.server_features.get(name, default)
+
     def _teardown_connection(self):
         logger.log(
             TRACE,
@@ -396,6 +402,7 @@ class SyncplayConnection:
         with self.lock:
             self.room_users = {}
             self.motd = None
+            self.server_features = {}
             self.playlist = []
             self._room_playlist = None
             self._room_selection = None
@@ -664,6 +671,8 @@ class SyncplayConnection:
                 if self._is_stale(generation):
                     return
                 self.motd = motd or None
+                features = hello.get("features")
+                self.server_features = dict(features) if isinstance(features, dict) else {}
                 joined_server, joined_room = self.server, self.room
             self._log_line("Successfully connected to server")
             self._report_join(joined_server, joined_room)
@@ -716,6 +725,9 @@ class SyncplayConnection:
                         self._set_current_from_playlist(idx, user)
                         if 0 <= idx < len(self.playlist):
                             self._log_room_selection(self.playlist[idx], user)
+                features = set_data.get("features")
+                if isinstance(features, dict):
+                    self.server_features = {**self.server_features, **features}
                 ready = set_data.get("ready")
                 if isinstance(ready, dict) and ready.get("username") in self.room_users:
                     # One user per message: {"username", "isReady", "manuallyInitiated"}

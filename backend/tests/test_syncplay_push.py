@@ -576,6 +576,31 @@ def test_hello_keeps_the_whole_motd_until_teardown(conn, monkeypatch):
     assert conn.motd is None
 
 
+def test_hello_features_are_kept_until_teardown(conn, monkeypatch):
+    monkeypatch.setattr(conn, "_notify_ui", lambda *topics: None)
+
+    conn._process_message(
+        {
+            "Hello": {
+                "username": "me",
+                "room": {"name": "room"},
+                "features": {"persistentRooms": True, "maxRoomNameLength": 35},
+            }
+        }
+    )
+
+    assert conn.server_feature("persistentRooms") is True
+    assert conn.server_feature("maxRoomNameLength") == 35
+    assert conn.server_feature("isolateRooms", False) is False
+
+    conn._process_message({"Set": {"features": {"persistentRooms": False}}})
+
+    assert conn.server_feature("persistentRooms") is False
+    assert conn.server_feature("maxRoomNameLength") == 35
+    conn._teardown_connection()
+    assert conn.server_features == {}
+
+
 def test_joins_and_leaves_of_our_room_show_on_the_osd(conn, osd):
     conn.room_users = {"me": {}, "bob": {}, "cat": {}}
     conn._process_message(
@@ -880,6 +905,18 @@ def test_hello_error_retries_on_a_new_connection(conn, scripted_sockets, monkeyp
     ]
     assert conn.connection is second
     assert conn.name == "me_"
+
+
+def test_hello_advertises_persistent_rooms(conn, scripted_sockets, monkeypatch):
+    monkeypatch.setattr(conn, "_notify_ui", lambda *topics: None)
+    conn.connection = None
+    scripted_sockets.replies = [{"Hello": {"username": "me"}}]
+
+    conn._connect_and_hello()
+
+    assert syncplay_client._CLIENT_FEATURES["persistentRooms"] is True
+    (sock,) = scripted_sockets.instances
+    assert sock.sent[0]["Hello"]["features"]["persistentRooms"] is True
 
 
 def test_hello_uses_the_configured_name_not_an_earlier_fallback(

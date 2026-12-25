@@ -57,13 +57,23 @@ and messages of an old connection are dropped.
   with `sharedPlaylists` and `readiness` on,
   which shared playlists and the ready state need,
   `featureList` on,
-  and `chat`, `managedRooms`, `persistentRooms` and `setOthersReadiness` off;
+  `persistentRooms` on,
+  and `chat`, `managedRooms` and `setOthersReadiness` off;
   `uiMode` is `"konkikai"`.
+  The server only uses `persistentRooms` to decide
+  whether to prepend its persistent-rooms notice to the MOTD;
+  it persists rooms regardless,
+  and its `List` adds empty persistent rooms for GUI clients only,
+  which konkikai is not, as its `uiMode` is `konkikai`.
 
 After the Hello it requests the user `List`.
 The server's Hello saves the server and room as the first recent room
 through the connection's `on_joined` callback (`_remember_join` in `konkikai/__init__.py`),
 unless the room is the fallback `default` of an unset `syncplay.room`.
+The features of the server's Hello are kept in `server_features`
+(read them with `server_feature(name, default)`),
+merged with later `Set.features` messages
+and cleared on teardown, like the MOTD.
 The MOTD of the server's Hello is kept in `motd`
 and shown in the host UI's room panel (`local-room-panel.tsx`).
 Incoming chat messages only go to the room log;

@@ -230,6 +230,8 @@ that your client is outdated.
 This is not a setting:
 the reported release changes only when konkikai is checked against a newer Syncplay release,
 see [Syncplay internals](internals/syncplay.md).
+Servers with persistent rooms do not prepend their persistent-rooms notice for konkikai,
+as for the official client.
 
 ## Missing files
 
