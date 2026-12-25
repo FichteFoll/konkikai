@@ -72,12 +72,12 @@ the switch "Update my list", "Log in" or "Log out",
 and a link to the settings.
 The button looks different per state:
 
-- **Teal ring**: logged in, and playback updates this account.
+- **Teal outline**: logged in, and playback updates this account.
 - **Plain**: logged in, but updates are off for this account.
-- **Amber**: updates are off for every account,
+- **Amber outline**: updates are off for every account,
   because "Update AniList from playback" is switched off on the host.
-- **Red ring**: this browser was logged out without asking; log in again.
-- **Dimmed**: not logged in.
+- **Red outline with a dot**: this browser was logged out without asking; log in again.
+- **Dimmed, dashed outline**: not logged in.
 
 Hover the button, or read its label with a screen reader,
 for the state in words.

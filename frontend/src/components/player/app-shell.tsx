@@ -22,6 +22,7 @@ import { SyncplayImportPrompt } from "@/components/player/syncplay-import-prompt
 import { Button } from "@/components/ui/button";
 import type { SettingsTabId } from "@/lib/player/settings-tabs";
 import { vibrate } from "@/lib/player/feedback";
+import { faviconHref } from "@/lib/player/season";
 import { isQueueAction } from "@/lib/player/playlist-markers";
 import { startPlayerBackendSync } from "@/lib/player/backend-sync";
 import { usePlayerStore } from "@/lib/player/store";
@@ -108,6 +109,10 @@ export function AppShell() {
   useEffect(() => {
     return startPlayerBackendSync();
   }, []);
+
+  useEffect(() => {
+    document.title = isLocal ? "konkikai" : "konkikai remote";
+  }, [isLocal]);
 
   const clearSelection = useCallback(() => setSelectionClearEpoch((e) => e + 1), []);
 
@@ -280,8 +285,10 @@ export function AppShell() {
           }
         >
           <header className="flex shrink-0 items-center justify-between gap-3">
-            <div className="shrink-0">
-              <h1 className="text-xl font-semibold tracking-tight">konkikai</h1>
+            <div className="flex shrink-0 items-center gap-2.5">
+              <img src={faviconHref(new Date())} alt="" className="size-7 shrink-0" />
+              {/* Zen Kaku Gothic New sits low in its line box; the lift centres the lowercase title on the wheel. */}
+              <h1 className="-translate-y-0.5 text-xl font-black tracking-tight">konkikai</h1>
             </div>
             <div className="flex min-w-0 items-center gap-2">
               <AnilistMenu

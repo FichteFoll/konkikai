@@ -48,6 +48,9 @@ which work in the host UI as well.
 
 ## Remote UI
 
+Its browser tab is titled "konkikai remote",
+so it can be told apart from the host UI's "konkikai".
+
 The remote UI switches between two layouts at a page width of 768 px.
 
 ### Wide layout
@@ -84,7 +87,7 @@ The filter shortcut, Ctrl+F or Cmd+F, opens the sheet as well.
 
 ## Header
 
-Both variants share the header with the konkikai title and up to three buttons:
+Both variants share the header with the konkikai wheel and title and up to three buttons:
 
 - the AniList menu, for logging in and switching progress updates for your account
   (see [AniList](anilist.md)),
