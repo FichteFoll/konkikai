@@ -1,9 +1,9 @@
 """
 Notification log that browsers read with a cursor.
 
-Download and AniList announcements are published here as entries and read
-through ``GET /api/notifications?after=<seq>``; the ``notifications`` SSE
-topic tells open tabs that a newer entry exists.
+Download, rejected playlist change and AniList announcements are published
+here as entries and read through ``GET /api/notifications?after=<seq>``;
+the ``notifications`` SSE topic tells open tabs that a newer entry exists.
 
 Design notes:
 
@@ -22,13 +22,13 @@ Design notes:
 - ``read`` answers the newest ``seq`` issued, whether or not its entry is
   visible to the caller, and computes it with the entries under one lock
   acquisition, so a client storing it never skips an entry.
-- Each entry has its own TTL (``DOWNLOAD_TTL_S``, ``ANILIST_TTL_S``). At most
-  ``MAX_ENTRIES`` persisted and ``MAX_ENTRIES`` in-memory entries are kept,
-  the oldest of each dropped first, so a burst of download entries cannot
-  evict AniList entries before their TTL.
+- Each entry has its own TTL (``DOWNLOAD_TTL_S``, ``PLAYLIST_REJECTED_TTL_S``,
+  ``ANILIST_TTL_S``). At most ``MAX_ENTRIES`` persisted and ``MAX_ENTRIES``
+  in-memory entries are kept, the oldest of each dropped first, so a burst
+  of download entries cannot evict AniList entries before their TTL.
 - Entries published with ``persist`` (the AniList ones) are written to
   ``$XDG_STATE_HOME/konkikai/notifications.json`` after every change
-  and loaded lazily on first use; download entries live in memory only.
+  and loaded lazily on first use; the others live in memory only.
 """
 
 from __future__ import annotations
@@ -49,6 +49,7 @@ from konkikai.web import events
 logger = logging.getLogger(__name__)
 
 DOWNLOAD_TTL_S = 30 * 60
+PLAYLIST_REJECTED_TTL_S = 30 * 60
 ANILIST_TTL_S = 24 * 60 * 60
 MAX_ENTRIES = 500
 

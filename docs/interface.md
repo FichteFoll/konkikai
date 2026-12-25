@@ -126,7 +126,8 @@ each tab names that scope at its top.
 - **This device** (both variants), stored in this browser only:
   theme (System, Light, Dark), seek step, swipe actions for playlist rows,
   lock-screen or system media controls, keep screen on (remote UI only),
-  and system notifications for AniList updates and failed downloads.
+  and system notifications for AniList updates, failed downloads
+  and playlist changes the server rejected.
   See [Playback](playback.md), [Playlist](playlist.md) and [AniList](anilist.md).
 - **Room** (host UI only), shared by everyone using this konkikai:
   the username, the recent rooms,

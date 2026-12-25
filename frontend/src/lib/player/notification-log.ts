@@ -51,6 +51,7 @@ type EntryOf<K extends string, P> = {
 export type NotificationEntry =
   | EntryOf<"download_failed", { name: string; path: string; error: string }>
   | EntryOf<"download_resumed", { name: string; path: string }>
+  | EntryOf<"playlist_rejected", { room: string; message: string }>
   | EntryOf<"anilist_progress", AnilistProgressPayload>
   | EntryOf<"anilist_rewatch_prompt", AnilistRewatchPromptPayload>;
 

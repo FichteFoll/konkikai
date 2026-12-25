@@ -53,6 +53,14 @@ _CLIENT_FEATURES = {
     "uiMode": "konkikai",
 }
 
+PLAYLIST_REJECTED_MESSAGE = (
+    "The server rejected the playlist change, probably because the playlist is too long"
+)
+
+# The server truncates room names to its MAX_ROOM_NAME_LENGTH and
+# answers a rejected playlist change with the truncated name.
+_MAX_ROOM_NAME_LENGTH = 35
+
 
 def unique_playlist_first_wins(files: list) -> list:
     """Keep first occurrence of each playlist entry; drop later duplicates.
@@ -679,6 +687,7 @@ class SyncplayConnection:
 
         # --- Set ---
         osd_texts: list[str] = []
+        rejected_room: str | None = None
         if "Set" in msg:
             set_data = msg["Set"] or {}
             logger.debug(
@@ -691,10 +700,16 @@ class SyncplayConnection:
                     raw_files = list(set_data["playlistChange"].get("files") or [])
                     files = normalize_playlist(raw_files)
                     self.playlist = files
-                    osd_texts += self._log_playlist_change(
-                        set_data["playlistChange"].get("user"), files
-                    )
-                    if files != raw_files:
+                    user = set_data["playlistChange"].get("user")
+                    rejected = self._is_playlist_rejection(user)
+                    if rejected:
+                        # The reply is the room's own list, so there is nothing to diff or converge.
+                        self._room_playlist = list(files)
+                        self._log_line(PLAYLIST_REJECTED_MESSAGE)
+                        rejected_room = self.room
+                    else:
+                        osd_texts += self._log_playlist_change(user, files)
+                    if files != raw_files and not rejected:
                         logger.info(
                             "playlistChange: normalized %s to %s entries",
                             len(raw_files),
@@ -742,6 +757,15 @@ class SyncplayConnection:
             # Outside the lock: the OSD is mpv IPC. One message, as each replaces the last.
             if osd_texts:
                 self._show_osd("\n".join(osd_texts))
+            if rejected_room is not None:
+                # Outside the lock: the SSE producers read the room under it.
+                from konkikai.web import notifications
+
+                notifications.publish(
+                    "playlist_rejected",
+                    {"room": rejected_room, "message": PLAYLIST_REJECTED_MESSAGE},
+                    ttl_s=notifications.PLAYLIST_REJECTED_TTL_S,
+                )
 
         # --- List ---
         if "List" in msg:
@@ -890,6 +914,10 @@ class SyncplayConnection:
                     self._room_pos = None
                     self._awaiting_room_head = True
                 self._room_state_seen = False
+
+    def _is_playlist_rejection(self, user: str | None) -> bool:
+        """The server answers a rejected playlist change to its sender, naming the room as the user."""
+        return user is not None and user == self.room[:_MAX_ROOM_NAME_LENGTH]
 
     def _log_playlist_change(self, who: str | None, files: list[str]) -> list[str]:
         """Log what an inbound playlist changed against the last one the room confirmed.

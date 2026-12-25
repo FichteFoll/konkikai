@@ -303,6 +303,32 @@ moves are the entries outside a longest common subsequence,
 so a dragged entry is one move.
 Changes by other users also go to the OSD.
 
+### Rejected playlist changes
+
+The server accepts a `playlistChange` only from a user who may control the room
+and only for a list within its limits
+(`PLAYLIST_MAX_ITEMS`, `PLAYLIST_MAX_CHARACTERS`).
+It broadcasts an accepted change to the room with the sender's name as `user`.
+A rejected change is answered to the sender only,
+with the room's own playlist and `user` set to the room name
+(`setPlaylist` in the server's `server.py`).
+The server truncates room names to `MAX_ROOM_NAME_LENGTH` (35),
+so konkikai compares `user` with the first 35 characters of its room name
+(`_is_playlist_rejection`).
+
+konkikai then adopts the room's list as the last one the room confirmed,
+logs `PLAYLIST_REJECTED_MESSAGE`,
+and publishes a `playlist_rejected` notification
+(payload `room` and `message`, 30 minutes TTL, every browser).
+It writes no "added", "removed" or "moved" lines and publishes no normalised list.
+The reply's `playlistIndex` is processed as usual;
+it names the same item, so mpv does not reload.
+The notification is published after the connection lock is released,
+since the SSE producers take that lock.
+
+Servers do not announce their playlist limits,
+so konkikai checks nothing ahead of time.
+
 ## Selecting an item
 
 - **Picked in this client** (`set_playlist_index`):

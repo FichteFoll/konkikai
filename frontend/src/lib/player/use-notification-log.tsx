@@ -72,6 +72,9 @@ function showToast(entry: NotificationEntry, onLogIn: () => void) {
     case "download_resumed":
       toast(`Resuming download of ${entry.payload.name}`);
       return;
+    case "playlist_rejected":
+      toast.error(entry.payload.message);
+      return;
     case "anilist_progress":
       if (entry.audience === "unbound") {
         showLoginHint(entry.payload, onLogIn);
@@ -97,6 +100,12 @@ function systemNotificationOf(
       };
     case "download_resumed":
       return undefined;
+    case "playlist_rejected":
+      return {
+        title: "Playlist change rejected",
+        body: entry.payload.message,
+        tag: `playlist-rejected-${entry.payload.room}`,
+      };
     case "anilist_progress":
       if (entry.audience === "unbound") {
         return {

@@ -601,6 +601,71 @@ def test_hello_features_are_kept_until_teardown(conn, monkeypatch):
     assert conn.server_features == {}
 
 
+@pytest.fixture
+def rejection_calls(conn, monkeypatch):
+    from konkikai.web import notifications
+
+    published: list[tuple] = []
+    loads: list[bool] = []
+    monkeypatch.setattr(
+        notifications, "publish", lambda kind, payload, **kw: published.append((kind, payload))
+    )
+    monkeypatch.setattr(conn, "_request_mpv_load", lambda *a, **kw: loads.append(True))
+    monkeypatch.setattr(conn, "_notify_ui", lambda *topics: None)
+    conn._room_playlist = ["a.mkv", "c.mkv"]
+    conn.playlist = ["a.mkv", "b.mkv"]
+    conn.current_item = "a.mkv"
+    conn.playlist_index = 0
+    conn._room_selection = "a.mkv"
+    return published, loads
+
+
+def _rejection(user: str) -> dict:
+    # The duplicate makes normalization change the list, which would be re-published.
+    return {
+        "Set": {
+            "playlistChange": {"user": user, "files": ["a.mkv", "a.mkv"]},
+            "playlistIndex": {"user": user, "index": 0},
+        }
+    }
+
+
+def test_rejected_playlist_change_is_logged_and_notified(conn, rejection_calls):
+    published, loads = rejection_calls
+    message = syncplay_client.PLAYLIST_REJECTED_MESSAGE
+
+    conn._process_message(_rejection("room"))
+
+    assert conn.playlist == ["a.mkv"]
+    assert sum(line.endswith(message) for line in conn.get_log()) == 1
+    assert not any("removed" in line for line in conn.get_log())
+    assert published == [("playlist_rejected", {"room": "room", "message": message})]
+    assert not any("playlistChange" in sent.get("Set", {}) for sent in conn.connection.sent)
+    assert loads == []
+
+
+def test_rejection_names_the_room_as_the_server_truncated_it(conn, rejection_calls):
+    published, _ = rejection_calls
+    conn.room = "r" * 40
+
+    conn._process_message(_rejection("r" * 35))
+
+    assert [kind for kind, _ in published] == ["playlist_rejected"]
+
+
+@pytest.mark.parametrize("user", ["bob", None])
+def test_playlist_change_of_a_member_is_no_rejection(conn, rejection_calls, user):
+    published, _ = rejection_calls
+    message = {"Set": {"playlistChange": {"files": ["a.mkv"]}}}
+    if user:
+        message["Set"]["playlistChange"]["user"] = user
+
+    conn._process_message(message)
+
+    assert published == []
+    assert not any(syncplay_client.PLAYLIST_REJECTED_MESSAGE in line for line in conn.get_log())
+
+
 def test_joins_and_leaves_of_our_room_show_on_the_osd(conn, osd):
     conn.room_users = {"me": {}, "bob": {}, "cat": {}}
     conn._process_message(

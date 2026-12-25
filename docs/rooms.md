@@ -162,6 +162,8 @@ among others:
 the connection ("Connected to ...", "Successfully connected to server"),
 who is in the room and who left,
 "playlist loaded",
+"The server rejected the playlist change, probably because the playlist is too long"
+(which also comes as a notification),
 who changed the playlist selection,
 "Seeking to room position ..." after joining or a file change,
 your own pauses and playlist changes,
