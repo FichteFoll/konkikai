@@ -573,6 +573,15 @@ Views are kept across that, as a tab names its list only when it changes.
 
 One idle connection holds `R_knk` for as long as konkikai is in `R`;
 a lost one is reopened by the next tick.
+
+With `-v` (see [Command-line flags](../configuration.md#command-line-flags)),
+the loggers `konkikai.subplaylists.*` trace the feature:
+the room followed and the server's limits,
+the metadata read and written, echoes and foreign changes,
+idle connections joining, hopping, closing and their members,
+sub-room writes and changes by others,
+the views of event streams,
+and each played move with its delay and outcome.
 Its members are the konkikai instances in the room (`konkikai_members`, sorted case-insensitively),
 and `own_rank` is the index of the connection's own name among them.
 Metadata writes are read-modify-write against the manager's latest lines,

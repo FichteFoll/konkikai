@@ -144,6 +144,7 @@ class IdleConnection:
                 conn.close()
                 raise
             self._conn = conn
+            logger.debug("idle connection %s joins %s on %s", self._name, room, self._server)
             self._thread = threading.Thread(
                 target=self._receive_loop, args=(conn,), name="subplaylists-idle", daemon=True
             )
@@ -163,6 +164,7 @@ class IdleConnection:
             self._phase = _HOPPING
             self._members_cleared = self._members_cleared or bool(self._members)
             self._members.clear()
+            logger.debug("idle connection %s hops to %s", self._user or self._name, room)
             # Sent under the lock, so that no `set_playlist` for the old room can follow it.
             self._conn.send({"Set": {"room": {"name": room}}})
 
@@ -325,6 +327,8 @@ class IdleConnection:
         self._notify_members()
 
     def _notify_members(self) -> None:
+        with self._lock:
+            logger.debug("members of %s: %s", self._room, sorted(self._members))
         if self._on_members is not None:
             self._on_members()
 

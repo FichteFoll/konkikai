@@ -247,6 +247,14 @@ class SubplaylistManager:
         with self._lock:
             changed = target != self._target
             closing = self._reset_locked(target) if changed else []
+            if changed:
+                logger.debug(
+                    "following room %r on %s (max name length %d, persistent rooms %s)",
+                    target and target.room,
+                    target and target.server,
+                    max_length,
+                    persistent,
+                )
             if changed and target is not None:
                 self._max_length, self._persistent = max_length, persistent
                 if rooms_fit(target.room, max_length):
@@ -327,6 +335,7 @@ class SubplaylistManager:
             if entry.list_id in needed or entry.busy:
                 entry.last_needed = now
             elif now - entry.last_needed >= IDLE_CLOSE_S:
+                logger.debug("closing the idle connection of sub-playlist %s", entry.list_id)
                 self._pool.remove(entry)
                 closing.append(entry.conn)
         return closing
@@ -363,6 +372,7 @@ class SubplaylistManager:
     # The metadata room
 
     def _open_meta(self, target: _Target) -> None:
+        logger.debug("connecting the metadata room %s", meta_room(target.room))
         conn = self._connect(
             target.server,
             f"{target.name}.knk",
@@ -393,8 +403,11 @@ class SubplaylistManager:
                 # The echo of an own write: a later own write is newer still.
                 del self._meta_pending[: self._meta_pending.index(files) + 1]
                 if self._meta_pending:
+                    logger.debug("metadata echo; %d own writes pending", len(self._meta_pending))
                     return
             else:
+                if self._meta_pending:
+                    logger.debug("metadata changed by someone else; dropping own pending writes")
                 self._meta_pending = []
             self._apply_meta_locked(files)
         self._notify()
@@ -407,6 +420,7 @@ class SubplaylistManager:
         with self._lock:
             if conn is not self._meta_conn:
                 return
+            logger.debug("lost the metadata room connection")
             self._meta_conn = None
             self._meta_pending = []
             if self._state == "ready":
@@ -418,9 +432,15 @@ class SubplaylistManager:
         try:
             self._meta = parse(files)
         except ForeignMetadata:
+            logger.debug("metadata room holds something else: %r", files[:1])
             self._meta = Metadata([], PlayedRule(), False)
             self._state, self._reason = "disabled", "metadata_foreign"
             return
+        logger.debug(
+            "metadata: lists %s, played rule %s",
+            [f"{item.id} {item.name}" for item in self._meta.lists],
+            self._meta.rule,
+        )
         self._state, self._reason = "ready", None
 
     def _edit_meta(self, edit: Callable[[Metadata], T]) -> T:
@@ -440,6 +460,7 @@ class SubplaylistManager:
             with self._lock:
                 if conn is not self._meta_conn:
                     raise SubplaylistError(409, "unavailable")
+                logger.debug("writing the metadata: %s", lines)
                 self._meta_pending.append(lines)
                 self._apply_meta_locked(lines)
             try:
@@ -507,6 +528,10 @@ class SubplaylistManager:
         return entry, "start"
 
     def _activate(self, entry: _Pooled, action: str | None, room: str) -> None:
+        if action is not None:
+            logger.debug(
+                "%s a connection to sub-room %s", "moving" if action == "hop" else "starting", room
+            )
         if action == "hop":
             try:
                 entry.conn.hop(room)
@@ -577,6 +602,12 @@ class SubplaylistManager:
                     entry.last_needed = self._clock()
 
     def _write(self, entry: _Pooled, files: list[str], *, quiet: bool = False) -> None:
+        logger.debug(
+            "writing sub-playlist %s: %d lines%s",
+            entry.list_id,
+            len(files),
+            " (quiet)" if quiet else "",
+        )
         record = list(files)
         with self._lock:
             # Before sending, as the echo can arrive before `set_playlist` returns.
@@ -621,6 +652,13 @@ class SubplaylistManager:
                 del entry.pending[: echoed + 1]
             else:
                 # Someone else's change, which the server applied before the own writes.
+                logger.debug(
+                    "sub-room %s changed by %s: %d lines, dropping %d pending own writes",
+                    room,
+                    user or "the server",
+                    len(files),
+                    len(entry.pending),
+                )
                 entry.pending.clear()
             entry.quiet = [r for r in entry.quiet if any(r is p for p in entry.pending)]
             name = self._name_of_room_locked(room)
@@ -658,6 +696,7 @@ class SubplaylistManager:
         with self._lock:
             if entry not in self._pool:
                 return
+            logger.debug("lost the connection of sub-playlist %s", entry.list_id)
             self._pool.remove(entry)
         self._notify()
 
@@ -673,6 +712,7 @@ class SubplaylistManager:
 
     def set_view(self, stream: str, list_id: str | None) -> None:
         """The list an event stream's tab shows; ``None`` for the main playlist."""
+        logger.debug("stream %s views %s", stream, list_id or "the main playlist")
         with self._lock:
             previous = self._views.pop(stream, None)
             if list_id is not None:
@@ -780,6 +820,7 @@ class SubplaylistManager:
 
     def _played_turn(self, target: _Target, entry: str) -> None:
         delay = self.own_rank() * self.played_slot_s()
+        logger.debug("played move of %r in %.1f s (rank %d)", entry, delay, self.own_rank())
         if delay > 0:
             if self._sleep is None:
                 target.left.wait(delay)
@@ -801,6 +842,8 @@ class SubplaylistManager:
             # The room was left or its metadata lost during the pass.
             logger.info("played move of %r stopped: %s", entry, e.error)
             return
+        if not written:
+            logger.debug("played move of %r: nothing left to move", entry)
         for list_id in written:
             self._log(f"Moved {_label(entry)} to the played section of {names[list_id]}")
 
