@@ -135,6 +135,7 @@ function MediaLinksMenuInner({
   onRemove,
   onResetSwipe,
   triggerClassName,
+  menuSideOffset,
   showLookups = true,
   missingLocal = false,
   sftpConfigured = false,
@@ -179,6 +180,8 @@ function MediaLinksMenuInner({
   onRemove?: () => void;
   onResetSwipe?: () => void;
   triggerClassName?: string;
+  /** Gap between the trigger and the menu; the dropdown's default without it. */
+  menuSideOffset?: number;
   /** Site links, next episode and Download; off for playlist marker rows. */
   showLookups?: boolean;
   /** Show Download when file is missing under media dirs */
@@ -288,7 +291,7 @@ function MediaLinksMenuInner({
           <MoreVertical className="size-4" />
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-52">
+      <DropdownMenuContent align="end" sideOffset={menuSideOffset} className="w-52">
         {showLookups ? (
           <>
             {anilistUrl ? (

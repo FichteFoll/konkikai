@@ -103,6 +103,8 @@ const RowMenu = memo(function RowMenu({
       onRemove={onRemove}
       onResetSwipe={onResetSwipe}
       showLookups={!isMarker}
+      // The trigger spans the row's height, so the menu opens right at the row's edge.
+      menuSideOffset={0}
       // The trigger fills its cell, which clips an outer outline: the focus ring is inset.
       triggerClassName="flex h-full w-full items-center justify-center border-l border-border text-muted-foreground hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
       missingLocal={missingLocal}
