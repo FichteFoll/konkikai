@@ -462,3 +462,69 @@ and also writes them to the backend log.
 The `room` event topic carries the last 80 of them (`_room_payload(80)` in `web/server.py`),
 `GET /api/room` the last `log_limit`, 100 by default.
 `_log_and_show` additionally shows a line on the mpv OSD.
+
+## Sub-playlists
+
+Sub-playlists live in hidden Syncplay rooms next to the main room,
+read and written by connections of their own
+(`backend/konkikai/subplaylists/`).
+
+### Idle connections
+
+`IdleConnection` (`subplaylists/idle.py`) is a connection
+that holds the playlist of one room at a time
+and never plays anything.
+`start(room)` sends a `Hello` with the user name `<configured name>.knk`,
+the same `version` and `realversion` as the main connection,
+and features without readiness.
+The server makes the name unique (`findFreeUsername` in Syncplay's `server.py`)
+by appending `_`,
+so a second connection of the same host becomes `<name>.knk_`;
+the name the server answered with is kept as `user`.
+
+The `subplaylists-idle` thread answers every `State` ping right away
+with `paused: true` at position 0,
+echoing `latencyCalculation`
+and bouncing a server `ignoringOnTheFly` once, like `_build_state_message`.
+An idle connection never sends `Set.file`, `Set.ready`
+or a `State` with `paused: false`,
+so it neither shows a file in the room nor changes its playback.
+Apart from pings it handles only `playlistChange`, the user updates and `List`.
+A lost socket calls `on_lost`;
+there is no reconnect loop, the caller opens a new connection.
+
+The connection moves to another room with `hop(room)`,
+which sends `Set.room` instead of reconnecting.
+Syncplay's `setWatcherRoom` answers a room switch
+with the mover's own `Set.user` naming the new room
+(`sendRoomSwitchMessage`, sent to the mover as well)
+and only then with the new room's playlist and index.
+A change of the old room can still arrive before that marker,
+so after a hop every `playlistChange` is ignored
+until a `Set.user` for the connection's own name with the new room and without an event arrives,
+and the next `playlistChange` is the new room's.
+With `isolateRooms` the server also sends the mover a leave notice for the old room;
+it carries an `event` and is not taken for the marker.
+On a join the room's playlist comes before the `Hello` reply (`addWatcher`),
+so the first `playlistChange` after `start` is the room's;
+it is held back until the `Hello` reply,
+so that `user` is known once the room is held.
+`room` is `None` while joining or hopping,
+and `wait_ready(room, timeout)` blocks until `room` is held.
+
+`set_playlist(files)` sends a `playlistChange` for the held room
+and adopts `files` at once in `playlist`;
+`confirmed` keeps the playlist as the server last sent it.
+`on_playlist(room, files, user)` reports every playlist the server sends,
+the one of a join or hop included,
+never the optimistic adoption.
+The server answers a rejected change (`setPlaylist`)
+with the room's previous playlist and the room name as `user`;
+the connection adopts that list and calls `on_rejected(room)` instead of `on_playlist`.
+
+After each join or hop playlist the connection requests the user `List`;
+its answer sets `members` to the names in the held room, the connection's own included,
+and `Set.user` join, leave and room-switch updates keep them current until the next hop.
+A hop clears them; `on_members` reports that at the hop's marker and again at the new `List`.
+Every callback runs on the `subplaylists-idle` thread,
+never on the thread calling `start`, `hop`, `set_playlist` or `stop`.
