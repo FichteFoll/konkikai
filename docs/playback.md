@@ -91,10 +91,9 @@ It is stored per browser.
 The info panel shows details of the current item in tabs,
 in the now-playing view of the remote UI
 and below the room panel of the [host UI](interface.md#host-ui),
-switched by the icon buttons at its top right
+switched by the tabs at its top
 or with the arrow keys once a tab button has focus.
-The name of the open tab is shown on the left.
-Icons of tabs that have nothing to show are dimmed.
+Tabs that have nothing to show are dimmed.
 
 - **Up next** (narrow layout only, the default there):
   the items that will play automatically after the current one, up to ten,
@@ -103,6 +102,8 @@ Icons of tabs that have nothing to show are dimmed.
   at a separator, before or at the end of a section,
   at the end of the playlist, or before a URL on an untrusted domain.
   See [Playlist](playlist.md) for separators and sections.
+  Each item shows the show's AniList status as a bar
+  and its episode number coloured, both as in the playlist.
 - **Series** (the default in the wide layout):
   the AniList entry the current item is matched to,
   with its cover, title, format, season and synopsis,
