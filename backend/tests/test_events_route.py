@@ -77,7 +77,8 @@ def test_event_stream_sends_topics_and_values(hub, environ, expected_topics):
 
     assert text.startswith("retry: 2000\n\n")
     received = _events(text)
-    assert received["topics"] == {"topics": expected_topics}
+    assert received["topics"]["topics"] == expected_topics
+    assert isinstance(received["topics"]["stream"], str)
     assert received["status"] == {"result": "Playing"}
     assert ("room" in received) == ("room" in expected_topics)
     assert hub._subscriptions == []
@@ -191,6 +192,7 @@ def test_syncplay_topics_match_their_routes(monkeypatch):
         "tracks",
         "chapters",
         "parsing",
+        "subplaylists",
     ]
     assert registering.options["room"] == {}
     assert registering.options["sync"] == {}
@@ -218,6 +220,7 @@ def test_syncplay_topics_match_their_routes(monkeypatch):
         registering.producers["sync"]() == client.get("/api/room/sync").get_json() == {"ok": False}
     )
     assert registering.producers["downloads"]() == client.get("/api/ftp/downloads").get_json()
+    assert registering.producers["subplaylists"]() == client.get("/api/subplaylists").get_json()
 
 
 def test_setting_the_room_before_syncplay_is_initialized_notifies(monkeypatch):
@@ -328,6 +331,7 @@ def test_mpv_topics_match_their_routes(monkeypatch, state):
         "tracks",
         "chapters",
         "parsing",
+        "subplaylists",
     ]
     assert registering.options["status"] == {"dedupe": False}
     client = server.app.test_client()

@@ -365,6 +365,19 @@ class SyncplayConnection:
         self._load_wanted.set()
         self._teardown_connection()
 
+    def is_settled(self) -> bool:
+        """Joined for good: the room's playlist and state seen, the current item opened at its position.
+
+        Sub-playlists wait for this, so that their connections do not slow down the join.
+        """
+        with self.lock:
+            return (
+                self.connected
+                and self._room_playlist is not None
+                and self._room_state_seen
+                and (self.current_item is None or self._join_synced)
+            )
+
     def server_feature(self, name: str, default=None):
         with self.lock:
             return self.server_features.get(name, default)

@@ -88,9 +88,53 @@ def test_new_subscription_gets_snapshot_and_fresh_status(hub):
 
     second = hub.subscribe(local=True)
 
-    assert second.get(timeout=1) == ("topics", json.dumps({"topics": ["playlist", "status"]}))
+    topic, data = second.get(timeout=1)
+    assert topic == "topics"
+    assert json.loads(data)["topics"] == ["playlist", "status"]
+    assert isinstance(json.loads(data)["stream"], str)
     assert second.get(timeout=1) == ("playlist", '{"items":["a"]}')
     assert second.get(timeout=1) == ("status", '{"n":1}')
+
+
+def test_each_subscription_gets_its_own_stream_id_in_the_topics_event(hub):
+    first = hub.subscribe(local=True)
+    second = hub.subscribe(local=False)
+
+    first_id = _next_event(first, "topics").get("stream")
+    second_id = _next_event(second, "topics").get("stream")
+
+    assert (first_id, second_id) == (first.id, second.id)
+    assert isinstance(first_id, str)
+    assert first_id != second_id
+
+
+def test_close_listeners_get_the_stream_id_once_it_is_unsubscribed(hub):
+    closed: list[str] = []
+    hub.add_close_listener(closed.append)
+    sub = hub.subscribe(local=True)
+
+    assert hub.has_stream(sub.id)
+
+    hub.unsubscribe(sub)
+    hub.unsubscribe(sub)
+
+    assert closed == [sub.id]
+    assert not hub.has_stream(sub.id)
+
+
+def test_a_failing_close_listener_does_not_stop_the_others(hub):
+    closed: list[str] = []
+
+    def fail(stream: str) -> None:
+        raise RuntimeError(stream)
+
+    hub.add_close_listener(fail)
+    hub.add_close_listener(closed.append)
+    sub = hub.subscribe(local=True)
+
+    hub.unsubscribe(sub)
+
+    assert closed == [sub.id]
 
 
 def test_producers_wait_for_a_subscription(hub):
@@ -122,8 +166,8 @@ def test_local_only_topic_is_hidden_from_and_closable_for_lan_subscriptions(hub)
     lan = hub.subscribe(local=False)
     local = hub.subscribe(local=True)
 
-    assert _next_event(lan, "topics") == {"topics": ["status"]}
-    assert _next_event(local, "topics") == {"topics": ["status", "room"]}
+    assert _next_event(lan, "topics")["topics"] == ["status"]
+    assert _next_event(local, "topics")["topics"] == ["status", "room"]
     assert _next_event(local, "room") == {"users": []}
     assert "room" not in [topic for topic, _ in _drain(lan)]
 

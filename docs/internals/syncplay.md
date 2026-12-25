@@ -528,3 +528,105 @@ and `Set.user` join, leave and room-switch updates keep them current until the n
 A hop clears them; `on_members` reports that at the hop's marker and again at the new `List`.
 Every callback runs on the `subplaylists-idle` thread,
 never on the thread calling `start`, `hop`, `set_playlist` or `stop`.
+
+### Rooms and the metadata room
+
+The sub-playlists of room `R` live in `R_<id>`,
+`<id>` three random digits drawn again while already listed (`metadata.new_id`),
+and their names, order and the played rule in `R_knk` (`subplaylists/metadata.py`),
+one entry per line:
+
+```
+konkikai-subplaylists 1
+played 50 25
+042 Cozy
+917 Isekai backlog
+```
+
+The first line is the format;
+a non-empty `R_knk` with another first line disables sub-playlists (reason `metadata_foreign`)
+and is never written.
+`played <position %> <played %>` is optional, defaults 50 and 25;
+unknown lines are ignored and dropped on the next write.
+Without lists and with the default rule the room is cleared,
+so that a persistent server forgets it.
+Sub-playlists are disabled (reason `room_name_too_long`)
+when `len(R) + 4` exceeds the server's `maxRoomNameLength` (`server_feature`, 35 by default),
+as the server would truncate `R_knk` and `R_<id>`.
+
+### The manager
+
+`SubplaylistManager` (`subplaylists/manager.py`, `get_manager()` in the package)
+runs `tick()` every `SUPERVISOR_INTERVAL_S` (1 s) on the `subplaylists` thread,
+started and stopped by `Backend`.
+It waits until the main connection has settled in `R`
+(`is_settled`: the room's playlist and state seen,
+and the current item opened at the room position),
+or has been connected to the same room for `SETTLE_FALLBACK_S` (10 s),
+so that its connections do not slow down the join.
+Once settled it stays in `R` while the main connection does,
+even though an item change makes `is_settled` false for a while.
+A change of the main connection's room, server, name or object
+closes every connection and starts over;
+so does a disconnect.
+Views are kept across that, as a tab names its list only when it changes.
+
+One idle connection holds `R_knk` for as long as konkikai is in `R`;
+a lost one is reopened by the next tick.
+Its members are the konkikai instances in the room (`konkikai_members`, sorted case-insensitively),
+and `own_rank` is the index of the connection's own name among them.
+Metadata writes are read-modify-write against the manager's latest lines,
+which include own writes whose echo has not arrived yet,
+so that the echo of an earlier write does not undo a later one;
+they are forgotten when the metadata connection is lost.
+
+Sub-rooms are connected through a pool:
+
+- A list is connected while it is viewed:
+  a tab posts `{stream, list}` to `POST /api/subplaylists/view` with its event stream's id,
+  the view ends with the stream (`EventHub.add_close_listener`),
+  and a client without a stream renews a poll view with `GET /api/subplaylists?view=<id>`
+  for `POLL_VIEW_S` (60 s).
+  A viewed list's connection is pinned and opened right away.
+- An action that needs a list takes the connection holding or hopping to its room,
+  else hops a connection that is neither pinned, busy, nor waiting for the echo of a write,
+  else opens a new one,
+  and waits up to `LOAD_TIMEOUT_S` (5 s) for the room's playlist.
+  A timeout or a dropped connection answers `503 subplaylist_unavailable`,
+  a failed metadata write `409 unavailable` and leaves the metadata as it was.
+- A connection no longer needed closes after `IDLE_CLOSE_S` (60 s).
+  On a server with `persistentRooms` false every listed sub-room stays connected,
+  as an empty room there loses its playlist.
+
+The snapshot (`GET /api/subplaylists`, topic `subplaylists`)
+carries the state, the lists, the played rule,
+the contents of every list a connection holds, with their `displays`,
+and the viewed lists still loading.
+
+### Actions and the room log
+
+`POST /api/subplaylists` takes an `action`:
+`create`, `rename`, `reorder`, `delete`, `restore`, `clear_played`
+and the host-only `played_rule`.
+They answer `409 unavailable` unless the state is `ready`.
+`delete` removes the list's metadata line, then clears the room's playlist,
+closes the connection and answers the name, index and former playlist;
+a failed metadata write leaves the contents in place.
+`restore` puts them back, contents first,
+and holds the sub-room until the metadata line is written,
+so that its connection cannot hop away
+and a server without persistent rooms cannot drop the room in between.
+Read-modify-writes of a sub-room hold a lock per room.
+
+The actions log `Created sub-playlist "<name>"`, `Renamed sub-playlist "<old>" to "<new>"`,
+`Deleted sub-playlist "<name>"`, `Restored sub-playlist "<name>"`
+and `Cleared the played section of <name>` through `add_log_line`.
+Changes seen in a connected sub-room are diffed against the previous playlist
+the server sent on the same connection, like `_log_playlist_change`,
+and logged as `<editor> added "<file>" to <name>` (`removed ... from`, `moved ... in`,
+or `<n> items`), the editor's name without `.knk` and trailing `_`;
+own writes are logged this way too, when their echo arrives.
+The first playlist after a join or hop is not logged.
+A rejected change logs `The server rejected the change of sub-playlist "<name>", probably because the playlist is too long`
+and publishes it as a `playlist_rejected` notification.
+Edits made while no connection holds the room are not seen.

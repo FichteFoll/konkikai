@@ -15,7 +15,7 @@ import signal
 import threading
 from pathlib import Path
 
-from konkikai import init_syncplay, paths
+from konkikai import init_syncplay, paths, subplaylists
 from konkikai.media.sftp import connection, downloads
 from konkikai.mpv.client import get_mpv_client
 from konkikai.mpv.manager import MpvStartError, get_mpv_manager
@@ -111,6 +111,7 @@ class Backend:
 
         # Syncplay after mpv, whose real state it reports.
         self._syncplay = init_syncplay()
+        subplaylists.get_manager().start()
 
         server_mod.dual_server = self._dual
         port = self._start_loopback_sticky()
@@ -143,6 +144,8 @@ class Backend:
             connection.close_session()
         except Exception:
             logger.exception("Closing the SFTP session failed")
+        # The sub-rooms follow the main connection, so they close before it.
+        subplaylists.get_manager().stop()
         # Leave the room first, so that mpv shutting down is not reported to it.
         if self._syncplay is not None:
             self._syncplay.stop()

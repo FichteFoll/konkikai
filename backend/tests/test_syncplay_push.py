@@ -1560,3 +1560,37 @@ def test_a_room_head_past_the_end_of_the_file_counts_as_landed(conn, stub, mpv_w
     assert not any(c[0] == "seek_absolute" for c in mpv_writes)
     assert conn._join_synced
     assert conn._mpv_aligned
+
+
+def test_is_settled_once_the_room_was_seen_and_the_current_item_aligned(conn):
+    conn._room_playlist = ["a.mkv"]
+    conn.current_item = "a.mkv"
+
+    assert conn.is_settled()
+
+
+def test_is_settled_without_a_current_item_needs_no_alignment(conn):
+    conn._room_playlist = []
+    conn.current_item = None
+    conn._join_synced = False
+
+    assert conn.is_settled()
+
+
+@pytest.mark.parametrize(
+    "unsettle",
+    [
+        lambda c: setattr(c, "_connected", False),
+        lambda c: setattr(c, "_room_playlist", None),
+        lambda c: setattr(c, "_room_state_seen", False),
+        lambda c: setattr(c, "_join_synced", False),
+    ],
+    ids=["disconnected", "no-playlist-yet", "no-state-yet", "item-not-aligned"],
+)
+def test_is_not_settled_before_the_join_completed(conn, unsettle):
+    conn._room_playlist = ["a.mkv"]
+    conn.current_item = "a.mkv"
+
+    unsettle(conn)
+
+    assert not conn.is_settled()

@@ -27,7 +27,7 @@ from flask import (
 )
 
 import konkikai as _app
-from konkikai import config, logutil
+from konkikai import config, logutil, subplaylists
 from konkikai.anilist import details as anilist_details
 from konkikai.anilist import mapping as anilist_mapping
 from konkikai.anilist import overrides as anilist_overrides
@@ -43,6 +43,7 @@ from konkikai.media.sftp import downloads, routes
 from konkikai.mpv import audio_devices, thumbnail
 from konkikai.mpv import client as mpv_client
 from konkikai.mpv import ipc as mpv_ipc
+from konkikai.subplaylists import routes as subplaylist_routes
 from konkikai.web import events, notifications
 from konkikai.web.client_identity import client_key
 from konkikai.web.dual_server import DualServer, is_local_request
@@ -165,6 +166,7 @@ routes.register_routes(app)
 episode_candidates.register_episode_candidates(app)
 audio_devices.register_audio_devices(app)
 anilist_sync.register_anilist_sync(app)
+subplaylist_routes.register_subplaylists(app)
 
 
 # The producers mirror the error handling of /api/status, /api/mpv/tracks
@@ -257,6 +259,7 @@ def _register_event_topics() -> None:
     hub.register("tracks", _tracks_event)
     hub.register("chapters", _chapters_event)
     hub.register("parsing", lambda: {"rev": parse_media.revision()})
+    hub.register("subplaylists", lambda: subplaylists.get_manager().snapshot())
     mpv_client.get_mpv_client().subscribe(_on_mpv_event)
 
 

@@ -205,6 +205,7 @@ Each topic is registered with a producer that returns the topic's current JSON v
 | `downloads` | `downloads.downloads_snapshot()` |
 | `notifications` | the newest notification `seq`; tabs then read `GET /api/notifications` |
 | `parsing` | the revision of the parse settings (file name rules, series titles, catalog titles) |
+| `subplaylists` | the sub-playlists of the room and the contents of the connected ones, as `GET /api/subplaylists` |
 
 Code that changes state calls `notify(topic, ...)`,
 which only marks the topics dirty.
@@ -222,7 +223,8 @@ A stream:
 
 1. starts with `retry: 2000`, the reconnect delay `EventSource` should use
    (a literal in `event_stream` in `web/server.py`);
-2. sends a `topics` event listing the topics this client receives;
+2. sends a `topics` event listing the topics this client receives
+   and the stream's id (`{"topics": [...], "stream": "<id>"}`, a fresh `uuid4` hex per subscription);
 3. sends the current value of every topic:
    the last value sent for deduplicated topics,
    a fresh producer run for `status` and for topics never computed yet;
@@ -241,6 +243,17 @@ a new one closes the oldest stream of that address.
 One stream per tab with named events, rather than one per topic,
 keeps a tab within the about six HTTP/1.1 connections a browser allows per origin,
 which matters on the LAN listener.
+
+The stream id lets a tab tie state to its stream.
+`EventHub.has_stream(id)` tells whether a stream is open,
+and close listeners (`add_close_listener`) are called with the id once it ended.
+The sub-playlist a tab shows is such a view:
+the tab posts `{"stream": <id>, "list": <list id or null>}` to `POST /api/subplaylists/view`
+whenever its shown tab changes (404 `unknown_stream` for an id the hub does not know),
+and the view ends when the stream closes.
+A client that polls instead renews a view with each `GET /api/subplaylists?view=<id>`,
+which lasts 60 s.
+See [Sub-playlists](syncplay.md#sub-playlists) for what a view keeps connected.
 
 ### How the frontend consumes it
 
