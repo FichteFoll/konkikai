@@ -76,13 +76,13 @@ export function VolumeControl({
         aria-valuenow={Math.round(shown * 100)}
         onKeyDown={onKeyDown}
       >
-        <div className="relative h-1 w-full rounded-full bg-secondary">
+        <div className="relative h-1 w-full rounded-full bg-border">
           <div
-            className="absolute inset-y-0 left-0 rounded-full bg-primary"
+            className="absolute inset-y-0 left-0 rounded-full bg-muted-foreground"
             style={{ width: `${shown * 100}%` }}
           />
           <div
-            className="absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary"
+            className="absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-foreground"
             style={{ left: `${shown * 100}%` }}
           />
         </div>

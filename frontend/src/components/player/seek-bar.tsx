@@ -93,15 +93,18 @@ export function SeekBar({
   return (
     <div className="flex flex-col gap-1.5">
       <div className="relative h-5 w-full">
-        {/* Custom track: progress + chapter ticks (native track is transparent). */}
+        {/* Custom track: progress (native track is transparent). */}
         <div
-          className="pointer-events-none absolute inset-x-0 top-1/2 h-1 -translate-y-1/2 overflow-hidden rounded-full bg-secondary"
+          className="pointer-events-none absolute inset-x-0 top-1/2 h-1.5 -translate-y-1/2 overflow-hidden rounded-full bg-border"
           aria-hidden
         >
           <div
-            className="absolute inset-y-0 left-0 rounded-full bg-[var(--playing)]/35"
+            className="absolute inset-y-0 left-0 rounded-full bg-foreground"
             style={{ width: `${progressPct}%` }}
           />
+        </div>
+        {/* Outside the track, which clips its content, so the ticks can be taller than it. */}
+        <div className="pointer-events-none absolute inset-0" aria-hidden>
           {markers.map((c) => {
             const pct = Math.min(100, Math.max(0, (c.time / dur) * 100));
             return (

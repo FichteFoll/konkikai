@@ -323,12 +323,12 @@
   outline: none;
 }
 .seek-range:focus-visible {
-  outline: 2px solid color-mix(in oklab, var(--playing) 50%, transparent);
+  outline: 2px solid color-mix(in oklab, var(--fg) 50%, transparent);
   outline-offset: 2px;
   border-radius: 999px;
 }
 .seek-range::-webkit-slider-runnable-track {
-  height: 4px;
+  height: 6px;
   background: transparent;
   border: none;
   border-radius: 999px;
@@ -336,29 +336,29 @@
 .seek-range::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
   margin-top: -5px;
   border-radius: 999px;
-  background: var(--playing);
-  border: 2px solid var(--background);
-  box-shadow: 0 0 0 1px color-mix(in oklab, var(--foreground) 25%, transparent);
+  background: var(--fg);
+  border: none;
+  box-shadow: 0 0 0 4px var(--bg);
   position: relative;
   z-index: 2;
 }
 .seek-range::-moz-range-track {
-  height: 4px;
+  height: 6px;
   background: transparent;
   border: none;
   border-radius: 999px;
 }
 .seek-range::-moz-range-thumb {
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
   border-radius: 999px;
-  background: var(--playing);
-  border: 2px solid var(--background);
-  box-shadow: 0 0 0 1px color-mix(in oklab, var(--foreground) 25%, transparent);
+  background: var(--fg);
+  border: none;
+  box-shadow: 0 0 0 4px var(--bg);
   position: relative;
   z-index: 2;
 }
@@ -368,14 +368,13 @@
 
 .seek-chapter-tick {
   position: absolute;
-  top: 0;
-  bottom: 0;
+  top: 50%;
+  height: 12px;
+  margin-top: -6px;
   width: 2px;
   margin-left: -1px;
   border-radius: 1px;
-  /* Theme defines --fg / --color-foreground, not --foreground. */
-  background: var(--fg);
-  opacity: 0.65;
+  background: var(--fg-subtle);
   pointer-events: none;
   z-index: 1;
 }
