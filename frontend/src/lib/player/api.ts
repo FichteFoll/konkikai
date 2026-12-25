@@ -490,6 +490,42 @@ async function postSave<T>(path: string, body: unknown): Promise<SaveResult<T>> 
   return { ...data, ok: true };
 }
 
+/** Answer of `POST /api/syncplay_playlist` with ops. */
+export type PlaylistOpsResult = {
+  message?: string;
+  error?: string;
+  playlist?: string[];
+  /** Every sub-playlist the request wrote, by id. */
+  lists?: Record<string, string[]>;
+  /** For `remove_everywhere`: the removed entries, indices before the removal. */
+  removed?: { list: string; index: number; path: string }[];
+};
+
+/** Body of `POST /api/subplaylists`. */
+export type SubplaylistAction =
+  | { action: "create"; name: string }
+  | { action: "rename"; id: string; name: string }
+  | { action: "reorder"; ids: string[] }
+  | { action: "delete"; id: string }
+  | { action: "restore"; id: string; name: string; index: number; playlist: string[] }
+  | { action: "clear_played"; id: string }
+  | { action: "played_rule"; position_percent: number; played_percent: number };
+
+/** Answer of `POST /api/subplaylists`; the fields besides `ok` depend on the action. */
+export type SubplaylistActionResult =
+  | {
+      ok: true;
+      /** `create` */
+      id?: string;
+      /** `delete` */
+      name?: string;
+      index?: number;
+      playlist?: string[];
+      /** `clear_played` */
+      removed?: number;
+    }
+  | { ok: false; error: string };
+
 export type AppSettings = {
   ftpHost?: string;
   ftpDownloadDir?: string;
@@ -685,8 +721,23 @@ export const konkikaiApi = {
 
   /** Race-safe playlist mutation — server applies ops to its current list. */
   applySyncplayPlaylistOps: (ops: Array<Record<string, unknown>>) =>
-    postJson<{ message?: string; error?: string; playlist?: string[] }>("/api/syncplay_playlist", {
-      ops,
+    postJson<PlaylistOpsResult>("/api/syncplay_playlist", { ops }),
+
+  /** Like `applySyncplayPlaylistOps`, but an error answer (e.g. `unknown_list`) is returned, not thrown. */
+  applyPlaylistOpsResult: (ops: Array<Record<string, unknown>>) =>
+    postJsonResult<PlaylistOpsResult>("/api/syncplay_playlist", { ops }),
+
+  /** The sub-playlists snapshot, see `parseSubplaylistsSnapshot`; `view` renews a poll view of that list. */
+  subplaylists: (view?: string) => getJson<unknown>("/api/subplaylists", { view }),
+
+  subplaylistAction: (body: SubplaylistAction) =>
+    postJsonResult<SubplaylistActionResult>("/api/subplaylists", body),
+
+  /** Show `list` (null: the main playlist) on the event stream `stream`, until it closes. */
+  subplaylistView: (stream: string, list: string | null) =>
+    postJsonResult<{ ok: true } | { ok: false; error: string }>("/api/subplaylists/view", {
+      stream,
+      list,
     }),
 
   setSyncplayIndex: (index: number) =>

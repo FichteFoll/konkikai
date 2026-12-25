@@ -260,6 +260,7 @@ See [Sub-playlists](syncplay.md#sub-playlists) for what a view keeps connected.
 - `frontend/src/lib/player/event-stream.ts` owns the `EventSource`.
   It tracks whether the stream is open and which topics it delivers,
   dispatches each event to the listeners of its topic (`subscribeTopic`),
+  keeps the stream id that the `topics` event carries (`currentStreamId`, null while closed),
   and reconnects after `RECONNECT_MS` (5 s)
   when the browser gave up after an HTTP error,
   for example the dev proxy's 502 while Flask is down.
@@ -271,6 +272,18 @@ See [Sub-playlists](syncplay.md#sub-playlists) for what a view keeps connected.
   episode and second line of each row (`playlistFromPayload` in `playlist-items.ts`).
   On a `shutdown` event it sets `backendOnline` false and `backendStopped`,
   which shows the "konkikai has stopped" overlay.
+- `backend-sync.ts` also applies `subplaylists` events
+  to the sub-playlist store (`subplaylist-store.ts`),
+  which parses them with `parseSubplaylistsSnapshot` (`subplaylists.ts`)
+  and builds the rows of every sub-playlist the snapshot carries.
+  Without the stream it polls `GET /api/subplaylists` every 12 s,
+  passing the shown sub-playlist as `view`,
+  which renews the backend's poll view of that list.
+- `useSubplaylistView` (`use-subplaylist-view.ts`) posts `POST /api/subplaylists/view`
+  with the stream id and the shown list (null for the main playlist)
+  whenever either changes,
+  so that the backend keeps the shown sub-playlist's room connected
+  until the stream closes.
 - The other topics are consumed where they are shown:
   the room snapshot hook (`use-room-snapshot.ts`) for `room`,
   the room sync status for `sync`,

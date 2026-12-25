@@ -30,7 +30,22 @@ const STREAM_TOPICS = [
   "tracks",
   "chapters",
   "parsing",
+  "subplaylists",
 ] as const satisfies readonly StreamTopic[];
+
+/** The snapshot of `GET /api/subplaylists` while no sub-playlist is set up. */
+const SUBPLAYLISTS_OFF = {
+  state: "off",
+  reason: null,
+  room: "",
+  persistent: true,
+  max_room_name_length: 35,
+  has_metadata: false,
+  lists: [],
+  played_rule: { position_percent: 50.0, played_percent: 25.0 },
+  contents: {},
+  loading: [],
+};
 
 const TOPIC_VALUES: Record<(typeof STREAM_TOPICS)[number], unknown> = {
   playlist: fixtures.PLAYLIST,
@@ -43,6 +58,7 @@ const TOPIC_VALUES: Record<(typeof STREAM_TOPICS)[number], unknown> = {
   tracks: fixtures.TRACKS,
   chapters: fixtures.CHAPTERS,
   parsing: { rev: 1 },
+  subplaylists: SUBPLAYLISTS_OFF,
 };
 
 /** Same as `KEEPALIVE_S` in `backend/konkikai/web/events.py`. */
@@ -102,6 +118,7 @@ function getRoutes(local: boolean): Record<string, () => unknown> {
     "/api/series_titles": () => ({ ok: true, titles: [] }),
     "/api/media_directories": () => ({ ok: true, directories: [] }),
     "/api/audio/sinks": () => ({ ok: true, available: false, sinks: [], default: null }),
+    "/api/subplaylists": () => SUBPLAYLISTS_OFF,
   };
 }
 
@@ -155,7 +172,7 @@ function streamEvents(req: http.IncomingMessage, res: http.ServerResponse): void
   const event = (name: string, data: unknown) =>
     res.write(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`);
   res.write("retry: 2000\n\n");
-  event("topics", { topics: STREAM_TOPICS });
+  event("topics", { topics: STREAM_TOPICS, stream: "mock" });
   for (const topic of STREAM_TOPICS) event(topic, TOPIC_VALUES[topic]);
   const keepalive = setInterval(() => res.write(": keepalive\n\n"), KEEPALIVE_MS);
   req.on("close", () => clearInterval(keepalive));
