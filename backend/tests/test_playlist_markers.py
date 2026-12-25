@@ -1,6 +1,10 @@
 """Explicit closing markers named after their sections in ``playlist_markers``."""
 
-from konkikai.syncplay.playlist_markers import close_sections, name_section_ends
+from konkikai.syncplay.playlist_markers import (
+    close_sections,
+    format_section_marker,
+    name_section_ends,
+)
 
 
 def _marker(name: str, left: int = 25, right: int = 25) -> str:
@@ -65,3 +69,11 @@ def test_stray_and_matching_closing_markers_stay():
 def test_renamed_closing_marker_does_not_duplicate_a_line():
     files = [_marker("a"), "a.mkv", _marker("/a"), _marker("a", 25, 26), "b.mkv", _marker("/b")]
     assert name_section_ends(files)[5] == _marker("/a") + "-"
+
+
+def test_section_marker_avoids_the_hyphen_counts_of_existing_markers():
+    assert format_section_marker("played", []) == _marker("played")
+    assert format_section_marker("[pla]yed", ["a.mkv"]) == _marker("played")
+    # 50 and 51 hyphens are taken
+    existing = [_marker("a"), _marker("/a", 25, 26), "-" * 10 + "x"]
+    assert format_section_marker("played", existing) == _marker("played", 25, 27)

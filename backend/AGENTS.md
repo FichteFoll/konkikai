@@ -30,6 +30,8 @@ konkikai/
   mpv/               mpv process manager, JSON IPC client, audio devices, thumbnails
   syncplay/          Syncplay protocol client, reading syncplay.ini for the import,
                      file matching, shared playlist markers, local-intent leases
+  subplaylists/      sub-playlists in hidden Syncplay rooms: metadata, entry matching, idle connections,
+                     the manager, played moves, routes
   anilist/           AniList OAuth, sessions, title resolution and manual title mappings,
                      the single path from a playlist source to its show and progress target
                      (targets.py), watch-progress sync, shared user list collections,
