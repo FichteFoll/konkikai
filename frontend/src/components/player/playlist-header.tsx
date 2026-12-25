@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { MarkerDialog } from "@/components/player/marker-dialog";
+import { NewSubplaylistButton, PlaylistTabs } from "@/components/player/playlist-tabs";
 import { PlaylistHelpSheet } from "@/components/player/playlist/playlist-help-sheet";
 import { useCurrentRowDirection } from "@/components/player/playlist/use-current-row-direction";
 import { centerCurrentRow } from "@/components/player/playlist/use-follow-current-row";
@@ -22,12 +23,13 @@ import type { ListEditor } from "@/lib/player/list-editor";
 import { playlistFilterCounts, type PlaylistTitleNames } from "@/lib/player/playlist-filter";
 import { isQueueAction } from "@/lib/player/playlist-markers";
 import { usePlayerStore } from "@/lib/player/store";
+import type { MediaItem } from "@/lib/player/types";
 import { cn } from "@/lib/utils";
 
 /**
  * Sticky playlist title with the filter toggle and the Add button, or the
  * actions for the selected rows while multi-selecting, and the filter input
- * below them while it is open.
+ * below them while it is open. The sub-playlist tabs sit above the title.
  */
 export function PlaylistHeader({
   selecting,
@@ -38,6 +40,8 @@ export function PlaylistHeader({
   onCollapse,
   active = true,
   titleNames,
+  items,
+  sub = false,
   editor,
 }: {
   selecting: boolean;
@@ -51,10 +55,13 @@ export function PlaylistHeader({
   active?: boolean;
   /** AniList names of the matched rows, which the filter also searches. */
   titleNames?: PlaylistTitleNames;
+  /** Rows of the shown list. */
+  items: MediaItem[];
+  /** The shown list is a sub-playlist: nothing in it plays next. */
+  sub?: boolean;
   /** Editor of the shown list, for grouping the selection. */
   editor: ListEditor;
 }) {
-  const playlist = usePlayerStore((s) => s.playlist);
   const currentIndex = usePlayerStore((s) => s.currentIndex);
   const playNextMany = usePlayerStore((s) => s.playNextMany);
   const playlistFilter = usePlayerStore((s) => s.playlistFilter);
@@ -83,15 +90,15 @@ export function PlaylistHeader({
   }, [playlistFilterFocusEpoch, active]);
 
   const filterCounts = useMemo(
-    () => playlistFilterCounts(playlist, playlistFilter, titleNames),
-    [playlist, playlistFilter, titleNames],
+    () => playlistFilterCounts(items, playlistFilter, titleNames),
+    [items, playlistFilter, titleNames],
   );
   const filtering = playlistFilter.trim() !== "";
 
   const count = selectedIds.length;
   const queue = isQueueAction(
-    selectedIds.map((id) => playlist.findIndex((it) => it.id === id)).filter((i) => i >= 0),
-    playlist.map((it) => it.source),
+    selectedIds.map((id) => items.findIndex((it) => it.id === id)).filter((i) => i >= 0),
+    items.map((it) => it.source),
     currentIndex,
   );
 
@@ -136,6 +143,7 @@ export function PlaylistHeader({
             className="absolute top-1.5 left-1/2 h-1 w-10 -translate-x-1/2 rounded-full bg-muted-foreground/30"
           />
         ) : null}
+        <PlaylistTabs />
         <div className="flex items-end justify-between gap-2">
           {selecting ? (
             <div className="flex min-w-0 flex-1 items-center gap-1.5">
@@ -198,6 +206,7 @@ export function PlaylistHeader({
               )}
             </Button>
           ) : null}
+          {!selecting ? <NewSubplaylistButton /> : null}
           <Button
             type="button"
             variant="ghost"
@@ -225,21 +234,23 @@ export function PlaylistHeader({
               className="flex shrink-0 items-center justify-end gap-1.5"
               data-playlist-selection-actions
             >
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                disabled={count === 0}
-                onClick={playSelectionNext}
-                aria-label={queue ? "Queue" : "Play next"}
-                title={queue ? "Queue" : "Play next"}
-              >
-                <ListPlus className="size-4" />
-                <ActionLabel>{queue ? "Queue" : "Next"}</ActionLabel>
-                {count > 0 ? (
-                  <span className="font-mono text-xs tabular-nums opacity-70">{count}</span>
-                ) : null}
-              </Button>
+              {sub ? null : (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  disabled={count === 0}
+                  onClick={playSelectionNext}
+                  aria-label={queue ? "Queue" : "Play next"}
+                  title={queue ? "Queue" : "Play next"}
+                >
+                  <ListPlus className="size-4" />
+                  <ActionLabel>{queue ? "Queue" : "Next"}</ActionLabel>
+                  {count > 0 ? (
+                    <span className="font-mono text-xs tabular-nums opacity-70">{count}</span>
+                  ) : null}
+                </Button>
+              )}
               <Button
                 type="button"
                 variant="secondary"

@@ -176,3 +176,17 @@ export function resolveSelectedList(
   if (snapshot.state === "connecting") return stored;
   return snapshot.lists.some((list) => list.id === stored) ? stored : "main";
 }
+
+const ACTION_ERROR_TEXTS: Record<string, string> = {
+  invalid_name: "A name needs 1 to 60 characters on one line",
+  invalid_order: "The sub-playlists changed meanwhile, try again",
+  unknown_list: "This sub-playlist no longer exists",
+  id_taken: "Could not restore: another sub-playlist took its place",
+  unavailable: "Sub-playlists are not available right now",
+  subplaylist_unavailable: "Could not reach the sub-playlist's room, try again",
+};
+
+/** A readable text for an `error` code of `POST /api/subplaylists` or a sub-playlist edit. */
+export function actionErrorText(error: string): string {
+  return ACTION_ERROR_TEXTS[error] ?? `The sub-playlist change failed (${error})`;
+}

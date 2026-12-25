@@ -4,8 +4,8 @@ import { useEscapeKey } from "@/lib/use-escape-key";
 
 /**
  * Asks for a section name, for "Add marker below", for grouping the
- * selected rows and for renaming a section. Layering and placement match
- * EditPathDialog.
+ * selected rows and for renaming a section, and for naming a sub-playlist.
+ * Layering and placement match EditPathDialog.
  */
 export function MarkerDialog({
   title,
@@ -13,6 +13,8 @@ export function MarkerDialog({
   allowSeparator,
   initialName = "",
   saveLabel,
+  placeholder = "Section name",
+  maxLength,
   onSave,
   onClose,
 }: {
@@ -23,6 +25,8 @@ export function MarkerDialog({
   initialName?: string;
   /** Submit button text instead of "Add section" / "Add separator". */
   saveLabel?: string;
+  placeholder?: string;
+  maxLength?: number;
   onSave: (name: string) => void;
   onClose: () => void;
 }) {
@@ -60,7 +64,8 @@ export function MarkerDialog({
         <input
           value={name}
           onChange={(e) => setName(e.target.value)}
-          placeholder="Section name"
+          placeholder={placeholder}
+          maxLength={maxLength}
           className="mt-3 w-full rounded-xl border border-border bg-secondary/40 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-playing/40"
           autoFocus
         />

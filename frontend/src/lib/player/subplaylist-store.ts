@@ -11,6 +11,7 @@ import {
   actionErrorText,
   EMPTY_SUBPLAYLISTS,
   parseSubplaylistsSnapshot,
+  resolveSelectedList,
   type SubplaylistsSnapshot,
 } from "./subplaylists";
 import type { MediaItem } from "./types";
@@ -124,3 +125,14 @@ export const useSubplaylistStore = create<SubplaylistStore>((set, get) => ({
     return editor;
   },
 }));
+
+/**
+ * The list the playlist shows: the selected tab when it is a listed sub-playlist, else `"main"`.
+ * The stored selection stays as it is, so its tab comes back once the list is listed again.
+ */
+export function useShownList(): "main" | string {
+  return useSubplaylistStore((s) => {
+    const list = resolveSelectedList(s.selectedList, s.snapshot);
+    return s.snapshot.lists.some((l) => l.id === list) ? list : "main";
+  });
+}

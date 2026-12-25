@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
-import { ListMusic, Settings } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { ListMusic, Loader2, Settings } from "lucide-react";
 import { toast } from "sonner";
 import { AddSheet } from "@/components/player/add-sheet/add-sheet";
 import { AnilistMenu } from "@/components/player/anilist-menu";
@@ -11,7 +11,7 @@ import { LocalRoomPanel } from "@/components/player/local-room-panel";
 import { MediaSessionAudio } from "@/components/player/media-session-audio";
 import { APP_MAX_WIDTH, WIDE_LAYOUT_QUERY } from "@/components/player/layout";
 import { NowPlaying } from "@/components/player/now-playing";
-import { Playlist } from "@/components/player/playlist/playlist";
+import { CurrentItemHost, Playlist } from "@/components/player/playlist/playlist";
 import { PlaylistHeader } from "@/components/player/playlist-header";
 import { PlaylistSheet } from "@/components/player/playlist-sheet";
 import { useAnilistRowInfo } from "@/components/player/playlist/use-anilist-row-info";
@@ -20,12 +20,16 @@ import { ScoreDialog } from "@/components/player/score-dialog";
 import { SettingsSheet } from "@/components/player/settings/settings-sheet";
 import { SyncplayImportPrompt } from "@/components/player/syncplay-import-prompt";
 import { Button } from "@/components/ui/button";
+import { subplaylistSequence } from "@/lib/player/anilist-tones";
 import type { SettingsTabId } from "@/lib/player/settings-tabs";
 import { vibrate } from "@/lib/player/feedback";
 import { faviconHref } from "@/lib/player/season";
 import { isQueueAction } from "@/lib/player/playlist-markers";
 import { startPlayerBackendSync } from "@/lib/player/backend-sync";
 import { usePlayerStore } from "@/lib/player/store";
+import { useShownList, useSubplaylistStore } from "@/lib/player/subplaylist-store";
+import { subRowStates } from "@/lib/player/subplaylists";
+import type { MediaItem } from "@/lib/player/types";
 import { useAnilistAccount } from "@/lib/player/use-anilist-account";
 import { useKeyboardShortcuts } from "@/lib/player/use-keyboard-shortcuts";
 import { useNotificationLog } from "@/lib/player/use-notification-log";
@@ -37,6 +41,9 @@ import { useBodyScrollLock } from "@/lib/use-body-scroll-lock";
 import { useEscapeKey } from "@/lib/use-escape-key";
 import { useHistoryLayer } from "@/lib/use-history-layer";
 import { useMediaQuery } from "@/lib/use-media-query";
+
+const NO_ITEMS: MediaItem[] = [];
+const noop = () => {};
 
 export function AppShell() {
   const [addOpen, setAddOpen] = useState(false);
@@ -67,9 +74,54 @@ export function AppShell() {
   useRoomChangeToast(room, !isLocal);
 
   const playlist = usePlayerStore((s) => s.playlist);
-  const anilistInfo = useAnilistRowInfo(playlist, anilist.loggedIn);
+  const playlistPaths = usePlayerStore((s) => s.playlistPaths);
+  const currentIndex = usePlayerStore((s) => s.currentIndex);
   const currentItem = usePlayerStore((s) => s.playlist[s.currentIndex] ?? null);
   const currentId = currentItem?.id ?? null;
+  /** The list the playlist shows: `"main"` or a listed sub-playlist id. */
+  const shownList = useShownList();
+  const sub = shownList !== "main";
+  // The selection belongs to the list it was made in, also when the new list is still loading.
+  const [selectionList, setSelectionList] = useState(shownList);
+  if (selectionList !== shownList) {
+    setSelectionList(shownList);
+    setPlaylistSelecting(false);
+    setPlaylistSelectedIds([]);
+    setPendingDeleteIds(null);
+  }
+  const subItems = useSubplaylistStore((s) => (sub ? s.items[shownList] : undefined));
+  const subLoading = useSubplaylistStore(
+    (s) => sub && (s.items[shownList] === undefined || s.snapshot.loading.includes(shownList)),
+  );
+  const shownListName = useSubplaylistStore((s) =>
+    sub ? (s.snapshot.lists.find((list) => list.id === shownList)?.name ?? null) : null,
+  );
+  // Sub rows need AniList info as well.
+  const anilistRows = useMemo(
+    () => (subItems ? [...playlist, ...subItems] : playlist),
+    [playlist, subItems],
+  );
+  const anilistInfo = useAnilistRowInfo(anilistRows, anilist.loggedIn);
+  /** Sub variant: rows waiting in the room's playlist, and the sequence rating their colours. */
+  const subRows = useMemo(() => {
+    if (!subItems) return null;
+    const states = subRowStates(subItems.map((it) => it.source), playlistPaths, currentIndex);
+    const queuedIds = new Set(subItems.filter((_, i) => states.queued[i]).map((it) => it.id));
+    const playedIds = new Set(subItems.filter((_, i) => states.inPlayed[i]).map((it) => it.id));
+    const mainIndexBySubId = new Map<string, number>();
+    subItems.forEach((it, i) => {
+      const index = states.mainIndex[i];
+      if (index != null) mainIndexBySubId.set(it.id, index);
+    });
+    const toneSequence = subplaylistSequence({
+      main: playlist,
+      mainCurrentIndex: currentIndex,
+      sub: subItems,
+      playedIds,
+      mainIndexBySubId,
+    });
+    return { queuedIds, playedIds, toneSequence };
+  }, [subItems, playlist, playlistPaths, currentIndex]);
   const skipSeconds = usePlayerStore((s) => s.skipSeconds);
   const theme = usePlayerStore((s) => s.theme);
   const keepAwake = usePlayerStore((s) => s.keepAwake);
@@ -86,7 +138,9 @@ export function AppShell() {
   const setPlaylistIndex = usePlayerStore((s) => s.setPlaylistIndex);
   const playNext = usePlayerStore((s) => s.playNext);
   const playNextMany = usePlayerStore((s) => s.playNextMany);
-  const editor = usePlayerStore((s) => s.listEditor);
+  const mainEditor = usePlayerStore((s) => s.listEditor);
+  /** Editor of the shown list; every list edit below goes through it. */
+  const editor = sub ? useSubplaylistStore.getState().editorFor(shownList) : mainEditor;
   const setSkipSeconds = usePlayerStore((s) => s.setSkipSeconds);
   const setTheme = usePlayerStore((s) => s.setTheme);
   const setKeepAwake = usePlayerStore((s) => s.setKeepAwake);
@@ -216,6 +270,8 @@ export function AppShell() {
     };
   }, []);
 
+  const shownItems = sub ? (subItems ?? NO_ITEMS) : playlist;
+  const shownListLabel = sub ? (shownListName ?? "the sub-playlist") : "the playlist";
   const playlistContent = (
     <>
       <PlaylistHeader
@@ -227,36 +283,82 @@ export function AppShell() {
         onCollapse={narrowRemote ? closePlaylist : undefined}
         active={narrowRemote ? playlistOpen : true}
         titleNames={anilistInfo}
+        items={shownItems}
+        sub={sub}
         editor={editor}
       />
       {pendingDeleteIds ? (
         <ConfirmDialog
           title={`Remove ${pendingDeleteIds.length} items?`}
-          message="The selected items are removed from the playlist."
+          message={`The selected items are removed from ${shownListLabel}.`}
           confirmLabel="Remove"
           onConfirm={() => removeItems(pendingDeleteIds)}
           onClose={() => setPendingDeleteIds(null)}
         />
       ) : null}
-      <Playlist
-        items={playlist}
-        currentId={currentId}
-        playing={playing}
-        onPlay={onPlay}
-        onPlayNext={onPlayNext}
-        onPlayNextMany={playNextMany}
-        onRemoveMany={removeItems}
-        onReorderMany={editor.reorderMany}
-        selectionClearEpoch={selectionClearEpoch}
-        onSelectionChange={onSelectionChange}
-        onUpdateItem={onUpdateItem}
-        anilistUsername={anilist.username}
-        anilistLoggedIn={anilist.loggedIn}
-        anilistInfo={anilistInfo}
-        currentItemMenuTarget={itemMenuSlot}
-        onAddAfterRow={editor.addAfterRow}
-        editor={editor}
-      />
+      {sub ? (
+        <CurrentItemHost
+          items={playlist}
+          currentId={currentId}
+          anilistUsername={anilist.username}
+          anilistLoggedIn={anilist.loggedIn}
+          anilistInfo={anilistInfo}
+          currentItemMenuTarget={itemMenuSlot}
+          onAddAfterRow={mainEditor.addAfterRow}
+          editor={mainEditor}
+        />
+      ) : null}
+      {sub && subLoading ? (
+        <div className="flex flex-1 items-center justify-center py-16" role="status">
+          <Loader2 className="size-6 animate-spin text-muted-foreground" aria-hidden />
+          <span className="sr-only">Loading the sub-playlist</span>
+        </div>
+      ) : sub ? (
+        <Playlist
+          // A list of its own: selection, dialogs and collapsed sections start afresh.
+          key={shownList}
+          variant="sub"
+          items={shownItems}
+          currentId={null}
+          playing={false}
+          onPlay={noop}
+          onPlayNext={noop}
+          onPlayNextMany={noop}
+          onRemoveMany={removeItems}
+          onReorderMany={editor.reorderMany}
+          selectionClearEpoch={selectionClearEpoch}
+          onSelectionChange={onSelectionChange}
+          onUpdateItem={onUpdateItem}
+          anilistUsername={anilist.username}
+          anilistLoggedIn={anilist.loggedIn}
+          anilistInfo={anilistInfo}
+          onAddAfterRow={editor.addAfterRow}
+          editor={editor}
+          queuedIds={subRows?.queuedIds}
+          playedIds={subRows?.playedIds}
+          toneSequence={subRows?.toneSequence}
+        />
+      ) : (
+        <Playlist
+          items={playlist}
+          currentId={currentId}
+          playing={playing}
+          onPlay={onPlay}
+          onPlayNext={onPlayNext}
+          onPlayNextMany={playNextMany}
+          onRemoveMany={removeItems}
+          onReorderMany={editor.reorderMany}
+          selectionClearEpoch={selectionClearEpoch}
+          onSelectionChange={onSelectionChange}
+          onUpdateItem={onUpdateItem}
+          anilistUsername={anilist.username}
+          anilistLoggedIn={anilist.loggedIn}
+          anilistInfo={anilistInfo}
+          currentItemMenuTarget={itemMenuSlot}
+          onAddAfterRow={editor.addAfterRow}
+          editor={editor}
+        />
+      )}
     </>
   );
 
@@ -393,6 +495,7 @@ export function AppShell() {
           open={addOpen}
           onOpenChange={setAddOpen}
           onAdd={(value) => editor.add(value)}
+          targetName={sub ? (shownListName ?? "sub-playlist") : null}
           anilistUsername={anilist.username}
           anilistLoggedIn={anilist.loggedIn}
           anilistAccountName={anilist.accountName}

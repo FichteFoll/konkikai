@@ -215,6 +215,7 @@ export const PlaylistRow = memo(function PlaylistRow({
   active,
   playing,
   played = false,
+  queued = false,
   selecting,
   selected,
   onPlay,
@@ -266,6 +267,8 @@ export const PlaylistRow = memo(function PlaylistRow({
   playing: boolean;
   /** Row lies above the current row. */
   played?: boolean;
+  /** Sub-playlist row whose entry waits in the room's playlist: greyed out, marked "in room". */
+  queued?: boolean;
   selecting: boolean;
   selected: boolean;
   onPlay: (index: number) => void;
@@ -484,6 +487,7 @@ export const PlaylistRow = memo(function PlaylistRow({
             "min-w-0 touch-pan-y select-none items-center self-stretch",
             // Title and art share the gesture area, so gestures also start on the art.
             marker ? "flex" : "col-span-2 grid grid-cols-subgrid",
+            queued && "opacity-50",
           )}
           {...handlers}
           title={
@@ -567,6 +571,17 @@ export const PlaylistRow = memo(function PlaylistRow({
                     title="Partially downloaded; playing it resumes the download"
                   >
                     partial
+                  </span>
+                ) : null}
+                {queued ? (
+                  <span
+                    className={cn(
+                      LOCAL_FILE_BADGE_CLASS,
+                      "border-muted-foreground/60 bg-card text-muted-foreground",
+                    )}
+                    title="In the room's playlist, at or after its current item"
+                  >
+                    in room
                   </span>
                 ) : null}
                 {untrusted ? (

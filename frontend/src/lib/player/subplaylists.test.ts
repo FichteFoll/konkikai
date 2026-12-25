@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
+  actionErrorText,
   EMPTY_SUBPLAYLISTS,
   entryKey,
   parseSubplaylistsSnapshot,
@@ -209,5 +210,25 @@ describe("resolveSelectedList", () => {
 
   it("keeps main as main", () => {
     assert.equal(resolveSelectedList("main", ready), "main");
+  });
+});
+
+describe("actionErrorText", () => {
+  const texts: [string, string][] = [
+    ["invalid_name", "A name needs 1 to 60 characters on one line"],
+    ["invalid_order", "The sub-playlists changed meanwhile, try again"],
+    ["unknown_list", "This sub-playlist no longer exists"],
+    ["id_taken", "Could not restore: another sub-playlist took its place"],
+    ["unavailable", "Sub-playlists are not available right now"],
+    ["subplaylist_unavailable", "Could not reach the sub-playlist's room, try again"],
+  ];
+  for (const [code, text] of texts) {
+    it(`explains ${code}`, () => {
+      assert.equal(actionErrorText(code), text);
+    });
+  }
+
+  it("names an unknown code", () => {
+    assert.equal(actionErrorText("bogus"), "The sub-playlist change failed (bogus)");
   });
 });
