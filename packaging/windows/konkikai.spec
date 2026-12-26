@@ -50,7 +50,7 @@ a = Analysis(
     binaries=[],
     datas=datas,
     hiddenimports=hiddenimports,
-    hookspath=[],
+    hookspath=[str(SPECPATH / "hooks")],
     hooksconfig={},
     runtime_hooks=[],
     # Only needed to build cffi modules.

@@ -69,6 +69,13 @@ and the package build then fails until the pin is updated.
 The files that do not come from an installation or archive
 are in `packaging/windows/licenses/`.
 
+A notice is not enough for every license.
+The LGPL and the MPL ask for source code, and the LGPL also for a replaceable library,
+so the hooks in `packaging/windows/hooks/` bundle the unmodified paramiko and aniparse
+as source files instead of compiled into `konkikai.exe`.
+Check the license of a new dependency,
+and of a library that an update adds to `curl.toml`.
+
 ## Releasing
 
 1. `mise run release:prepare 1.1.0` sets the version,

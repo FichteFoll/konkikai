@@ -55,6 +55,12 @@ See [Configuration](configuration.md#files) for the full list.
 The `licenses` folder in the package has the licenses of konkikai
 and of all software that comes with it.
 
+The Python packages paramiko (LGPL 2.1) and aniparse (MPL 2.0) are unmodified.
+They are included as source code, in `_internal\paramiko` and `_internal\aniparse`,
+because their licenses require access to it.
+The LGPL also lets you use konkikai with another version of paramiko:
+replace the files in its folder and restart konkikai.
+
 ## Known gaps
 
 - konkikai cannot list or switch audio devices on Windows,
