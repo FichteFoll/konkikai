@@ -321,7 +321,7 @@ def test_waiter_never_gets_an_expired_index_after_its_build_was_replaced(fake_li
     assert _paths(other[0]) == ["/other/Other - 01.mkv"]
 
 
-def test_search_gives_up_waiting_at_the_build_deadline(fake_listing, monkeypatch):
+def test_search_gives_up_waiting_at_the_build_deadline(fake_listing, clock, monkeypatch):
     monkeypatch.setattr(sftp_index, "INDEX_TIMEOUT_S", 0.05)
     monkeypatch.setattr(sftp_connection, "SFTP_OP_TIMEOUT_S", 0.05)
     fake_listing.dirs = {"/": ["Show - 01.mkv"]}
@@ -341,6 +341,8 @@ def test_search_gives_up_waiting_at_the_build_deadline(fake_listing, monkeypatch
             return original_wait(timeout)
 
         build.done.wait = recording_wait
+        # Not left to the first wait: on Windows, it can end slightly before the deadline.
+        clock.now = build.deadline + 1
         second = sftp_index.search("show", "")
         assert second == {
             "ok": False,
