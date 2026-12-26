@@ -28,8 +28,6 @@ from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlparse
 
-from flask import Flask, jsonify, request
-
 from konkikai import config, winproc
 from konkikai.web import events
 
@@ -453,7 +451,7 @@ def _next_url(generation: int) -> str | None:
         return None
 
 
-def _look_up(url: str, generation: int) -> LinkInfo | None:
+def _look_up(url: str, generation: int) -> None:
     """Run yt-dlp for a URL, store the outcome and announce a title."""
     try:
         lookup = _Lookup(_run_yt_dlp(url))
@@ -463,7 +461,7 @@ def _look_up(url: str, generation: int) -> LinkInfo | None:
         lookup = _Lookup(None, time.monotonic() + RETRY_S)
     with _store_lock:
         if generation != _generation:
-            return None
+            return
         _pending.discard(url)
         _store.pop(url, None)
         _store[url] = lookup
@@ -471,29 +469,3 @@ def _look_up(url: str, generation: int) -> LinkInfo | None:
             del _store[next(iter(_store))]
     if lookup.info is not None:
         events.get_hub().notify("playlist", "subplaylists")
-    return lookup.info
-
-
-def register_title_resolver(app: Flask) -> None:
-    @app.get("/api/resolve_title")
-    def resolve_title():
-        raw = (request.args.get("url") or "").strip()
-        url = _normalize_url(raw)
-        if not url or not is_resolvable(raw):
-            return (
-                jsonify(
-                    {
-                        "error": "url not allowed",
-                        "hint": "only links on the configured hosts",
-                    }
-                ),
-                400,
-            )
-        if not YT_DLP:
-            return jsonify({"error": "yt-dlp not installed on server"}), 501
-
-        with _store_lock:
-            lookup = _store.get(url)
-            generation = _generation
-        info = _look_up(url, generation) if lookup is None or lookup.failed else lookup.info
-        return jsonify({"title": info.title if info else None, "url": url})

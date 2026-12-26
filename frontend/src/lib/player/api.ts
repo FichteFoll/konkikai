@@ -183,6 +183,7 @@ export function refreshClientDeviceHint(): void {
  * ready to show (`displays` of the playlist payload); `null` when the parse has nothing to show.
  * `kind` names a special episode, the OVA, OAD or ONA type,
  * or the tag of a regular episode.
+ * A link to a video site is not parsed: its title is the looked-up one or a placeholder.
  */
 export type ParseDisplay = {
   title: string | null;
@@ -190,6 +191,12 @@ export type ParseDisplay = {
   episodeTitle: string | null;
   year: number | null;
   kind: string | null;
+  /** Set for links to video sites only. */
+  videoLink?: boolean;
+  /** False while the title of a video link is a placeholder. */
+  titleResolved?: boolean;
+  /** Channel name of a video link, null when unknown. */
+  channel?: string | null;
 };
 
 type ClientIdentity = {
@@ -1136,10 +1143,6 @@ export const konkikaiApi = {
       catalogTitleMap?: number;
       error?: string;
     }>("/api/anilist/cache/flush", {}),
-
-  /** Server-side yt-dlp -J title lookup (avoids browser CORS on oEmbed). */
-  resolveTitle: (url: string) =>
-    getJson<{ title: string | null; url: string }>("/api/resolve_title", { url }),
 
   /** Local and remote files matching the episode of a playlist entry's file name. */
   episodeCandidates: (name: string) =>

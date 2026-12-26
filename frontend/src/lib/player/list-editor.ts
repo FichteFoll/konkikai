@@ -35,8 +35,6 @@ export type ListEditorIo = {
   sendFull(paths: string[]): void;
   /** Called with the new current index after a removal or restore (main: grantPlaylistIndexTrust). */
   onIndexChanged?(index: number): void;
-  /** Called after rows were added or replaced (main: enrichPlaylistTitles). */
-  onAdded?(): void;
   /** Whether row `index` was already played; by default, when it lies above the current index. */
   rowPlayed?(state: ListState, index: number): boolean;
 };
@@ -133,7 +131,6 @@ export function createListEditor(io: ListEditorIo): ListEditor {
       io.set(restore.next);
       // Incremental adds, not a full replace, so concurrent edits of other clients survive.
       io.sendOps(restore.inserted.map((row) => ({ op: "add", paths: [row.path], at: row.index })));
-      io.onAdded?.();
     },
 
     add: (input) => {
@@ -142,7 +139,6 @@ export function createListEditor(io: ListEditorIo): ListEditor {
       if (!insertion) return null;
       io.set(insertion.next);
       io.sendOps([{ op: "add", paths: [insertion.path] }]);
-      io.onAdded?.();
       return insertion.item;
     },
 
@@ -151,7 +147,6 @@ export function createListEditor(io: ListEditorIo): ListEditor {
       if (!insertion) return null;
       io.set(insertion.next);
       io.sendFull(insertion.next.playlistPaths);
-      io.onAdded?.();
       return insertion.item;
     },
 
@@ -189,7 +184,6 @@ export function createListEditor(io: ListEditorIo): ListEditor {
       const prevPath = state.playlistPaths[index]!;
       io.set(replacePath(state, index, trimmed));
       io.sendOps([{ op: "replace", old: prevPath, new: trimmed }]);
-      io.onAdded?.();
     },
 
     renameSection: (id, name) => {

@@ -404,11 +404,6 @@ Two titles are not taken as they are:
 a Reddit post's is read from `alt_title`, as yt-dlp cuts `title` to 72 characters,
 and the date and time that yt-dlp appends to a running live stream's are dropped.
 
-`GET /api/resolve_title?url=`, which the frontend still asks for the title of a single link,
-uses the same store,
-but runs yt-dlp within the request when the title is not known.
-It answers 400 for URLs that are not `is_resolvable` and 501 without yt-dlp.
-
 The two settings are loaded from `config.toml` on first use
 and replaced by `POST /api/link_titles`, which stores only the keys it is given.
 `GET /api/link_titles` answers the settings in use and whether yt-dlp was found.
@@ -421,9 +416,6 @@ and the listed hosts do as well, whether or not the lookup is on.
 Links to video sites are never parsed as file names
 and never matched to AniList (`anilist/targets.py` `is_unmatchable`),
 so turning the lookup off does not turn YouTube links into episodes.
-
-The frontend keeps its own host list, `RESOLVABLE_HOST_RULES` in
-`frontend/src/lib/player/format.ts`, to decide which URLs to ask about.
 
 ## Audio devices
 

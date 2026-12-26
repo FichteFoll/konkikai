@@ -23,66 +23,6 @@ export function formatTime(totalSeconds: number) {
 const MEDIA_EXT =
   /\.(mkv|mp4|webm|avi|mov|m4v|wmv|flv|ts|m2ts|mpg|mpeg|mp3|flac|m4a|aac|ogg|opus|wav)(\?.*)?$/i;
 
-/**
- * Hosts we will ask the server to resolve via yt-dlp.
- * Keep in sync with resolve_title.py ALLOWED_HOST_SUFFIXES.
- */
-export const RESOLVABLE_HOST_RULES: { match: (host: string) => boolean; label: string }[] = [
-  {
-    match: (h) =>
-      h === "youtube.com" ||
-      h === "m.youtube.com" ||
-      h === "music.youtube.com" ||
-      h === "youtube-nocookie.com" ||
-      h === "youtu.be",
-    label: "YouTube",
-  },
-  {
-    match: (h) => h === "vimeo.com" || h.endsWith(".vimeo.com"),
-    label: "Vimeo",
-  },
-  {
-    match: (h) => h === "x.com" || h === "twitter.com" || h === "mobile.twitter.com",
-    label: "X",
-  },
-  {
-    match: (h) =>
-      h === "reddit.com" ||
-      h === "www.reddit.com" ||
-      h === "old.reddit.com" ||
-      h === "v.redd.it" ||
-      h.endsWith(".reddit.com"),
-    label: "Reddit",
-  },
-];
-
-export function hostnameOf(input: string): string | null {
-  try {
-    return new URL(input.trim()).hostname.replace(/^www\./i, "").toLowerCase();
-  } catch {
-    return null;
-  }
-}
-
-export function isResolvableVideoUrl(input: string): boolean {
-  const raw = input.trim();
-  if (!/^https?:\/\//i.test(raw)) return false;
-  try {
-    const u = new URL(raw);
-    if (u.protocol !== "http:" && u.protocol !== "https:") return false;
-    const host = u.hostname.replace(/^www\./i, "").toLowerCase();
-    return RESOLVABLE_HOST_RULES.some((r) => r.match(host));
-  } catch {
-    return false;
-  }
-}
-
-export function platformLabel(input: string): string | undefined {
-  const host = hostnameOf(input);
-  if (!host) return undefined;
-  return RESOLVABLE_HOST_RULES.find((r) => r.match(host))?.label;
-}
-
 /** The `EP08`-style label of an episode number the backend read from a file name. */
 export function formatEpisodeLabel(n: number): string {
   // Always EP08-style (zero-padded), independent of source formatting.
@@ -166,8 +106,7 @@ export function isNetworkMediaPath(input: string): boolean {
 /**
  * Build the title and subtitle of a playlist entry
  * before the backend has read its name.
- * - Video platform URLs: a placeholder title, the host as subtitle.
- * - Other URLs: the last path segment (or the host) as title, the host as subtitle.
+ * - URLs: the last path segment (or the host) as title, the host as subtitle.
  * - Local media: the base name as title.
  */
 export function parseMediaInput(input: string): ParsedMedia {
@@ -183,17 +122,6 @@ export function parseMediaInput(input: string): ParsedMedia {
       const host = hostLabel(url.hostname);
       const path = decodeURIComponent(url.pathname.replace(/\/+$/, "") || "");
       const last = path.split("/").filter(Boolean).pop() ?? "";
-      const platform = platformLabel(safe);
-
-      if (platform) {
-        return {
-          title: platform === "YouTube" ? "YouTube video" : `${platform} video`,
-          source: safe,
-          subtitle: host,
-          isUrl: true,
-          isMediaFile: false,
-        };
-      }
 
       let title = last && last !== "watch" ? last : host;
       if (!last || last === "watch" || last === "v" || last === "embed") {

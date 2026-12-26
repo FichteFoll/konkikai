@@ -68,7 +68,9 @@ A file name is enough for a file in the media directories.
 A full path plays as long as the file exists on the machine running konkikai.
 
 URLs are passed to mpv as they are.
-konkikai looks up the titles of links to video sites such as YouTube.
+Links on the configured hosts, by default sites such as YouTube and Vimeo,
+get their titles from yt-dlp,
+see [`media.link_title_hosts`](configuration.md#media).
 A URL on a domain that is not trusted opens only when someone picks it in konkikai,
 not when the room switches to it,
 and playback does not advance to it at the end of the previous file.

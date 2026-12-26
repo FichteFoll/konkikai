@@ -22,7 +22,6 @@ import {
   patchPlayback,
   type PlayerRuntime,
 } from "./player-runtime";
-import { enrichPlaylistTitles } from "./playlist-titles";
 import {
   grantLocalTrust,
   grantPlaylistIndexTrust,
@@ -205,7 +204,6 @@ const mainEditor = createListEditor({
   sendOps: (ops) => void konkikaiApi.applySyncplayPlaylistOps(ops),
   sendFull: (paths) => void konkikaiApi.setSyncplayPlaylist(paths),
   onIndexChanged: (index) => grantPlaylistIndexTrust(index),
-  onAdded: () => enrichPlaylistTitles(usePlayerStore),
 });
 
 function refreshStatusAfterTrust(): void {

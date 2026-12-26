@@ -23,7 +23,7 @@ import {
   episodeNumberFromLabel,
   type AnilistListTone,
 } from "@/lib/player/anilist-tones";
-import { formatTime, isNetworkMediaPath, isResolvableVideoUrl } from "@/lib/player/format";
+import { formatTime, isNetworkMediaPath } from "@/lib/player/format";
 import { parsePlaylistMarker } from "@/lib/player/playlist-markers";
 import { rowTitleState, type RowTitleState } from "@/lib/player/playlist-row-style";
 import { domainOf } from "@/lib/player/trusted-domains";
@@ -500,7 +500,7 @@ export const PlaylistRow = memo(function PlaylistRow({
   const hasBadges = missingLocal || showPartial || queued || untrusted || listBadges.length > 0;
   const titleState = rowTitleState({
     missing: missingLocal,
-    network: isNetworkMediaPath(item.source) && !isResolvableVideoUrl(item.source),
+    network: isNetworkMediaPath(item.source) && !item.videoLink,
     played,
   });
 

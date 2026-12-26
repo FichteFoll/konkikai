@@ -40,6 +40,9 @@ and below it the rest of the parsed details and the duration once it is known.
 A row added from this page shows its file name without an episode number
 until the backend has sent the updated playlist,
 and always does when aniparse is not installed.
+A link to a video site shows the title of the video once konkikai has looked it up
+(see [`[media]`](configuration.md#media)),
+and until then a placeholder such as "YouTube video".
 Hovering the subtitle line shows the raw entry.
 A special episode shows its kind, such as `NCOP` or `SP 1`,
 in the second line instead of an episode number.
@@ -47,6 +50,8 @@ An OVA, OAD or ONA episode,
 or a tagged episode such as `03 (NCOP)`,
 keeps its episode number and shows the type or tag in the second line
 (see [File names](file-names.md#special-episodes)).
+A link to a video site shows its host in the second line,
+followed by the name of the channel once it is known.
 All rows have the same height and sit in a list separated by thin lines.
 Title, episode number and [badges](#badges) share one line where they fit.
 Otherwise the badges move to the second line,
@@ -66,7 +71,8 @@ An episode number with a warning sign
 means that the episodes of this show are out of order in the playlist,
 for example episode 5 listed before episode 4.
 Titles of network entries are purple,
-except for links to video sites such as YouTube or Vimeo, whose titles konkikai looks up.
+except for links to video sites such as YouTube or Vimeo,
+also when their title is not looked up.
 
 ### Badges
 

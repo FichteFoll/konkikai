@@ -286,17 +286,6 @@ def test_a_wrong_type_under_the_other_key_fails_the_save(client, forgotten):
     assert not resolve_title.is_platform_url("https://example.org/a")
 
 
-@pytest.mark.parametrize("changes", [{"enabled": False}, {"hosts": ["example.org"]}])
-def test_the_title_route_refuses_links_that_are_not_looked_up(client, changes):
-    http, _, _ = client
-    path = "/api/resolve_title"
-    assert http.get(path, query_string={"url": YOUTUBE_URL}).status_code == 501  # no yt-dlp
-
-    resolve_title.save(**changes)
-
-    assert http.get(path, query_string={"url": YOUTUBE_URL}).status_code == 400
-
-
 # --- lookup ---
 
 
@@ -775,18 +764,3 @@ def test_reddit_posts_have_their_full_title(yt_dlp):
 
     assert _looked_up(REDDIT_URL) == LinkInfo("A long title", "link:reddit:video:1", None)
     assert _looked_up(YOUTUBE_URL) == LinkInfo("A title", "link:youtube:video:1", None)
-
-
-def test_the_title_route_shares_the_known_titles(yt_dlp, hub):
-    http = server.app.test_client()
-
-    def ask() -> dict:
-        query = {"url": YOUTUBE_URL}
-        return http.get("/api/resolve_title", query_string=query, environ_base=LAN).get_json()
-
-    expected = {"title": f"Title of {YOUTUBE_URL}", "url": YOUTUBE_URL}
-    assert ask() == expected
-    assert _title_of(YOUTUBE_URL) == expected["title"]
-    assert hub.notified == ["playlist", "subplaylists"]
-    assert ask() == expected
-    assert yt_dlp.urls == [YOUTUBE_URL]

@@ -15,9 +15,8 @@ export function pathToMediaItem(path: string): MediaItem {
   const parsed = parseMediaInput(path);
   const base = mediaBasename(path);
   const audio = AUDIO_EXT_RE.test(base) || AUDIO_EXT_RE.test(path);
-  // The episode and year come from the backend's reading of the name,
-  // so until it answers a row shows its bare file name.
-  // Platform URLs (YouTube…) keep parseMediaInput's title and subtitle.
+  // The episode, the year and the titles of video links come from the backend,
+  // so until it answers a row shows its bare file name, or the last path segment or host of a URL.
   const title = parsed.title || base || path;
   const subtitle = parsed.isUrl ? parsed.subtitle : undefined;
   const item: MediaItem = {
@@ -41,7 +40,7 @@ export function pathToMediaItem(path: string): MediaItem {
 /**
  * Rebuild playlist rows from the Syncplay paths and the display fields the backend sent,
  * reusing previous MediaItem objects whenever nothing about them changed.
- * A path without a key in `displays` keeps its previous row (and its yt-dlp title),
+ * A path without a key in `displays` keeps its previous row,
  * so only brand-new paths pay for parseMediaInput.
  */
 export function playlistFromPayload(
@@ -60,44 +59,52 @@ export function playlistFromPayload(
   return unchanged ? prev : next;
 }
 
+type DisplayedFields = Pick<
+  MediaItem,
+  | "title"
+  | "episodeLabel"
+  | "subtitle"
+  | "artist"
+  | "year"
+  | "videoLink"
+  | "titleResolved"
+  | "channel"
+>;
+
 /**
- * Apply the backend's display fields of a row's file name.
+ * Apply the backend's display fields of a row's entry.
  * The bare row of its path is the base, so that nothing an older reading produced survives;
  * `null` puts the row back to its bare file name.
  */
 function withDisplay(row: MediaItem, display: ParseDisplay | null): MediaItem {
-  const base = pathToMediaItem(row.source);
-  const d = displayFromBackend(display);
-  let fields: Pick<MediaItem, "title" | "episodeLabel" | "subtitle" | "artist" | "year">;
-  if (d) {
-    const subtitle = joinSubParts(d.subParts) || undefined;
-    fields = {
-      title: d.title ?? base.title,
-      episodeLabel: d.episodeLabel,
-      subtitle,
-      artist: subtitle || base.artist || "",
-      year: d.year,
-    };
-  } else {
-    fields = {
-      title: base.title,
-      episodeLabel: base.episodeLabel,
-      subtitle: base.subtitle,
-      artist: base.artist,
-      year: base.year,
-    };
-  }
-  const unchanged =
-    fields.title === row.title
-    && fields.episodeLabel === row.episodeLabel
-    && fields.subtitle === row.subtitle
-    && fields.artist === row.artist
-    && fields.year === row.year;
+  const fields = displayedFields(pathToMediaItem(row.source), display);
+  const unchanged = (Object.keys(fields) as (keyof DisplayedFields)[]).every(
+    (key) => fields[key] === row[key],
+  );
   return unchanged ? row : { ...row, ...fields };
 }
 
+/** Every field a display decides, with `undefined` for those it leaves empty. */
+function displayedFields(base: MediaItem, display: ParseDisplay | null): DisplayedFields {
+  const d = displayFromBackend(display);
+  const channel = display?.channel ?? undefined;
+  let subtitle = base.subtitle;
+  if (display?.videoLink) subtitle = [base.subtitle, channel].filter(Boolean).join(" · ");
+  else if (d) subtitle = joinSubParts(d.subParts);
+  return {
+    title: d?.title ?? base.title,
+    episodeLabel: d?.episodeLabel,
+    subtitle: subtitle || undefined,
+    artist: subtitle || base.artist,
+    year: d?.year,
+    videoLink: display?.videoLink,
+    titleResolved: display?.titleResolved,
+    channel,
+  };
+}
+
 /**
- * Preserve yt-dlp titles and display fields when a caller still builds rows via
+ * Preserve the display fields when a caller still builds rows via
  * pathToMediaItem (add/update). Prefer playlistFromPayload for full rebuilds.
  */
 export function mergeResolvedTitles(next: MediaItem[], prev: MediaItem[]): MediaItem[] {
@@ -113,6 +120,7 @@ export function mergeResolvedTitles(next: MediaItem[], prev: MediaItem[]): Media
     let year = item.year;
     let subtitle = item.subtitle;
     let artist = item.artist;
+    let { videoLink, titleResolved, channel } = item;
     if (was.title && was.title !== basename) title = was.title;
     if (was.episodeLabel) episodeLabel = was.episodeLabel;
     if (was.year) year = was.year;
@@ -120,23 +128,37 @@ export function mergeResolvedTitles(next: MediaItem[], prev: MediaItem[]): Media
       subtitle = was.subtitle;
       artist = was.subtitle;
     }
+    if (was.videoLink) ({ videoLink, titleResolved, channel } = was);
     if (
       title === item.title &&
       episodeLabel === item.episodeLabel &&
       year === item.year &&
       subtitle === item.subtitle &&
-      artist === item.artist
+      artist === item.artist &&
+      videoLink === item.videoLink &&
+      titleResolved === item.titleResolved &&
+      channel === item.channel
     ) {
       // Prefer the previous object identity when nothing changed.
       return was.source === item.source && was.title === title ? was : item;
     }
     changed = true;
-    return { ...item, title, episodeLabel, year, subtitle, artist };
+    return {
+      ...item,
+      title,
+      episodeLabel,
+      year,
+      subtitle,
+      artist,
+      videoLink,
+      titleResolved,
+      channel,
+    };
   });
   return changed ? out : next;
 }
 
-/** Rows for `paths`, keeping the resolved titles of rows in `prev`. */
+/** Rows for `paths`, keeping the display fields of rows in `prev`. */
 export function rowsForPaths(paths: string[], prev: MediaItem[]): MediaItem[] {
   return mergeResolvedTitles(paths.map(pathToMediaItem), prev);
 }
