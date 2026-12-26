@@ -256,7 +256,7 @@ since paramiko transfers aborted after a few megabytes on the SFTP server used:
 ```
 
 - `sftp/curl.py` `find_curl` picks the first curl whose `-V` output lists `sftp`,
-  next to a frozen executable and then on `PATH`,
+  next to a frozen executable, in its bundle and then on `PATH`,
   and passes its full path:
   Windows would resolve a plain `curl` to the one in its system directory,
   which has no SFTP support.

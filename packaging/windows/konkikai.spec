@@ -5,6 +5,7 @@
 #
 # Output: dist/konkikai/konkikai.exe (+ _internal/, optional www/)
 
+import sys
 from pathlib import Path
 
 from PyInstaller.utils.hooks import collect_submodules, copy_metadata
@@ -13,6 +14,7 @@ SPECPATH = Path(SPECPATH).resolve()
 ROOT = SPECPATH.parents[1]
 BACKEND = ROOT / "backend"
 SPA = ROOT / "frontend" / "dist-spa"
+CURL = ROOT / "build" / "curl"  # from scripts/build-windows.py
 ENTRY = SPECPATH / "launcher.py"
 ICON = SPECPATH / "konkikai.ico"
 if not ICON.is_file():
@@ -22,6 +24,14 @@ if not ICON.is_file():
 datas = copy_metadata("konkikai")
 if (SPA / "index.html").is_file():
     datas.append((str(SPA), "www"))
+if (CURL / "curl.exe").is_file():
+    datas += [
+        (str(CURL / "curl.exe"), "."),
+        (str(CURL / "licenses"), "licenses/curl"),
+        (str(SPECPATH / "licenses" / "curl"), "licenses/curl"),
+    ]
+elif sys.platform == "win32":
+    raise SystemExit(f"missing {CURL}, build with scripts/build-windows.py")
 
 hiddenimports = collect_submodules("konkikai")
 # Flask / Werkzeug sometimes need an explicit touch for frozen builds.

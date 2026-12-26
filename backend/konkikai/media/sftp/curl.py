@@ -46,9 +46,10 @@ def find_curl() -> str:
 
 def _candidates() -> Iterator[str]:
     if getattr(sys, "frozen", False):
-        beside = Path(sys.executable).parent / _NAME
-        if beside.is_file():
-            yield str(beside)
+        # A curl next to the executable replaces the bundled one.
+        for directory in (Path(sys.executable).parent, Path(sys._MEIPASS)):
+            if (path := directory / _NAME).is_file():
+                yield str(path)
     # Every match on PATH, since the first one may be the curl of Windows.
     for directory in dict.fromkeys(os.get_exec_path()):
         if found := shutil.which(_NAME, path=directory):

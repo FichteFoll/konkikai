@@ -39,9 +39,9 @@ refuses a file that other users can read.
 
 Downloads run `curl`, which must support SFTP:
 `curl -V` lists `sftp` among its protocols.
-konkikai uses the first such `curl` on `PATH`.
-The `curl.exe` that comes with Windows does not support SFTP and is skipped;
-see [Windows](windows.md#sftp-downloads).
+The [Windows package](windows.md#sftp-downloads) includes one;
+otherwise konkikai uses the first such `curl` on `PATH`.
+The `curl.exe` that comes with Windows does not support SFTP and is skipped.
 
 ## Browsing the server
 

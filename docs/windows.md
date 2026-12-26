@@ -36,10 +36,13 @@ mpv arguments and how they combine with your own `mpv.conf`.
 
 ## SFTP downloads
 
-[Downloads](downloads.md) over SFTP need a `curl.exe` with SFTP support,
-which the one that comes with Windows does not have.
-Get [curl for Windows](https://curl.se/windows/)
-and put its `curl.exe` next to `konkikai.exe` or on `PATH`.
+The package includes [curl](https://curl.se/windows/) for [downloads](downloads.md) over SFTP,
+because the `curl.exe` that comes with Windows does not support SFTP.
+To use another version, put its `curl.exe` next to `konkikai.exe`.
+When running from a checkout, put it on `PATH`.
+
+The licenses of curl and of the libraries in it
+are in `_internal\licenses\curl` in the package.
 
 ## Files
 

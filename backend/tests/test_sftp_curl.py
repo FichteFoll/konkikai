@@ -47,6 +47,7 @@ def test_the_curl_next_to_the_frozen_executable_comes_first(install, tmp_path, m
     install("a", WITH_SFTP)
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     monkeypatch.setattr(sys, "executable", str(tmp_path / "app" / "konkikai.exe"))
+    monkeypatch.setattr(sys, "_MEIPASS", str(tmp_path / "internal"), raising=False)
     monkeypatch.setattr(curl, "_NAME", "curl.exe")
     beside = tmp_path / "app" / "curl.exe"
     beside.parent.mkdir()
@@ -54,6 +55,16 @@ def test_the_curl_next_to_the_frozen_executable_comes_first(install, tmp_path, m
     monkeypatch.setattr(curl, "_supports_sftp", lambda path: path == str(beside))
 
     assert curl.find_curl() == str(beside)
+
+
+def test_the_bundled_curl_comes_before_path(install, tmp_path, monkeypatch):
+    install("a", WITH_SFTP)
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", str(tmp_path / "app" / "konkikai.exe"))
+    monkeypatch.setattr(sys, "_MEIPASS", str(tmp_path / "internal"), raising=False)
+    bundled = install("internal", WITH_SFTP)
+
+    assert curl.find_curl() == bundled
 
 
 def test_the_error_names_the_curl_that_lacks_sftp(install):
