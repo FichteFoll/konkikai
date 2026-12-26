@@ -13,7 +13,7 @@ from konkikai.anilist import relations as anime_relations
 from konkikai.anilist import resolve as anilist_resolve
 from konkikai.anilist import targets
 from konkikai.anilist.targets import ProgressTarget
-from konkikai.media import parse
+from konkikai.media import parse, resolve_title
 from konkikai.media.parse import ANIPARSE_AVAILABLE
 
 POCKET_MONSTERS = "[Tsuki-Subs] Pocket Monsters (2023) 099 (1080p HEVC 10-bit) v2 [1A2B3C4D].mkv"
@@ -145,6 +145,23 @@ def test_other_sources_are_matchable(source):
 
 def test_url_hosts_are_unmatchable_in_any_case():
     assert targets.is_unmatchable("HTTPS://WWW.YouTube.COM/watch?v=x")
+
+
+@pytest.mark.parametrize("changes", [{"enabled": False}, {"hosts": []}])
+def test_default_hosts_are_unmatchable_without_the_title_lookup(changes):
+    resolve_title.save(**changes)
+
+    assert targets.is_unmatchable(YOUTUBE_SRC)
+
+
+def test_an_added_link_title_host_becomes_unmatchable():
+    source = "https://videos.example.org/Frieren - 05.mkv"
+    assert not targets.is_unmatchable(source)
+
+    resolve_title.save(hosts=["example.org"])
+
+    assert targets.is_unmatchable(source)
+    assert targets.episode_of(source) is None
 
 
 def test_manual_mapping_wins_for_one_and_many_sources(monkeypatch):

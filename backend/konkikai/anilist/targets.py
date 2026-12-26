@@ -17,7 +17,7 @@ Clients send sources, never titles or media ids to be redirected: a title
 derived elsewhere can disagree with the key that manual mappings use, and a
 media id that is already a redirect target must not be redirected again.
 
-Sources on yt-dlp hosts are never AniList episodes and never reach AniList.
+Links to video sites are never AniList episodes and never reach AniList.
 
 There is no cache of per-source results. Every step is cached already
 (aniparse, the mappings, the resolver's memory and persistent catalog, the
@@ -57,7 +57,7 @@ def unmatched() -> dict[str, Any]:
 
 
 def is_unmatchable(source: str) -> bool:
-    """True for URLs on yt-dlp hosts, which never are AniList episodes."""
+    """True for links to video sites (`resolve_title.is_platform_host`), which never are AniList episodes."""
     try:
         parsed = urllib.parse.urlparse(source)
     except ValueError:
@@ -65,7 +65,7 @@ def is_unmatchable(source: str) -> bool:
         return False
     if parsed.scheme not in {"http", "https"}:
         return False
-    return resolve_title._host_allowed(parsed.hostname or "")
+    return resolve_title.is_platform_host(parsed.hostname or "")
 
 
 def series_query(source: str) -> str:

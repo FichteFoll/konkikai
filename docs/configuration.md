@@ -23,8 +23,9 @@ Saving a setting in the UI edits the file in place
 and keeps your comments, key order and formatting.
 Clearing a field of the Library or AniList tab removes its key,
 so the default applies again;
-clearing "Media directories" instead stores an empty list,
-which disables the local library (see [`[media]`](#media)).
+clearing "Media directories" or "Link title hosts" instead stores an empty list,
+which disables the local library or the lookup of link titles
+(see [`[media]`](#media)).
 A symlinked file, for example one kept in a dotfiles repository,
 is written through and stays a symlink.
 
@@ -50,6 +51,8 @@ trusted_domains = ["youtube.com", "youtu.be"]
 directories = ["~/Videos"]          # unset: the download directory
 series_titles = ["Example Show X"]
 name_rules = ['s/^(Example Show X) (\d+) - .*?(v\d+)?\.mkv$/$1 - $2$3.mkv/']
+resolve_link_titles = true
+link_title_hosts = ["youtube.com", "youtu.be", "vimeo.com"]
 
 [downloads]
 ftp_host = "sftp.example.org"       # unset: no SFTP
@@ -86,6 +89,7 @@ either does not show it or is refused.
 | `media.directories` | Library, "Media directories" | host only |
 | `media.series_titles` | Library, "Series titles" | host only; "Correct series title" adds one for everyone |
 | `media.name_rules` | Library, "File name rules" | host only |
+| `media.resolve_link_titles`, `media.link_title_hosts` | Library, "Look up link titles" and "Link title hosts" | host only |
 | `downloads.ftp_host`, `downloads.ftp_user`, `downloads.index_root`, `downloads.download_dir`, `downloads.max_concurrent`, `downloads.speed_limit` | Library, "SFTP downloads", "Host", "Username", "Search folder", "Download folder", "Parallel downloads" and "Speed limit per download" | host only |
 | `downloads.search_script` | Library, "Search script" | host only |
 | `mpv.path`, `mpv.args` | Playback, "mpv binary" and "mpv arguments" | host only |
@@ -111,6 +115,8 @@ so hand edits take effect at once as well, with these exceptions:
 - `media.series_titles` and `media.name_rules` are loaded once;
   hand edits apply on the next start
   (see [File names](file-names.md#when-changes-take-effect)).
+- `media.resolve_link_titles` and `media.link_title_hosts` are loaded once as well;
+  hand edits apply on the next start.
 - `mpv.path` and `mpv.args` apply on the next start.
 - `downloads.max_concurrent` applies with the next change of the download queue,
   such as a download that is queued, finishes or is paused.
@@ -156,6 +162,23 @@ so hand edits take effect at once as well, with these exceptions:
   See [File names](file-names.md#series-titles).
 - `name_rules`: rules that rewrite file names before they are parsed.
   See [File names](file-names.md#file-name-rules).
+- `resolve_link_titles`: default `true`.
+  konkikai looks up the titles of links on the hosts of `link_title_hosts`
+  with yt-dlp, which must be installed and contacts the site of each link.
+  `false` turns the lookup off.
+- `link_title_hosts`: the hosts whose links are looked up, as host names such as `youtube.com`.
+  Subdomains are included, and a leading `www.` is ignored.
+  The default is `youtube.com`, `youtube-nocookie.com`, `youtu.be`, `vimeo.com`,
+  `x.com`, `twitter.com`, `reddit.com` and `redd.it`.
+  An explicitly empty list, `link_title_hosts = []`, means no host.
+  Invalid host names in the file are skipped with a warning.
+
+  Links on a listed host are not matched to AniList automatically.
+  The same goes for links on the default hosts,
+  also when they are not in the list or the lookup is off.
+
+When `resolve_link_titles` or `link_title_hosts` has the wrong type,
+the lookup is off, and konkikai logs a warning.
 
 ## `[downloads]`
 

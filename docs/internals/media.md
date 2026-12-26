@@ -175,13 +175,15 @@ and replaced when they are saved from the app or a series title is added.
 Each change gets a new revision, which starts at the clock in milliseconds,
 so a restart is a change as well.
 The catalog has a names revision that grows whenever its titles or synonyms change.
+The link title settings have a revision too,
+because their hosts decide which entries are matched to AniList (see [URL titles](#url-titles)).
 `parse.revision()` sums them up;
 it is the value of the `parsing` event topic (`web/server.py`),
 which the catalog notifies when its names changed
-and the settings routes when the rules or titles changed.
+and the settings routes when the rules, titles or link title settings changed.
 The same changes also mark the `playlist` and `subplaylists` topics,
 which then carry the new display fields.
-A change of the rules or titles also forgets the AniList episodes already handled,
+A change of the rules, titles or link title settings also forgets the AniList episodes already handled,
 as the playing file may now belong to another show.
 
 Other consumers of `parse._parse_cached` are the AniList series key
@@ -351,14 +353,29 @@ at most `_CACHE_MAX` (1024) titles.
 (or `youtube-dl`) reports for a URL,
 using `yt-dlp -J --no-download --no-warnings --skip-download --no-playlist`
 with a 45 s timeout.
-Only `http` and `https` URLs on the hosts of `ALLOWED_HOST_SUFFIXES`
-and their subdomains are accepted,
+Only URLs that `is_resolvable` accepts are looked up,
+that is, `http` and `https` URLs on the hosts of `media.link_title_hosts`
+and their subdomains, while `media.resolve_link_titles` is on.
+The route answers 400 for the others,
 so local paths and arbitrary URLs never reach yt-dlp;
 credentials are dropped from the URL.
 Titles are cached for up to 512 URLs;
 timeouts and failed runs are not cached, so they are retried.
 Without yt-dlp the route answers 501.
-URLs on these hosts are never matched to AniList (`anilist/targets.py` `is_unmatchable`).
+
+The two settings are loaded from `config.toml` on first use
+and replaced by `POST /api/link_titles`, which stores only the keys it is given.
+`GET /api/link_titles` answers the settings in use and whether yt-dlp was found.
+When a setting in the file has the wrong type, the lookup is off,
+as falling back to the default "on" could ignore a wish to turn it off.
+
+Which links count as video sites is a separate question (`is_platform_host`):
+the default hosts (`config.DEFAULT_LINK_TITLE_HOSTS`) always do,
+and the listed hosts do as well, whether or not the lookup is on.
+Links to video sites are never parsed as file names
+and never matched to AniList (`anilist/targets.py` `is_unmatchable`),
+so turning the lookup off does not turn YouTube links into episodes.
+
 The frontend keeps its own host list, `RESOLVABLE_HOST_RULES` in
 `frontend/src/lib/player/format.ts`, to decide which URLs to ask about.
 

@@ -177,6 +177,7 @@ until the backend restarts,
 a match is changed in "Fix AniList match",
 the series titles or file name rules change,
 for example through "Correct series title",
+the settings for looking up link titles change,
 or the account reloads its lists.
 While AniList is unreachable or rate limiting,
 the episode stays pending and is retried.

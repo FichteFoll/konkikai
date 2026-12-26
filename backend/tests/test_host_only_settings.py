@@ -23,6 +23,7 @@ HOST_ONLY_WRITES = [
     ("/api/settings", {"downloadSpeedLimit": "2M"}),
     ("/api/name_rules", {"rules": ["s/a/b/"]}),
     ("/api/series_titles", {"titles": ["x"]}),
+    ("/api/link_titles", {"enabled": False}),
 ]
 
 

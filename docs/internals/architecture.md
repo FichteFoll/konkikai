@@ -163,7 +163,8 @@ At base the host-only routes are:
 
 - `POST /api/lan` (start or stop the LAN listener)
 - `POST /api/open_url`
-- `POST /api/media_directories`, `POST /api/name_rules`, `POST /api/series_titles`
+- `POST /api/media_directories`, `POST /api/name_rules`, `POST /api/series_titles`,
+  `POST /api/link_titles`
 - `POST /api/syncplay_name`
 - `GET` and `POST /api/import_syncplay`
 - `POST /api/syncplay_recent_rooms` (the saved server/room pairs)
@@ -208,7 +209,7 @@ Each topic is registered with a producer that returns the topic's current JSON v
 | `anilist` | revision counters of the AniList sessions, user lists and mappings, and whether progress updates are on |
 | `downloads` | `downloads.downloads_snapshot()` |
 | `notifications` | the newest notification `seq`; tabs then read `GET /api/notifications` |
-| `parsing` | the revision of the parse settings (file name rules, series titles, catalog titles) |
+| `parsing` | the revision of the parse settings (file name rules, series titles, catalog titles, link title hosts) |
 | `subplaylists` | the sub-playlists of the room and the contents of the connected ones, as `GET /api/subplaylists` |
 
 Code that changes state calls `notify(topic, ...)`,

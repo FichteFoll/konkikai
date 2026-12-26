@@ -57,9 +57,11 @@ def file_name(raw: str) -> str:
 def revision() -> int:
     """Changes whenever a parse result can change: with the rules, the configured or derived titles.
 
+    The link title settings count as well,
+    since their hosts decide which entries are parsed and matched to AniList.
     Each part only grows, so their sum changes whenever one of them does.
     """
-    return name_rules.revision() + series_titles.revision()
+    return name_rules.revision() + series_titles.revision() + resolve_title.revision()
 
 
 # One aniparse instance per revision of the configured titles, built on demand:

@@ -880,8 +880,47 @@ def add_series_title():
     return jsonify({"ok": True, "titles": stored, "added": added})
 
 
+def _link_titles_payload(settings: resolve_title.Settings) -> dict:
+    return {
+        "ok": True,
+        "enabled": settings.enabled,
+        "hosts": list(settings.hosts),
+        "available": bool(resolve_title.YT_DLP),
+    }
+
+
+@app.get("/api/link_titles")
+def get_link_titles():
+    """The settings in use, which can differ from a hand-edited file; `available`: yt-dlp was found."""
+    return jsonify(_link_titles_payload(resolve_title.settings()))
+
+
+@app.post("/api/link_titles")
+def set_link_titles():
+    """Body: `{"enabled"?: bool, "hosts"?: [str]}`, at least one of them."""
+    if not is_local_request():
+        return _host_only("link titles")
+    body = json_object()
+    changes = {key: body[key] for key in ("enabled", "hosts") if key in body}
+    if not changes:
+        return jsonify({"ok": False, "error": "enabled or hosts required"}), 400
+    if not isinstance(changes.get("enabled", True), bool):
+        return jsonify({"ok": False, "error": "enabled must be a boolean"}), 400
+    hosts = changes.get("hosts", [])
+    if not isinstance(hosts, list) or not all(isinstance(host, str) for host in hosts):
+        return jsonify({"ok": False, "error": "hosts must be a list of strings"}), 400
+    try:
+        saved = resolve_title.save(**changes)
+    except ValueError as e:
+        return _invalid_value(e)
+    except OSError as e:
+        return _save_failed(e)
+    _parsing_changed()
+    return jsonify(_link_titles_payload(saved))
+
+
 def _parsing_changed() -> None:
-    # As after a mapping change: rules and titles can move the playing file to another show.
+    # As after a mapping change: rules, titles and link hosts can move the playing file to another show.
     # The playlist and the sub-playlists carry the display fields of the new reading.
     anilist_sync.forget_reported()
     events.get_hub().notify("parsing", "playlist", "subplaylists")

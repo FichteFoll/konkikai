@@ -119,7 +119,8 @@ shared with the played rule of the sub-playlists;
 `_reported` remembers, per AniList user and file base name,
 the highest episode already handled,
 so each episode is handled once per backend run.
-It is cleared when a mapping, the file name rules or the series titles change
+It is cleared when a mapping, the file name rules, the series titles
+or the link title settings change
 (`forget_reported`),
 and per user by the cache flush.
 Outcomes that may change later
@@ -197,8 +198,11 @@ goes through `targets.py`:
    episode markers such as `E05`, `05v2` or a bare `05`,
    and a fixed list of codec, resolution and language tags
    (such as `1080p`, `x265`, `web-dl`, `engsub` and the German `gersub` or `gerjapdub`).
-   URLs on the yt-dlp hosts of `media/resolve_title.py` never get a key
+   Links to video sites (`resolve_title.is_platform_host`) never get a key
    and stay unmatched.
+   These are the default hosts and those of `media.link_title_hosts`,
+   whether or not titles are looked up,
+   see [URL titles](media.md#url-titles).
 2. The manual mapping of that key, if any (`overrides.get_override`).
 3. Otherwise the automatic resolution, `resolve._resolve`.
 4. The episode, from `targets.episode_of`:

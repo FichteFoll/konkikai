@@ -21,7 +21,7 @@ from konkikai.anilist import relations as anime_relations
 from konkikai.anilist import sessions as anilist_sessions
 from konkikai.anilist import sync as anilist_sync
 from konkikai.anilist import user_lists as anilist_user_lists
-from konkikai.media import library, name_rules, series_titles
+from konkikai.media import library, name_rules, resolve_title, series_titles
 from konkikai.media.sftp import index as sftp_index
 from konkikai.mpv import client as mpv_client
 from konkikai.mpv.client import MpvClient, MpvEvent
@@ -149,6 +149,17 @@ def _isolated_series_titles(monkeypatch):
     """
     monkeypatch.setattr(series_titles, "_loaded", False)
     series_titles._state = (series_titles._state[0] + 1, ())
+
+
+@pytest.fixture(autouse=True)
+def _isolated_link_titles(monkeypatch):
+    """Start every test with the link title settings of its own config and without yt-dlp.
+
+    The revision is bumped, never reset, as in `_isolated_name_rules`.
+    """
+    monkeypatch.setattr(resolve_title, "YT_DLP", None)
+    monkeypatch.setattr(resolve_title, "_loaded", False)
+    resolve_title._state = (resolve_title._state[0] + 1, resolve_title._state[1])
 
 
 @pytest.fixture(autouse=True)
