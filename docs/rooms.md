@@ -220,6 +220,7 @@ The host UI shows
     which means the connection has stalled,
 - the "Log" tab of the info panel: the latest 80 lines of the room log,
   which keeps the last 200 lines while konkikai runs.
+  A line too long for the panel wraps below its message, past the time.
 
 The remote UI shows the same room card in the "Room" tab of the info panel
 (see [Playback](playback.md)),
