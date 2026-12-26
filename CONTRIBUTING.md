@@ -89,6 +89,12 @@ The main ones:
 Tasks install what they need first,
 so for example `mise run test` also syncs the dependencies.
 
+The "CI" workflow (`.github/workflows/ci.yml`)
+runs the lint, test and build steps of these tasks on Linux
+for every pull request and every push to `main`.
+It calls the tools directly instead of through mise,
+so a change to one of these tasks in `mise.toml` has to be made there too.
+
 ## Setup
 
 - [git](https://git-scm.com/) and [mise](https://mise.jdx.dev/),
