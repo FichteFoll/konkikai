@@ -325,7 +325,8 @@ In the narrow remote UI it is in the header of the playlist sheet.
   Hovering it shows the room name.
 - The sub-playlists follow in their shared order,
   and a "+" button ends the row.
-  The row scrolls sideways when it is too long.
+  The row scrolls sideways when it is too long,
+  also with the mouse wheel.
   Tabs show no counts.
 - A new visit opens on the "Main" tab.
   A reload keeps the selected tab, but only in the same browser tab.

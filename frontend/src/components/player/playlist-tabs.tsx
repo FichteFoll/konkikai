@@ -186,8 +186,21 @@ export function PlaylistTabs() {
     const onTouchMove = (e: TouchEvent) => {
       if (drag.current?.touch && drag.current.armed) e.preventDefault();
     };
+    // React's wheel listeners are passive, so they could not keep the page from scrolling as well.
+    const onWheel = (e: WheelEvent) => {
+      // Ctrl zooms, and sideways scrolling works natively.
+      if (e.ctrlKey || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return;
+      if (el.scrollWidth <= el.clientWidth) return;
+      e.preventDefault();
+      // In pixels in Firefox as well, as long as `deltaMode` is not read first.
+      el.scrollLeft += e.deltaY;
+    };
     el.addEventListener("touchmove", onTouchMove, { passive: false });
-    return () => el.removeEventListener("touchmove", onTouchMove);
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => {
+      el.removeEventListener("touchmove", onTouchMove);
+      el.removeEventListener("wheel", onWheel);
+    };
   }, []);
 
   const { lists } = snapshot;
