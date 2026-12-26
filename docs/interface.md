@@ -20,7 +20,7 @@ and the dark theme in its bottom-right half, split along the diagonal.
 
 ## Host UI
 
-<img src="images/host.png" alt="The host UI: room panel and info panel on the left, playlist on the right" width="720">
+<img src="images/host.webp" alt="The host UI: room panel and info panel on the left, playlist on the right" width="720">
 
 On wide windows the host UI has two columns.
 The left column holds, from top to bottom:
@@ -61,7 +61,7 @@ The remote UI switches between two layouts at a page width of 768 px.
 
 ### Wide layout
 
-<img src="images/remote-wide.png" alt="The wide remote UI: now playing on the left, playlist on the right" width="720">
+<img src="images/remote-wide.webp" alt="The wide remote UI: now playing on the left, playlist on the right" width="720">
 
 From 768 px on, the now-playing view fills the left column
 and the playlist the right one,
@@ -74,7 +74,7 @@ See [Playback](playback.md) for the now-playing view.
 
 ### Narrow layout
 
-<img src="images/remote-phone.png" alt="The narrow remote UI on a phone: now playing, info panel and controls" width="260">
+<img src="images/remote-phone.webp" alt="The narrow remote UI on a phone: now playing, info panel and controls" width="260">
 
 Below 768 px, as on phones, the now-playing view is one page that scrolls as a whole:
 the thumbnail, the title, the info panel,

@@ -53,7 +53,7 @@ and `player/` stands for `frontend/src/components/player/`.
 | AniList login, progress sync, matching, scores, notifications (`anilist/`, `web/notifications.py`, `player/anilist/`, `player/anilist-menu.tsx`, `player/anilist-accounts.tsx`, `player/anilist-token-field.tsx`, `player/anilist-icon.tsx`, `player/score-dialog.tsx`) | `docs/anilist.md`, `docs/internals/anilist.md` |
 | played-time evaluation shared by AniList and the sub-playlists' played rule (`playback_progress.py`) | `docs/internals/anilist.md`, `docs/internals/syncplay.md` |
 | SFTP, search script, downloads, candidates, media index (`media/`, `player/download-queue.tsx`, `player/downloads-button.tsx`) | `docs/downloads.md`, `docs/internals/media.md` |
-| visible UI changes | screenshots, `mise run screenshots` (see `CONTRIBUTING.md`) |
+| substantial visible UI changes | screenshots, at most once per branch and not in the same commit (see [Screenshots](CONTRIBUTING.md#screenshots)) |
 | a new page or a page's scope | `docs/README.md` and the "Docs to update" table here |
 
 ## Project skill
