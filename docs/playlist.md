@@ -326,7 +326,9 @@ In the narrow remote UI it is in the header of the playlist sheet.
 - The sub-playlists follow in their shared order,
   and a "+" button ends the row.
   The row scrolls sideways when it is too long,
-  also with the mouse wheel.
+  also with the mouse wheel,
+  and an edge that hides more tabs fades out,
+  or lights up in the dark theme.
   Tabs show no counts.
 - A new visit opens on the "Main" tab.
   A reload keeps the selected tab, but only in the same browser tab.
