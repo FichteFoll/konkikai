@@ -153,7 +153,10 @@ are described in the [configuration reference](docs/configuration.md).
 
 The screenshots in `docs/images/` come from a headless Chromium
 against a mock backend with invented data (`frontend/doc-screenshots/`).
-`mise run screenshots` builds the web UI and regenerates all of them.
+`mise run screenshots` builds the web UI and regenerates all of them
+as lossless WebP, each combining the light and the dark mode.
+The separate light and dark shots go to `frontend/screenshots/`,
+which git ignores, for looking at them locally.
 It needs Chromium or Chrome on `PATH`,
 or the path of the browser binary in `CHROMIUM`.
 

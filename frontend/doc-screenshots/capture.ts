@@ -1,5 +1,6 @@
 /**
- * Captures the documentation screenshots into `docs/images/`.
+ * Captures the documentation screenshots into `docs/images/`,
+ * and the light and dark shots they consist of into the untracked `frontend/screenshots/`.
  *
  * Starts two mock backends (host and remote listener), opens each view in the
  * system's headless Chromium in light mode, switches the same page to dark mode,
@@ -19,7 +20,9 @@ import { FIXED_TIME } from "./fixtures.ts";
 import { startMockServer, type MockServer } from "./mock-server.ts";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const OUT_DIR = path.resolve(HERE, "../../docs/images");
+const DOCS_DIR = path.resolve(HERE, "../../docs/images");
+/** Ignored by git: only the composites are used in the docs. */
+const SHOTS_DIR = path.resolve(HERE, "../screenshots");
 
 const BROWSER_NAMES = ["chromium", "chromium-browser", "google-chrome", "google-chrome-stable"];
 
@@ -153,7 +156,11 @@ async function composite(browser: Browser, light: Buffer, dark: Buffer): Promise
         ctx.closePath();
         ctx.clip();
         ctx.drawImage(darkImg, 0, 0);
-        return canvas.toDataURL("image/png");
+        // Chromium encodes WebP losslessly at quality 1.
+        const url = canvas.toDataURL("image/webp", 1);
+        // Browsers without a WebP encoder silently fall back to PNG.
+        if (!url.startsWith("data:image/webp")) throw new Error("no WebP encoder in this browser");
+        return url;
       },
       [
         `data:image/png;base64,${light.toString("base64")}`,
@@ -190,13 +197,12 @@ async function captureView(browser: Browser, server: MockServer, view: View): Pr
     const dark = await page.screenshot();
 
     const files: [string, Buffer][] = [
-      [`${view.name}-light.png`, light],
-      [`${view.name}-dark.png`, dark],
-      [`${view.name}.png`, await composite(browser, light, dark)],
+      [path.join(SHOTS_DIR, `${view.name}-light.png`), light],
+      [path.join(SHOTS_DIR, `${view.name}-dark.png`), dark],
+      [path.join(DOCS_DIR, `${view.name}.webp`), await composite(browser, light, dark)],
     ];
     const written: string[] = [];
-    for (const [name, data] of files) {
-      const file = path.join(OUT_DIR, name);
+    for (const [file, data] of files) {
       await writeFile(file, data);
       written.push(file);
     }
@@ -208,7 +214,8 @@ async function captureView(browser: Browser, server: MockServer, view: View): Pr
 
 async function main(): Promise<void> {
   const executablePath = await findChromium();
-  await mkdir(OUT_DIR, { recursive: true });
+  await mkdir(DOCS_DIR, { recursive: true });
+  await mkdir(SHOTS_DIR, { recursive: true });
   const servers = { host: await startMockServer(true), remote: await startMockServer(false) };
   let browser: Browser | undefined;
   try {

@@ -18,8 +18,8 @@ No Electron: the UI opens in the browser you already have.
 
 <table>
   <tr>
-    <td><img src="docs/images/host.png" alt="The host UI with the room, its log and the shared playlist" width="600"></td>
-    <td><img src="docs/images/remote-phone.png" alt="The remote UI on a phone, with the current episode and the playback controls" width="220"></td>
+    <td><img src="docs/images/host.webp" alt="The host UI with the room, its log and the shared playlist" width="600"></td>
+    <td><img src="docs/images/remote-phone.webp" alt="The remote UI on a phone, with the current episode and the playback controls" width="220"></td>
   </tr>
   <tr>
     <td>The host UI, in the browser on the computer that runs konkikai</td>
