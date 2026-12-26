@@ -48,6 +48,12 @@ or a tagged episode such as `03 (NCOP)`,
 keeps its episode number and shows the type or tag in the second line
 (see [File names](file-names.md#special-episodes)).
 All rows have the same height and sit in a list separated by thin lines.
+Title, episode number and [badges](#badges) share one line where they fit.
+Otherwise the badges move to the second line,
+and a title that is still too long wraps onto it,
+with the episode number at the end of the first line and the badges at the end of the second.
+A wrapped title takes the place of the episode title or other text in the second line,
+which then shows when hovering the title.
 The playing row is highlighted
 and shows a playing glyph in place of its drag handle,
 which stands still while playback is paused.

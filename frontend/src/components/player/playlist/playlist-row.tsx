@@ -11,6 +11,7 @@ import { MediaLinksMenu } from "@/components/player/media-links-menu";
 import type { PathAdd } from "@/lib/player/playlist-edits";
 import { openScoreDialog } from "@/lib/player/score-dialog-request";
 import { MarkerLine } from "@/components/player/playlist/marker-rows";
+import { RowText } from "@/components/player/playlist/row-text";
 import { SWIPE_THRESHOLD, useRowGestures } from "@/components/player/playlist/use-row-gestures";
 import {
   ANILIST_TONE_BAR_CLASS,
@@ -142,16 +143,12 @@ const RowMenu = memo(function RowMenu({
   );
 });
 
-/** The AniList cover in the art column: cropped near the top, fading in from the left. */
-function coverStyle(url: string): CSSProperties {
-  const fade = "linear-gradient(to right, transparent, black 40%)";
-  return {
-    backgroundImage: `url(${url})`,
-    backgroundPosition: "center 25%",
-    WebkitMaskImage: fade,
-    maskImage: fade,
-  };
-}
+/**
+ * The AniList cover in the art column: cropped near the top, fading in from the left.
+ * In a narrow list the fade starts later, since the title extends into the column's start.
+ */
+const COVER_CLASS =
+  "self-stretch bg-cover bg-[position:center_25%] [mask-image:linear-gradient(to_right,transparent_40%,black_80%)] @lg:[mask-image:linear-gradient(to_right,transparent,black_40%)]";
 
 const SWIPE_ICONS: Record<Exclude<SwipeActionId, "none">, ComponentType<{ className?: string }>> = {
   playNext: ListPlus,
@@ -213,7 +210,7 @@ const TITLE_STATE_CLASS: Record<Exclude<RowTitleState, null>, string> = {
 /** Height and columns of a row's sliding sheet: bar, grip, body (title and art), menu. */
 function sheetLayout(marker: ReturnType<typeof parsePlaylistMarker>) {
   if (!marker) {
-    return "h-[52px] grid-cols-[5px_34px_minmax(0,1fr)_7rem_2rem] sm:grid-cols-[5px_34px_minmax(0,1fr)_148px_32px]";
+    return "h-[52px] grid-cols-[5px_34px_minmax(0,1fr)_7rem_2rem] @lg:grid-cols-[5px_34px_minmax(0,1fr)_148px_32px]";
   }
   return cn(
     "grid-cols-[5px_34px_minmax(0,1fr)_2rem]",
@@ -456,6 +453,8 @@ export const PlaylistRow = memo(function PlaylistRow({
   const meta = item.subtitle || item.artist || "";
   const dur = item.duration > 0 ? formatTime(item.duration) : "";
   const sub = [meta, dur].filter(Boolean).join(" · ");
+  const listBadges = subplaylistBadges(subplaylists ?? []);
+  const hasBadges = missingLocal || showPartial || queued || untrusted || listBadges.length > 0;
   const titleState = rowTitleState({
     missing: missingLocal,
     network: isNetworkMediaPath(item.source) && !isResolvableVideoUrl(item.source),
@@ -569,25 +568,26 @@ export const PlaylistRow = memo(function PlaylistRow({
               onToggle={handleToggleSection}
             />
           ) : (
-            <div className="min-w-0 pr-2 text-left">
-              <div className="flex min-w-0 items-baseline gap-1.5 overflow-hidden">
-                <span
-                  className={cn(
-                    "min-w-0 truncate text-[15px] leading-tight",
-                    titleState ? TITLE_STATE_CLASS[titleState] : "text-foreground",
-                    titleState !== "played" && "font-bold",
-                  )}
-                  title={[
-                    displayTitle,
-                    displayTitle === item.title ? "" : item.title,
-                    anilistTitleTooltip,
-                  ]
-                    .filter(Boolean)
-                    .join("\n")}
-                >
-                  {displayTitle}
-                </span>
-                {item.episodeLabel ? (
+            <RowText
+              className={cn(
+                "relative z-10 pr-2",
+                // Without a cover the text takes its column, with one its transparent start.
+                anilistCoverUrl ? "-mr-11 @lg:mr-0" : "col-span-2",
+              )}
+              title={displayTitle}
+              titleClassName={cn(
+                titleState ? TITLE_STATE_CLASS[titleState] : "text-foreground",
+                titleState !== "played" && "font-bold",
+              )}
+              titleTooltip={[
+                displayTitle,
+                displayTitle === item.title ? "" : item.title,
+                anilistTitleTooltip,
+              ]
+                .filter(Boolean)
+                .join("\n")}
+              episode={
+                item.episodeLabel ? (
                   <span
                     className={cn(
                       "shrink-0 font-mono text-xs font-semibold tabular-nums",
@@ -604,77 +604,80 @@ export const PlaylistRow = memo(function PlaylistRow({
                       </span>
                     ) : null}
                   </span>
-                ) : null}
-                {missingLocal ? (
-                  <span
-                    className={cn(
-                      LOCAL_FILE_BADGE_CLASS,
-                      "border-al-red bg-card text-al-red",
-                    )}
-                    title="Not found under media directories; playing it opens the download picker"
-                  >
-                    missing
-                  </span>
-                ) : showPartial ? (
-                  <span
-                    className={cn(
-                      LOCAL_FILE_BADGE_CLASS,
-                      "border-warn bg-card text-warn",
-                    )}
-                    title="Partially downloaded; playing it resumes the download"
-                  >
-                    partial
-                  </span>
-                ) : null}
-                {queued ? (
-                  <span
-                    className={cn(
-                      LOCAL_FILE_BADGE_CLASS,
-                      "border-muted-foreground/60 bg-card text-muted-foreground",
-                    )}
-                    title="In the room's playlist, at or after its current item"
-                  >
-                    in room
-                  </span>
-                ) : null}
-                {subplaylistBadges(subplaylists ?? []).map((badge) => (
-                  <span
-                    key={badge.played ? "played" : "unplayed"}
-                    className={cn(
-                      LOCAL_FILE_BADGE_CLASS,
-                      "max-w-32 truncate normal-case",
-                      "border-muted-foreground/60 bg-card text-muted-foreground",
-                      badge.played && "border-dashed opacity-60",
-                    )}
-                    title={badge.title}
-                  >
-                    {badge.label}
-                  </span>
-                ))}
-                {untrusted ? (
-                  <span
-                    className={cn(
-                      LOCAL_FILE_BADGE_CLASS,
-                      "border-purple-500/60 bg-purple-500/10 text-purple-600 dark:text-purple-400",
-                    )}
-                    title="Not on a trusted domain: opens only when picked here, not when the room switches to it"
-                  >
-                    untrusted
-                  </span>
-                ) : null}
-              </div>
-              {sub ? (
-                <p className="truncate text-xs leading-4 text-muted-foreground" title={item.source}>
-                  {sub}
-                </p>
-              ) : null}
-            </div>
+                ) : null
+              }
+              badges={
+                hasBadges ? (
+                  <>
+                    {missingLocal ? (
+                      <span
+                        className={cn(
+                          LOCAL_FILE_BADGE_CLASS,
+                          "border-al-red bg-card text-al-red",
+                        )}
+                        title="Not found under media directories; playing it opens the download picker"
+                      >
+                        missing
+                      </span>
+                    ) : showPartial ? (
+                      <span
+                        className={cn(
+                          LOCAL_FILE_BADGE_CLASS,
+                          "border-warn bg-card text-warn",
+                        )}
+                        title="Partially downloaded; playing it resumes the download"
+                      >
+                        partial
+                      </span>
+                    ) : null}
+                    {queued ? (
+                      <span
+                        className={cn(
+                          LOCAL_FILE_BADGE_CLASS,
+                          "border-muted-foreground/60 bg-card text-muted-foreground",
+                        )}
+                        title="In the room's playlist, at or after its current item"
+                      >
+                        in room
+                      </span>
+                    ) : null}
+                    {listBadges.map((badge) => (
+                      <span
+                        key={badge.played ? "played" : "unplayed"}
+                        className={cn(
+                          LOCAL_FILE_BADGE_CLASS,
+                          "min-w-0 max-w-32 shrink truncate normal-case",
+                          "border-muted-foreground/60 bg-card text-muted-foreground",
+                          badge.played && "border-dashed opacity-60",
+                        )}
+                        title={badge.title}
+                      >
+                        {badge.label}
+                      </span>
+                    ))}
+                    {untrusted ? (
+                      <span
+                        className={cn(
+                          LOCAL_FILE_BADGE_CLASS,
+                          "border-purple-500/60 bg-purple-500/10 text-purple-600 dark:text-purple-400",
+                        )}
+                        title="Not on a trusted domain: opens only when picked here, not when the room switches to it"
+                      >
+                        untrusted
+                      </span>
+                    ) : null}
+                  </>
+                ) : null
+              }
+              subtitle={sub}
+              subtitleTooltip={item.source}
+            />
           )}
-          {marker ? null : (
+          {marker || !anilistCoverUrl ? null : (
             <span
               aria-hidden
-              className={cn("self-stretch bg-cover", missingLocal && "opacity-45")}
-              style={anilistCoverUrl ? coverStyle(anilistCoverUrl) : undefined}
+              className={cn(COVER_CLASS, missingLocal && "opacity-45")}
+              style={{ backgroundImage: `url(${anilistCoverUrl})` }}
             />
           )}
         </div>
