@@ -2,29 +2,17 @@ import { FooterValue, RoomSyncStatus } from "@/components/player/room-sync-statu
 import type { konkikaiApi } from "@/lib/player/api";
 import { formatTime } from "@/lib/player/format";
 import { formatRoomAddress } from "@/lib/player/room-address";
-import { formatFileFacts, roomCardModel, type RoomChip } from "@/lib/player/room-card";
+import { formatFileFacts, rawFactsTitle, roomCardModel, type RoomChip } from "@/lib/player/room-card";
 import { cn } from "@/lib/utils";
 
 type RoomPayload = Awaited<ReturnType<typeof konkikaiApi.room>>;
 export type RoomUser = RoomPayload["users"][number];
 export type LastPause = NonNullable<RoomPayload["last_pause"]>;
 
-type Facts = { duration: number | null; size: number | null };
-
-/** The raw seconds and bytes behind formatted facts, for their tooltip. */
-function rawFactsTitle({ duration, size }: Facts): string | undefined {
-  const parts = [
-    duration != null ? `${Math.round(duration)} s` : null,
-    size != null ? `${size.toLocaleString()} bytes` : null,
-  ].filter(Boolean);
-  return parts.length ? parts.join(" · ") : undefined;
-}
-
 /**
  * The Syncplay room in one card: its address, the users as chips with their play state,
  * the files that differ, and a footer with the last pause and the latest sync line.
- * `showSharedFile` adds your own file once above the chips;
- * the remote UI leaves it out, since now playing shows it.
+ * Your own file is left out, since now playing shows it in both UIs.
  * `location` shows the room's address in the head; the host UI leaves it out,
  * since its join control above the card shows the room.
  */
@@ -32,29 +20,19 @@ export function RoomCard({
   users,
   lastPause,
   location,
-  showSharedFile,
 }: {
   users: RoomUser[];
   lastPause: LastPause | null;
   location?: { server: string | undefined; room: string; connected: boolean };
-  showSharedFile: boolean;
 }) {
-  const model = roomCardModel(users, { showSharedFile });
+  const model = roomCardModel(users);
   return (
     <div className="shrink-0 rounded-md border border-border bg-card">
-      <div className={cn("flex items-baseline gap-2 px-3.5 pt-2.5", !model.shared && "pb-2.5")}>
+      <div className="flex items-baseline gap-2 px-3.5 py-2.5">
         <h3 className="shrink-0 text-[15px] font-black">Users in room</h3>
         <span className="shrink-0 font-bold text-muted-foreground">{users.length}</span>
         {location ? <RoomLocation {...location} /> : null}
       </div>
-      {model.shared ? (
-        <div className="grid items-start gap-x-4 gap-y-1 px-3.5 pt-2 pb-2.5 text-[13px] sm:grid-cols-[1fr_auto]">
-          <span className="[overflow-wrap:anywhere]">{model.shared.file}</span>
-          <span className="whitespace-nowrap text-muted-foreground" title={rawFactsTitle(model.shared)}>
-            {formatFileFacts(model.shared)}
-          </span>
-        </div>
-      ) : null}
       {model.chips.length === 0 ? (
         <p className="px-3.5 pb-3 text-xs text-muted-foreground">No peers yet (or still connecting).</p>
       ) : (

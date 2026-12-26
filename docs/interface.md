@@ -31,7 +31,8 @@ The left column holds, from top to bottom:
   (see [Rooms](rooms.md) and [LAN clients](lan-clients.md)),
 - the server's message of the day,
   which can be dismissed and comes back when the server sends a different one,
-- the room card, "Users in room", with your file, the users as chips with their play state,
+- the playing item with its series title, episode, episode title and file,
+- the room card, "Users in room", with the users as chips with their play state,
   the files that differ, who paused last and the sync line
   (see [Rooms](rooms.md#the-room-in-the-host-ui-and-the-remote-ui)),
 - the info panel, which fills the rest of the column

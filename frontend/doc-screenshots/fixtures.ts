@@ -68,10 +68,10 @@ function episodeFile(show: Show, episode: number): string {
 const FRIDAY_START = `${"-".repeat(25)}[Friday]${"-".repeat(25)}`;
 const FRIDAY_END = `${"-".repeat(25)}[/Friday]${"-".repeat(25)}`;
 
-type Entry = { file: string; show: Show; episode: number };
+type Entry = { file: string; show: Show; episode: number; episodeTitle?: string };
 
-function entry(show: Show, episode: number): Entry {
-  return { file: episodeFile(show, episode), show, episode };
+function entry(show: Show, episode: number, episodeTitle?: string): Entry {
+  return { file: episodeFile(show, episode), show, episode, episodeTitle };
 }
 
 /**
@@ -82,7 +82,7 @@ function entry(show: Show, episode: number): Entry {
  */
 const ENTRIES: Entry[] = [
   entry(SHOWS.lantern, 2),
-  entry(SHOWS.x, 5),
+  entry(SHOWS.x, 5, "The Lighthouse Letter"),
   entry(SHOWS.x, 6),
   entry(SHOWS.lantern, 3),
   entry(SHOWS.x, 7),
@@ -156,7 +156,13 @@ function playlistDisplays(files: string[]): Record<string, ParseDisplay | null> 
   for (const file of files) {
     const e = ENTRY_BY_FILE.get(file);
     if (!e) continue;
-    displays[file] = { title: e.show.title, episode: e.episode, episodeTitle: null, year: null, kind: null };
+    displays[file] = {
+      title: e.show.title,
+      episode: e.episode,
+      episodeTitle: e.episodeTitle ?? null,
+      year: null,
+      kind: null,
+    };
   }
   return displays;
 }

@@ -1,5 +1,6 @@
 /**
- * The room card's view model: the shared file, one chip per user and the users with another file.
+ * The room card's view model: one chip per user and the users with another file,
+ * and your own file's facts, which the host UI shows with now playing.
  * Kept free of `@/` imports so that it runs under `node --experimental-strip-types`.
  */
 import { formatFileSize, formatTime } from "./format.ts";
@@ -31,7 +32,6 @@ export type RoomChip = {
 };
 
 export type RoomCardModel = {
-  shared: RoomFileFacts | null;
   chips: RoomChip[];
   others: Array<RoomFileFacts & { name: string }>;
 };
@@ -64,16 +64,20 @@ function chipFor(user: RoomCardUser): RoomChip {
 }
 
 /**
- * `showSharedFile` shows your own file once above the chips (host UI);
- * without it (remote UI, where now playing shows the file) only differing files are listed.
+ * The chips and the users whose file differs from the room's current item, yours included.
+ * Your own file is left out, since now playing shows it.
  */
-export function roomCardModel(users: RoomCardUser[], opts: { showSharedFile: boolean }): RoomCardModel {
-  const self = users.find((u) => u.is_self);
-  const shared = opts.showSharedFile && self?.file ? fileFacts(self) : null;
+export function roomCardModel(users: RoomCardUser[]): RoomCardModel {
   const others = users
-    .filter((u) => u.file_matches === false && u.file && !(shared && u.is_self))
+    .filter((u) => u.file_matches === false && u.file)
     .map((u) => ({ name: u.name, ...fileFacts(u) }));
-  return { shared, chips: users.map(chipFor), others };
+  return { chips: users.map(chipFor), others };
+}
+
+/** Your own file with its length and size, or null when you have none. */
+export function ownFileFacts(users: RoomCardUser[]): RoomFileFacts | null {
+  const self = users.find((u) => u.is_self);
+  return self?.file ? fileFacts(self) : null;
 }
 
 /** Known length and size as "23:40 · 1.29 GiB"; empty when neither is known. */
@@ -84,4 +88,13 @@ export function formatFileFacts(facts: { duration: number | null; size: number |
   ]
     .filter(Boolean)
     .join(" · ");
+}
+
+/** The raw seconds and bytes behind formatted facts, for their tooltip. */
+export function rawFactsTitle({ duration, size }: { duration: number | null; size: number | null }): string | undefined {
+  const parts = [
+    duration != null ? `${Math.round(duration)} s` : null,
+    size != null ? `${size.toLocaleString()} bytes` : null,
+  ].filter(Boolean);
+  return parts.length ? parts.join(" · ") : undefined;
 }
