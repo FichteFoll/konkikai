@@ -119,6 +119,7 @@ def test_saved_rules_apply_to_the_playlist_displays(aniparse, client, forgotten)
     }
     assert "parsing" in hub.notified
     assert "playlist" in hub.notified
+    assert "subplaylists" in hub.notified
     assert forgotten, "the playing episode must sync again under the new rules"
     assert name_rules.revision() > rev
 

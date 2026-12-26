@@ -179,8 +179,8 @@ The catalog has a names revision that grows whenever its titles or synonyms chan
 it is the value of the `parsing` event topic (`web/server.py`),
 which the catalog notifies when its names changed
 and the settings routes when the rules or titles changed.
-The same changes also mark the `playlist` topic,
-which then carries the new display fields.
+The same changes also mark the `playlist` and `subplaylists` topics,
+which then carry the new display fields.
 A change of the rules or titles also forgets the AniList episodes already handled,
 as the playing file may now belong to another show.
 

@@ -104,7 +104,7 @@ def test_a_fallback_parser_that_cannot_be_built_leaves_the_first_result(monkeypa
     assert parse._parse_cached(MOB_NAME) == first
 
 
-def test_persisting_changed_names_notifies_parsing_and_playlist_once(monkeypatch):
+def test_persisting_changed_names_notifies_parsing_and_both_playlist_topics_once(monkeypatch):
     hub = _RecordingHub()
     monkeypatch.setattr(events, "get_hub", lambda: hub)
     _remember(1, "Mob Psycho 100")
@@ -112,4 +112,4 @@ def test_persisting_changed_names_notifies_parsing_and_playlist_once(monkeypatch
     catalog.persist()
     catalog.persist()
 
-    assert hub.notified == ["parsing", "playlist"]
+    assert hub.notified == ["parsing", "playlist", "subplaylists"]

@@ -882,9 +882,9 @@ def add_series_title():
 
 def _parsing_changed() -> None:
     # As after a mapping change: rules and titles can move the playing file to another show.
-    # The playlist carries the display fields of the new reading.
+    # The playlist and the sub-playlists carry the display fields of the new reading.
     anilist_sync.forget_reported()
-    events.get_hub().notify("parsing", "playlist")
+    events.get_hub().notify("parsing", "playlist", "subplaylists")
 
 
 def _configured_server() -> str:
