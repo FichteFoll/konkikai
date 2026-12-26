@@ -1,4 +1,4 @@
-import { RoomSyncStatus } from "@/components/player/room-sync-status";
+import { FooterValue, RoomSyncStatus } from "@/components/player/room-sync-status";
 import type { konkikaiApi } from "@/lib/player/api";
 import { formatTime } from "@/lib/player/format";
 import { formatRoomAddress } from "@/lib/player/room-address";
@@ -80,7 +80,7 @@ export function RoomCard({
           ))}
         </ul>
       ) : null}
-      <div className="flex flex-wrap gap-x-4 gap-y-0.5 border-t border-border px-3.5 py-1.5 text-xs text-fg-subtle">
+      <div className="flex flex-wrap gap-x-4 gap-y-0.5 border-t border-border px-3.5 py-1.5 text-xs text-fg-subtle tabular-nums">
         {lastPause ? <LastPauseLine pause={lastPause} /> : null}
         {/* `shrink` overrides the line's own `shrink-0`, so it truncates in this row instead of overflowing. */}
         <RoomSyncStatus className="ml-auto min-w-0 shrink" />
@@ -102,7 +102,7 @@ function RoomLocation({
   const address = server ? formatRoomAddress({ server, room }) : room;
   return (
     <span
-      className="ml-auto min-w-0 truncate font-mono text-[13px] text-muted-foreground"
+      className="ml-auto min-w-0 truncate text-[13px] text-muted-foreground"
       title={inRoom ? address : undefined}
     >
       {inRoom ? address : "Not in a room"}
@@ -151,11 +151,9 @@ function LastPauseLine({ pause }: { pause: LastPause }) {
   const at = new Date(pause.at * 1000);
   return (
     <p>
-      Last paused by <span className="font-bold text-muted-foreground">{pause.by}</span> at{" "}
-      <span className="font-mono">{formatTime(pause.position)}</span>
+      Last paused by <FooterValue>{pause.by}</FooterValue> at {formatTime(pause.position)},{" "}
       <span title={at.toLocaleString()}>
-        {" "}
-        · {at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+        at {at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
       </span>
     </p>
   );
