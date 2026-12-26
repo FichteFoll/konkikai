@@ -247,13 +247,6 @@ which matters on the LAN listener.
 The stream id lets a tab tie state to its stream.
 `EventHub.has_stream(id)` tells whether a stream is open,
 and close listeners (`add_close_listener`) are called with the id once it ended.
-The sub-playlist a tab shows is such a view:
-the tab posts `{"stream": <id>, "list": <list id or null>}` to `POST /api/subplaylists/view`
-whenever its shown tab changes (404 `unknown_stream` for an id the hub does not know),
-and the view ends when the stream closes.
-A client that polls instead renews a view with each `GET /api/subplaylists?view=<id>`,
-which lasts 60 s.
-See [Sub-playlists](syncplay.md#sub-playlists) for what a view keeps connected.
 
 ### How the frontend consumes it
 

@@ -1,12 +1,11 @@
-"""The sub-playlists of the joined room: the metadata connection, a pool of sub-room connections,
-the views that keep them open, and the actions of ``POST /api/subplaylists``.
+"""The sub-playlists of the joined room: the metadata connection, the sub-room connections,
+and the actions of ``POST /api/subplaylists``.
 
-Once the main connection has settled in room ``R``, one idle connection holds ``R_knk``
+Once the main connection has settled in room ``R``, one idle connection holds ``R_knk``,
+and one holds each sub-room ``R_<id>`` listed there,
 for as long as konkikai stays in ``R``.
-Sub-rooms ``R_<id>`` are connected lazily: when a UI shows the list (a view) or an action needs it.
-A connection no longer needed hops to the next sub-room that needs one
-and closes after ``IDLE_CLOSE_S`` without use; on a server without persistent rooms
-every listed sub-room stays connected, as an empty room loses its playlist.
+A lost connection is reopened by the next tick.
+The connection of a list that is no longer listed is closed, unless an action holds it.
 
 Locking: ``_lock`` guards the manager's state and is only held briefly.
 It is never held while calling into the main connection's log, ``notifications.publish``,
@@ -50,8 +49,6 @@ logger = logging.getLogger(__name__)
 
 SUPERVISOR_INTERVAL_S = 1.0
 SETTLE_FALLBACK_S = 10.0
-IDLE_CLOSE_S = 60.0
-POLL_VIEW_S = 60.0
 LOAD_TIMEOUT_S = 5.0
 PLAYED_SLOT_MIN_S = 10.0
 PLAYED_SLOT_PER_LIST_S = 3.0
@@ -93,10 +90,9 @@ class _Target:
 
 @dataclass(eq=False)
 class _Pooled:
-    """A sub-room connection and the list it holds or hops to."""
+    """A sub-room connection and the list it holds."""
 
     list_id: str
-    last_needed: float
     conn: Any = None
     busy: int = 0
     # The last playlist the server sent for `seen_room` on this connection, to log edits against.
@@ -211,17 +207,12 @@ class SubplaylistManager:
         # Own metadata writes whose echo has not arrived yet, oldest first.
         self._meta_pending: list[list[str]] = []
         self._pool: list[_Pooled] = []
-        self._views: dict[str, str] = {}
-        self._poll_views: dict[str, tuple[str, float]] = {}
 
     # Lifecycle
 
     def start(self) -> None:
-        from konkikai.web import events
-
         if self._thread is not None:
             return
-        events.get_hub().add_close_listener(self.end_stream)
         self._thread = threading.Thread(target=self._run, name="subplaylists", daemon=True)
         self._thread.start()
 
@@ -265,7 +256,7 @@ class SubplaylistManager:
                 missing: set[str] = set()
                 open_meta = False
             else:
-                closing += self._close_unused_locked(now)
+                closing += self._close_unlisted_locked()
                 missing = self._needed_locked() - {entry.list_id for entry in self._pool}
                 open_meta = self._meta_conn is None
         self._close(closing)
@@ -302,11 +293,7 @@ class SubplaylistManager:
         )
 
     def _reset_locked(self, target: _Target | None) -> list[Any]:
-        """Forget everything about the previous room; returns the connections to close.
-
-        Views stay: a tab names its list only when it changes,
-        and a view of a list the room does not have is ignored.
-        """
+        """Forget everything about the previous room; returns the connections to close."""
         closing = [entry.conn for entry in self._pool]
         if self._target is not None:
             self._target.left.set()
@@ -322,35 +309,26 @@ class SubplaylistManager:
         self._pool = []
         return closing
 
-    def _close_unused_locked(self, now: float) -> list[Any]:
-        for client, (list_id, expires) in list(self._poll_views.items()):
-            if expires <= now:
-                del self._poll_views[client]
-                for entry in self._pool:
-                    if entry.list_id == list_id:
-                        entry.last_needed = max(entry.last_needed, expires)
-        needed = self._needed_locked()
+    def _close_unlisted_locked(self) -> list[Any]:
+        """Take the connections of lists no longer listed out of the pool, unless an action holds them.
+
+        Tested against the metadata rather than ``_needed_locked``,
+        which is empty while a lost metadata connection reconnects.
+        """
+        listed = {item.id for item in self._meta.lists}
         closing = []
         for entry in list(self._pool):
-            if entry.list_id in needed or entry.busy:
-                entry.last_needed = now
-            elif now - entry.last_needed >= IDLE_CLOSE_S:
-                logger.debug("closing the idle connection of sub-playlist %s", entry.list_id)
+            if entry.list_id not in listed and not entry.busy:
+                logger.debug("closing the connection of unlisted sub-playlist %s", entry.list_id)
                 self._pool.remove(entry)
                 closing.append(entry.conn)
         return closing
 
     def _needed_locked(self) -> set[str]:
-        """Lists that must stay connected: the viewed ones, and every one without persistent rooms."""
+        """Lists that must be connected: every listed one while the state is ``ready``."""
         if self._state != "ready":
             return set()
-        listed = {item.id for item in self._meta.lists}
-        if not self._persistent:
-            return listed
-        return listed & self._viewed_locked()
-
-    def _viewed_locked(self) -> set[str]:
-        return set(self._views.values()) | {list_id for list_id, _ in self._poll_views.values()}
+        return {item.id for item in self._meta.lists}
 
     @staticmethod
     def _close(conns: list[Any]) -> None:
@@ -497,26 +475,14 @@ class SubplaylistManager:
     # The connection pool
 
     def _acquire_locked(self, list_id: str) -> tuple[_Pooled, str | None]:
-        """A connection for the list: the one holding or hopping to it, a free one to hop, or a new one.
+        """The connection holding the list, or a new one.
 
-        Returns the connection and what still has to happen outside the lock: ``hop``, ``start`` or nothing.
+        Returns the connection and what still has to happen outside the lock: ``start`` or nothing.
         """
         for entry in self._pool:
             if entry.list_id == list_id:
                 return entry, None
-        needed = self._needed_locked()
-        for entry in self._pool:
-            # A hop drops the answer to an unconfirmed write, so such a connection stays.
-            if (
-                entry.list_id in needed
-                or entry.busy
-                or entry.pending
-                or entry.conn.confirmed != entry.conn.playlist
-            ):
-                continue
-            entry.list_id, entry.seen_room, entry.seen_files = list_id, None, None
-            return entry, "hop"
-        entry = _Pooled(list_id, self._clock())
+        entry = _Pooled(list_id)
         entry.conn = self._connect(
             self._target.server,
             f"{self._target.name}.knk",
@@ -528,18 +494,8 @@ class SubplaylistManager:
         return entry, "start"
 
     def _activate(self, entry: _Pooled, action: str | None, room: str) -> None:
-        if action is not None:
-            logger.debug(
-                "%s a connection to sub-room %s", "moving" if action == "hop" else "starting", room
-            )
-        if action == "hop":
-            try:
-                entry.conn.hop(room)
-            except (OSError, RuntimeError) as e:
-                logger.warning("could not move a connection to sub-room %s: %s", room, e)
-                self._drop_entry(entry)
-                raise SubplaylistUnavailable from None
-        elif action == "start":
+        if action == "start":
+            logger.debug("starting a connection to sub-room %s", room)
             try:
                 entry.conn.start(room)
             except (OSError, RuntimeError) as e:
@@ -555,7 +511,7 @@ class SubplaylistManager:
         entry.conn.stop()
 
     def _open_quietly(self, list_id: str) -> None:
-        """Connect a viewed list without waiting for its playlist."""
+        """Connect a listed list without waiting for its playlist."""
         with self._lock:
             if list_id not in self._needed_locked():
                 return
@@ -599,7 +555,6 @@ class SubplaylistManager:
             finally:
                 with self._lock:
                     entry.busy -= 1
-                    entry.last_needed = self._clock()
 
     def _write(self, entry: _Pooled, files: list[str], *, quiet: bool = False) -> None:
         logger.debug(
@@ -625,7 +580,7 @@ class SubplaylistManager:
         self._notify()
 
     def _load(self, list_id: str) -> list[str]:
-        """The list's latest playlist, connecting its sub-room through the pool."""
+        """The list's latest playlist, waiting for its sub-room while it connects."""
         with self._editing(list_id) as held:
             return held.files
 
@@ -708,38 +663,6 @@ class SubplaylistManager:
                 return item.name
         return None
 
-    # Views
-
-    def set_view(self, stream: str, list_id: str | None) -> None:
-        """The list an event stream's tab shows; ``None`` for the main playlist."""
-        logger.debug("stream %s views %s", stream, list_id or "the main playlist")
-        with self._lock:
-            previous = self._views.pop(stream, None)
-            if list_id is not None:
-                self._views[stream] = list_id
-            self._touch_locked(previous)
-        if list_id is not None:
-            self._open_quietly(list_id)
-        self._notify()
-
-    def end_stream(self, stream: str) -> None:
-        with self._lock:
-            self._touch_locked(self._views.pop(stream, None))
-        self._notify()
-
-    def poll_view(self, client: str, list_id: str) -> None:
-        """A view of a client without an event stream, renewed by each poll."""
-        with self._lock:
-            self._poll_views[client] = (list_id, self._clock() + POLL_VIEW_S)
-        self._open_quietly(list_id)
-
-    def _touch_locked(self, list_id: str | None) -> None:
-        """Start the idle time of a list's connection from now."""
-        now = self._clock()
-        for entry in self._pool:
-            if entry.list_id == list_id:
-                entry.last_needed = now
-
     # Snapshot and ranking
 
     def snapshot(self) -> dict:
@@ -753,7 +676,6 @@ class SubplaylistManager:
                 for entry in self._pool
                 if entry.list_id in listed
             ]
-            viewed = self._viewed_locked() & listed
             out = {
                 "state": self._state,
                 "reason": self._reason,
@@ -776,7 +698,7 @@ class SubplaylistManager:
             list_id: {"playlist": files, "displays": playlist_displays(files)}
             for list_id, files in held.items()
         }
-        out["loading"] = sorted(viewed - held.keys())
+        out["loading"] = sorted(listed - held.keys())
         return out
 
     def played_rule(self) -> PlayedRule:
@@ -911,8 +833,8 @@ class SubplaylistManager:
         """Undo a delete: the list's contents first, then its metadata line at ``index``.
 
         The sub-room stays held until the line is written,
-        as an unlisted room's connection may otherwise hop away and a server without
-        persistent rooms then drops the room with the contents.
+        as the connection of a room that is not listed would otherwise be closed,
+        and a server without persistent rooms then drops the room with the contents.
         """
         with self._lock:
             self._require_ready_locked()
@@ -1062,7 +984,7 @@ class SubplaylistManager:
         quiet: bool = False,
         expected: _Target | None = None,
     ) -> dict[str, list[str]]:
-        """Apply ``edit`` to every listed sub-playlist in turn, through the hopping pool.
+        """Apply ``edit`` to every listed sub-playlist in turn, through the sub-room connections.
 
         ``edit`` returns the new playlist, or ``None`` to leave it alone.
         A list that cannot be loaded is skipped. Returns the sub-playlists written, in list order.

@@ -1,8 +1,7 @@
-"""``IdleConnection`` against the fake Syncplay server: join, pings, hops, edits and members."""
+"""``IdleConnection`` against the fake Syncplay server: join, pings, edits and members."""
 
 from __future__ import annotations
 
-import threading
 import time
 from collections.abc import Callable, Iterator
 
@@ -128,61 +127,6 @@ def test_the_server_assigns_a_free_name(fake_syncplay, connect):
     assert second.user == "me.knk_"
 
 
-def test_a_hop_delivers_the_new_room_and_not_a_late_change_of_the_old_one(fake_syncplay, connect):
-    fake_syncplay.set_playlist(ROOM, ["one.mkv"])
-    fake_syncplay.set_playlist(OTHER, ["two.mkv"])
-    conn, rec = connect(fake_syncplay, ROOM)
-    conn.wait_ready(ROOM, WAIT_S)
-
-    def late_change(_name: str, old_room: str) -> None:
-        fake_syncplay.set_playlist(old_room, ["late.mkv"])
-
-    fake_syncplay.before_set_room = late_change
-    conn.hop(OTHER)
-    assert conn.target == OTHER
-
-    assert conn.wait_ready(OTHER, WAIT_S) == ["two.mkv"]
-    assert rec.playlists == [(ROOM, ["one.mkv"], "peer"), (OTHER, ["two.mkv"], "peer")]
-    assert conn.room == OTHER
-    assert fake_syncplay.rooms()[OTHER] == ["me.knk"]
-
-    fake_syncplay.before_set_room = None
-    fake_syncplay.set_playlist(OTHER, ["two.mkv", "three.mkv"])
-    _wait_until(lambda: len(rec.playlists) == 3)
-    assert rec.playlists[-1] == (OTHER, ["two.mkv", "three.mkv"], "peer")
-    assert conn.playlist == ["two.mkv", "three.mkv"]
-
-
-def test_a_hop_back_is_not_taken_for_done_by_the_leave_notice_of_the_old_room(make_server, connect):
-    server = make_server(isolate_rooms=True)
-    server.set_playlist(ROOM, ["a.mkv"])
-    server.set_playlist(OTHER, ["b.mkv"])
-    conn, rec = connect(server, ROOM)
-    conn.wait_ready(ROOM, WAIT_S)
-    both_hops_sent = threading.Event()
-
-    def hold_first_switch(_name: str, _old_room: str) -> None:
-        # Both hops leave the client before the server answers the first one.
-        server.before_set_room = None
-        both_hops_sent.wait(WAIT_S)
-
-    server.before_set_room = hold_first_switch
-    conn.hop(OTHER)
-    conn.hop(ROOM)
-    both_hops_sent.set()
-
-    # With `isolateRooms` the switch to OTHER first tells ROOM, the mover included,
-    # that it left ROOM: a `Set.user` naming ROOM, with an event.
-    assert conn.wait_ready(ROOM, WAIT_S) == ["a.mkv"]
-    server.set_playlist(ROOM, ["a.mkv", "c.mkv"])
-    _wait_until(lambda: rec.playlists[-1][1] == ["a.mkv", "c.mkv"])
-    assert rec.playlists == [
-        (ROOM, ["a.mkv"], "peer"),
-        (ROOM, ["a.mkv"], "peer"),
-        (ROOM, ["a.mkv", "c.mkv"], "peer"),
-    ]
-
-
 def test_set_playlist_is_adopted_at_once_and_echoed_by_the_server(fake_syncplay, connect):
     conn, rec = connect(fake_syncplay, ROOM)
     conn.wait_ready(ROOM, WAIT_S)
@@ -256,7 +200,3 @@ def test_members_follow_joins_and_leaves_of_the_held_room(make_server, connect, 
 
     second.stop()
     _wait_until(lambda: first.members == ["me.knk"])
-
-    first.hop(OTHER)
-    first.wait_ready(OTHER, WAIT_S)
-    _wait_until(lambda: sorted(first.members) == ["elsewhere.knk", "me.knk"])

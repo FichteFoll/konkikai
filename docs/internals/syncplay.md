@@ -493,41 +493,30 @@ Apart from pings it handles only `playlistChange`, the user updates and `List`.
 A lost socket calls `on_lost`;
 there is no reconnect loop, the caller opens a new connection.
 
-The connection moves to another room with `hop(room)`,
-which sends `Set.room` instead of reconnecting.
-Syncplay's `setWatcherRoom` answers a room switch
-with the mover's own `Set.user` naming the new room
-(`sendRoomSwitchMessage`, sent to the mover as well)
-and only then with the new room's playlist and index.
-A change of the old room can still arrive before that marker,
-so after a hop every `playlistChange` is ignored
-until a `Set.user` for the connection's own name with the new room and without an event arrives,
-and the next `playlistChange` is the new room's.
-With `isolateRooms` the server also sends the mover a leave notice for the old room;
-it carries an `event` and is not taken for the marker.
+A connection stays in the room it joined until it is stopped or lost.
 On a join the room's playlist comes before the `Hello` reply (`addWatcher`),
 so the first `playlistChange` after `start` is the room's;
 it is held back until the `Hello` reply,
 so that `user` is known once the room is held.
-`room` is `None` while joining or hopping,
+`room` is `None` while joining,
 and `wait_ready(room, timeout)` blocks until `room` is held.
 
 `set_playlist(files)` sends a `playlistChange` for the held room
 and adopts `files` at once in `playlist`;
 `confirmed` keeps the playlist as the server last sent it.
 `on_playlist(room, files, user)` reports every playlist the server sends,
-the one of a join or hop included,
+the one of the join included,
 never the optimistic adoption.
 The server answers a rejected change (`setPlaylist`)
 with the room's previous playlist and the room name as `user`;
 the connection adopts that list and calls `on_rejected(room)` instead of `on_playlist`.
 
-After each join or hop playlist the connection requests the user `List`;
+After the join playlist the connection requests the user `List`;
 its answer sets `members` to the names in the held room, the connection's own included,
-and `Set.user` join, leave and room-switch updates keep them current until the next hop.
-A hop clears them; `on_members` reports that at the hop's marker and again at the new `List`.
+and `Set.user` join, leave and room-switch updates keep them current;
+`on_members` reports each change.
 Every callback runs on the `subplaylists-idle` thread,
-never on the thread calling `start`, `hop`, `set_playlist` or `stop`.
+never on the thread calling `start`, `set_playlist` or `stop`.
 
 ### Rooms and the metadata room
 
@@ -569,7 +558,6 @@ even though an item change makes `is_settled` false for a while.
 A change of the main connection's room, server, name or object
 closes every connection and starts over;
 so does a disconnect.
-Views are kept across that, as a tab names its list only when it changes.
 
 One idle connection holds `R_knk` for as long as konkikai is in `R`;
 a lost one is reopened by the next tick.
@@ -578,9 +566,8 @@ With `-v` (see [Command-line flags](../configuration.md#command-line-flags)),
 the loggers `konkikai.subplaylists.*` trace the feature:
 the room followed and the server's limits,
 the metadata read and written, echoes and foreign changes,
-idle connections joining, hopping, closing and their members,
+idle connections joining, closing and their members,
 sub-room writes and changes by others,
-the views of event streams,
 and each played move with its delay and outcome.
 Its members are the konkikai instances in the room (`konkikai_members`, sorted case-insensitively),
 and `own_rank` is the index of the connection's own name among them.
@@ -589,28 +576,24 @@ which include own writes whose echo has not arrived yet,
 so that the echo of an earlier write does not undo a later one;
 they are forgotten when the metadata connection is lost.
 
-Sub-rooms are connected through a pool:
+Every listed sub-room has a connection of its own while the state is `ready`,
+on servers with and without persistent rooms alike:
 
-- A list is connected while it is viewed:
-  a tab posts `{stream, list}` to `POST /api/subplaylists/view` with its event stream's id,
-  the view ends with the stream (`EventHub.add_close_listener`),
-  and a client without a stream renews a poll view with `GET /api/subplaylists?view=<id>`
-  for `POLL_VIEW_S` (60 s).
-  A viewed list's connection is pinned and opened right away.
-- An action that needs a list takes the connection holding or hopping to its room,
-  else hops a connection that is neither pinned, busy, nor waiting for the echo of a write,
-  else opens a new one,
-  and waits up to `LOAD_TIMEOUT_S` (5 s) for the room's playlist.
+- The tick opens the connection of every listed sub-room that has none,
+  so a list another konkikai created is joined by the next tick,
+  and a lost connection is reopened.
+- The tick closes the connection of a list that is no longer listed,
+  unless an action holds it (`restore` below).
+  A lost metadata connection closes none of them.
+- An action that needs a list uses its connection
+  and waits up to `LOAD_TIMEOUT_S` (5 s) for the room's playlist only while the room connects.
   A timeout or a dropped connection answers `503 subplaylist_unavailable`,
   a failed metadata write `409 unavailable` and leaves the metadata as it was.
-- A connection no longer needed closes after `IDLE_CLOSE_S` (60 s).
-  On a server with `persistentRooms` false every listed sub-room stays connected,
-  as an empty room there loses its playlist.
 
 The snapshot (`GET /api/subplaylists`, topic `subplaylists`)
 carries the state, the lists, the played rule,
 the contents of every list a connection holds, with their `displays`,
-and the viewed lists still loading.
+and as `loading` the listed lists whose contents are not held yet.
 
 ### Actions and the room log
 
@@ -623,7 +606,7 @@ closes the connection and answers the name, index and former playlist;
 a failed metadata write leaves the contents in place.
 `restore` puts them back, contents first,
 and holds the sub-room until the metadata line is written,
-so that its connection cannot hop away
+so that its connection is not closed as unlisted
 and a server without persistent rooms cannot drop the room in between.
 Read-modify-writes of a sub-room hold a lock per room.
 
@@ -635,10 +618,10 @@ the server sent on the same connection, like `_log_playlist_change`,
 and logged as `<editor> added "<file>" to <name>` (`removed ... from`, `moved ... in`,
 or `<n> items`), the editor's name without `.knk` and trailing `_`;
 own writes are logged this way too, when their echo arrives.
-The first playlist after a join or hop is not logged.
+The first playlist after a join is not logged.
 A rejected change logs `The server rejected the change of sub-playlist "<name>", probably because the playlist is too long`
 and publishes it as a `playlist_rejected` notification.
-Edits made while no connection holds the room are not seen.
+Edits made while konkikai is not in the room are not seen.
 
 ### Editing sub-playlists
 
@@ -666,7 +649,7 @@ Four ops work across lists:
   removes the exact paths from the main playlist
   and every entry with the same entry key from every sub-playlist,
   the played section included.
-  The sub-playlists are visited one after another through the hopping pool (`_visit`);
+  The sub-playlists are visited one after another through the sub-room connections (`_visit`);
   one whose room cannot be loaded is skipped.
 
 Markers among the paths are appended too, so a section moves or copies as a whole;
@@ -694,8 +677,7 @@ under the main connection's name.
 A read-modify-write of a sub-room starts from the latest own write
 whose echo has not arrived yet, like the metadata writes,
 since the echo of an older write sets the connection's playlist back;
-a playlist from someone else or a rejection drops the pending writes,
-and a connection with pending writes is not hopped.
+a playlist from someone else or a rejection drops the pending writes.
 The echo of a quiet write (`_Pooled.quiet`, used by the played move below) logs no diff.
 
 ### The played move
@@ -738,7 +720,7 @@ in turns, so that they do not write a sub-room at the same time
   The wait ends early when the manager leaves the room, and then nothing is written.
   The pass writes only the sub-rooms of the room it waited for (`_visit` and `_editing` with `expected`):
   a room change before or during the pass ends it.
-- It then visits every sub-room through the hopping pool (`_visit`)
+- It then visits every sub-room through the sub-room connections (`_visit`)
   and moves the entry wherever it is found outside the played section
   (`entries.move_to_played`, normalized).
   An entry already in the played section is left alone,

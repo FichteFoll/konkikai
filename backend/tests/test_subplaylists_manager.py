@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import time
 from collections.abc import Callable, Iterator
 
@@ -12,14 +11,12 @@ from fake_syncplay import FakeSyncplay, fake_syncplay_fixture  # ruff: ignore[un
 from konkikai import subplaylists
 from konkikai.subplaylists.entries import move_to_played
 from konkikai.subplaylists.manager import (
-    IDLE_CLOSE_S,
-    POLL_VIEW_S,
     SETTLE_FALLBACK_S,
     SubplaylistError,
     SubplaylistManager,
 )
 from konkikai.subplaylists.metadata import FORMAT_LINE, PlayedRule, sub_room
-from konkikai.web import events, server
+from konkikai.web import server
 from konkikai.web.dual_server import ENV_KEY
 
 ROOM = "R"
@@ -394,133 +391,104 @@ def test_clear_played_drops_the_played_section(fake_syncplay, make_manager):
     assert "Cleared the played section of Cozy" in main.log
 
 
-# The connection pool and views
+# The connection pool
 
 
-def test_a_view_opens_the_sub_room_and_the_snapshot_carries_its_contents(
-    fake_syncplay, make_manager
-):
-    manager, _ = make_manager(fake_syncplay)
+def _connected(fake: FakeSyncplay, room: str) -> bool:
+    """Whether one of the manager's idle connections is in ``room``."""
+    return any(name.startswith("me.knk") for name in _members(fake).get(room, []))
+
+
+@pytest.mark.parametrize("persistent", [True, False], ids=["persistent", "non-persistent"])
+def test_every_listed_sub_room_is_connected_without_a_view(make_server, make_manager, persistent):
+    fake = make_server(persistent=persistent)
+    manager, _ = make_manager(fake)
     _ready(manager)
-    cozy = manager.create("Cozy")
-    room = sub_room(ROOM, cozy)
-    fake_syncplay.set_playlist(room, ["/media/Show - 01.mkv"])
+    cozy, backlog = manager.create("Cozy"), manager.create("Backlog")
+    fake.set_playlist(sub_room(ROOM, cozy), ["/media/Show - 01.mkv"])
 
-    manager.set_view("stream-1", cozy)
+    assert manager.snapshot()["loading"] == sorted([cozy, backlog])
 
-    _wait_until(lambda: _members(fake_syncplay).get(room) == ["me.knk_"])
-    _wait_until(lambda: cozy in manager.snapshot()["contents"])
+    manager.tick()
+
+    _wait_until(lambda: _connected(fake, sub_room(ROOM, cozy)))
+    _wait_until(lambda: _connected(fake, sub_room(ROOM, backlog)))
+    _wait_until(lambda: manager.snapshot()["loading"] == [])
     snapshot = manager.snapshot()
+    assert snapshot["persistent"] is persistent
+    assert set(snapshot["contents"]) == {cozy, backlog}
     assert snapshot["contents"][cozy]["playlist"] == ["/media/Show - 01.mkv"]
     assert set(snapshot["contents"][cozy]["displays"]) == {"/media/Show - 01.mkv"}
-    assert snapshot["loading"] == []
 
 
-def test_an_ended_view_closes_its_connection_after_the_idle_time(fake_syncplay, make_manager):
-    clock = Clock()
-    manager, _ = make_manager(fake_syncplay, clock=clock)
-    _ready(manager)
-    cozy = manager.create("Cozy")
-    room = sub_room(ROOM, cozy)
-    manager.set_view("stream-1", cozy)
-    _wait_until(lambda: room in _members(fake_syncplay))
-
-    manager.end_stream("stream-1")
-    clock.now += IDLE_CLOSE_S - 1
-    manager.tick()
-    time.sleep(0.1)
-
-    assert room in _members(fake_syncplay)
-
-    clock.now += 1
-    manager.tick()
-
-    _wait_until(lambda: room not in _members(fake_syncplay))
-    assert cozy not in manager.snapshot()["contents"]
-
-
-def test_a_poll_view_lasts_until_it_is_no_longer_renewed(fake_syncplay, make_manager, monkeypatch):
-    clock = Clock()
-    manager, _ = make_manager(fake_syncplay, clock=clock)
-    _ready(manager)
-    cozy = manager.create("Cozy")
-    room = sub_room(ROOM, cozy)
-    monkeypatch.setattr(subplaylists, "get_manager", lambda: manager)
-    client = server.app.test_client()
-
-    client.get(f"/api/subplaylists?view={cozy}", headers={"X-Client-Id": "tab-1"})
-    _wait_until(lambda: room in _members(fake_syncplay))
-    clock.now += POLL_VIEW_S - 1
-    manager.tick()
-    clock.now += IDLE_CLOSE_S
-    manager.tick()
-
-    # The view expired at POLL_VIEW_S and was needed until then.
-    assert room in _members(fake_syncplay)
-
-    clock.now += 1
-    manager.tick()
-
-    _wait_until(lambda: room not in _members(fake_syncplay))
-
-
-def test_a_second_view_of_another_list_uses_a_second_connection(fake_syncplay, make_manager):
+def test_lists_listed_and_unlisted_by_someone_else_are_followed(fake_syncplay, make_manager):
     manager, _ = make_manager(fake_syncplay)
     _ready(manager)
-    cozy, backlog = manager.create("Cozy"), manager.create("Backlog")
+    cozy = manager.create("Cozy")
+    peer_list = "917" if cozy != "917" else "918"
+    peer_room = sub_room(ROOM, peer_list)
 
-    manager.set_view("stream-1", cozy)
-    manager.set_view("stream-2", backlog)
+    fake_syncplay.set_playlist(META, [FORMAT_LINE, f"{cozy} Cozy", f"{peer_list} Peer list"])
+    _wait_until(lambda: len(manager.snapshot()["lists"]) == 2)
+    manager.tick()
 
-    _wait_until(
-        lambda: (
-            sorted(
-                _members(fake_syncplay).get(sub_room(ROOM, cozy), [])
-                + _members(fake_syncplay).get(sub_room(ROOM, backlog), [])
-            )
-            == ["me.knk_", "me.knk__"]
-        )
-    )
+    _wait_until(lambda: _connected(fake_syncplay, peer_room))
+
+    fake_syncplay.set_playlist(META, [FORMAT_LINE, f"{cozy} Cozy"])
+    _wait_until(lambda: len(manager.snapshot()["lists"]) == 1)
+    manager.tick()
+
+    _wait_until(lambda: not _connected(fake_syncplay, peer_room))
+    assert _connected(fake_syncplay, sub_room(ROOM, cozy))
 
 
-def test_a_load_hops_an_unpinned_connection_instead_of_opening_one(fake_syncplay, make_manager):
+def test_an_unlisted_sub_room_stays_connected_while_an_action_holds_it(fake_syncplay, make_manager):
     manager, _ = make_manager(fake_syncplay)
     _ready(manager)
-    cozy, backlog = manager.create("Cozy"), manager.create("Backlog")
-    manager.set_view("stream-1", cozy)
-    _wait_until(lambda: sub_room(ROOM, cozy) in _members(fake_syncplay))
-    manager.end_stream("stream-1")
+    cozy = manager.create("Cozy")
+    manager.tick()
+    _wait_until(lambda: _connected(fake_syncplay, sub_room(ROOM, cozy)))
+    [entry] = [entry for entry in manager._pool if entry.list_id == cozy]
+    with manager._lock:
+        entry.busy += 1
 
-    assert manager.clear_played(backlog) == 0
+    fake_syncplay.set_playlist(META, [FORMAT_LINE])
+    _wait_until(lambda: not manager.snapshot()["lists"])
+    manager.tick()
+    assert entry in manager._pool
+    assert _connected(fake_syncplay, sub_room(ROOM, cozy))
 
-    _wait_until(
-        lambda: _members(fake_syncplay) == {META: ["me.knk"], sub_room(ROOM, backlog): ["me.knk_"]}
-    )
+    with manager._lock:
+        entry.busy -= 1
+    manager.tick()
+    _wait_until(lambda: not _connected(fake_syncplay, sub_room(ROOM, cozy)))
+    assert entry not in manager._pool
 
 
-def test_a_non_persistent_server_keeps_every_listed_sub_room_connected(make_server, make_manager):
-    fake = make_server(persistent=False)
-    clock = Clock()
-    manager, _ = make_manager(fake, clock=clock)
+def test_a_lost_sub_room_connection_is_reopened(fake_syncplay, make_manager):
+    manager, _ = make_manager(fake_syncplay)
     _ready(manager)
-    cozy, backlog = manager.create("Cozy"), manager.create("Backlog")
+    cozy = manager.create("Cozy")
+    fake_syncplay.set_playlist(sub_room(ROOM, cozy), ["a.mkv"])
+    manager._load(cozy)
+    [old] = [entry for entry in manager._pool if entry.list_id == cozy]
 
+    old.conn._conn.close()
+    _wait_until(lambda: old not in manager._pool)
     manager.tick()
-    rooms = {sub_room(ROOM, cozy), sub_room(ROOM, backlog)}
-    _wait_until(lambda: rooms <= set(_members(fake)))
-    clock.now += IDLE_CLOSE_S * 2
-    manager.tick()
-    time.sleep(0.1)
 
-    assert rooms <= set(_members(fake))
-    assert manager.snapshot()["persistent"] is False
+    _wait_until(lambda: any(entry.list_id == cozy for entry in manager._pool))
+    [new] = [entry for entry in manager._pool if entry.list_id == cozy]
+    assert new is not old
+    _wait_until(lambda: cozy in manager.snapshot()["contents"])
+    assert manager.snapshot()["contents"][cozy]["playlist"] == ["a.mkv"]
 
 
 def test_a_changed_main_room_closes_every_connection(fake_syncplay, make_manager):
     manager, main = make_manager(fake_syncplay)
     _ready(manager)
     cozy = manager.create("Cozy")
-    manager.set_view("stream-1", cozy)
+    manager.tick()
     _wait_until(lambda: sub_room(ROOM, cozy) in _members(fake_syncplay))
 
     main.room = "S"
@@ -536,7 +504,7 @@ def test_an_item_change_that_unsettles_the_main_connection_keeps_the_connections
     manager, main = make_manager(fake_syncplay)
     _ready(manager)
     cozy = manager.create("Cozy")
-    manager.set_view("stream-1", cozy)
+    manager.tick()
     _wait_until(lambda: sub_room(ROOM, cozy) in _members(fake_syncplay))
 
     main.settled = False
@@ -545,24 +513,6 @@ def test_an_item_change_that_unsettles_the_main_connection_keeps_the_connections
 
     assert manager.snapshot()["state"] == "ready"
     assert _members(fake_syncplay) == {META: ["me.knk"], sub_room(ROOM, cozy): ["me.knk_"]}
-
-
-def test_a_stream_view_survives_leaving_and_rejoining_the_room(fake_syncplay, make_manager):
-    manager, main = make_manager(fake_syncplay)
-    _ready(manager)
-    cozy = manager.create("Cozy")
-    fake_syncplay.set_playlist(sub_room(ROOM, cozy), ["a.mkv"])
-    manager.set_view("stream-1", cozy)
-    _wait_until(lambda: sub_room(ROOM, cozy) in _members(fake_syncplay))
-
-    main.room = "S"
-    manager.tick()
-    _wait_until(lambda: sub_room(ROOM, cozy) not in _members(fake_syncplay))
-    main.room = ROOM
-    _ready(manager)
-    manager.tick()
-
-    _wait_until(lambda: sub_room(ROOM, cozy) in _members(fake_syncplay))
 
 
 def _refuse(*_args) -> None:
@@ -577,7 +527,7 @@ def test_a_write_on_a_dropped_sub_room_connection_answers_unavailable(
     cozy = manager.create("Cozy")
     room = sub_room(ROOM, cozy)
     fake_syncplay.set_playlist(room, move_to_played(["a.mkv", "c.mkv"], "a.mkv"))
-    manager.set_view("stream-1", cozy)
+    manager.tick()
     _wait_until(lambda: cozy in manager.snapshot()["contents"])
     [entry] = manager._pool
     monkeypatch.setattr(entry.conn, "set_playlist", _refuse)
@@ -638,13 +588,13 @@ def test_a_non_string_action_is_unknown(monkeypatch):
     )
 
 
-def test_a_peer_edit_in_a_viewed_sub_room_is_logged(fake_syncplay, make_manager):
+def test_a_peer_edit_in_a_sub_room_is_logged(fake_syncplay, make_manager):
     manager, main = make_manager(fake_syncplay)
     _ready(manager)
     cozy = manager.create("Cozy")
     room = sub_room(ROOM, cozy)
     fake_syncplay.set_playlist(room, ["a.mkv"])
-    manager.set_view("stream-1", cozy)
+    manager.tick()
     _wait_until(lambda: cozy in manager.snapshot()["contents"])
 
     fake_syncplay.set_playlist(room, ["a.mkv", "/srv/b.mkv"], user="peer")
@@ -652,44 +602,6 @@ def test_a_peer_edit_in_a_viewed_sub_room_is_logged(fake_syncplay, make_manager)
 
     _wait_until(lambda: len(main.log) == 3)
     assert main.log[1:] == ['peer added "b.mkv" to Cozy', 'Bob removed "a.mkv" from Cozy']
-
-
-def test_the_topics_event_carries_a_stream_id_the_view_route_accepts(
-    fake_syncplay, make_manager, monkeypatch
-):
-    hub = events.EventHub()
-    hub.start()
-    monkeypatch.setattr(events, "get_hub", lambda: hub)
-    monkeypatch.setattr(events, "KEEPALIVE_S", 0.1)
-    manager, _ = make_manager(fake_syncplay)
-    monkeypatch.setattr(subplaylists, "get_manager", lambda: manager)
-    client = server.app.test_client()
-
-    response = client.get("/api/events", buffered=False)
-    try:
-        stream = _topics_event(response).get("stream")
-        accepted = client.post("/api/subplaylists/view", json={"stream": stream, "list": None})
-        unknown = client.post("/api/subplaylists/view", json={"stream": "nope", "list": None})
-    finally:
-        response.close()
-
-    assert isinstance(stream, str)
-    assert (accepted.status_code, accepted.get_json()) == (200, {"ok": True})
-    assert (unknown.status_code, unknown.get_json()) == (
-        404,
-        {"ok": False, "error": "unknown_stream"},
-    )
-
-
-def _topics_event(response) -> dict:
-    text = ""
-    for chunk in response.response:
-        text += chunk.decode() if isinstance(chunk, bytes) else chunk
-        for block in text.split("\n\n")[:-1]:
-            lines = dict(line.split(": ", 1) for line in block.splitlines() if ": " in line)
-            if lines.get("event") == "topics":
-                return json.loads(lines["data"])
-    pytest.fail(f"no topics event: {text!r}")
 
 
 # Turn order of the played move

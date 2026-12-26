@@ -14,7 +14,7 @@ import json
 import socket
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -55,8 +55,6 @@ class FakeSyncplay:
         self.max_chars = max_chars
         self.ping_interval = ping_interval
         self.timeout = timeout
-        # Called under the server lock with (watcher name, old room) before a `Set.room` moves it.
-        self.before_set_room: Callable[[str, str], None] | None = None
         self._lock = threading.RLock()
         self._rooms: dict[str, _Room] = {}
         self._watchers: list[_Watcher] = []
@@ -160,8 +158,6 @@ class FakeSyncplay:
         self._send(watcher, {"Hello": reply})
 
     def _switch_room(self, watcher: _Watcher, room: str) -> None:
-        if self.before_set_room is not None:
-            self.before_set_room(watcher.name, watcher.room)
         if self.isolate_rooms:
             # PublicRoomManager.moveWatcher tells the old room, the mover still in it.
             self._send_room(watcher.room, _user_set(watcher, {"left": True}))

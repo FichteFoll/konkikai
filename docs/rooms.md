@@ -181,7 +181,7 @@ where `<name>` is a sub-playlist:
 - "`<editor>` added ... to `<name>`", "`<editor>` removed ... from `<name>`"
   and "`<editor>` moved ... in `<name>`",
   with the file name or the number of items, for example "`<editor>` added 3 items to `<name>`".
-  Only edits made while konkikai is connected to that sub-playlist are seen.
+  Only edits made while konkikai is in the room are seen.
 - `Moved "<file>" to the played section of <name>`.
 - `The server rejected the change of sub-playlist "<name>", probably because the playlist is too long`,
   which also comes as a notification.
@@ -246,9 +246,8 @@ and when they join or leave.
 Official clients never join the hidden rooms
 and see nothing of the sub-playlists in the room itself.
 
-konkikai stays in `<room>_knk` as long as it is in the room.
-It connects to a sub-playlist when a UI shows it
-and disconnects a minute after nobody needs it.
+konkikai stays in `<room>_knk` and in the hidden room of every sub-playlist
+as long as it is in the room.
 
 - **Room name limit**:
   the two suffixes take up to 4 characters,
@@ -259,8 +258,7 @@ and disconnects a minute after nobody needs it.
 - **Servers without persistent rooms**:
   such a server deletes a room once nobody is in it,
   and with it the sub-playlists.
-  konkikai then keeps every sub-playlist connected while it is in the room,
-  and the tab row shows a warning icon:
+  The tab row shows a warning icon:
   "Sub-playlists are lost once no konkikai is in the room: this server does not keep rooms".
 
 ## Reconnects

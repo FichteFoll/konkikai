@@ -1,16 +1,14 @@
-"""``/api/subplaylists``: the snapshot, the actions and the views of the sub-playlists."""
+"""``/api/subplaylists``: the snapshot and the actions of the sub-playlists."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
 from typing import Any
 
-from flask import Flask, jsonify, request
+from flask import Flask, jsonify
 
 from konkikai import subplaylists
 from konkikai.subplaylists.manager import SubplaylistError, SubplaylistManager
-from konkikai.web import events
-from konkikai.web.client_identity import client_key
 from konkikai.web.dual_server import is_local_request
 from konkikai.web.request_body import json_object
 
@@ -32,11 +30,7 @@ _ACTIONS: dict[str, Callable[[SubplaylistManager, dict[str, Any]], dict[str, Any
 def register_subplaylists(app: Flask) -> None:
     @app.route("/api/subplaylists", methods=["GET"])
     def get_subplaylists():
-        """The snapshot; ``?view=<id>`` also renews this client's poll view of that list."""
-        manager = subplaylists.get_manager()
-        if view := request.args.get("view"):
-            manager.poll_view(client_key(), view)
-        return jsonify(manager.snapshot())
+        return jsonify(subplaylists.get_manager().snapshot())
 
     @app.route("/api/subplaylists", methods=["POST"])
     def post_subplaylists():
@@ -53,19 +47,3 @@ def register_subplaylists(app: Flask) -> None:
         except SubplaylistError as e:
             return jsonify({"ok": False, "error": e.error}), e.status
         return jsonify({"ok": True, **answer})
-
-    @app.route("/api/subplaylists/view", methods=["POST"])
-    def post_subplaylists_view():
-        """The list a stream's tab shows, until the stream ends."""
-        body = json_object()
-        stream, list_id = body.get("stream"), body.get("list")
-        if not isinstance(stream, str) or not events.get_hub().has_stream(stream):
-            return jsonify({"ok": False, "error": "unknown_stream"}), 404
-        if list_id is not None and not isinstance(list_id, str):
-            return jsonify({"ok": False, "error": "invalid_value"}), 400
-        manager = subplaylists.get_manager()
-        manager.set_view(stream, list_id)
-        # The stream may have closed since the check, after its close listener ran.
-        if not events.get_hub().has_stream(stream):
-            manager.end_stream(stream)
-        return jsonify({"ok": True})

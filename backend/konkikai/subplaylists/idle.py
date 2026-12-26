@@ -1,15 +1,10 @@
-"""Idle Syncplay connections that hold the playlist of one hidden room at a time.
+"""Idle Syncplay connections that each hold the playlist of one hidden room.
 
 An idle connection joins a room only to read and write its playlist:
 it answers every ``State`` ping at once as paused at position 0,
 and never sends a file, a readiness or an unpaused state,
 so the room's playback is never touched.
-
-It moves between rooms with ``Set.room`` instead of reconnecting.
-The server answers a room switch with the mover's own ``Set.user``
-naming the new room, and only then with the new room's playlist
-(``setWatcherRoom`` and ``sendRoomSwitchMessage`` in Syncplay 1.7.6),
-so every ``playlistChange`` before that marker still belongs to the old room.
+It stays in the room it joined until it is stopped or lost.
 """
 
 from __future__ import annotations
@@ -41,7 +36,6 @@ _IDLE_PLAYSTATE = {"position": 0, "paused": True, "doSeek": False}
 _JOIN_TIMEOUT_S = 2.0
 
 # Where the connection stands with respect to its target room.
-_HOPPING = "hopping"  # `Set.room` sent, the marker not seen yet
 _JOINING = "joining"  # the next playlist belongs to the target
 _HELD = "held"
 
@@ -51,7 +45,7 @@ def _server_room_name(room: str) -> str:
 
 
 class IdleConnection:
-    """One Syncplay connection that holds the playlist of one room at a time.
+    """One Syncplay connection that holds the playlist of one room.
 
     All state is guarded by one lock; callbacks run on the receive thread outside it.
     """
@@ -84,14 +78,12 @@ class IdleConnection:
         self._confirmed: list[str] | None = None
         self._user: str | None = None
         self._members: set[str] = set()
-        # A hop cleared a non-empty member set; reported from the receive thread at the marker.
-        self._members_cleared = False
         # The join playlist, held back until the Hello reply names the connection.
         self._pending_join: dict[str, Any] | None = None
 
     @property
     def room(self) -> str | None:
-        """The room whose playlist is held; ``None`` while joining or hopping."""
+        """The room whose playlist is held; ``None`` while joining."""
         with self._lock:
             return self._room
 
@@ -150,24 +142,6 @@ class IdleConnection:
             )
             self._thread.start()
 
-    def hop(self, room: str) -> None:
-        """Move to ``room``; its playlist is held once the server confirmed the switch."""
-        with self._lock:
-            if self._conn is None or self._stopped:
-                raise RuntimeError("the idle connection is not running")
-            if room == self._target:
-                return
-            self._target = room
-            self._room = None
-            self._playlist = None
-            self._confirmed = None
-            self._phase = _HOPPING
-            self._members_cleared = self._members_cleared or bool(self._members)
-            self._members.clear()
-            logger.debug("idle connection %s hops to %s", self._user or self._name, room)
-            # Sent under the lock, so that no `set_playlist` for the old room can follow it.
-            self._conn.send({"Set": {"room": {"name": room}}})
-
     def wait_ready(self, room: str, timeout: float) -> list[str] | None:
         """Block until ``room`` is held and return its playlist, ``None`` on timeout or stop."""
         deadline = time.monotonic() + timeout
@@ -184,7 +158,6 @@ class IdleConnection:
         with self._lock:
             if self._conn is None or self._room is None:
                 raise RuntimeError("no room is held")
-            # Sent under the lock, so that a concurrent `hop` cannot redirect it.
             self._conn.send({"Set": {"playlistChange": {"files": list(files)}}})
             self._playlist = list(files)
 
@@ -260,8 +233,6 @@ class IdleConnection:
         files = [str(f) for f in change.get("files") or []]
         user = change.get("user")
         with self._lock:
-            if self._phase == _HOPPING:
-                return
             joined = self._phase == _JOINING
             if joined and self._user is None:
                 # Syncplay sends the join playlist before the Hello reply (`addWatcher`):
@@ -291,11 +262,6 @@ class IdleConnection:
                 info = info if isinstance(info, dict) else {}
                 room_name = (info.get("room") or {}).get("name")
                 event = info.get("event") or {}
-                if self._is_hop_marker(name, room_name, event):
-                    self._phase = _JOINING
-                    changed = changed or self._members_cleared
-                    self._members_cleared = False
-                    continue
                 if self._room is None:
                     continue
                 before = len(self._members)
@@ -306,15 +272,6 @@ class IdleConnection:
                 changed = changed or len(self._members) != before
         if changed:
             self._notify_members()
-
-    def _is_hop_marker(self, name: str, room_name: object, event: dict) -> bool:
-        """The server's ``Set.user`` for our own room switch; a leave notice carries an event."""
-        return (
-            self._phase == _HOPPING
-            and name == self._user
-            and not event
-            and room_name == _server_room_name(self._target)
-        )
 
     def _handle_list(self, listed: dict[str, Any]) -> None:
         with self._lock:
