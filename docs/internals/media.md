@@ -251,10 +251,15 @@ it never contains local paths, as LAN clients receive it too.
 since paramiko transfers aborted after a few megabytes on the SFTP server used:
 
 ```text
-curl -sS -k --netrc-file <tmp> --connect-timeout 30 --max-time <FTP_TIMEOUT or 0>
+<curl> -sS -k --netrc-file <tmp> --connect-timeout 30 --max-time <FTP_TIMEOUT or 0>
      -C - -o <download dir>/<name> sftp://<host>:<port>/<path>
 ```
 
+- `sftp/curl.py` `find_curl` picks the first curl whose `-V` output lists `sftp`,
+  next to a frozen executable and then on `PATH`,
+  and passes its full path:
+  Windows would resolve a plain `curl` to the one in its system directory,
+  which has no SFTP support.
 - The credentials go into a temporary netrc file with mode 600,
   quoted for curl 7.84 and later, and deleted afterwards,
   so the password never appears on the command line.

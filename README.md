@@ -75,7 +75,7 @@ Requirements:
 - optional:
   - `ffmpeg` for video thumbnails
   - `pactl` (PulseAudio or PipeWire) to choose the audio output
-  - `curl` and credentials in `~/.netrc` for SFTP downloads
+  - `curl` with SFTP support and credentials in `~/.netrc` for SFTP downloads
   - `yt-dlp` for the titles of video URLs
 
 mise installs Python, Node and the dependencies:

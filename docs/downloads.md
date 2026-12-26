@@ -37,8 +37,11 @@ refuses a file that other users can read.
 > [!WARNING]
 > konkikai does not verify the server's host key.
 
-Downloads run `curl`, which must be on `PATH`
-and support SFTP: `curl -V` lists `sftp` among its protocols.
+Downloads run `curl`, which must support SFTP:
+`curl -V` lists `sftp` among its protocols.
+konkikai uses the first such `curl` on `PATH`.
+The `curl.exe` that comes with Windows does not support SFTP and is skipped;
+see [Windows](windows.md#sftp-downloads).
 
 ## Browsing the server
 

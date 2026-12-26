@@ -34,6 +34,13 @@ See [Configuration](configuration.md#mpv) for the exact lookup order,
 what happens when a set path is wrong,
 mpv arguments and how they combine with your own `mpv.conf`.
 
+## SFTP downloads
+
+[Downloads](downloads.md) over SFTP need a `curl.exe` with SFTP support,
+which the one that comes with Windows does not have.
+Get [curl for Windows](https://curl.se/windows/)
+and put its `curl.exe` next to `konkikai.exe` or on `PATH`.
+
 ## Files
 
 `config.toml` lives in `%APPDATA%\konkikai`,
