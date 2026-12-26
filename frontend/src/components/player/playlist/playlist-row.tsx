@@ -27,11 +27,15 @@ import { formatTime, isNetworkMediaPath, isResolvableVideoUrl } from "@/lib/play
 import { parsePlaylistMarker } from "@/lib/player/playlist-markers";
 import { rowTitleState, type RowTitleState } from "@/lib/player/playlist-row-style";
 import { domainOf } from "@/lib/player/trusted-domains";
-import { swipeActionFor, swipeRevealLabel, type SwipeActionId } from "@/lib/player/swipe-actions";
+import {
+  rowMenuStartsWithPlayback,
+  swipeActionFor,
+  swipeRevealLabel,
+  type SwipeActionId,
+} from "@/lib/player/swipe-actions";
 import {
   PLAYED_SECTION,
   subplaylistBadges,
-  type PullAction,
   type SubplaylistMembership,
 } from "@/lib/player/subplaylists";
 import type { MediaItem } from "@/lib/player/types";
@@ -65,8 +69,9 @@ const RowMenu = memo(function RowMenu({
   onDownload,
   untrustedDomain,
   onTrustDomain,
-  pullLabel,
-  onPullNext,
+  playbackFirst,
+  queueAction,
+  onPlayNext,
   onPlayNow,
   moveTargets,
   onSendTo,
@@ -98,8 +103,9 @@ const RowMenu = memo(function RowMenu({
   onDownload?: () => void;
   untrustedDomain?: string | null;
   onTrustDomain?: () => void;
-  pullLabel?: string;
-  onPullNext?: () => void;
+  playbackFirst: boolean;
+  queueAction: boolean;
+  onPlayNext?: () => void;
   onPlayNow?: () => void;
   moveTargets?: readonly { id: string; name: string }[];
   onSendTo?: (to: string, copy: boolean) => void;
@@ -137,8 +143,9 @@ const RowMenu = memo(function RowMenu({
       onDownload={onDownload}
       untrustedDomain={untrustedDomain}
       onTrustDomain={onTrustDomain}
-      pullLabel={pullLabel}
-      onPullNext={onPullNext}
+      playbackFirst={playbackFirst}
+      queueAction={queueAction}
+      onPlayNext={onPlayNext}
       onPlayNow={onPlayNow}
       moveTargets={moveTargets}
       onSendTo={onSendTo}
@@ -286,7 +293,9 @@ export const PlaylistRow = memo(function PlaylistRow({
   collapsed = false,
   sectionSize = 0,
   onToggleSection,
-  onPull,
+  inSubplaylist,
+  onPlayNext,
+  onPlayNow,
   moveTargets,
   onSendTo,
   onRemoveEverywhere,
@@ -365,8 +374,11 @@ export const PlaylistRow = memo(function PlaylistRow({
   /** Section marker rows: number of rows in their section that match the filter. */
   sectionSize?: number;
   onToggleSection?: (index: number) => void;
-  /** Sub-playlist rows: copy the entry into the room's playlist. */
-  onPull?: (id: string, action: PullAction) => void;
+  /** Playing the row copies its entry into the room's playlist, and a double-click asks how. */
+  inSubplaylist: boolean;
+  /** Menu entries that play the row next (or queue it) and now. */
+  onPlayNext: (id: string) => void;
+  onPlayNow: (id: string) => void;
   /** Sub-playlists the row can be moved or copied to; empty hides "Move to ..." and "Copy to ...". */
   moveTargets?: readonly { id: string; name: string }[];
   onSendTo?: (id: string, to: string, copy: boolean) => void;
@@ -396,8 +408,8 @@ export const PlaylistRow = memo(function PlaylistRow({
     [onAddAfterRow, item.id],
   );
   const handleAddMarker = useCallback(() => onAddMarker(index), [onAddMarker, index]);
-  const handlePullNext = useCallback(() => onPull?.(item.id, "auto"), [onPull, item.id]);
-  const handlePlayNow = useCallback(() => onPull?.(item.id, "now"), [onPull, item.id]);
+  const handlePlayNext = useCallback(() => onPlayNext(item.id), [onPlayNext, item.id]);
+  const handlePlayNow = useCallback(() => onPlayNow(item.id), [onPlayNow, item.id]);
   const handleSendTo = useCallback(
     (to: string, copy: boolean) => onSendTo?.(item.id, to, copy),
     [onSendTo, item.id],
@@ -407,6 +419,7 @@ export const PlaylistRow = memo(function PlaylistRow({
     [onRemoveEverywhere, item.id],
   );
   const marker = parsePlaylistMarker(item.source);
+  const offersPlayback = !marker && !active;
   // A section moves or copies with its rows; the played section stays where it is.
   const transferable =
     !marker || (marker.kind === "section" && marker.name !== PLAYED_SECTION);
@@ -555,7 +568,7 @@ export const PlaylistRow = memo(function PlaylistRow({
                     "Clear exits multi-select",
                   ].join(" · ")
                 : [
-                    onPull
+                    inSubplaylist
                       ? "Double-click for Play next, Queue or Play now"
                       : "Double-click to play",
                     ...swipeHints,
@@ -715,9 +728,10 @@ export const PlaylistRow = memo(function PlaylistRow({
             onDownload={marker ? undefined : handleDownload}
             untrustedDomain={untrustedDomain}
             onTrustDomain={onTrustDomain ? handleTrustDomain : undefined}
-            pullLabel={queueAction ? "Queue" : "Play next"}
-            onPullNext={onPull && !marker ? handlePullNext : undefined}
-            onPlayNow={onPull && !marker ? handlePlayNow : undefined}
+            playbackFirst={rowMenuStartsWithPlayback({ left: swipeLeft, right: swipeRight })}
+            queueAction={queueAction}
+            onPlayNext={offersPlayback ? handlePlayNext : undefined}
+            onPlayNow={offersPlayback ? handlePlayNow : undefined}
             moveTargets={transferable ? moveTargets : undefined}
             onSendTo={onSendTo && transferable ? handleSendTo : undefined}
             onRemoveEverywhere={

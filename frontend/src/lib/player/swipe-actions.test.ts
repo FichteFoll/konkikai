@@ -5,6 +5,7 @@ import {
   DEFAULT_SWIPE_ACTIONS,
   parseSwipeAction,
   SWIPE_ACTION_OPTIONS,
+  rowMenuStartsWithPlayback,
   swipeActionFor,
   swipeActionHelp,
   swipeActsOnSelection,
@@ -108,6 +109,14 @@ describe("swipeActsOnSelection", () => {
       IDS.filter((id) => swipeActsOnSelection(id)),
       ["playNext", "remove"],
     );
+  });
+});
+
+describe("rowMenuStartsWithPlayback", () => {
+  it("is false while either direction plays next", () => {
+    assert.equal(rowMenuStartsWithPlayback({ left: "remove", right: "playNext" }), false);
+    assert.equal(rowMenuStartsWithPlayback({ left: "playNext", right: "none" }), false);
+    assert.equal(rowMenuStartsWithPlayback({ left: "remove", right: "playNow" }), true);
   });
 });
 

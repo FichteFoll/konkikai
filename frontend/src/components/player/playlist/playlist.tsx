@@ -343,18 +343,40 @@ export const Playlist = memo(function Playlist({
     });
   }, []);
 
-  /** "Play next / queue" swipe action: this row, or the whole selection on a selected row. */
-  const swipePlayNext = useCallback(
+  /** Plays a row next or queues it; a sub-playlist row is copied into the room's playlist for it. */
+  const playRowNext = useCallback(
     (id: string) => {
       // play-next reorders rows; without this the scrollport jumps under the finger.
       preserveScroll(() => {
-        const { items, currentId, selecting, selectedIds, onPlayNext, onPlayNextMany, onPull } =
-          latestRef.current;
-        if (!selecting) {
-          if (sub) onPull?.([id], "auto");
-          else onPlayNext(id);
-          return;
-        }
+        if (sub) pullRow(id, "auto");
+        else latestRef.current.onPlayNext(id);
+      });
+    },
+    [sub, pullRow, preserveScroll],
+  );
+
+  /** Plays a row now; a sub-playlist row is copied into the room's playlist for it. */
+  const playRowNow = useCallback(
+    (id: string) => {
+      if (sub) {
+        pullRow(id, "now");
+        return;
+      }
+      const index = latestRef.current.items.findIndex((it) => it.id === id);
+      if (index >= 0) playRow(index);
+    },
+    [sub, pullRow, playRow],
+  );
+
+  /** "Play next / queue" swipe action: this row, or the whole selection on a selected row. */
+  const swipePlayNext = useCallback(
+    (id: string) => {
+      if (!latestRef.current.selecting) {
+        playRowNext(id);
+        return;
+      }
+      preserveScroll(() => {
+        const { items, currentId, selectedIds, onPlayNextMany, onPull } = latestRef.current;
         const paths = items.map((it) => it.source);
         const ids =
           selectedIds.has(id) && selectedIds.size > 0
@@ -384,7 +406,7 @@ export const Playlist = memo(function Playlist({
         exitSelect();
       });
     },
-    [sub, preserveScroll, onSharedSwipeOffset, exitSelect],
+    [sub, playRowNext, preserveScroll, onSharedSwipeOffset, exitSelect],
   );
 
   /** "Select" swipe action: select or deselect this row only, never the whole group. */
@@ -427,8 +449,7 @@ export const Playlist = memo(function Playlist({
   const runSwipeAction = useCallback(
     (action: SwipeActionId, id: string) => {
       const { items, onAddAfterRow } = latestRef.current;
-      const index = items.findIndex((it) => it.id === id);
-      const item = items[index];
+      const item = items.find((it) => it.id === id);
       if (!item) return;
       switch (action) {
         case "playNext":
@@ -441,8 +462,7 @@ export const Playlist = memo(function Playlist({
           swipeRemove(id);
           return;
         case "playNow":
-          if (sub) pullRow(id, "now");
-          else playRow(index);
+          playRowNow(id);
           return;
         case "openAnilist": {
           const mediaId = anilistInfoRef.current[item.source]?.mediaId;
@@ -467,7 +487,7 @@ export const Playlist = memo(function Playlist({
           return;
       }
     },
-    [sub, swipePlayNext, swipeToggleSelect, swipeRemove, playRow, pullRow, runLookupOnce],
+    [swipePlayNext, swipeToggleSelect, swipeRemove, playRowNow, runLookupOnce],
   );
 
   const { overlayRef, cancelZoneRef, onGripPointerDown } = usePlaylistDrag({
@@ -622,7 +642,9 @@ export const Playlist = memo(function Playlist({
               sharedSwiping={selected && bulkSwiping}
               onSharedSwipeOffset={onSharedSwipeOffset}
               onSwipeAction={runSwipeAction}
-              onPull={sub && onPull ? pullRow : undefined}
+              inSubplaylist={sub}
+              onPlayNext={playRowNext}
+              onPlayNow={playRowNow}
               moveTargets={onSendTo ? moveTargets : NO_TARGETS}
               onSendTo={sendRowTo}
               onRemoveEverywhere={onRemoveEverywhere ? removeRowEverywhere : undefined}
