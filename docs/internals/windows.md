@@ -42,10 +42,26 @@ Put `mpv.exe` next to it, or on `PATH`, to run it.
 
 ## Releasing
 
-Publishing a GitHub Release runs the "Windows package" workflow
-(`.github/workflows/windows-package.yml`).
-It runs the backend tests, builds the package on `windows-latest`
-and attaches `konkikai-windows-<tag>.zip` to the release.
-Running the workflow by hand (`workflow_dispatch`)
-produces the zip as a workflow artifact instead,
+1. `mise run release:prepare 1.1.0` sets the version
+   and moves the fragments of `changelog.d/`
+   into a section of `CHANGELOG.md` with the current date.
+   It stages everything it changes.
+2. Review the new section and commit.
+3. Tag the commit `v1.1.0`
+   and push the branch and the tag.
+4. The "Release" workflow (`.github/workflows/release.yml`)
+   checks that the tag matches the version
+   and that the changelog has a section for it,
+   has the "Windows package" workflow test and build the package,
+   and creates a draft release with the section as its text
+   and `konkikai-windows-<tag>.zip` attached.
+5. Review the draft on GitHub and publish it.
+
+> [!NOTE]
+> Before running the "Release" workflow again for the same tag,
+> delete the draft of the earlier run.
+
+Running the "Windows package" workflow (`.github/workflows/windows-package.yml`)
+by hand (`workflow_dispatch`)
+produces the zip as a workflow artifact,
 for a dry run without a release.
