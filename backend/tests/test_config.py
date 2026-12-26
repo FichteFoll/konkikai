@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import os
+import re
 import stat
+import sys
 import threading
 import tomllib
 from pathlib import Path
@@ -61,6 +63,9 @@ ftp_host = "ftp.example"
 """
 
 
+posix_only = pytest.mark.skipif(sys.platform == "win32", reason="XDG paths are not used on Windows")
+
+
 @pytest.fixture
 def toml(tmp_path: Path) -> Path:
     return tmp_path / "config.toml"
@@ -79,11 +84,13 @@ def test_config_path_honors_konkikai_config(monkeypatch, tmp_path: Path):
     assert config_path() == tmp_path / "elsewhere.toml"
 
 
+@posix_only
 def test_config_path_honors_xdg_config_home(monkeypatch, tmp_path: Path):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
     assert config_path() == tmp_path / "xdg" / "konkikai" / "config.toml"
 
 
+@posix_only
 def test_config_path_defaults_to_dot_config(monkeypatch, tmp_path: Path):
     monkeypatch.delenv("XDG_CONFIG_HOME")
     monkeypatch.setenv("HOME", str(tmp_path))
@@ -97,8 +104,8 @@ def test_functions_default_to_config_path(monkeypatch, toml: Path):
     assert read_syncplay().room == "from-env"
 
 
-def test_defaults_for_a_missing_file(monkeypatch, toml: Path, tmp_path: Path):
-    monkeypatch.setenv("HOME", str(tmp_path))
+@pytest.mark.usefixtures("home")
+def test_defaults_for_a_missing_file(toml: Path):
     assert read_syncplay(toml) == SyncplaySettings("syncplay.pl:8999", "Anonymous", "default")
     assert read_recent_rooms(toml) == []
     assert read_trusted_domains(toml) == {"only_trusted": True, "domains": DEFAULT_TRUSTED_DOMAINS}
@@ -108,8 +115,8 @@ def test_defaults_for_a_missing_file(monkeypatch, toml: Path, tmp_path: Path):
     assert not toml.exists()
 
 
-def test_defaults_for_missing_tables(monkeypatch, toml: Path, tmp_path: Path):
-    monkeypatch.setenv("HOME", str(tmp_path))
+@pytest.mark.usefixtures("home")
+def test_defaults_for_missing_tables(toml: Path):
     toml.write_text("[custom]\nanswer = 42\n", encoding="utf-8")
     assert read_syncplay(toml) == SyncplaySettings("syncplay.pl:8999", "Anonymous", "default")
     assert read_trusted_domains(toml)["only_trusted"] is True
@@ -523,21 +530,18 @@ def test_download_dir_from_env(monkeypatch, toml: Path, tmp_path: Path):
     assert download_dir(toml) == (tmp_path / "env").resolve()
 
 
-def test_download_dir_from_config(monkeypatch, toml: Path, tmp_path: Path):
+def test_download_dir_from_config(monkeypatch, toml: Path, home: Path):
     monkeypatch.setenv("FTP_DOWNLOAD_DIR", "")
-    monkeypatch.setenv("HOME", str(tmp_path))
     toml.write_text('[downloads]\ndownload_dir = "~/Anime"\n', encoding="utf-8")
-    assert download_dir(toml) == (tmp_path / "Anime").resolve()
+    assert download_dir(toml) == (home / "Anime").resolve()
 
 
-def test_download_dir_default(monkeypatch, toml: Path, tmp_path: Path):
-    monkeypatch.setenv("HOME", str(tmp_path))
-    assert download_dir(toml) == (tmp_path / "Downloads" / "konkikai").resolve()
+def test_download_dir_default(toml: Path, home: Path):
+    assert download_dir(toml) == (home / "Downloads" / "konkikai").resolve()
 
 
-def test_media_directories_default_to_the_download_dir(monkeypatch, toml: Path, tmp_path: Path):
-    monkeypatch.setenv("HOME", str(tmp_path))
-    assert read_media_directories(toml) == [str((tmp_path / "Downloads" / "konkikai").resolve())]
+def test_media_directories_default_to_the_download_dir(toml: Path, home: Path):
+    assert read_media_directories(toml) == [str((home / "Downloads" / "konkikai").resolve())]
 
 
 def test_media_directories_follow_the_configured_download_dir(toml: Path, tmp_path: Path):
@@ -775,7 +779,7 @@ def test_invalid_toml_raises_and_is_not_overwritten(toml: Path):
     broken = '[syncplay\nroom = "x"\n'
     toml.write_text(broken, encoding="utf-8")
 
-    with pytest.raises(ConfigError, match=str(toml)):
+    with pytest.raises(ConfigError, match=re.escape(str(toml))):
         read_syncplay(toml)
     with pytest.raises(ConfigError):
         write_room("lobby", toml)
@@ -852,6 +856,8 @@ def test_writer_keeps_a_symlinked_file_and_its_mode(tmp_path: Path, write, expec
     target.parent.mkdir()
     target.write_text(COMMENTED_TOML, encoding="utf-8")
     target.chmod(0o600)
+    # Windows keeps only the read-only bit of it.
+    mode = stat.S_IMODE(target.stat().st_mode)
     link = tmp_path / "config.toml"
     link.symlink_to(target)
 
@@ -859,7 +865,7 @@ def test_writer_keeps_a_symlinked_file_and_its_mode(tmp_path: Path, write, expec
 
     assert link.is_symlink()
     assert expected in target.read_text(encoding="utf-8")
-    assert stat.S_IMODE(target.stat().st_mode) == 0o600
+    assert stat.S_IMODE(target.stat().st_mode) == mode
 
 
 # --- parse cache ---

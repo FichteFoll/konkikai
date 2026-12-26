@@ -48,6 +48,15 @@ def _isolated_anilist_store(monkeypatch, tmp_path):
     monkeypatch.setattr(anilist_sessions, "_holds", {})
 
 
+@pytest.fixture
+def home(monkeypatch, tmp_path) -> Path:
+    """The user's home directory for ``Path.home()`` and ``~``, which does not exist yet."""
+    path = tmp_path / "home"
+    monkeypatch.setenv("HOME", str(path))
+    monkeypatch.setenv("USERPROFILE", str(path))
+    return path
+
+
 class _MemoryKeyring(KeyringBackend):
     priority = 1
 
