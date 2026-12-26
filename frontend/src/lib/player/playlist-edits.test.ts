@@ -182,20 +182,12 @@ describe("insertPath", () => {
 });
 
 describe("nextEpisodeInsertIndex", () => {
-  it("inserts below a row after the current item", () => {
-    assert.equal(nextEpisodeInsertIndex(3, 1, 6), 4);
+  it("inserts below an unplayed row", () => {
+    assert.equal(nextEpisodeInsertIndex(3, false, 6), 4);
   });
 
-  it("inserts below the current item", () => {
-    assert.equal(nextEpisodeInsertIndex(2, 2, 6), 3);
-  });
-
-  it("appends for a row before the current item", () => {
-    assert.equal(nextEpisodeInsertIndex(0, 2, 6), 6);
-  });
-
-  it("inserts below the row when there is no current item", () => {
-    assert.equal(nextEpisodeInsertIndex(1, -1, 6), 2);
+  it("appends for a played row", () => {
+    assert.equal(nextEpisodeInsertIndex(0, true, 6), 6);
   });
 });
 

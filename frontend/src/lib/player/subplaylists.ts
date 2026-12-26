@@ -140,7 +140,8 @@ export type SubRowStates = {
   mainIndex: (number | null)[];
 };
 
-function playedSectionRows(lines: readonly string[]): Set<number> {
+/** The line indices of the played section, its markers included. */
+export function playedSectionRows(lines: readonly string[]): Set<number> {
   const start = lines.findIndex((line) => {
     const marker = parsePlaylistMarker(line);
     return marker?.kind === "section" && marker.name === PLAYED_SECTION;

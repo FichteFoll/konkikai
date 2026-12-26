@@ -7,7 +7,11 @@ const START = `${"-".repeat(25)}[s]${"-".repeat(25)}`;
 const END = `${"-".repeat(25)}[/s]${"-".repeat(26)}`;
 
 /** Editor over an in-memory list that records what it sends and which hooks it calls. */
-function editorOf(paths: string[], currentIndex = 0) {
+function editorOf(
+  paths: string[],
+  currentIndex = 0,
+  rowPlayed?: (state: ListState, index: number) => boolean,
+) {
   const io = {
     state: {
       playlistPaths: paths,
@@ -30,6 +34,7 @@ function editorOf(paths: string[], currentIndex = 0) {
     onAdded: () => {
       io.added += 1;
     },
+    rowPlayed,
   });
   return { editor, io };
 }
@@ -127,6 +132,14 @@ describe("createListEditor", () => {
     assert.equal(editor.addAfterRow(idOf(io.state, "a"), "a2"), "added");
     assert.deepEqual(io.state.playlistPaths, ["a", "b", "b2", "c", "a2"]);
     assert.deepEqual(io.ops, [[{ op: "add", paths: ["a2"] }]]);
+  });
+
+  it("addAfterRow asks rowPlayed whether a row was played", () => {
+    const { editor, io } = editorOf(["a", "b", "c"], -1, (_, index) => index === 0);
+    assert.equal(editor.addAfterRow(idOf(io.state, "a"), "a2"), "added");
+    assert.deepEqual(io.state.playlistPaths, ["a", "b", "c", "a2"]);
+    assert.equal(editor.addAfterRow(idOf(io.state, "b"), "b2"), "added");
+    assert.deepEqual(io.state.playlistPaths, ["a", "b", "b2", "c", "a2"]);
   });
 
   it("updateItem sends a replace op, and removes the row when blank", () => {

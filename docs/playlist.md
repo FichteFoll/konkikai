@@ -501,7 +501,7 @@ Some entries appear only when they apply:
 - **Score**: sets your AniList score for the show,
   while logged in and when the show is on your list.
 - **Add episode N+1**: adds the file of the next episode from the library below the row,
-  or at the end when the row was already played.
+  or at the end when the row is in the played section.
   An episode that is already listed is moved there instead.
 - **Add episode N (AniList)** or **Add next from AniList list**:
   adds the episode after your AniList progress,

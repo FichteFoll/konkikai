@@ -37,6 +37,8 @@ export type ListEditorIo = {
   onIndexChanged?(index: number): void;
   /** Called after rows were added or replaced (main: enrichPlaylistTitles). */
   onAdded?(): void;
+  /** Whether row `index` was already played; by default, when it lies above the current index. */
+  rowPlayed?(state: ListState, index: number): boolean;
 };
 
 export type ListEditor = {
@@ -157,7 +159,8 @@ export function createListEditor(io: ListEditorIo): ListEditor {
       const state = io.get();
       const rowIndex = state.playlist.findIndex((item) => item.id === id);
       const length = state.playlistPaths.length;
-      const index = nextEpisodeInsertIndex(rowIndex, state.currentIndex, length);
+      const played = io.rowPlayed?.(state, rowIndex) ?? rowIndex < state.currentIndex;
+      const index = nextEpisodeInsertIndex(rowIndex, played, length);
       if (rowIndex < 0 || index === length) return editor.add(input) ? "added" : null;
       return editor.placeAt(index, input);
     },

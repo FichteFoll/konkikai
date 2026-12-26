@@ -11,6 +11,7 @@ import {
   actionErrorText,
   EMPTY_SUBPLAYLISTS,
   parseSubplaylistsSnapshot,
+  playedSectionRows,
   resolveSelectedList,
   type SubplaylistsSnapshot,
 } from "./subplaylists";
@@ -98,6 +99,7 @@ function createSubplaylistEditor(id: string): ListEditor {
       useSubplaylistStore.setState((s) => ({ items: { ...s.items, [id]: next.playlist } })),
     sendOps: (ops) => void sendSubplaylistOps(withList(ops)),
     sendFull: (paths) => void sendSubplaylistOps([{ op: "set", files: paths, list: id }]),
+    rowPlayed: (state, index) => playedSectionRows(state.playlistPaths).has(index),
   });
 }
 
