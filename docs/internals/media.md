@@ -108,8 +108,14 @@ each operation times out after `SFTP_OP_TIMEOUT_S` (30 s),
 and a dropped connection is reopened once per operation.
 Its banner and authentication timeouts come from `FTP_TIMEOUT`
 (`sftp.connection._connect`; see [Configuration](../configuration.md)).
-The SFTP endpoint, port and `~/.netrc` lookup are in `sftp.connection.parse_endpoint`
-and `sftp.connection.netrc_auth`.
+`sftp.connection.parse_endpoint` reads the host and port.
+`sftp.credentials.login` returns the username and password:
+those of the setting and the system keyring (through the `keyring` package),
+or else those in `~/.netrc`.
+The keyring entry names the host and port,
+so a password is never sent to a server it was not entered for.
+`/api/ftp/password` is host only, saves or removes the password
+and only reports whether one is saved.
 
 ## Parse pipeline
 

@@ -53,6 +53,7 @@ name_rules = ['s/^(Example Show X) (\d+) - .*?(v\d+)?\.mkv$/$1 - $2$3.mkv/']
 
 [downloads]
 ftp_host = "sftp.example.org"       # unset: no SFTP
+ftp_user = "alice"                  # unset: login from ~/.netrc
 download_dir = "~/Downloads/konkikai"
 search_script = "~/bin/search-catalog"
 index_root = "/anime"               # unset: the SFTP home folder
@@ -85,7 +86,7 @@ either does not show it or is refused.
 | `media.directories` | Library, "Media directories" | host only |
 | `media.series_titles` | Library, "Series titles" | host only; "Correct series title" adds one for everyone |
 | `media.name_rules` | Library, "File name rules" | host only |
-| `downloads.ftp_host`, `downloads.index_root`, `downloads.download_dir`, `downloads.max_concurrent`, `downloads.speed_limit` | Library, "SFTP downloads", "Host", "Search folder", "Download folder", "Parallel downloads" and "Speed limit per download" | host only |
+| `downloads.ftp_host`, `downloads.ftp_user`, `downloads.index_root`, `downloads.download_dir`, `downloads.max_concurrent`, `downloads.speed_limit` | Library, "SFTP downloads", "Host", "Username", "Search folder", "Download folder", "Parallel downloads" and "Speed limit per download" | host only |
 | `downloads.search_script` | Library, "Search script" | host only |
 | `mpv.path`, `mpv.args` | Playback, "mpv binary" and "mpv arguments" | host only |
 | `anilist.sync` | AniList, "Update AniList from playback" | host only |
@@ -164,7 +165,10 @@ and the download queue work.
 - `ftp_host`: the SFTP server, as `host`, `host:port` or `sftp://host:port`.
   There is no default; without a host, SFTP browsing and downloads are off.
   The port defaults to 22.
-  Credentials come from `~/.netrc`.
+- `ftp_user`: the username on the SFTP server.
+  Its password is not in this file but in the keyring of the system.
+  Unset, username and password come from `~/.netrc`;
+  see [Setting up SFTP](downloads.md#setting-up-sftp).
 - `download_dir`: where downloads are stored, default `~/Downloads/konkikai`.
   It is also the media directory while `media.directories` is not set.
 - `search_script`: a program that searches the SFTP server's catalog.

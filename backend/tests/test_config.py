@@ -119,6 +119,7 @@ def test_defaults_for_missing_tables(monkeypatch, toml: Path, tmp_path: Path):
 def test_app_settings_keys_order():
     assert APP_SETTINGS_KEYS == (
         "ftpHost",
+        "ftpUser",
         "ftpDownloadDir",
         "searchScript",
         "ftpIndexRoot",
@@ -645,6 +646,7 @@ def test_app_settings_mapping(toml: Path):
 
     assert result == {
         "ftpHost": "ftp.example",
+        "ftpUser": "",
         "ftpDownloadDir": "/dl",
         "searchScript": "/bin/search",
         "ftpIndexRoot": "",

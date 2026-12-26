@@ -6,7 +6,16 @@ import logging
 
 from flask import Flask, jsonify, request
 
-from konkikai.media.sftp import connection, downloads, index, listing, search, settings
+from konkikai.media.sftp import (
+    connection,
+    credentials,
+    downloads,
+    index,
+    listing,
+    search,
+    settings,
+)
+from konkikai.web.dual_server import is_local_request
 from konkikai.web.request_body import json_object
 
 logger = logging.getLogger(__name__)
@@ -108,6 +117,34 @@ def register_routes(app: Flask) -> None:
     def ftp_downloads_clear():
         return jsonify({"ok": True, "removed": downloads.clear_finished_downloads()})
 
+    @app.get("/api/ftp/password")
+    def ftp_password():
+        """Whether a password is saved for the configured server and user, never the password."""
+        if not is_local_request():
+            return _host_only()
+        try:
+            saved = credentials.has_saved_password(*connection.parse_endpoint())
+        except credentials.KeyringUnavailableError as e:
+            return jsonify({"ok": False, "error": str(e)}), 500
+        return jsonify({"ok": True, "saved": saved})
+
+    @app.post("/api/ftp/password")
+    def ftp_set_password():
+        """Body: `{"password": str}`; `""` removes the saved one."""
+        if not is_local_request():
+            return _host_only()
+        password = json_object().get("password")
+        if not isinstance(password, str):
+            return jsonify({"ok": False, "error": "password must be a string"}), 400
+        try:
+            credentials.save_password(*connection.parse_endpoint(), password)
+        except ValueError as e:
+            return jsonify({"ok": False, "error": str(e)}), 400
+        except credentials.KeyringUnavailableError as e:
+            return jsonify({"ok": False, "error": str(e)}), 500
+        login_changed()
+        return jsonify({"ok": True, "saved": bool(password)})
+
     @app.get("/api/ftp/status")
     def ftp_status():
         return jsonify(
@@ -122,6 +159,17 @@ def register_routes(app: Flask) -> None:
                 "download_dir": str(settings.download_dir()),
             }
         )
+
+
+def login_changed() -> None:
+    """Drop the session, listings and failures of the previous login."""
+    connection.close_session()
+    listing.clear()
+    index.clear()
+
+
+def _host_only():
+    return jsonify({"ok": False, "error": "only the host can change the SFTP login"}), 403
 
 
 def _search_source() -> str | None:

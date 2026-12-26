@@ -47,6 +47,11 @@ def configured_host() -> str:
     ).strip()
 
 
+def user() -> str:
+    """Username on the SFTP server, `""` to take the login from `~/.netrc`."""
+    return (app_settings().get("ftpUser") or "").strip()
+
+
 def download_dir() -> Path:
     """Never raises: the download queue calls it while holding `_downloads_lock`."""
     try:

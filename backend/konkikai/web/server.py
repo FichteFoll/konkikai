@@ -755,6 +755,7 @@ def get_media_directories():
 
 LIBRARY_KEYS = (
     "ftpHost",
+    "ftpUser",
     "ftpDownloadDir",
     "searchScript",
     "ftpIndexRoot",
@@ -1372,6 +1373,8 @@ def api_settings_set():
         return _invalid_value(e)
     except OSError as e:
         return _save_failed(e)
+    if "ftpUser" in updates:
+        routes.login_changed()
     if "maxConcurrentDownloads" in updates:
         # Starts downloads in new slots, or displaces running ones beyond a lower limit.
         downloads.pump_download_queue()

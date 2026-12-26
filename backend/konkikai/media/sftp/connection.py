@@ -1,5 +1,5 @@
 """
-SFTP endpoint, credentials and the shared session.
+SFTP endpoint and the shared session.
 
 Browse and the remote size lookups of queued downloads share one SFTP session,
 which is closed after ``SFTP_IDLE_TIMEOUT_S`` without use.
@@ -8,16 +8,12 @@ Env:
   FTP_PORT / SFTP_PORT SFTP port (default 22)
   FTP_TIMEOUT          seconds; SFTP session banner and auth timeout (browsing, size lookups;
                        default 300)
-
-Credentials from ~/.netrc. Machine may be the bare host, host:port, or
-sftp://host:port (as used by lftp).
 """
 
 from __future__ import annotations
 
 import contextlib
 import logging
-import netrc
 import os
 import threading
 import time
@@ -25,7 +21,7 @@ from collections.abc import Callable
 from typing import Any
 
 from konkikai.logutil import rate_limit
-from konkikai.media.sftp import settings
+from konkikai.media.sftp import credentials, settings
 
 logger = logging.getLogger(__name__)
 
@@ -95,51 +91,8 @@ def server_hostname() -> str:
     return parse_endpoint()[0]
 
 
-def _netrc_machine_host(machine: str) -> str:
-    """Host part of a `.netrc` machine such as `sftp://host:22/`."""
-    host = machine.lower().split("://", 1)[-1].split("/", 1)[0]
-    return host.rsplit(":", 1)[0] if host.count(":") == 1 else host
-
-
-def netrc_auth(host: str) -> tuple[str, str] | None:
-    try:
-        nrc = netrc.netrc()
-    except (FileNotFoundError, netrc.NetrcParseError) as e:
-        logger.warning("netrc unavailable: %s", e)
-        return None
-    port = server_port()
-    bare = host.split(":", maxsplit=1)[0]
-    # Strip accidental scheme left on host
-    for prefix in ("sftp://", "ftp://", "https://", "http://"):
-        if bare.lower().startswith(prefix):
-            bare = bare[len(prefix) :].split("/")[0]
-    candidates = [
-        host,
-        bare,
-        f"{bare}:{port}",
-        f"sftp://{bare}",
-        f"sftp://{bare}:{port}",
-        f"sftp://{host}",
-        # Common machine line from the user's lftp/netrc setup
-        f"sftp://{bare}:22",
-    ]
-    try:
-        for machine in list((nrc.hosts or {}).keys()):
-            if _netrc_machine_host(machine) == bare.lower() and machine not in candidates:
-                candidates.append(machine)
-    except Exception:
-        pass
-    for candidate in candidates:
-        auth = nrc.authenticators(candidate)
-        if auth:
-            login, _account, password = auth
-            if login and password is not None:
-                return login, password
-    return None
-
-
 def _connect():
-    """Open SFTP client (paramiko) using host/port + ~/.netrc."""
+    """Open SFTP client (paramiko) to the configured host and port."""
     try:
         import paramiko
     except ImportError as e:
@@ -149,12 +102,7 @@ def _connect():
 
     host = server_hostname()
     port = server_port()
-    auth = netrc_auth(host)
-    if not auth:
-        raise RuntimeError(
-            f"No ~/.netrc credentials for {host} (tried host, host:port, sftp://host:port)"
-        )
-    login, password = auth
+    login, password = credentials.login(host, port)
     timeout = float(os.environ.get("FTP_TIMEOUT") or "300")
 
     transport = paramiko.Transport((host, port))
@@ -310,7 +258,7 @@ def _close_idle_session() -> None:
 def close_session() -> None:
     """Close the shared SFTP session, if one is open, and cancel its idle timer."""
     if not _session_lock.acquire(timeout=SFTP_SHUTDOWN_WAIT_S):
-        logger.debug("SFTP session busy at shutdown, leaving it open")
+        logger.debug("SFTP session busy, leaving it open")
         return
     try:
         had_session = _session is not None
@@ -318,7 +266,7 @@ def close_session() -> None:
     finally:
         _session_lock.release()
     if had_session:
-        logger.debug("SFTP session closed at shutdown")
+        logger.debug("SFTP session closed")
 
 
 def normalize_path(path: str) -> str:

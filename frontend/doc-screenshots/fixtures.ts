@@ -331,6 +331,7 @@ export const NOTIFICATIONS: NotificationLogPage = { ok: true, seq: 0, entries: [
 export const SETTINGS: Payload<"appSettings"> = {
   ok: true,
   ftpHost: "sftp.example.org",
+  ftpUser: "alice",
   ftpDownloadDir: "~/Videos/anime",
   searchScript: "",
   ftpIndexRoot: "",

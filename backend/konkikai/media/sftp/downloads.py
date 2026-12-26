@@ -37,7 +37,7 @@ from typing import Any
 
 from konkikai import winproc
 from konkikai.media import library
-from konkikai.media.sftp import connection, curl, settings
+from konkikai.media.sftp import connection, credentials, curl, settings
 from konkikai.web import events, notifications
 
 logger = logging.getLogger(__name__)
@@ -207,10 +207,7 @@ def _ftp_download(
 
     host = connection.server_hostname()
     port = connection.server_port()
-    auth = connection.netrc_auth(host)
-    if not auth:
-        raise RuntimeError(f"No ~/.netrc credentials for {host}")
-    login, password = auth
+    login, password = credentials.login(host, port)
     curl_path = curl.find_curl()
 
     # Percent-encode each path segment (keep slashes)

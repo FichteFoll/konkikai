@@ -1,9 +1,11 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { toast } from "sonner";
 import {
   CommitInput,
   CommitTextarea,
   SettingRow,
 } from "@/components/player/settings/setting-controls";
+import { Button } from "@/components/ui/button";
 import { konkikaiApi, type AppSettings } from "@/lib/player/api";
 import { subscribeTopic } from "@/lib/player/event-stream";
 import { refreshFtpConfigured } from "@/lib/player/use-ftp-configured";
@@ -12,6 +14,7 @@ type SearchKey =
   | "searchScript"
   | "ftpIndexRoot"
   | "ftpHost"
+  | "ftpUser"
   | "ftpDownloadDir"
   | "maxConcurrentDownloads"
   | "downloadSpeedLimit";
@@ -28,6 +31,27 @@ export function LibraryTab() {
   const [nameRules, setNameRules] = useState<string[]>();
   const [nameRulesError, setNameRulesError] = useState<string>();
   const [settings, setSettings] = useState<AppSettings>();
+  const [passwordSaved, setPasswordSaved] = useState(false);
+
+  // Each server and username has a password of its own.
+  const loadPasswordSaved = useCallback(() => {
+    void konkikaiApi.ftpPassword().then(
+      (r) => setPasswordSaved(r?.saved === true),
+      () => setPasswordSaved(false),
+    );
+  }, []);
+
+  const savePassword = async (password: string) => {
+    const r = await konkikaiApi.setFtpPassword(password);
+    if (!r.ok) return r;
+    setPasswordSaved(r.saved);
+    return { ok: true as const, value: "" };
+  };
+
+  const removePassword = async () => {
+    const r = await savePassword("");
+    if (!r.ok) toast.error(r.error);
+  };
 
   useEffect(() => {
     void konkikaiApi.mediaDirectories().then(
@@ -48,7 +72,8 @@ export function LibraryTab() {
       (r) => setSettings(r ?? {}),
       () => {},
     );
-  }, []);
+    loadPasswordSaved();
+  }, [loadPasswordSaved]);
 
   useEffect(() => {
     // Notifications can come in bursts, and responses can arrive out of order:
@@ -149,7 +174,11 @@ export function LibraryTab() {
           save={(v) => saveSetting("searchScript", v)}
         />
       </SettingRow>
-      <SettingRow label="SFTP downloads" stacked>
+      <SettingRow
+        label="SFTP downloads"
+        hint="The password is kept in the keyring of your system. Leave the username empty to use the login in .netrc."
+        stacked
+      >
         <div className="grid gap-3 sm:grid-cols-2">
           <CommitInput
             label="Host"
@@ -157,8 +186,39 @@ export function LibraryTab() {
             save={async (v) => {
               const r = await saveSetting("ftpHost", v);
               refreshFtpConfigured();
+              loadPasswordSaved();
               return r;
             }}
+          />
+          <CommitInput
+            label="Username"
+            value={value("ftpUser")}
+            placeholder="from .netrc"
+            save={async (v) => {
+              const r = await saveSetting("ftpUser", v);
+              loadPasswordSaved();
+              return r;
+            }}
+          />
+          <CommitInput
+            label="Password"
+            password
+            value=""
+            placeholder={passwordSaved ? "saved" : undefined}
+            suffix={
+              passwordSaved ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="ml-2"
+                  onClick={() => void removePassword()}
+                >
+                  Remove
+                </Button>
+              ) : undefined
+            }
+            save={savePassword}
           />
           <CommitInput
             label="Search folder"
