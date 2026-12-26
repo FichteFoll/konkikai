@@ -10,7 +10,6 @@ export function RoomTab() {
         users={room.users}
         lastPause={room.lastPause}
         location={{ server: room.server, room: room.name, connected: room.connected }}
-        showSharedFile={false}
       />
     </div>
   );

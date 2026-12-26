@@ -12,14 +12,14 @@ export function nowPlayingDetail(item: MediaItem): string {
 }
 
 /**
- * The title and episode label of the active track.
- * While mpv reports a media title, the active track carries that title and no episode label,
+ * The title, episode label and subtitle (kind and episode title) of the active track.
+ * While mpv reports a media title, the active track carries that title and none of the others,
  * so they come from the current playlist item when it is the active track, as in the playlist.
  */
 export function nowPlayingHeading(
   track: MediaItem,
   current: MediaItem | undefined,
-): { title: string; episodeLabel?: string } {
+): { title: string; episodeLabel?: string; subtitle?: string } {
   const item = current?.id === track.id ? current : track;
-  return { title: item.title, episodeLabel: item.episodeLabel };
+  return { title: item.title, episodeLabel: item.episodeLabel, subtitle: item.subtitle };
 }

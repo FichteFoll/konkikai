@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { formatFileFacts, roomCardModel, type RoomCardUser } from "./room-card.ts";
+import { formatFileFacts, ownFileFacts, roomCardModel, type RoomCardUser } from "./room-card.ts";
 
 const FILE = "Example Show - 05.mkv";
 const GIB = 1024 ** 3;
@@ -32,19 +32,21 @@ function peer(name: string, overrides: Partial<RoomCardUser> = {}): RoomCardUser
   };
 }
 
-describe("roomCardModel shared", () => {
-  it("shows your file with its facts in the host card", () => {
-    const model = roomCardModel([peer("aki"), self], { showSharedFile: true });
-    assert.deepEqual(model.shared, { file: FILE, duration: 1420, size: 1.25 * GIB });
+describe("ownFileFacts", () => {
+  it("is your file with its facts", () => {
+    assert.deepEqual(ownFileFacts([peer("aki"), self]), { file: FILE, duration: 1420, size: 1.25 * GIB });
   });
 
-  it("omits your file in the remote card", () => {
-    assert.equal(roomCardModel([self, peer("aki")], { showSharedFile: false }).shared, null);
+  it("is null when you have no file", () => {
+    assert.equal(ownFileFacts([{ ...self, file: "" }, peer("aki")]), null);
   });
 
-  it("omits it when you have no file", () => {
-    const model = roomCardModel([{ ...self, file: "" }], { showSharedFile: true });
-    assert.equal(model.shared, null);
+  it("ignores a zero or missing length and size", () => {
+    assert.deepEqual(ownFileFacts([{ ...self, file_duration: 0, file_size: null }]), {
+      file: FILE,
+      duration: null,
+      size: null,
+    });
   });
 });
 
@@ -52,7 +54,6 @@ describe("roomCardModel chips", () => {
   it("has one chip per user in input order with their play state", () => {
     const model = roomCardModel(
       [self, peer("aki", { paused: true }), peer("ren", { paused: null }), peer("mio", { paused: undefined })],
-      { showSharedFile: true },
     );
     assert.deepEqual(
       model.chips.map((c) => [c.name, c.isSelf, c.state]),
@@ -66,18 +67,14 @@ describe("roomCardModel chips", () => {
   });
 
   it("notes a differing size only", () => {
-    const [chip] = roomCardModel([peer("aki", { size_matches: false, file_size: 1.5 * GIB })], {
-      showSharedFile: true,
-    }).chips;
+    const [chip] = roomCardModel([peer("aki", { size_matches: false, file_size: 1.5 * GIB })]).chips;
     assert.equal(chip!.note, "1.50 GiB");
     assert.equal(chip!.noteSize, 1.5 * GIB);
     assert.equal(chip!.noteDuration, null);
   });
 
   it("notes a differing length only", () => {
-    const [chip] = roomCardModel([peer("aki", { duration_matches: false, file_duration: 1421 })], {
-      showSharedFile: true,
-    }).chips;
+    const [chip] = roomCardModel([peer("aki", { duration_matches: false, file_duration: 1421 })]).chips;
     assert.equal(chip!.note, "23:41");
     assert.equal(chip!.noteDuration, 1421);
     assert.equal(chip!.noteSize, null);
@@ -86,7 +83,6 @@ describe("roomCardModel chips", () => {
   it("notes both a differing length and size", () => {
     const [chip] = roomCardModel(
       [peer("aki", { duration_matches: false, file_duration: 1421, size_matches: false, file_size: 1.5 * GIB })],
-      { showSharedFile: true },
     ).chips;
     assert.equal(chip!.note, "23:41 · 1.50 GiB");
     assert.equal(chip!.noteDuration, 1421);
@@ -94,7 +90,7 @@ describe("roomCardModel chips", () => {
   });
 
   it("has no note when nothing differs", () => {
-    const [chip] = roomCardModel([peer("aki")], { showSharedFile: true }).chips;
+    const [chip] = roomCardModel([peer("aki")]).chips;
     assert.equal(chip!.note, null);
     assert.equal(chip!.noteDuration, null);
     assert.equal(chip!.noteSize, null);
@@ -104,7 +100,6 @@ describe("roomCardModel chips", () => {
   it("has no note for a user with another file", () => {
     const [chip] = roomCardModel(
       [peer("ren", { file: "Other.mkv", file_matches: false, size_matches: false, duration_matches: false })],
-      { showSharedFile: true },
     ).chips;
     assert.equal(chip!.otherFile, true);
     assert.equal(chip!.note, null);
@@ -118,25 +113,15 @@ describe("roomCardModel others", () => {
   const ren = peer("ren", { file: "Other.mkv", file_matches: false, file_duration: 1421, file_size: GIB });
 
   it("lists users with another file in input order", () => {
-    const model = roomCardModel([peer("aki"), ren, peer("mio", { file: "Third.mkv", file_matches: false })], {
-      showSharedFile: true,
-    });
+    const model = roomCardModel([peer("aki"), ren, peer("mio", { file: "Third.mkv", file_matches: false })]);
     assert.deepEqual(model.others, [
       { name: "ren", file: "Other.mkv", duration: 1421, size: GIB },
       { name: "mio", file: "Third.mkv", duration: 1420, size: 1.25 * GIB },
     ]);
   });
 
-  it("skips your own file when it is shown as the shared file", () => {
-    const model = roomCardModel([otherSelf, ren], { showSharedFile: true });
-    assert.deepEqual(
-      model.others.map((o) => o.name),
-      ["ren"],
-    );
-  });
-
-  it("lists your own file when no shared file is shown", () => {
-    const model = roomCardModel([otherSelf, ren], { showSharedFile: false });
+  it("lists your own file when it differs", () => {
+    const model = roomCardModel([otherSelf, ren]);
     assert.deepEqual(
       model.others.map((o) => o.name),
       ["you", "ren"],
@@ -144,7 +129,7 @@ describe("roomCardModel others", () => {
   });
 
   it("skips users without a file", () => {
-    const model = roomCardModel([peer("aki", { file: null, file_matches: false })], { showSharedFile: true });
+    const model = roomCardModel([peer("aki", { file: null, file_matches: false })]);
     assert.deepEqual(model.others, []);
   });
 });
@@ -157,9 +142,7 @@ describe("roomCardModel unknown values", () => {
         peer("aki", { duration_matches: false, file_duration: 0, size_matches: false, file_size: undefined }),
         peer("ren", { file: "Other.mkv", file_matches: false, file_duration: null, file_size: 0 }),
       ],
-      { showSharedFile: true },
     );
-    assert.deepEqual(model.shared, { file: FILE, duration: null, size: null });
     assert.equal(model.chips[1]!.note, null);
     assert.deepEqual(model.others, [{ name: "ren", file: "Other.mkv", duration: null, size: null }]);
   });

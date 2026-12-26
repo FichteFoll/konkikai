@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { konkikaiApi } from "@/lib/player/api";
 import {
   isPageHidden,
@@ -15,10 +15,13 @@ type SyncPayload = Awaited<ReturnType<typeof konkikaiApi.roomSync>>;
 const STALE_PING_S = 10;
 
 function formatDrift(seconds: number) {
-  return `${seconds >= 0 ? "+" : "-"}${Math.abs(seconds).toFixed(2)}s`;
+  return `${seconds >= 0 ? "+" : "-"}${Math.abs(seconds).toFixed(2)} s`;
 }
 
-/** The latest Syncplay ping exchange in one muted line: room playhead and its source, our reply, drift. */
+/**
+ * The latest Syncplay ping exchange in one line: room playhead and its source, our reply, drift.
+ * Inherits its size and colour from the room card's footer.
+ */
 export function RoomSyncStatus({ className }: { className?: string }) {
   const [sync, setSync] = useState<SyncPayload | null>(null);
   /** `performance.now()` at which `sync` arrived, to age it without the backend. */
@@ -80,37 +83,44 @@ export function RoomSyncStatus({ className }: { className?: string }) {
   }, []);
 
   if (!sync?.ok || sync.room_position == null || sync.position == null) {
-    return (
-      <p className={cn("shrink-0 font-mono text-[10px] text-muted-foreground/60", className)}>
-        no room ping yet
-      </p>
-    );
+    return <p className={cn("shrink-0", className)}>No room ping yet</p>;
   }
   const age = (sync.age_s ?? 0) + Math.max(0, now - receivedAt) / 1000;
   const roomState = `${formatTime(sync.room_position)}${sync.room_paused ? " paused" : ""}`;
   const ourState = sync.paused ? "paused" : formatTime(sync.position);
+  const drift = formatDrift(sync.position - sync.room_position);
+  const rtt = sync.rtt != null ? `${Math.round(sync.rtt * 1000)} ms` : null;
   const stale = age >= STALE_PING_S;
-  const parts = [
-    // The server hands `setBy` to whichever user it took the room playhead from
-    // (the one furthest behind), so it does not tell who paused or seeked.
-    `room ${roomState}${sync.set_by ? ` from ${sync.set_by}` : ""}`,
-    `we ${ourState}`,
-    `Δ ${formatDrift(sync.position - sync.room_position)}`,
-    sync.rtt != null ? `rtt ${Math.round(sync.rtt * 1000)}ms` : null,
-    stale ? `ping ${Math.floor(age)}s ago` : null,
-  ].filter(Boolean);
-  const line = parts.join(" · ");
+  // The server hands `setBy` to whichever user it took the room playhead from
+  // (the one furthest behind), so it does not tell who paused or seeked.
+  const from = sync.set_by ? ` from ${sync.set_by}` : "";
+  const line = [
+    `Room ${roomState}${from}`,
+    `you ${ourState}`,
+    drift,
+    rtt ? `rtt ${rtt}` : null,
+    stale ? `ping ${Math.floor(age)} s ago` : null,
+  ]
+    .filter(Boolean)
+    .join(", ");
   return (
     <p
-      className={cn(
-        stale
-          ? "shrink-0 truncate font-mono text-[10px] text-warn/80"
-          : "shrink-0 truncate font-mono text-[10px] text-muted-foreground/60",
-        className,
-      )}
+      className={cn("shrink-0 truncate", stale && "text-warn", className)}
       title={`${line}\n\nLatest Syncplay ping: room playhead and the user the server took it from, our reply, their difference and the round trip`}
     >
-      {line}
+      Room <FooterValue>{roomState}</FooterValue>
+      {from}, you <FooterValue>{ourState}</FooterValue>, <FooterValue>{drift}</FooterValue>
+      {rtt ? (
+        <>
+          , rtt <FooterValue>{rtt}</FooterValue>
+        </>
+      ) : null}
+      {stale ? `, ping ${Math.floor(age)} s ago` : null}
     </p>
   );
+}
+
+/** A value in the room card's footer, set off from its quieter surrounding text. */
+export function FooterValue({ children }: { children: ReactNode }) {
+  return <b className="font-bold text-muted-foreground">{children}</b>;
 }

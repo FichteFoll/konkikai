@@ -1,14 +1,13 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Thumbnail } from "@/components/player/thumbnail";
 import { SeekBar } from "@/components/player/seek-bar";
 import { PlaybackControls } from "@/components/player/transport";
 import { VolumeControl } from "@/components/player/volume-control";
 import type { AnilistRowInfo } from "@/components/player/playlist/use-anilist-row-info";
-import { displayTitle } from "@/lib/player/anilist-title-language";
-import { ANILIST_TONE_CLASS, anilistEpisodeTone } from "@/lib/player/anilist-tones";
+import { useNowPlayingHeading } from "@/components/player/use-now-playing-heading";
+import { ANILIST_TONE_CLASS } from "@/lib/player/anilist-tones";
 import { konkikaiApi } from "@/lib/player/api";
-import { nowPlayingDetail, nowPlayingHeading } from "@/lib/player/now-playing-lines";
-import { getActiveTrack } from "@/lib/player/player-runtime";
+import { nowPlayingDetail } from "@/lib/player/now-playing-lines";
 import { usePlayerStore } from "@/lib/player/store";
 import { cn } from "@/lib/utils";
 import type { MediaItem } from "@/lib/player/types";
@@ -58,11 +57,9 @@ export function NowPlaying({
   anilistLoggedIn: boolean;
 }) {
   const playback = usePlayerStore((s) => s.playback);
-  const playlist = usePlayerStore((s) => s.playlist);
-  const currentIndex = usePlayerStore((s) => s.currentIndex);
-  const track = useMemo(
-    () => getActiveTrack({ playlist, currentIndex, playback }),
-    [playlist, currentIndex, playback],
+  const { track, title, episodeLabel, episodeTone } = useNowPlayingHeading(
+    anilistInfo,
+    anilistLoggedIn,
   );
   const { status, volume, muted } = playback;
   const thumbnail = playback.thumbnail || konkikaiApi.pendingThumb();
@@ -77,17 +74,6 @@ export function NowPlaying({
     kind: "video",
   };
 
-  const titleLanguage = usePlayerStore((s) => s.anilistTitleLanguage);
-  const info = track ? anilistInfo[track.source] : undefined;
-  const heading = track ? nowPlayingHeading(track, playlist[currentIndex]) : null;
-  const title = heading ? displayTitle(heading.title, info?.names, titleLanguage) : "No media";
-  const episodeTone =
-    anilistLoggedIn && info?.inList && info.effectiveEpisode != null
-      ? anilistEpisodeTone(info.effectiveEpisode, info.progress ?? null, {
-          aboveCurrent: false,
-          isCurrent: true,
-        })
-      : null;
   const itemId = track?.id ?? null;
   const [titleExpanded, setTitleExpanded] = useState(false);
   const [titleItemId, setTitleItemId] = useState(itemId);
@@ -125,14 +111,14 @@ export function NowPlaying({
                   on the button's own anonymous content box. */}
               <span className={cn("block", !titleExpanded && "line-clamp-3")}>
                 {title}
-                {heading?.episodeLabel ? (
+                {episodeLabel ? (
                   <span
                     className={cn(
                       "ml-2 whitespace-nowrap font-mono text-base font-semibold tracking-normal sm:text-lg",
                       episodeTone ? ANILIST_TONE_CLASS[episodeTone] : "text-muted-foreground",
                     )}
                   >
-                    {heading.episodeLabel}
+                    {episodeLabel}
                   </span>
                 ) : null}
               </span>

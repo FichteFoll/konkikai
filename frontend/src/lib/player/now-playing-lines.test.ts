@@ -40,13 +40,15 @@ describe("nowPlayingHeading", () => {
   const current = item("/media/[Kumo] Example Show X - 05 (1080p).mkv", {
     title: "Example Show X",
     episodeLabel: "EP05",
+    subtitle: "The Lighthouse Letter",
   });
 
-  it("takes title and episode from the playlist item behind a live mpv title", () => {
+  it("takes title, episode and subtitle from the playlist item behind a live mpv title", () => {
     const live = item(current.source, { title: "Example Show X - 05 - The Lighthouse Letter" });
     assert.deepEqual(nowPlayingHeading(live, current), {
       title: "Example Show X",
       episodeLabel: "EP05",
+      subtitle: "The Lighthouse Letter",
     });
   });
 
@@ -55,6 +57,7 @@ describe("nowPlayingHeading", () => {
     assert.deepEqual(nowPlayingHeading(live, current), {
       title: "Some stream",
       episodeLabel: undefined,
+      subtitle: undefined,
     });
   });
 });

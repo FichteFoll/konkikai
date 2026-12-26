@@ -516,7 +516,11 @@ export function AppShell() {
           </header>
 
           {isLocal ? (
-            <LocalRoomPanel room={room} />
+            <LocalRoomPanel
+              room={room}
+              anilistInfo={anilistInfo}
+              anilistLoggedIn={anilist.loggedIn}
+            />
           ) : wide ? (
             <NowPlaying
               layout="wide"

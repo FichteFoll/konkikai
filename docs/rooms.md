@@ -200,9 +200,11 @@ The host UI shows
 
 - the join control and the LAN button (see [LAN clients](lan-clients.md)),
 - the server's message of the day (see below),
+- the playing item, as the playlist names it, with its episode title
+  when the file name carries one,
+  and below it your file with its length and size,
 - the room card, "Users in room" with the number of members
   (the room itself is in the join control above it):
-  - your file once, with its length and size,
   - each member as a chip with their name and whether they are playing or paused,
     with "(you)" after your own name,
   - a length or size that differs from your own copy of the same file
@@ -218,12 +220,13 @@ The host UI shows
     which means the connection has stalled,
 - the "Log" tab of the info panel: the latest 80 lines of the room log,
   which keeps the last 200 lines while konkikai runs.
+  A line too long for the panel wraps below its message, past the time.
 
 The remote UI shows the same room card in the "Room" tab of the info panel
 (see [Playback](playback.md)),
-with the room address in its head
-and without your file line, since now playing shows your file.
-Like the host UI's card, it lists the members whose file differs below the chips.
+with the room address in its head.
+Neither card repeats your own file, which now playing shows,
+but both list the members whose file differs below the chips.
 It also shows a toast whenever the host joins another room or server or leaves the room.
 The message of the day and the room log are only shown in the host UI.
 

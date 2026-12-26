@@ -1,14 +1,32 @@
 import { useEffect, useState } from "react";
 import { X } from "lucide-react";
+import type { AnilistRowInfo } from "@/components/player/playlist/use-anilist-row-info";
 import { RoomJoinControl } from "@/components/player/room-join-control";
-import { RoomCard } from "@/components/player/room-users";
+import { RoomCard, type RoomUser } from "@/components/player/room-users";
+import { useNowPlayingHeading } from "@/components/player/use-now-playing-heading";
 import { Button } from "@/components/ui/button";
+import { ANILIST_TONE_CLASS } from "@/lib/player/anilist-tones";
 import { konkikaiApi } from "@/lib/player/api";
+import { isNetworkMediaPath } from "@/lib/player/format";
+import { nowPlayingDetail } from "@/lib/player/now-playing-lines";
+import { formatFileFacts, ownFileFacts, rawFactsTitle } from "@/lib/player/room-card";
 import type { RoomSnapshot } from "@/lib/player/use-room-snapshot";
 import { cn } from "@/lib/utils";
 
-/** Local UI in place of the player chrome: room choice, LAN listener, the server's MOTD and room users. */
-export function LocalRoomPanel({ room }: { room: RoomSnapshot }) {
+/**
+ * Local UI in place of the player chrome:
+ * room choice, LAN listener, the server's MOTD, the playing item and room users.
+ */
+export function LocalRoomPanel({
+  room,
+  anilistInfo,
+  anilistLoggedIn,
+}: {
+  room: RoomSnapshot;
+  /** AniList info by source, for the series title and the episode number's colour. */
+  anilistInfo: Record<string, AnilistRowInfo>;
+  anilistLoggedIn: boolean;
+}) {
   const [lanRunning, setLanRunning] = useState(false);
 
   useEffect(() => {
@@ -47,12 +65,62 @@ export function LocalRoomPanel({ room }: { room: RoomSnapshot }) {
         </div>
       </div>
       {room.motd ? <RoomMotd motd={room.motd} /> : null}
-      <RoomCard
+      <HostNowPlaying
+        anilistInfo={anilistInfo}
+        anilistLoggedIn={anilistLoggedIn}
         users={room.users}
-        lastPause={room.lastPause}
-        showSharedFile
       />
+      <RoomCard users={room.users} lastPause={room.lastPause} />
     </div>
+  );
+}
+
+/**
+ * The playing item as the playlist names it, its episode title, and its file
+ * with the length and size the room compares.
+ */
+function HostNowPlaying({
+  anilistInfo,
+  anilistLoggedIn,
+  users,
+}: {
+  anilistInfo: Record<string, AnilistRowInfo>;
+  anilistLoggedIn: boolean;
+  users: RoomUser[];
+}) {
+  const { track, title, episodeLabel, subtitle, episodeTone } = useNowPlayingHeading(
+    anilistInfo,
+    anilistLoggedIn,
+  );
+  // A URL's subtitle is its host, which the detail line already shows.
+  const episodeTitle = track && !isNetworkMediaPath(track.source) ? subtitle : undefined;
+  const own = ownFileFacts(users);
+  const facts = own ? formatFileFacts(own) : "";
+  return (
+    <section aria-label="Now playing" className="flex shrink-0 flex-col gap-1 [overflow-wrap:anywhere]">
+      <h2 className="text-lg font-black leading-tight tracking-tight">
+        {title}
+        {episodeLabel ? (
+          <span
+            className={cn(
+              "ml-2 whitespace-nowrap font-mono text-sm font-semibold tracking-normal",
+              episodeTone ? ANILIST_TONE_CLASS[episodeTone] : "text-muted-foreground",
+            )}
+          >
+            {episodeLabel}
+          </span>
+        ) : null}
+      </h2>
+      {episodeTitle ? <p className="text-sm">{episodeTitle}</p> : null}
+      <p className="grid gap-x-4 text-[13px] text-muted-foreground sm:grid-cols-[1fr_auto]">
+        <span>{track ? nowPlayingDetail(track) : "Nothing in the playlist"}</span>
+        {own && facts ? (
+          <span className="whitespace-nowrap tabular-nums" title={rawFactsTitle(own)}>
+            {facts}
+          </span>
+        ) : null}
+      </p>
+    </section>
   );
 }
 
