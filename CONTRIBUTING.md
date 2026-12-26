@@ -56,6 +56,13 @@ is described in [`docs/configuration.md`](docs/configuration.md) only.
 `mise run lint:docs` checks that relative links and image paths resolve;
 it does not check anchors.
 
+### Changelog
+
+A change that users notice adds a fragment to `changelog.d/` in the same commit.
+Refactorings, tests, internal docs and fixes of unreleased changes do not.
+Never edit [`CHANGELOG.md`](CHANGELOG.md) for this.
+[`changelog.d/README.md`](changelog.d/README.md) describes the format of a fragment.
+
 ## Checks and tasks
 
 `mise tasks` lists every task with its description.
@@ -69,10 +76,13 @@ The main ones:
 - `mise run test`: run the backend (pytest) and frontend (`node --test`) unit tests;
   `test:backend` and `test:frontend` run one side
 - `mise run lint`: run `lint:backend` (ruff check and format check),
-  `lint:frontend` (eslint and `tsc --noEmit`)
-  and `lint:docs` (relative links in the Markdown files, `scripts/check-doc-links.py`)
+  `lint:frontend` (eslint and `tsc --noEmit`),
+  `lint:docs` (relative links in the Markdown files, `scripts/check-doc-links.py`)
+  and `lint:changelog` (names of the changelog fragments)
 - `mise run screenshots`: regenerate the documentation screenshots,
   see [Screenshots](#screenshots)
+- `mise run release:prepare <version>`: set the version and write the changelog section,
+  see [Releasing](docs/internals/windows.md#releasing)
 
 Tasks install what they need first,
 so for example `mise run test` also syncs the dependencies.

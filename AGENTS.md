@@ -18,7 +18,8 @@ only when a task needs them.
 | `backend/` | Flask backend: Syncplay protocol, mpv ownership, HTTP listeners, AniList, media browsing (see `backend/AGENTS.md`) |
 | `frontend/` | React SPA, talks to the backend via `/api` and `/thumb` (see `frontend/AGENTS.md`) |
 | `docs/` | user guides and reference pages, `docs/internals/` for contributors (index in `docs/README.md`) |
-| `scripts/` | Windows launcher and package build, the doc link checker |
+| `changelog.d/` | one fragment per user-visible change, assembled into `CHANGELOG.md` on release (see `changelog.d/README.md`) |
+| `scripts/` | Windows launcher and package build, the doc link checker, the release notes extraction |
 
 One process, two listeners sharing the same state:
 loopback HTTP for the host UI (requests tagged local),
@@ -36,6 +37,7 @@ and `player/` stands for `frontend/src/components/player/`.
 
 | Change in | Update |
 |-----------|--------|
+| anything that users notice | a fragment in `changelog.d/` (see [Changelog](CONTRIBUTING.md#changelog)) |
 | `config.toml` keys, CLI flags, environment variables, file locations, Syncplay import (`config.py`, `__main__.py`, `paths.py`, `syncplay_import.py`) | `docs/configuration.md` |
 | title parsing, series titles, name rules (`media/parse.py`, `media/series_titles.py`, `media/name_rules.py`) | `docs/file-names.md`, `docs/internals/media.md` |
 | Windows launcher, packaging, release workflow (`scripts/`, `packaging/windows/`, `.github/workflows/`) | `docs/windows.md`, `docs/internals/windows.md` |

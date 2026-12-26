@@ -121,6 +121,7 @@ To update, run `git pull`, `mise install` and `mise run serve`.
   including [the interface](docs/interface.md)
   and [playback and keyboard shortcuts](docs/playback.md)
 - [Configuration](docs/configuration.md): `config.toml`, flags, environment variables and file locations
+- [Changelog](CHANGELOG.md): the user-visible changes of each release
 - [Contributing](CONTRIBUTING.md): development setup, checks and conventions
 
 ## License
