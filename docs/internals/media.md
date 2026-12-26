@@ -158,7 +158,14 @@ as the `EPnn` label and "?" for an episode without a title.
 The `playlist` event and `GET /api/syncplay_playlist` carry `display`
 for every playlist entry as `displays` (`parse.playlist_displays`),
 keyed by the entry as it stands in `playlist`.
-Video platform URLs and section markers get no key.
+Section markers get no key.
+Links to video sites are not parsed.
+Their display has the video's title or, until that is known, a placeholder such as "YouTube video",
+`null` for the other fields above, and three more:
+`videoLink` (always `true`),
+`titleResolved` (`false` for a placeholder)
+and `channel` (the name of the channel, `null` when unknown);
+see [URL titles](#url-titles).
 
 Caches:
 
@@ -349,19 +356,58 @@ at most `_CACHE_MAX` (1024) titles.
 
 ## URL titles
 
-`resolve_title.py` answers `GET /api/resolve_title?url=` with the title `yt-dlp`
-(or `youtube-dl`) reports for a URL,
+`resolve_title.py` looks up the titles of links to video sites with `yt-dlp` (or `youtube-dl`),
 using `yt-dlp -J --no-download --no-warnings --skip-download --no-playlist`
 with a 45 s timeout.
 Only URLs that `is_resolvable` accepts are looked up,
 that is, `http` and `https` URLs on the hosts of `media.link_title_hosts`
-and their subdomains, while `media.resolve_link_titles` is on.
-The route answers 400 for the others,
+and their subdomains, while `media.resolve_link_titles` is on,
 so local paths and arbitrary URLs never reach yt-dlp;
 credentials are dropped from the URL.
-Titles are cached for up to 512 URLs;
-timeouts and failed runs are not cached, so they are retried.
-Without yt-dlp the route answers 501.
+
+`link_info` is called for every video link while `displays` is built,
+so it never waits:
+it answers the known `LinkInfo` (title, scope and channel name),
+or queues a lookup and answers `None`.
+Up to `_LOOKUP_THREADS` (5) daemon threads work through the queue,
+with one yt-dlp process per link.
+They start on demand and end when the queue is empty.
+Right before a run they check `is_resolvable` again,
+so nothing queued earlier is run once the lookup is off.
+Each title found marks the `playlist` and `subplaylists` topics,
+which then carry it to every client.
+
+The outcomes are kept in memory for up to `_STORE_MAX` (4096) URLs.
+A failed run, such as a timeout, is retried after `RETRY_S` (600 s) at the earliest,
+when the display fields are built again,
+or after the link title settings were saved.
+A page without a title is not looked up again.
+Without yt-dlp nothing is queued.
+
+`LinkInfo.scope` identifies the channel of a link:
+`link:<site>:channel:<id>`,
+or `link:<site>:video:<id>` (`link:url:<url>` when yt-dlp reports no id)
+when the channel is not known for sure,
+in which case the channel name is `None` as well.
+The host of the link decides which field of yt-dlp's output holds the channel (`_channel_id`),
+not its `extractor_key`,
+as a YouTube video in a Reddit post is reported as `Youtube`
+with the subreddit as its channel:
+
+- YouTube: `channel_id`, when it has the form of one.
+- X: `channel_id`, when it is numeric, as the screen name can change hands.
+- Vimeo: `uploader_id`, as `channel_id` can be a curated channel.
+- Reddit: `uploader`, unless it is `[deleted]`.
+- Any other host is a site of its own, with `uploader_id` or else `channel_id`.
+
+Two titles are not taken as they are:
+a Reddit post's is read from `alt_title`, as yt-dlp cuts `title` to 72 characters,
+and the date and time that yt-dlp appends to a running live stream's are dropped.
+
+`GET /api/resolve_title?url=`, which the frontend still asks for the title of a single link,
+uses the same store,
+but runs yt-dlp within the request when the title is not known.
+It answers 400 for URLs that are not `is_resolvable` and 501 without yt-dlp.
 
 The two settings are loaded from `config.toml` on first use
 and replaced by `POST /api/link_titles`, which stores only the keys it is given.

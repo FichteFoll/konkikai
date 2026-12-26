@@ -156,10 +156,25 @@ def _isolated_link_titles(monkeypatch):
     """Start every test with the link title settings of its own config and without yt-dlp.
 
     The revision is bumped, never reset, as in `_isolated_name_rules`.
+    The lookups are forgotten after the test as well, before monkeypatch restores yt-dlp,
+    so that a thread left over from a failed test never runs the real one.
     """
     monkeypatch.setattr(resolve_title, "YT_DLP", None)
     monkeypatch.setattr(resolve_title, "_loaded", False)
     resolve_title._state = (resolve_title._state[0] + 1, resolve_title._state[1])
+    _forget_link_lookups()
+    yield
+    _forget_link_lookups()
+
+
+def _forget_link_lookups() -> None:
+    """Empty the store and the queue; a running thread belongs to an older generation then."""
+    with resolve_title._store_lock:
+        resolve_title._store.clear()
+        resolve_title._queue.clear()
+        resolve_title._pending.clear()
+        resolve_title._threads = 0
+        resolve_title._generation += 1
 
 
 @pytest.fixture(autouse=True)

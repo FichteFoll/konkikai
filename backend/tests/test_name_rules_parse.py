@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from konkikai.anilist import sync as anilist_sync
-from konkikai.media import name_rules, parse
+from konkikai.media import name_rules, parse, resolve_title
 from konkikai.web import events, server
 from konkikai.web.dual_server import ENV_KEY
 
@@ -76,25 +76,54 @@ def test_aniparse_receives_the_rewritten_name(aniparse):
     assert aniparse.received == ["Example Show - 05.mkv"]
 
 
-def test_playlist_displays_skip_platform_urls_and_markers(aniparse):
-    display = {
+def test_playlist_displays_of_links_carry_their_looked_up_title(aniparse, monkeypatch):
+    known = "https://www.youtube.com/watch?v=known"
+    without_channel = "https://vimeo.com/1"
+    unknown = "https://www.youtube.com/watch?v=unknown"
+    file_display = {
         "title": "Example Show",
         "episode": 5,
         "episodeTitle": None,
         "year": None,
         "kind": None,
     }
+    infos = {
+        known: resolve_title.LinkInfo("Example Show Episode 7", "link:youtube:channel:a", "Cat"),
+        without_channel: resolve_title.LinkInfo("A Video", "link:vimeo:video:1", None),
+    }
+    monkeypatch.setattr(resolve_title, "link_info", infos.get)
 
     displays = parse.playlist_displays(
         [
             "/x/Example Show 05.mkv",
-            "https://www.youtube.com/watch?v=abc",
+            known,
+            without_channel,
+            unknown,
             "-------------------------[Friday]-------------------------",
             "/y/Example Show 05.mkv",
         ]
     )
 
-    assert displays == {"/x/Example Show 05.mkv": display, "/y/Example Show 05.mkv": display}
+    def link_display(title: str, *, resolved: bool, channel: str | None) -> dict:
+        return {
+            "title": title,
+            "episode": None,
+            "episodeTitle": None,
+            "year": None,
+            "kind": None,
+            "videoLink": True,
+            "titleResolved": resolved,
+            "channel": channel,
+        }
+
+    assert displays == {
+        "/x/Example Show 05.mkv": file_display,
+        known: link_display("Example Show Episode 7", resolved=True, channel="Cat"),
+        without_channel: link_display("A Video", resolved=True, channel=None),
+        unknown: link_display("YouTube video", resolved=False, channel=None),
+        "/y/Example Show 05.mkv": file_display,
+    }
+    assert set(aniparse.received) == {"Example Show 05.mkv"}
 
 
 def test_playlist_displays_are_null_without_aniparse(monkeypatch):

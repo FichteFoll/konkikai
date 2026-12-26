@@ -11,7 +11,8 @@ The backend builds the display fields (`display_of`) from the same parse result
 as `episode_number`, so the UI shows what everything else reads.
 `display` carries the kind of a special episode (NCOP, SP 1, Episode 12.5),
 and a special never gets an episode (`is_special`).
-The playlist payload carries `display_of` per entry (`playlist_displays`).
+The playlist payload carries `display_of` per entry (`playlist_displays`),
+and the looked-up title (`resolve_title`) for links to video sites, which are never parsed.
 """
 
 from __future__ import annotations
@@ -312,12 +313,33 @@ def full_series_title(parsed: dict[str, Any] | None, season: int | None = None) 
 def playlist_displays(entries: list[str]) -> dict[str, dict[str, Any] | None]:
     """The display fields of the playlist entries, keyed by entry.
 
-    Platform URLs and markers have no key.
+    Markers have no key, and links to video sites have the fields of `_link_display`.
     """
     return {
-        entry: display_of(_parse_cached(file_name(entry)))
+        entry: _link_display(entry)
+        if resolve_title.is_platform_url(entry)
+        else display_of(_parse_cached(file_name(entry)))
         for entry in entries
-        if not resolve_title.is_platform_url(entry) and not playlist_markers.is_marker(entry)
+        if not playlist_markers.is_marker(entry)
+    }
+
+
+def _link_display(link: str) -> dict[str, Any]:
+    """The display fields of a link to a video site, which is never parsed as a file name.
+
+    `titleResolved` is false while `title` is a placeholder;
+    asking for the title queues its lookup and never waits for it.
+    """
+    info = resolve_title.link_info(link)
+    return {
+        "title": info.title if info else resolve_title.placeholder_title(link),
+        "episode": None,
+        "episodeTitle": None,
+        "year": None,
+        "kind": None,
+        "videoLink": True,
+        "titleResolved": info is not None,
+        "channel": info.channel if info else None,
     }
 
 
