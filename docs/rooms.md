@@ -237,8 +237,12 @@ so they work with any Syncplay 1.7.6 server and alongside the official client.
   and the shared played rule.
 - `<room>_<id>` holds one sub-playlist, `<id>` being three digits.
 
-For each of these rooms konkikai joins as a member named `<name>.knk`
-(the server adds `_` for further connections of the same name).
+konkikai joins `<room>_knk` as a member named `<name>.knk`
+and `<room>_<id>` as `<name>.knk<id>`.
+`<name>` is shortened when needed to fit the server's limit for user names,
+16 characters on a default server.
+The server adds `_` while such a name is taken,
+for example by another konkikai with the same name.
 konkikai never shows these members.
 Users of the official Syncplay client may see them
 in their user list and message pane under the hidden rooms,

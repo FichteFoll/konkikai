@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import threading
 from collections.abc import Callable, Iterator
 from typing import Any
@@ -60,7 +61,8 @@ class Room:
         """The playlists the sub-room connections sent."""
         return [
             msg["Set"]["playlistChange"]["files"]
-            for name in ("me.knk_", "me.knk__")
+            for name in list(self.fake._received)
+            if re.fullmatch(r"me\.knk\d+_*", name)
             for msg in self.fake.received(name)
             if "playlistChange" in msg.get("Set", {})
         ]

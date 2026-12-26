@@ -474,12 +474,18 @@ read and written by connections of their own
 `IdleConnection` (`subplaylists/idle.py`) is a connection
 that holds the playlist of one room at a time
 and never plays anything.
-`start(room)` sends a `Hello` with the user name `<configured name>.knk`,
+`start(room)` sends a `Hello` with the user name the manager gives it (`_idle_name`),
 the same `version` and `realversion` as the main connection,
 and features without readiness.
+The name is `<configured name>.knk` for `R_knk` and `<configured name>.knk<id>` for `R_<id>`,
+so that each connection of a host has its own name.
+The server truncates names to its `maxUsernameLength` feature (16 by default)
+before making them unique,
+so the configured name is shortened to keep the suffix whole.
 The server makes the name unique (`findFreeUsername` in Syncplay's `server.py`)
 by appending `_`,
-so a second connection of the same host becomes `<name>.knk_`;
+which happens when another konkikai with the same name is in the room,
+or when a reconnecting connection's previous name is not gone yet;
 the name the server answered with is kept as `user`.
 
 The `subplaylists-idle` thread answers every `State` ping right away
@@ -616,7 +622,7 @@ and `Cleared the played section of <name>` through `add_log_line`.
 Changes seen in a connected sub-room are diffed against the previous playlist
 the server sent on the same connection, like `_log_playlist_change`,
 and logged as `<editor> added "<file>" to <name>` (`removed ... from`, `moved ... in`,
-or `<n> items`), the editor's name without `.knk` and trailing `_`;
+or `<n> items`), the editor's name without `.knk`, a list id and trailing `_`;
 own writes are logged this way too, when their echo arrives.
 The first playlist after a join is not logged.
 A rejected change logs `The server rejected the change of sub-playlist "<name>", probably because the playlist is too long`

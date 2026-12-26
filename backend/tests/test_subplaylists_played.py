@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import threading
 from collections.abc import Callable, Iterator
 from typing import TYPE_CHECKING
@@ -260,11 +261,11 @@ def _settled(manager: SubplaylistManager) -> None:
 
 
 def _sub_writes(fake: FakeSyncplay) -> int:
-    """The playlist changes the sub-room connections (``<name>.knk_``, ``<name>.knk__``) sent."""
+    """The playlist changes the sub-room connections (``<name>.knk<id>``) sent."""
     return sum(
         1
         for name in list(fake._received)
-        if name.endswith("_")
+        if re.search(r"\.knk\d+_*$", name)
         for msg in fake.received(name)
         if "playlistChange" in msg.get("Set", {})
     )
@@ -465,7 +466,7 @@ def test_the_next_turn_finds_the_move_done(fake_syncplay, make_manager):
     # The later host holds no sub-room, so both lists count as holding the entry.
     assert later_sleeps.waits == [later.played_slot_s(2)]
     # The later turn did load the sub-rooms.
-    assert fake_syncplay.received("bob.knk_")
+    assert fake_syncplay.received(f"bob.knk{cozy}")
     assert _sub_writes(fake_syncplay) == 2
     assert fake_syncplay.playlist(sub_room(ROOM, cozy))[0].endswith("[played]" + "-" * 25)
     assert fake_syncplay.playlist(sub_room(ROOM, backlog))[0].endswith("[played]" + "-" * 25)

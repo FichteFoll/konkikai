@@ -14,6 +14,7 @@ from konkikai.subplaylists.manager import (
     SETTLE_FALLBACK_S,
     SubplaylistError,
     SubplaylistManager,
+    _editor,
 )
 from konkikai.subplaylists.metadata import FORMAT_LINE, PlayedRule, sub_room
 from konkikai.web import server
@@ -512,7 +513,36 @@ def test_an_item_change_that_unsettles_the_main_connection_keeps_the_connections
     time.sleep(0.1)
 
     assert manager.snapshot()["state"] == "ready"
-    assert _members(fake_syncplay) == {META: ["me.knk"], sub_room(ROOM, cozy): ["me.knk_"]}
+    assert _members(fake_syncplay) == {META: ["me.knk"], sub_room(ROOM, cozy): [f"me.knk{cozy}"]}
+
+
+def test_idle_names_carry_the_list_id_within_the_servers_name_limit(fake_syncplay, make_manager):
+    manager, main = make_manager(fake_syncplay, name="Anonymous12")
+    main.features["maxUsernameLength"] = 16
+    _ready(manager)
+    cozy = manager.create("Cozy")
+    manager.tick()
+    _wait_until(lambda: sub_room(ROOM, cozy) in _members(fake_syncplay))
+
+    assert _members(fake_syncplay) == {
+        META: ["Anonymous12.knk"],
+        sub_room(ROOM, cozy): [f"Anonymous.knk{cozy}"],
+    }
+
+
+@pytest.mark.parametrize(
+    ("user", "editor"),
+    [
+        ("Bob.knk", "Bob"),
+        ("Bob.knk_", "Bob"),
+        ("Bob.knk616", "Bob"),
+        ("Bob.knk616__", "Bob"),
+        ("Bob_", "Bob_"),
+        (None, "Someone"),
+    ],
+)
+def test_the_editor_is_named_without_the_idle_suffix(user, editor):
+    assert _editor(user) == editor
 
 
 def _refuse(*_args) -> None:
@@ -598,7 +628,7 @@ def test_a_peer_edit_in_a_sub_room_is_logged(fake_syncplay, make_manager):
     _wait_until(lambda: cozy in manager.snapshot()["contents"])
 
     fake_syncplay.set_playlist(room, ["a.mkv", "/srv/b.mkv"], user="peer")
-    fake_syncplay.set_playlist(room, ["/srv/b.mkv"], user="Bob.knk_")
+    fake_syncplay.set_playlist(room, ["/srv/b.mkv"], user=f"Bob.knk{cozy}_")
 
     _wait_until(lambda: len(main.log) == 3)
     assert main.log[1:] == ['peer added "b.mkv" to Cozy', 'Bob removed "a.mkv" from Cozy']

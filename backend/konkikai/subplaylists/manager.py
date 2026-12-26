@@ -57,6 +57,8 @@ PLAYED_SLOT_BASE_S = 4.0
 PLAYED_SLOT_PER_LIST_S = 1.0
 
 DEFAULT_MAX_ROOM_NAME_LENGTH = 35
+# Syncplay 1.7.6's default; the server announces its own as the feature `maxUsernameLength`.
+DEFAULT_MAX_USERNAME_LENGTH = 16
 TOPIC = "subplaylists"
 _ID_RE = re.compile(r"^\d{3}$")
 
@@ -87,6 +89,7 @@ class _Target:
     server: str
     room: str
     name: str
+    max_name_length: int = field(default=DEFAULT_MAX_USERNAME_LENGTH, compare=False)
     # Set once the manager leaves the room, to end the waits of played moves for it.
     left: threading.Event = field(default_factory=threading.Event, compare=False)
 
@@ -129,9 +132,22 @@ def _live_main() -> Any:
     return konkikai.syncplay_connection
 
 
+_IDLE_SUFFIX = re.compile(r"\.knk\d*_*$")
+
+
+def _idle_name(target: _Target, list_id: str = "") -> str:
+    """The user name of an idle connection: ``<name>.knk`` in ``R_knk``, ``<name>.knk<id>`` in ``R_<id>``.
+
+    The configured name is shortened so that the server's name limit keeps the suffix.
+    The server still appends ``_`` while the name is taken.
+    """
+    suffix = f".knk{list_id}"
+    return target.name[: max(target.max_name_length - len(suffix), 1)] + suffix
+
+
 def _editor(user: str | None) -> str:
     """The name of whoever changed a sub-room, without the idle connections' suffixes."""
-    return user.rstrip("_").removesuffix(".knk") if user else "Someone"
+    return _IDLE_SUFFIX.sub("", user) if user else "Someone"
 
 
 def _label(entry: str) -> str:
@@ -304,7 +320,13 @@ class SubplaylistManager:
             return None, DEFAULT_MAX_ROOM_NAME_LENGTH, True
         self._pending_settled = True
         return (
-            _Target(main, main.server, main.room, main.original_name),
+            _Target(
+                main,
+                main.server,
+                main.room,
+                main.original_name,
+                main.server_feature("maxUsernameLength", DEFAULT_MAX_USERNAME_LENGTH),
+            ),
             main.server_feature("maxRoomNameLength", DEFAULT_MAX_ROOM_NAME_LENGTH),
             bool(main.server_feature("persistentRooms", False)),
         )
@@ -370,7 +392,7 @@ class SubplaylistManager:
         logger.debug("connecting the metadata room %s", meta_room(target.room))
         conn = self._connect(
             target.server,
-            f"{target.name}.knk",
+            _idle_name(target),
             on_playlist=lambda _room, files, _user: self._on_meta_playlist(conn, files),
             on_rejected=lambda _room: self._on_meta_rejected(conn),
             on_lost=lambda: self._on_meta_lost(conn),
@@ -502,7 +524,7 @@ class SubplaylistManager:
         entry = _Pooled(list_id)
         entry.conn = self._connect(
             self._target.server,
-            f"{self._target.name}.knk",
+            _idle_name(self._target, list_id),
             on_playlist=lambda room, files, user: self._on_sub_playlist(entry, room, files, user),
             on_rejected=lambda room: self._on_sub_rejected(entry, room),
             on_lost=lambda: self._on_sub_lost(entry),
