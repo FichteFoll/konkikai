@@ -46,6 +46,18 @@ const LONG_PRESS_MS = 500;
 /** A pointer that moves farther than this scrolls the tab row instead. */
 const LONG_PRESS_SLOP_PX = 8;
 const NAME_MAX_LENGTH = 60;
+/** Width of the fade at an edge of the tab row that hides more tabs. */
+const EDGE_FADE_PX = 40;
+/**
+ * Fades the tabs out at the edges, as wide as `updateEdgeFades` says.
+ * Grey text that fades into black is hard to notice, so the dark theme lights up the edges instead.
+ * The glow rises from the line below the tabs and ends before the top of the row, which has no line.
+ */
+const EDGE_FADE_CLASS = cn(
+  "[mask-image:linear-gradient(to_right,transparent,black_var(--fade-left,0px),black_calc(100%-var(--fade-right,0px)),transparent)]",
+  "[--edge-glow:color-mix(in_oklab,var(--fg)_16%,transparent)]",
+  "dark:[mask-image:none] dark:bg-[radial-gradient(var(--fade-left,0px)_100%_at_0_100%,var(--edge-glow),transparent),radial-gradient(var(--fade-right,0px)_100%_at_100%_100%,var(--edge-glow),transparent)]",
+);
 
 const PERSISTENCE_WARNING =
   "Sub-playlists are lost once no konkikai is in the room: this server does not keep rooms";
@@ -75,6 +87,16 @@ function orderLists(lists: readonly SubplaylistList[], ids: readonly string[]): 
   const byId = new Map(lists.map((list) => [list.id, list]));
   return ids.flatMap((id) => byId.get(id) ?? []);
 }
+
+/** Sizes the fades at the edges of the tab row `el` beyond which it can scroll. */
+function updateEdgeFades(el: HTMLElement) {
+  const left = el.scrollLeft;
+  const right = el.scrollWidth - el.clientWidth - left;
+  // Growing with the distance to the end, the fades need no transition.
+  el.style.setProperty("--fade-left", `${Math.min(Math.max(left, 0), EDGE_FADE_PX)}px`);
+  el.style.setProperty("--fade-right", `${Math.min(Math.max(right, 0), EDGE_FADE_PX)}px`);
+}
+
 type ActionOk = Extract<SubplaylistActionResult, { ok: true }>;
 
 /** Runs a sub-playlist action; on failure shows why and returns null. */
@@ -186,8 +208,29 @@ export function PlaylistTabs() {
     const onTouchMove = (e: TouchEvent) => {
       if (drag.current?.touch && drag.current.armed) e.preventDefault();
     };
+    // React's wheel listeners are passive, so they could not keep the page from scrolling as well.
+    const onWheel = (e: WheelEvent) => {
+      // Ctrl zooms, and sideways scrolling works natively.
+      if (e.ctrlKey || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return;
+      if (el.scrollWidth <= el.clientWidth) return;
+      e.preventDefault();
+      // In pixels in Firefox as well, as long as `deltaMode` is not read first.
+      el.scrollLeft += e.deltaY;
+    };
     el.addEventListener("touchmove", onTouchMove, { passive: false });
-    return () => el.removeEventListener("touchmove", onTouchMove);
+    el.addEventListener("wheel", onWheel, { passive: false });
+    const onScroll = () => updateEdgeFades(el);
+    el.addEventListener("scroll", onScroll, { passive: true });
+    // Reports the initial sizes as well; the content's width changes with the tabs.
+    const resizeObserver = new ResizeObserver(onScroll);
+    resizeObserver.observe(el);
+    if (el.firstElementChild) resizeObserver.observe(el.firstElementChild);
+    return () => {
+      resizeObserver.disconnect();
+      el.removeEventListener("scroll", onScroll);
+      el.removeEventListener("touchmove", onTouchMove);
+      el.removeEventListener("wheel", onWheel);
+    };
   }, []);
 
   const { lists } = snapshot;
@@ -367,7 +410,11 @@ export function PlaylistTabs() {
       <div
         ref={rowRef}
         data-playlist-tabs
-        className="-mx-4 flex touch-pan-x overflow-x-auto px-4 md:-mx-6 md:px-6"
+        // Where scrollbars are not overlays, one would add almost half the row's height.
+        className={cn(
+          "-mx-4 flex touch-pan-x overflow-x-auto px-4 [scrollbar-width:none] md:-mx-6 md:px-6",
+          EDGE_FADE_CLASS,
+        )}
       >
         {/* Underlined like the now playing info tabs; the rule spans the content width. */}
         <div className="flex min-w-full shrink-0 items-center gap-2 border-b border-border">
