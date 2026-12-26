@@ -23,6 +23,12 @@ import { parsePlaylistMarker } from "@/lib/player/playlist-markers";
 import { rowTitleState, type RowTitleState } from "@/lib/player/playlist-row-style";
 import { domainOf } from "@/lib/player/trusted-domains";
 import { swipeActionFor, swipeRevealLabel, type SwipeActionId } from "@/lib/player/swipe-actions";
+import {
+  PLAYED_SECTION,
+  subplaylistBadges,
+  type PullAction,
+  type SubplaylistMembership,
+} from "@/lib/player/subplaylists";
 import type { MediaItem } from "@/lib/player/types";
 import { seriesTitleForAnilist } from "@/lib/player/use-anilist-sync";
 import { cn } from "@/lib/utils";
@@ -54,6 +60,12 @@ const RowMenu = memo(function RowMenu({
   onDownload,
   untrustedDomain,
   onTrustDomain,
+  pullLabel,
+  onPullNext,
+  onPlayNow,
+  moveTargets,
+  onSendTo,
+  onRemoveEverywhere,
 }: {
   title: string;
   anilistSource: string;
@@ -81,6 +93,12 @@ const RowMenu = memo(function RowMenu({
   onDownload?: () => void;
   untrustedDomain?: string | null;
   onTrustDomain?: () => void;
+  pullLabel?: string;
+  onPullNext?: () => void;
+  onPlayNow?: () => void;
+  moveTargets?: readonly { id: string; name: string }[];
+  onSendTo?: (to: string, copy: boolean) => void;
+  onRemoveEverywhere?: () => void;
 }) {
   return (
     <MediaLinksMenu
@@ -114,6 +132,12 @@ const RowMenu = memo(function RowMenu({
       onDownload={onDownload}
       untrustedDomain={untrustedDomain}
       onTrustDomain={onTrustDomain}
+      pullLabel={pullLabel}
+      onPullNext={onPullNext}
+      onPlayNow={onPlayNow}
+      moveTargets={moveTargets}
+      onSendTo={onSendTo}
+      onRemoveEverywhere={onRemoveEverywhere}
     />
   );
 });
@@ -215,6 +239,8 @@ export const PlaylistRow = memo(function PlaylistRow({
   active,
   playing,
   played = false,
+  queued = false,
+  subplaylists,
   selecting,
   selected,
   onPlay,
@@ -259,6 +285,10 @@ export const PlaylistRow = memo(function PlaylistRow({
   collapsed = false,
   sectionSize = 0,
   onToggleSection,
+  onPull,
+  moveTargets,
+  onSendTo,
+  onRemoveEverywhere,
 }: {
   item: MediaItem;
   index: number;
@@ -266,6 +296,10 @@ export const PlaylistRow = memo(function PlaylistRow({
   playing: boolean;
   /** Row lies above the current row. */
   played?: boolean;
+  /** Sub-playlist row whose entry waits in the room's playlist: greyed out, marked "in room". */
+  queued?: boolean;
+  /** Main playlist row: the sub-playlists that also hold its entry, in tab order. */
+  subplaylists?: readonly SubplaylistMembership[];
   selecting: boolean;
   selected: boolean;
   onPlay: (index: number) => void;
@@ -330,6 +364,13 @@ export const PlaylistRow = memo(function PlaylistRow({
   /** Section marker rows: number of rows in their section that match the filter. */
   sectionSize?: number;
   onToggleSection?: (index: number) => void;
+  /** Sub-playlist rows: copy the entry into the room's playlist. */
+  onPull?: (id: string, action: PullAction) => void;
+  /** Sub-playlists the row can be moved or copied to; empty hides "Move to ..." and "Copy to ...". */
+  moveTargets?: readonly { id: string; name: string }[];
+  onSendTo?: (id: string, to: string, copy: boolean) => void;
+  /** Main playlist rows while sub-playlists exist: "Remove, including sub-playlists". */
+  onRemoveEverywhere?: (id: string) => void;
 }) {
   const episodeLabelTitle =
     [
@@ -354,7 +395,20 @@ export const PlaylistRow = memo(function PlaylistRow({
     [onAddAfterRow, item.id],
   );
   const handleAddMarker = useCallback(() => onAddMarker(index), [onAddMarker, index]);
+  const handlePullNext = useCallback(() => onPull?.(item.id, "auto"), [onPull, item.id]);
+  const handlePlayNow = useCallback(() => onPull?.(item.id, "now"), [onPull, item.id]);
+  const handleSendTo = useCallback(
+    (to: string, copy: boolean) => onSendTo?.(item.id, to, copy),
+    [onSendTo, item.id],
+  );
+  const handleRemoveEverywhere = useCallback(
+    () => onRemoveEverywhere?.(item.id),
+    [onRemoveEverywhere, item.id],
+  );
   const marker = parsePlaylistMarker(item.source);
+  // A section moves or copies with its rows; the played section stays where it is.
+  const transferable =
+    !marker || (marker.kind === "section" && marker.name !== PLAYED_SECTION);
   const handleToggleSection = useCallback(() => onToggleSection?.(index), [onToggleSection, index]);
   const untrustedDomain = untrusted ? domainOf(item.source) : null;
   const handleTrustDomain = useCallback(() => {
@@ -484,6 +538,7 @@ export const PlaylistRow = memo(function PlaylistRow({
             "min-w-0 touch-pan-y select-none items-center self-stretch",
             // Title and art share the gesture area, so gestures also start on the art.
             marker ? "flex" : "col-span-2 grid grid-cols-subgrid",
+            queued && "opacity-50",
           )}
           {...handlers}
           title={
@@ -497,7 +552,9 @@ export const PlaylistRow = memo(function PlaylistRow({
                     "Clear exits multi-select",
                   ].join(" · ")
                 : [
-                    "Double-click to play",
+                    onPull
+                      ? "Double-click for Play next, Queue or Play now"
+                      : "Double-click to play",
                     ...swipeHints,
                     "Long-press to copy title",
                     "Shift+click to multi-select",
@@ -569,6 +626,31 @@ export const PlaylistRow = memo(function PlaylistRow({
                     partial
                   </span>
                 ) : null}
+                {queued ? (
+                  <span
+                    className={cn(
+                      LOCAL_FILE_BADGE_CLASS,
+                      "border-muted-foreground/60 bg-card text-muted-foreground",
+                    )}
+                    title="In the room's playlist, at or after its current item"
+                  >
+                    in room
+                  </span>
+                ) : null}
+                {subplaylistBadges(subplaylists ?? []).map((badge) => (
+                  <span
+                    key={badge.played ? "played" : "unplayed"}
+                    className={cn(
+                      LOCAL_FILE_BADGE_CLASS,
+                      "max-w-32 truncate normal-case",
+                      "border-muted-foreground/60 bg-card text-muted-foreground",
+                      badge.played && "border-dashed opacity-60",
+                    )}
+                    title={badge.title}
+                  >
+                    {badge.label}
+                  </span>
+                ))}
                 {untrusted ? (
                   <span
                     className={cn(
@@ -626,6 +708,14 @@ export const PlaylistRow = memo(function PlaylistRow({
             onDownload={marker ? undefined : handleDownload}
             untrustedDomain={untrustedDomain}
             onTrustDomain={onTrustDomain ? handleTrustDomain : undefined}
+            pullLabel={queueAction ? "Queue" : "Play next"}
+            onPullNext={onPull && !marker ? handlePullNext : undefined}
+            onPlayNow={onPull && !marker ? handlePlayNow : undefined}
+            moveTargets={transferable ? moveTargets : undefined}
+            onSendTo={onSendTo && transferable ? handleSendTo : undefined}
+            onRemoveEverywhere={
+              onRemoveEverywhere && !marker ? handleRemoveEverywhere : undefined
+            }
           />
         ) : (
           <span aria-hidden />

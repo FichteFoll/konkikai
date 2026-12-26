@@ -75,6 +75,13 @@ except for links to video sites such as YouTube or Vimeo, whose titles konkikai 
   the file is an unfinished download.
   Playing it resumes the download,
   and with SFTP set up the row menu offers "Resume download".
+- **sub-playlist name**, only in the room's playlist:
+  the entry is also in a [sub-playlist](#sub-playlists).
+  The badge shows the name of the first such sub-playlist in tab order,
+  followed by `+<n>` when more of them hold it.
+  A second, dimmed badge with a dashed border
+  names the sub-playlists that hold the entry only in their [played section](#the-played-section).
+  Hovering a badge lists all of its sub-playlists.
 - **untrusted**:
   the entry is a URL on a domain that is not trusted.
   It opens only when it is picked in konkikai,
@@ -226,6 +233,10 @@ Rows hidden by the filter or a collapsed section are never selected.
 While selecting, the header shows the number of selected rows
 and offers "Next" or "Queue", "Group" and "Delete".
 Delete asks first when several rows are selected.
+While the room has sub-playlists, it also offers "Move or copy",
+whose menu has "Move to ..." and "Copy to ..." as in the row menu,
+and "Remove, including sub-playlists"
+(see [Sub-playlists](#sub-playlists)).
 The X in the header, deselecting the last row,
 or a tap or click outside the playlist leaves multi-select.
 
@@ -284,6 +295,192 @@ After a removal, a toast offers "Undo",
 which puts the rows back where they were.
 Editing an entry to an empty line removes it as well.
 
+## Sub-playlists
+
+Sub-playlists are extra playlists next to the room's playlist.
+They are repositories:
+collect episodes per theme, show or person,
+and pull entries from them into the room's playlist.
+Only the room's playlist plays;
+a sub-playlist never starts anything by itself.
+Other room members using the official Syncplay client see nothing of them
+(see [Sub-playlists and hidden rooms](rooms.md#sub-playlists-and-hidden-rooms)).
+
+### The tab row
+
+While the room has at least one sub-playlist,
+a tab row sits above the playlist header,
+in the host UI and the remote UI.
+In the narrow remote UI it is in the header of the playlist sheet.
+
+- The first tab is the room's playlist, labelled "Main" with a house icon
+  and set apart from the sub-playlists by a divider.
+  Hovering it shows the room name.
+- The sub-playlists follow in their shared order,
+  and a "+" button ends the row.
+  The row scrolls sideways when it is too long.
+  Tabs show no counts.
+- A new visit opens on the "Main" tab.
+  A reload keeps the selected tab, but only in the same browser tab.
+  When its sub-playlist is gone, the "Main" tab shows instead.
+- A sub-playlist that is still connecting shows a spinner in place of its rows.
+
+Without sub-playlists there is no tab row,
+and the playlist header has a "New sub-playlist" button that creates the first one.
+The "+" button and "New sub-playlist" are disabled with a tooltip
+when the room name is too long
+("Sub-playlists need a room name of at most `<n>` characters").
+
+### Managing sub-playlists
+
+- **Create**:
+  "+" or "New sub-playlist" asks for a name of 1 to 60 characters on one line.
+  A name must not start with 10 hyphens.
+- **Rename**, **Move left**, **Move right**:
+  in the tab's menu, which opens with a right click or a long press.
+  Moving changes the order for everyone in the room.
+- **Reorder by drag and drop**:
+  drag a sub-playlist tab along the row with the mouse;
+  by touch, hold it first, then move it.
+  Lifting a held tab without moving it opens its menu instead.
+  The "Main" tab stays first.
+- **Clear played**:
+  in the tab's menu, removes the played section (see below) with its markers.
+  Played entries stay until you do this.
+- **Delete**:
+  in the tab's menu, asks first when the sub-playlist is not empty.
+  A toast offers "Undo",
+  which brings back its name, position and entries.
+
+Everyone in the room sees created, renamed, moved and deleted sub-playlists.
+The room log records them (see [Rooms and sync](rooms.md#messages-on-the-osd-and-in-the-room-log)).
+
+### Queued entries
+
+A sub-playlist row whose entry is in the room's playlist
+at or after the playing row, the playing row included,
+is greyed out and shows an "in room" marker.
+Removing the copy from the room's playlist before it was played
+returns the row to normal.
+A row whose entry sits above the playing row,
+for example because it was skipped, shows the normal state.
+
+Entries are the same by the rule of [Entries and file names](#entries-and-file-names).
+Sub-playlists do not check for duplicates when you add:
+the same entry may be in several of them.
+
+### The played section
+
+An entry counts as played
+when the room switches away from it
+after the playing item reached the played rule:
+the position is at least a percentage of the length
+and at least a second percentage of the length was really played.
+The rule is shared by the room and defaults to 50 and 25 percent.
+It is independent of the AniList settings
+and applies whether or not anyone is logged in to AniList.
+The host UI sets it under Settings, Room
+(see [The interface](interface.md#settings)).
+
+Then the entry moves from its sub-playlist
+into a section named `played` at the top of that sub-playlist.
+New played entries go to the end of the section.
+The section is collapsed by default, like any section (see [Markers and sections](#markers-and-sections)),
+and its rows have a dimmed title, like the rows above the playing one in the room's playlist.
+Every konkikai whose own mpv met the rule may do the move,
+one after the other, so that it happens once;
+the room log shows `Moved "<file>" to the played section of <name>`.
+The entry is moved wherever it is found outside the played section,
+in every sub-playlist.
+
+### AniList colours
+
+Rows of a sub-playlist get their AniList colours and out-of-order warnings
+(see [AniList colours](#anilist-colours))
+against one combined sequence:
+first the rows of the played section that are not in the room's playlist,
+then the room's playlist, with its playing row as the pivot,
+then the other rows of the sub-playlist.
+A row whose entry is in the room's playlist takes the position of that copy.
+
+For example, a sub-playlist holds episodes 1 to 4 of a show.
+Episode 1 is in its played section,
+episode 3 is queued in the room's playlist,
+and episodes 2 and 4 are still in the sub-playlist.
+The sequence reads 1, 3, 2, 4,
+so episodes 3 and 2 both get the warning for being out of order.
+
+### Actions in a sub-playlist
+
+The row menu, swipes, selection header and add sheet
+offer these actions on sub-playlist rows:
+
+- "Next" and "Queue" copy the entry into the room's playlist,
+  by the same rule as rows added from the add sheet (see [Next and Queue](#next-and-queue)).
+  The original stays in the sub-playlist, now queued.
+  An entry that is already in the room's playlist at or after the playing row
+  is moved there instead of being added a second time.
+- "Play now" copies the entry after the playing row and plays it.
+- Double-clicking or double-tapping a row opens a popup
+  with "Play next", "Queue" and "Play now".
+  Escape or a click outside closes it without a change.
+- "Move to ..." moves the entry to another sub-playlist,
+  "Copy to ..." copies it there and keeps it here.
+  It is added there only when the target lacks it.
+- "Remove" removes the entry from the sub-playlist only.
+
+Missing and partial badges, and the download entries of the row menu,
+work as in the room's playlist (see [Badges](#badges) and [Downloads](downloads.md)).
+The download picker opens by itself only for the room's current item.
+Rows of a sub-playlist have no playing highlight and glyph.
+
+An edit shows at once.
+When it fails, for example because the sub-playlist was deleted meanwhile,
+a toast says why and the list goes back to what the room holds.
+
+### Moving entries back and removing them
+
+While sub-playlists exist,
+the room's playlist offers more:
+
+- "Move to ..." in the row menu and under the selection header's "Move or copy"
+  sends entries back into a sub-playlist:
+  they leave the room's playlist and are added there when the target lacks them.
+- "Copy to ..." adds them to a sub-playlist that lacks them
+  and keeps them in the room's playlist.
+- "Remove, including sub-playlists" removes the entry
+  from the room's playlist and from every sub-playlist that holds it,
+  the played sections included.
+  Its "Undo" toast restores all of them at their former positions.
+- A plain "Remove" in the room's playlist never touches sub-playlists.
+
+### Moving and copying groups
+
+A group's row menu offers "Move to ..." and "Copy to ..." as well,
+in the room's playlist and in sub-playlists,
+and a group in the selection is taken along with its rows.
+The group arrives at the end of the target with its name;
+entries the target already holds stay where they are there
+and are left out of the arriving group.
+Dragging a group onto a sub-playlist's tab moves it the same way.
+The played section of a sub-playlist cannot be moved or copied as a whole,
+only its entries.
+
+### Drag and drop on tabs
+
+Dropping rows on a tab appends them to that list:
+
+- from a sub-playlist onto the "Main" tab, a copy,
+- from one sub-playlist onto another, a move,
+- from the "Main" tab onto a sub-playlist, a move back,
+  as with "Move to ...".
+
+### Adding to a sub-playlist
+
+The add sheet adds to the selected tab
+and says so: "Add to `<name>`"
+(see [Adding media](adding-media.md)).
+
 ## The row menu
 
 The menu button at the right end of each row opens its menu.
@@ -315,6 +512,9 @@ Some entries appear only when they apply:
   (see [Downloads](downloads.md)).
 - **Trust** with the domain name:
   for untrusted URLs, in the host UI only.
+- **Move to ...** and **Remove, including sub-playlists**:
+  while the room has sub-playlists, see [Sub-playlists](#sub-playlists).
+  In a sub-playlist the menu also offers "Next", "Queue" and "Play now".
 - **Add marker below**: see [Markers and sections](#markers-and-sections).
 - **Edit path**: edits the raw playlist line,
   or **Rename group** on a section marker.

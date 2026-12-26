@@ -88,7 +88,9 @@ def test_new_subscription_gets_snapshot_and_fresh_status(hub):
 
     second = hub.subscribe(local=True)
 
-    assert second.get(timeout=1) == ("topics", json.dumps({"topics": ["playlist", "status"]}))
+    topic, data = second.get(timeout=1)
+    assert topic == "topics"
+    assert json.loads(data)["topics"] == ["playlist", "status"]
     assert second.get(timeout=1) == ("playlist", '{"items":["a"]}')
     assert second.get(timeout=1) == ("status", '{"n":1}')
 
@@ -122,8 +124,8 @@ def test_local_only_topic_is_hidden_from_and_closable_for_lan_subscriptions(hub)
     lan = hub.subscribe(local=False)
     local = hub.subscribe(local=True)
 
-    assert _next_event(lan, "topics") == {"topics": ["status"]}
-    assert _next_event(local, "topics") == {"topics": ["status", "room"]}
+    assert _next_event(lan, "topics")["topics"] == ["status"]
+    assert _next_event(local, "topics")["topics"] == ["status", "room"]
     assert _next_event(local, "room") == {"users": []}
     assert "room" not in [topic for topic, _ in _drain(lan)]
 

@@ -65,13 +65,14 @@ export function PlaylistSheet({
 
   const onPointerDown = (e: PointerEvent<HTMLElement>) => {
     const target = e.target as Element;
-    // Only the sticky header drags, outside its controls. React events also bubble up
-    // from portaled content (dialogs, the item menu), which is not inside the sheet's DOM.
+    // Only the sticky header drags, outside its controls and the tab row, which scrolls sideways.
+    // React events also bubble up from portaled content (dialogs, the item menu),
+    // which is not inside the sheet's DOM.
     if (
       !e.isPrimary ||
       !e.currentTarget.contains(target) ||
       !target.closest("[data-playlist-sticky]") ||
-      target.closest("button, input, [role='menu']")
+      target.closest("button, input, [role='menu'], [data-playlist-tabs]")
     ) {
       return;
     }

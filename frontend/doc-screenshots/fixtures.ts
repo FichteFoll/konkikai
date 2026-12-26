@@ -101,6 +101,47 @@ const PARTIAL = ENTRIES[7]!;
 /** Not under any media directory: the Missing badge. */
 const MISSING = ENTRIES[9]!;
 
+// As the backend's `move_to_played` writes them into a list without other markers.
+const PLAYED_START = `${"-".repeat(25)}[played]${"-".repeat(25)}`;
+const PLAYED_END = `${"-".repeat(25)}[/played]${"-".repeat(26)}`;
+
+/**
+ * The `GET /api/subplaylists` snapshot with two lists set up; the main tab is selected.
+ * Example Show X 6 after the playing row is also in "Cozy", and Paper Lantern Days 2 above it
+ * in the played section of "Isekai backlog", so the main playlist shows both badge styles.
+ * The entries are named through `ENTRIES`, as `PLAYLIST_FILES` is declared further down.
+ */
+export const SUBPLAYLISTS = {
+  state: "ready",
+  reason: null,
+  room: ROOM,
+  persistent: true,
+  max_room_name_length: 35,
+  has_metadata: true,
+  lists: [
+    { id: "cozy", name: "Cozy" },
+    { id: "isekai-backlog", name: "Isekai backlog" },
+  ],
+  played_rule: { position_percent: 50.0, played_percent: 25.0 },
+  contents: {
+    cozy: {
+      playlist: [ENTRIES[2]!.file, episodeFile(SHOWS.lantern, 4), episodeFile(SHOWS.lantern, 5)],
+      displays: {},
+    },
+    "isekai-backlog": {
+      playlist: [
+        PLAYED_START,
+        ENTRIES[0]!.file,
+        PLAYED_END,
+        episodeFile(SHOWS.harbor, 11),
+        episodeFile(SHOWS.harbor, 12),
+      ],
+      displays: {},
+    },
+  },
+  loading: [],
+};
+
 const PLAYLIST_FILES = [
   ...ENTRIES.slice(0, 5).map((e) => e.file),
   FRIDAY_START,

@@ -15,10 +15,11 @@ import signal
 import threading
 from pathlib import Path
 
-from konkikai import init_syncplay, paths
+from konkikai import init_syncplay, paths, subplaylists
 from konkikai.media.sftp import connection, downloads
 from konkikai.mpv.client import get_mpv_client
 from konkikai.mpv.manager import MpvStartError, get_mpv_manager
+from konkikai.subplaylists.played import PlayedTracker
 from konkikai.web import events
 from konkikai.web import server as server_mod
 from konkikai.web.dual_server import DualServer
@@ -54,6 +55,7 @@ class Backend:
         self._dual = DualServer(app=server_mod.app)
         self._events = events.get_hub()
         self._syncplay = None
+        self._played = PlayedTracker(subplaylists.get_manager())
 
     def _start_loopback_sticky(self) -> int:
         """Without an explicit port, prefer the last successful one so Chromium keeps its origin.
@@ -111,6 +113,8 @@ class Backend:
 
         # Syncplay after mpv, whose real state it reports.
         self._syncplay = init_syncplay()
+        subplaylists.get_manager().start()
+        self._played.start()
 
         server_mod.dual_server = self._dual
         port = self._start_loopback_sticky()
@@ -143,6 +147,9 @@ class Backend:
             connection.close_session()
         except Exception:
             logger.exception("Closing the SFTP session failed")
+        # The sub-rooms follow the main connection, so they close before it.
+        self._played.stop()
+        subplaylists.get_manager().stop()
         # Leave the room first, so that mpv shutting down is not reported to it.
         if self._syncplay is not None:
             self._syncplay.stop()

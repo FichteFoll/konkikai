@@ -7,9 +7,9 @@ The pages below go into the details.
 
 - [The interface](interface.md): the host UI and the remote UI, their layouts, the header and the settings
 - [Playback](playback.md): now playing, the transport and seek bar, the info panel, media controls and keyboard shortcuts
-- [The playlist](playlist.md): rows, badges and AniList colours, sections, Next and Queue, selection, drag and drop, swipes and the row menu
+- [The playlist](playlist.md): rows, badges and AniList colours, sections, sub-playlists, Next and Queue, selection, drag and drop, swipes and the row menu
 - [Adding media](adding-media.md): the add sheet's tabs, paths and URLs, and dropping files
-- [Rooms and sync](rooms.md): servers and rooms, readiness, how sync behaves, missing files and trusted domains
+- [Rooms and sync](rooms.md): servers and rooms, readiness, how sync behaves, sub-playlists and hidden rooms, missing files and trusted domains
 - [LAN clients](lan-clients.md): the LAN listener, its certificate and firewall, and what LAN clients may do
 - [AniList](anilist.md): logging in, which accounts get updates, when progress is written, matching, scores and notifications
 - [Downloads](downloads.md): SFTP setup, searching the server, the download queue and partial files

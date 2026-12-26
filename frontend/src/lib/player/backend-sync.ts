@@ -15,6 +15,7 @@ import {
   type PlaylistPayload,
 } from "./server-samples";
 import { usePlayerStore } from "./store";
+import { useSubplaylistStore } from "./subplaylist-store";
 
 function applyStreamStatus(data: unknown): void {
   // A status poll still in flight carries an older sample than this event.
@@ -34,7 +35,20 @@ function applyStreamTopic(topic: StreamTopic, data: unknown): void {
     case "chapters":
       applyChapterListPayload(usePlayerStore, data as MpvChaptersPayload);
       break;
+    case "subplaylists":
+      useSubplaylistStore.getState().applySnapshot(data);
+      break;
   }
+}
+
+function refreshSubplaylists(): void {
+  void konkikaiApi.subplaylists().then(
+    (data) => {
+      // The stream's events are newer than a poll that was in flight when it opened.
+      if (!streamHasTopic("subplaylists")) useSubplaylistStore.getState().applySnapshot(data);
+    },
+    () => {},
+  );
 }
 
 let backendSyncUsers = 0;
@@ -97,11 +111,13 @@ function runPlayerBackendSync(): () => void {
   void store.refreshStatus();
   void store.refreshPlaylist();
   void store.refreshChapters();
+  refreshSubplaylists();
 
   const getState = usePlayerStore.getState;
   const statusPoll = newPoll(() => void getState().refreshStatus());
   const playlistPoll = newPoll(() => void getState().refreshPlaylist());
   const chaptersPoll = newPoll(() => void getState().refreshChapters());
+  const subplaylistsPoll = newPoll(refreshSubplaylists);
 
   const isHidden = () => typeof document !== "undefined" && document.visibilityState === "hidden";
 
@@ -115,6 +131,7 @@ function runPlayerBackendSync(): () => void {
     setPollInterval(statusPoll, !visible ? 0 : statusStreamed ? 30_000 : 3000);
     setPollInterval(playlistPoll, polled("playlist") ? 12_000 : 0);
     setPollInterval(chaptersPoll, polled("chapters") ? 4000 : 0);
+    setPollInterval(subplaylistsPoll, polled("subplaylists") ? 12_000 : 0);
   };
 
   // Every sample sets `backendOnline`, so clearing the stop here covers all of them.
@@ -168,6 +185,7 @@ function runPlayerBackendSync(): () => void {
       void s.refreshStatus();
       void s.refreshPlaylist();
       void s.refreshChapters();
+      refreshSubplaylists();
       openStream();
       retimePolls();
       resumeRefreshTimer = window.setTimeout(
@@ -191,7 +209,7 @@ function runPlayerBackendSync(): () => void {
     window.clearTimeout(resumeRefreshTimer);
     stopStream();
     unsubscribeStopped();
-    for (const poll of [statusPoll, playlistPoll, chaptersPoll]) {
+    for (const poll of [statusPoll, playlistPoll, chaptersPoll, subplaylistsPoll]) {
       window.clearInterval(poll.timer);
     }
   };

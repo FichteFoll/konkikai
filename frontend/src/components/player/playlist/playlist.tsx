@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { useFtpConfigured } from "@/lib/player/use-ftp-configured";
 import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/player/confirm-dialog";
+import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 import { MarkerDialog } from "@/components/player/marker-dialog";
 import { MediaLinksMenu } from "@/components/player/media-links-menu";
 import { AnilistMappingDialog } from "@/components/player/playlist/anilist-mapping-dialog";
@@ -43,6 +44,7 @@ import {
   episodePositionsByMedia,
   rowEpisodeTone,
   type EpisodePosition,
+  type SubplaylistSequence,
 } from "@/lib/player/anilist-tones";
 import { displayTitle } from "@/lib/player/anilist-title-language";
 import { konkikaiApi, type AnilistMarkWatchedResult } from "@/lib/player/api";
@@ -50,6 +52,7 @@ import { playlistView } from "@/lib/player/playlist-filter";
 import {
   formatPlaylistMarker,
   isQueueAction,
+  isQueueActionForAppended,
   markerInsertIndex,
   parsePlaylistMarker,
   playlistSections,
@@ -59,9 +62,15 @@ import {
 import { anilistMediaUrl } from "@/lib/player/external-links";
 import { openExternalSync } from "@/lib/player/open-external";
 import { addEpisodeAfter } from "@/lib/player/row-lookups";
+import type { ListEditor } from "@/lib/player/list-editor";
 import type { PathAdd } from "@/lib/player/playlist-edits";
 import { openScoreDialog } from "@/lib/player/score-dialog-request";
 import { usePlayerStore } from "@/lib/player/store";
+import {
+  PLAYED_SECTION,
+  type PullAction,
+  type SubplaylistMembership,
+} from "@/lib/player/subplaylists";
 import { domainOf, trustDomain } from "@/lib/player/trusted-domains";
 import type { SwipeActionId } from "@/lib/player/swipe-actions";
 import type { MediaItem } from "@/lib/player/types";
@@ -88,6 +97,17 @@ export const Playlist = memo(function Playlist({
   anilistInfo,
   onAddAfterRow,
   currentItemMenuTarget,
+  editor,
+  variant = "main",
+  queuedIds = NO_IDS,
+  playedIds = NO_IDS,
+  toneSequence,
+  onPull,
+  moveTargets = NO_TARGETS,
+  onSendTo,
+  onRemoveEverywhere,
+  onDropOnList,
+  subplaylistMemberships = NO_MEMBERSHIPS,
 }: {
   items: MediaItem[];
   currentId: string | null;
@@ -108,14 +128,46 @@ export const Playlist = memo(function Playlist({
   onAddAfterRow?: (id: string, path: string) => PathAdd;
   /** Element that receives the current item's menu through a portal, if any. */
   currentItemMenuTarget?: HTMLElement | null;
+  /** Editor of the shown list, for file drops, markers, sections, drags and downloads. */
+  editor: ListEditor;
+  /**
+   * `"sub"` shows a sub-playlist: nothing plays in it, its played section starts collapsed,
+   * and the play swipes are left out.
+   */
+  variant?: "main" | "sub";
+  /** Sub variant: rows whose entry waits in the room's playlist. */
+  queuedIds?: ReadonlySet<string>;
+  /** Sub variant: rows of the played section, dimmed like the rows above the main playlist's current one. */
+  playedIds?: ReadonlySet<string>;
+  /** Sub variant: the combined sequence that rates the AniList colours and order warnings. */
+  toneSequence?: SubplaylistSequence;
+  /**
+   * Sub variant: copies rows into the room's playlist ("Play next", "Queue", "Play now"),
+   * which takes the place of playing them.
+   */
+  onPull?: (ids: string[], action: PullAction) => void;
+  /** Sub-playlists "Move to ..." and "Copy to ..." offer; none hides both. */
+  moveTargets?: readonly MoveTarget[];
+  /** Moves the rows `ids` to sub-playlist `to`, or copies them with `copy`. */
+  onSendTo?: (ids: string[], to: string, copy: boolean) => void;
+  /** Main variant while sub-playlists exist: "Remove, including sub-playlists". */
+  onRemoveEverywhere?: (ids: string[]) => void;
+  /** Rows dropped on a playlist tab, by the tab's list id. */
+  onDropOnList?: (ids: string[], list: string) => void;
+  /** Main variant: the sub-playlists that also hold each row's entry, by item id. */
+  subplaylistMemberships?: ReadonlyMap<string, SubplaylistMembership[]>;
 }) {
+  const sub = variant === "sub";
   const { configured: sftpConfigured } = useFtpConfigured();
 
   const [editing, setEditing] = useState<MediaItem | null>(null);
   const [mappingItem, setMappingItem] = useState<MediaItem | null>(null);
   /** Row index the new marker goes below, while the add-marker dialog is open. */
   const [markerAfter, setMarkerAfter] = useState<number | null>(null);
-  const { collapsedSections, toggleSection, renameCollapsedSection } = useCollapsedSections(items);
+  const { collapsedSections, toggleSection, renameCollapsedSection } = useCollapsedSections(
+    items,
+    { defaultCollapsed: sub ? isPlayedSectionStart : undefined },
+  );
   const playlistFilter = usePlayerStore((s) => s.playlistFilter);
   const swipeLeft = usePlayerStore((s) => s.swipeLeft);
   const swipeRight = usePlayerStore((s) => s.swipeRight);
@@ -140,52 +192,10 @@ export const Playlist = memo(function Playlist({
     names: string[];
     memberIds: string[];
   } | null>(null);
-  /** Latest info for the mark-watched handler, which stays stable for the memoized rows. */
+  /** Latest info for the swipe handlers, which stay stable for the memoized rows. */
   const anilistInfoRef = useRef(anilistInfo);
   anilistInfoRef.current = anilistInfo;
-  /** Episode 1 of a show with progress awaits a choice of what happens to its dates and status. */
-  const [markChoice, setMarkChoice] = useState<{
-    source: string;
-    episode: number;
-    showTitle: string;
-    progress: number;
-    choices: MarkWatchedChoice[];
-  } | null>(null);
-  /** The backend resolves the source at click time; its answer names what it marked. */
-  const markWatched = useCallback(
-    async (source: string, episode: number, showTitle: string, choice?: MarkWatchedChoice) => {
-      let res: AnilistMarkWatchedResult;
-      try {
-        res = await konkikaiApi.anilistMarkSourceWatched(source, choice);
-      } catch {
-        toast.error("Could not reach the backend");
-        return;
-      }
-      if (res.ok) {
-        showAnilistToast(res.toast);
-        return;
-      }
-      if (res.error === "choice_required" && res.choices.length > 0) {
-        setMarkChoice({
-          source,
-          episode: res.episode,
-          showTitle,
-          progress: res.progress,
-          choices: res.choices,
-        });
-        return;
-      }
-      toast.error(markWatchedErrorMessage(res, episode));
-    },
-    [],
-  );
-  const markRowWatched = useCallback(
-    (item: MediaItem) => {
-      const episode = markWatchedTarget(anilistInfoRef.current[item.source]);
-      if (episode != null) void markWatched(item.source, episode, item.title);
-    },
-    [markWatched],
-  );
+  const { markRowWatched, markWatchedDialog } = useMarkWatched(anilistInfo);
   const selection = usePlaylistSelection(items, {
     onSelectionChange,
     selectionClearEpoch,
@@ -227,6 +237,9 @@ export const Playlist = memo(function Playlist({
     onPlayNextMany,
     onRemoveMany,
     onAddAfterRow,
+    onPull,
+    onSendTo,
+    onRemoveEverywhere,
   };
   const latestRef = useRef(latest);
   latestRef.current = latest;
@@ -252,12 +265,6 @@ export const Playlist = memo(function Playlist({
   const removeRow = useCallback((id: string) => removeRows([id]), [removeRows]);
   const isUntrusted = useUntrustedSources(items);
   const isLocal = usePlayerStore((s) => s.isLocal);
-  const trustRowDomain = useCallback((domain: string) => {
-    void trustDomain(domain).then(
-      (r) => (r.ok ? toast(`Trusted ${domain}`) : toast.error(r.error)),
-      () => toast.error("Could not reach the backend"),
-    );
-  }, []);
   const downloadPrompt = useDownloadPrompt(
     items,
     currentId,
@@ -265,34 +272,51 @@ export const Playlist = memo(function Playlist({
     isPartialLocal,
   );
   const { openForFocus: openDownloadForFocus } = downloadPrompt;
-  /** Offer download only when the file is fully absent — not when a partial is already playing. */
+  /** Sub variant: id of the row whose double-click popup is open. */
+  const [pullMenuId, setPullMenuId] = useState<string | null>(null);
+  /**
+   * Offer download only when the file is fully absent — not when a partial is already playing.
+   * A sub-playlist row does not play itself: it asks how to get into the room's playlist instead.
+   */
   const playRow = useCallback(
     (index: number) => {
       const { items, isMissingLocal, isPartialLocal, onPlay } = latestRef.current;
       const item = items[index];
+      if (sub) {
+        if (item) setPullMenuId(item.id);
+        return;
+      }
       if (item && isMissingLocal(item.source) && !isPartialLocal(item.source)) {
         openDownloadForFocus(item);
       }
       onPlay(index);
     },
-    [openDownloadForFocus],
+    [sub, openDownloadForFocus],
   );
-  const insertIntoPlaylist = usePlayerStore((s) => s.insertIntoPlaylist);
-  const placeInPlaylist = usePlayerStore((s) => s.placeInPlaylist);
-  const insertSection = usePlayerStore((s) => s.insertSection);
-  const renameSection = usePlayerStore((s) => s.renameSection);
+  const pullRow = useCallback(
+    (id: string, action: PullAction) => latestRef.current.onPull?.([id], action),
+    [],
+  );
+  const sendRowTo = useCallback(
+    (id: string, to: string, copy: boolean) => latestRef.current.onSendTo?.([id], to, copy),
+    [],
+  );
+  const removeRowEverywhere = useCallback(
+    (id: string) => latestRef.current.onRemoveEverywhere?.([id]),
+    [],
+  );
   const insertFiles = useCallback(
     (files: File[], insertAt: number) => {
       let at = insertAt;
       for (const f of files) {
-        if (f.name && insertIntoPlaylist(at, f.name)) at += 1;
+        if (f.name && editor.insertAt(at, f.name)) at += 1;
       }
       if (at === insertAt) return;
       toast.success(
         at - insertAt === 1 ? `Added ${files[0]?.name}` : `Added ${at - insertAt} files`,
       );
     },
-    [insertIntoPlaylist],
+    [editor],
   );
 
   /** Keep playlist scroll position stable across reorder / selection chrome changes. */
@@ -317,10 +341,11 @@ export const Playlist = memo(function Playlist({
     (id: string) => {
       // play-next reorders rows; without this the scrollport jumps under the finger.
       preserveScroll(() => {
-        const { items, currentId, selecting, selectedIds, onPlayNext, onPlayNextMany } =
+        const { items, currentId, selecting, selectedIds, onPlayNext, onPlayNextMany, onPull } =
           latestRef.current;
         if (!selecting) {
-          onPlayNext(id);
+          if (sub) onPull?.([id], "auto");
+          else onPlayNext(id);
           return;
         }
         const paths = items.map((it) => it.source);
@@ -328,6 +353,12 @@ export const Playlist = memo(function Playlist({
           selectedIds.has(id) && selectedIds.size > 0
             ? items.filter((i) => selectedIds.has(i.id)).map((i) => i.id)
             : [id];
+        if (sub) {
+          onPull?.(ids, "auto");
+          onSharedSwipeOffset(0, false);
+          exitSelect();
+          return;
+        }
         const indices = ids
           .map((rowId) => items.findIndex((it) => it.id === rowId))
           .filter((i) => i >= 0);
@@ -346,7 +377,7 @@ export const Playlist = memo(function Playlist({
         exitSelect();
       });
     },
-    [preserveScroll, onSharedSwipeOffset, exitSelect],
+    [sub, preserveScroll, onSharedSwipeOffset, exitSelect],
   );
 
   /** "Select" swipe action: select or deselect this row only, never the whole group. */
@@ -403,7 +434,8 @@ export const Playlist = memo(function Playlist({
           swipeRemove(id);
           return;
         case "playNow":
-          playRow(index);
+          if (sub) pullRow(id, "now");
+          else playRow(index);
           return;
         case "openAnilist": {
           const mediaId = anilistInfoRef.current[item.source]?.mediaId;
@@ -428,7 +460,7 @@ export const Playlist = memo(function Playlist({
           return;
       }
     },
-    [swipePlayNext, swipeToggleSelect, swipeRemove, playRow, runLookupOnce],
+    [sub, swipePlayNext, swipeToggleSelect, swipeRemove, playRow, pullRow, runLookupOnce],
   );
 
   const { overlayRef, cancelZoneRef, onGripPointerDown } = usePlaylistDrag({
@@ -437,6 +469,8 @@ export const Playlist = memo(function Playlist({
     listRef,
     selection,
     onReorderMany,
+    onMoveWithSections: editor.moveWithSections,
+    onDropOnList,
   });
   const { zoneRef: fileDropZoneRef } = usePlaylistFileDrop({
     items,
@@ -445,7 +479,9 @@ export const Playlist = memo(function Playlist({
     onDropFiles: insertFiles,
   });
 
-  const orderWarningIds = useMemo(() => episodeOrderWarningIds(items), [items]);
+  /** The rows that rate the AniList colours and order warnings: the shown list, or the sequence. */
+  const toneItems = toneSequence?.items ?? items;
+  const orderWarningIds = useMemo(() => episodeOrderWarningIds(toneItems), [toneItems]);
   const lines = useMemo(() => items.map((it) => it.source), [items]);
   const sections = useMemo(() => playlistSections(lines), [lines]);
   const sectionEnds = useMemo(() => findSectionEnds(lines), [lines]);
@@ -453,21 +489,34 @@ export const Playlist = memo(function Playlist({
     () => items.findIndex((it) => it.id === currentId),
     [items, currentId],
   );
-  const queueActions = useMemo(() => queueActionsByRow(lines, currentIndex), [lines, currentIndex]);
+  const toneCurrentIndex = toneSequence?.currentIndex ?? currentIndex;
+  // A sub-playlist's rows go into the room's playlist like rows appended from the add sheet.
+  const subQueue = usePlayerStore(
+    (s) => sub && isQueueActionForAppended(s.playlistPaths, s.currentIndex),
+  );
+  const queueActions = useMemo(
+    () => (sub ? lines.map(() => subQueue) : queueActionsByRow(lines, currentIndex)),
+    [sub, subQueue, lines, currentIndex],
+  );
   const epPositionsByMedia = useMemo(
     () =>
       anilistLoggedIn
-        ? episodePositionsByMedia(items, anilistInfo)
+        ? episodePositionsByMedia(toneItems, anilistInfo)
         : new Map<number, EpisodePosition[]>(),
-    [items, anilistInfo, anilistLoggedIn],
+    [toneItems, anilistInfo, anilistLoggedIn],
   );
+  /** Index of a row in `toneItems`; a sub row missing from the sequence (a marker) gets none. */
+  const toneIndex = (item: MediaItem, index: number) =>
+    toneSequence ? toneSequence.indexBySubId.get(item.id) : index;
 
   if (items.length === 0) {
     return (
       <div className="m-4 flex flex-1 flex-col items-center justify-center rounded-2xl border border-dashed border-border px-6 py-16 text-center">
-        <p className="text-sm font-medium">Playlist is empty</p>
+        <p className="text-sm font-medium">{sub ? "Sub-playlist is empty" : "Playlist is empty"}</p>
         <p className="mt-1 text-xs text-muted-foreground">
-          Add a path or URL to start a Syncplay queue.
+          {sub
+            ? "Add entries to collect them here."
+            : "Add a path or URL to start a Syncplay queue."}
         </p>
         <FileDropZone ref={fileDropZoneRef} />
       </div>
@@ -482,6 +531,7 @@ export const Playlist = memo(function Playlist({
     currentItem && parsePlaylistMarker(currentItem.source) == null ? currentItem : null;
   const menuMissing = menuItem != null && isMissingLocal(menuItem.source);
   const menuPartial = menuItem != null && isPartialLocal(menuItem.source);
+  const pullMenuIndex = pullMenuId == null ? -1 : items.findIndex((it) => it.id === pullMenuId);
 
   return (
     <>
@@ -498,7 +548,11 @@ export const Playlist = memo(function Playlist({
             );
           }
           const info = anilistInfo[item.source];
-          const epTone = rowEpisodeTone(info, index, currentIndex, epPositionsByMedia);
+          const ratedAt = toneIndex(item, index);
+          const epTone =
+            ratedAt == null
+              ? null
+              : rowEpisodeTone(info, ratedAt, toneCurrentIndex, epPositionsByMedia);
           const titleTone =
             info != null ? anilistTitleTone(info.inList, info.status, info.matched) : null;
           const markEpisode = anilistLoggedIn ? markWatchedTarget(info) : null;
@@ -510,7 +564,9 @@ export const Playlist = memo(function Playlist({
               index={index}
               active={item.id === currentId}
               playing={playing && item.id === currentId}
-              played={currentIndex >= 0 && index < currentIndex}
+              played={(currentIndex >= 0 && index < currentIndex) || playedIds.has(item.id)}
+              queued={queuedIds.has(item.id)}
+              subplaylists={subplaylistMemberships.get(item.id)}
               selecting={selecting}
               selected={selected}
               onPlay={playRow}
@@ -536,7 +592,9 @@ export const Playlist = memo(function Playlist({
                 anilistLoggedIn ? anilistEpisodeTooltip(info, epTone) : undefined
               }
               anilistTitleTooltip={anilistLoggedIn ? anilistTitleTooltip(info) : undefined}
-              episodeOrderWarning={orderWarningIds.has(item.id)}
+              episodeOrderWarning={
+                ratedAt != null && orderWarningIds.has(toneItems[ratedAt]?.id ?? "")
+              }
               missingLocal={isMissingLocal(item.source)}
               sftpConfigured={sftpConfigured}
               partialLocal={isPartialLocal(item.source)}
@@ -557,10 +615,30 @@ export const Playlist = memo(function Playlist({
               sharedSwiping={selected && bulkSwiping}
               onSharedSwipeOffset={onSharedSwipeOffset}
               onSwipeAction={runSwipeAction}
+              onPull={sub && onPull ? pullRow : undefined}
+              moveTargets={onSendTo ? moveTargets : NO_TARGETS}
+              onSendTo={sendRowTo}
+              onRemoveEverywhere={onRemoveEverywhere ? removeRowEverywhere : undefined}
             />
           );
         })}
       </ul>
+
+      {sub && pullMenuIndex >= 0 ? (
+        <PullPopup
+          key={pullMenuId}
+          anchor={
+            listRef.current?.querySelector<HTMLElement>(
+              `li[data-playlist-index="${pullMenuIndex}"]`,
+            ) ?? null
+          }
+          onChoose={(action) => {
+            setPullMenuId(null);
+            pullRow(items[pullMenuIndex]!.id, action);
+          }}
+          onClose={() => setPullMenuId(null)}
+        />
+      ) : null}
 
       <DragGhost ref={overlayRef} />
       <DragCancelZone ref={cancelZoneRef} />
@@ -576,8 +654,8 @@ export const Playlist = memo(function Playlist({
             const lines = items.map((it) => it.source);
             const at = markerInsertIndex(lines, markerAfter);
             const added = name.trim()
-              ? insertSection(name, [], at)
-              : insertIntoPlaylist(at, formatPlaylistMarker("", lines));
+              ? editor.insertSection(name, [], at)
+              : editor.insertAt(at, formatPlaylistMarker("", lines));
             if (!added) toast.error("Could not add marker");
           }}
         />
@@ -600,7 +678,7 @@ export const Playlist = memo(function Playlist({
           saveLabel="Rename"
           onClose={() => setEditing(null)}
           onSave={(name) => {
-            if (!renameSection(editing.id, name)) return;
+            if (!editor.renameSection(editing.id, name)) return;
             renameCollapsedSection(editing.source, name);
             toast("Renamed");
           }}
@@ -613,36 +691,17 @@ export const Playlist = memo(function Playlist({
         />
       ) : null}
 
-      {markChoice ? (
-        <MarkWatchedDialog
-          showTitle={markChoice.showTitle}
-          progress={markChoice.progress}
-          choices={markChoice.choices}
-          onChoose={(choice) =>
-            void markWatched(markChoice.source, markChoice.episode, markChoice.showTitle, choice)
-          }
-          onClose={() => setMarkChoice(null)}
-        />
-      ) : null}
+      {markWatchedDialog}
 
       {downloadItem ? (
-        <EpisodeDownloadDialog
-          onDownloadStarted={markPartial}
+        <RowDownloadDialog
           key={downloadItem.id}
           item={downloadItem}
+          items={items}
+          editor={editor}
+          onDownloadStarted={markPartial}
           onActionChosen={downloadPrompt.markActionChosen}
           onClose={downloadPrompt.close}
-          onAddBelow={(name) => {
-            // Looked up now: the playlist may have changed while the dialog was open
-            const index = items.findIndex((it) => it.id === downloadItem.id);
-            if (index < 0) {
-              toast.error("The playlist entry is gone");
-              return;
-            }
-            const placed = placeInPlaylist(index + 1, name);
-            if (placed) toast.success(placed === "moved" ? "Moved below" : "Added below");
-            else toast.error("Already in playlist");
-          }}
         />
       ) : null}
 
@@ -679,6 +738,260 @@ export const Playlist = memo(function Playlist({
     </>
   );
 });
+
+const NO_IDS: ReadonlySet<string> = new Set();
+const NO_MEMBERSHIPS: ReadonlyMap<string, SubplaylistMembership[]> = new Map();
+
+type MoveTarget = { id: string; name: string };
+const NO_TARGETS: readonly MoveTarget[] = [];
+
+/** The start marker of a sub-playlist's played section, which starts collapsed. */
+function isPlayedSectionStart(line: string): boolean {
+  const marker = parsePlaylistMarker(line);
+  return marker?.kind === "section" && marker.name === PLAYED_SECTION;
+}
+
+const PULL_CHOICES: { action: PullAction; label: string }[] = [
+  { action: "next", label: "Play next" },
+  { action: "queue", label: "Queue" },
+  { action: "now", label: "Play now" },
+];
+
+/**
+ * What a double-click on a sub-playlist row offers, at the row:
+ * how its entry gets into the room's playlist. Escape or a click outside closes it.
+ */
+function PullPopup({
+  anchor,
+  onChoose,
+  onClose,
+}: {
+  anchor: HTMLElement | null;
+  onChoose: (action: PullAction) => void;
+  onClose: () => void;
+}) {
+  const anchorRef = useMemo(() => ({ current: anchor }), [anchor]);
+  return (
+    <Popover
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      <PopoverAnchor virtualRef={anchorRef} />
+      <PopoverContent align="center" sideOffset={0} className="flex w-40 flex-col">
+        {PULL_CHOICES.map(({ action, label }) => (
+          <button
+            key={action}
+            type="button"
+            className="rounded-lg px-2 py-1.5 text-left text-sm hover:bg-secondary focus-visible:bg-secondary focus-visible:outline-none"
+            onClick={() => onChoose(action)}
+          >
+            {label}
+          </button>
+        ))}
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+function trustRowDomain(domain: string) {
+  void trustDomain(domain).then(
+    (r) => (r.ok ? toast(`Trusted ${domain}`) : toast.error(r.error)),
+    () => toast.error("Could not reach the backend"),
+  );
+}
+
+/**
+ * Marks a row's episode watched on AniList,
+ * asking first when the answer requires a choice; render `markWatchedDialog` for that.
+ */
+function useMarkWatched(anilistInfo: Record<string, AnilistRowInfo>) {
+  /** Latest info for the handler, which stays stable for the memoized rows. */
+  const anilistInfoRef = useRef(anilistInfo);
+  anilistInfoRef.current = anilistInfo;
+  /** Episode 1 of a show with progress awaits a choice of what happens to its dates and status. */
+  const [markChoice, setMarkChoice] = useState<{
+    source: string;
+    episode: number;
+    showTitle: string;
+    progress: number;
+    choices: MarkWatchedChoice[];
+  } | null>(null);
+  /** The backend resolves the source at click time; its answer names what it marked. */
+  const markWatched = useCallback(
+    async (source: string, episode: number, showTitle: string, choice?: MarkWatchedChoice) => {
+      let res: AnilistMarkWatchedResult;
+      try {
+        res = await konkikaiApi.anilistMarkSourceWatched(source, choice);
+      } catch {
+        toast.error("Could not reach the backend");
+        return;
+      }
+      if (res.ok) {
+        showAnilistToast(res.toast);
+        return;
+      }
+      if (res.error === "choice_required" && res.choices.length > 0) {
+        setMarkChoice({
+          source,
+          episode: res.episode,
+          showTitle,
+          progress: res.progress,
+          choices: res.choices,
+        });
+        return;
+      }
+      toast.error(markWatchedErrorMessage(res, episode));
+    },
+    [],
+  );
+  const markRowWatched = useCallback(
+    (item: MediaItem) => {
+      const episode = markWatchedTarget(anilistInfoRef.current[item.source]);
+      if (episode != null) void markWatched(item.source, episode, item.title);
+    },
+    [markWatched],
+  );
+  const markWatchedDialog = markChoice ? (
+    <MarkWatchedDialog
+      showTitle={markChoice.showTitle}
+      progress={markChoice.progress}
+      choices={markChoice.choices}
+      onChoose={(choice) =>
+        void markWatched(markChoice.source, markChoice.episode, markChoice.showTitle, choice)
+      }
+      onClose={() => setMarkChoice(null)}
+    />
+  ) : null;
+  return { markRowWatched, markWatchedDialog };
+}
+
+/** The episode download picker for a row of `items`, adding a chosen file below the row. */
+function RowDownloadDialog({
+  item,
+  items,
+  editor,
+  onDownloadStarted,
+  onActionChosen,
+  onClose,
+}: {
+  item: MediaItem;
+  items: MediaItem[];
+  editor: ListEditor;
+  onDownloadStarted: (name: string) => void;
+  onActionChosen: () => void;
+  onClose: () => void;
+}) {
+  return (
+    <EpisodeDownloadDialog
+      onDownloadStarted={onDownloadStarted}
+      item={item}
+      onActionChosen={onActionChosen}
+      onClose={onClose}
+      onAddBelow={(name) => {
+        // Looked up now: the playlist may have changed while the dialog was open
+        const index = items.findIndex((it) => it.id === item.id);
+        if (index < 0) {
+          toast.error("The playlist entry is gone");
+          return;
+        }
+        const placed = editor.placeAt(index + 1, name);
+        if (placed) toast.success(placed === "moved" ? "Moved below" : "Added below");
+        else toast.error("Already in playlist");
+      }}
+    />
+  );
+}
+
+/**
+ * What the main `Playlist` does for the room's current item while a sub-playlist is shown instead:
+ * the current item's menu outside the list and the download picker that opens by itself
+ * when the room moves to an entry missing locally.
+ */
+export function CurrentItemHost({
+  items,
+  currentId,
+  anilistUsername = "",
+  anilistLoggedIn = false,
+  anilistInfo,
+  onAddAfterRow,
+  currentItemMenuTarget,
+  editor,
+}: {
+  /** The main playlist. */
+  items: MediaItem[];
+  currentId: string | null;
+  anilistUsername?: string;
+  anilistLoggedIn?: boolean;
+  anilistInfo: Record<string, AnilistRowInfo>;
+  onAddAfterRow?: (id: string, path: string) => PathAdd;
+  currentItemMenuTarget?: HTMLElement | null;
+  /** Editor of the main playlist. */
+  editor: ListEditor;
+}) {
+  const { configured: sftpConfigured } = useFtpConfigured();
+  const [mappingItem, setMappingItem] = useState<MediaItem | null>(null);
+  const { markRowWatched, markWatchedDialog } = useMarkWatched(anilistInfo);
+  const { isMissing, isPartial, markPartial } = useMissingLocalSources(items, currentId);
+  const isUntrusted = useUntrustedSources(items);
+  const isLocal = usePlayerStore((s) => s.isLocal);
+  const anilistTitleLanguage = usePlayerStore((s) => s.anilistTitleLanguage);
+  const downloadPrompt = useDownloadPrompt(items, currentId, isMissing, isPartial);
+
+  const downloadItem = downloadPrompt.prompt?.item ?? null;
+  const currentItem = items.find((it) => it.id === currentId);
+  const menuItem =
+    currentItem && parsePlaylistMarker(currentItem.source) == null ? currentItem : null;
+  const menuMissing = menuItem != null && isMissing(menuItem.source);
+  const menuPartial = menuItem != null && isPartial(menuItem.source);
+
+  return (
+    <>
+      {markWatchedDialog}
+      {downloadItem ? (
+        <RowDownloadDialog
+          key={downloadItem.id}
+          item={downloadItem}
+          items={items}
+          editor={editor}
+          onDownloadStarted={markPartial}
+          onActionChosen={downloadPrompt.markActionChosen}
+          onClose={downloadPrompt.close}
+        />
+      ) : null}
+      {mappingItem ? (
+        <AnilistMappingDialog source={mappingItem.source} onClose={() => setMappingItem(null)} />
+      ) : null}
+      {currentItemMenuTarget && menuItem
+        ? createPortal(
+            <CurrentItemMenu
+              key={`cm-${menuItem.id}-${menuMissing ? "miss" : menuPartial ? "partial" : "ok"}`}
+              item={menuItem}
+              info={anilistInfo[menuItem.source]}
+              title={displayTitle(
+                menuItem.title,
+                anilistInfo[menuItem.source]?.names,
+                anilistTitleLanguage,
+              )}
+              anilistUsername={anilistUsername}
+              anilistLoggedIn={anilistLoggedIn}
+              onAddAfterRow={onAddAfterRow}
+              onFixMatch={setMappingItem}
+              onMarkWatched={markRowWatched}
+              missingLocal={menuMissing}
+              partialLocal={menuPartial}
+              sftpConfigured={sftpConfigured}
+              onDownload={downloadPrompt.openFromMenu}
+              untrusted={isUntrusted(menuItem.source)}
+              onTrustDomain={isLocal ? trustRowDomain : undefined}
+            />,
+            currentItemMenuTarget,
+          )
+        : null}
+    </>
+  );
+}
 
 /**
  * The current item's menu outside the list, with the row menu's entries about the item

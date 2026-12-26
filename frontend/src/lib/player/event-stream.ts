@@ -16,7 +16,8 @@ export type StreamTopic =
   | "anilist"
   | "downloads"
   | "notifications"
-  | "parsing";
+  | "parsing"
+  | "subplaylists";
 
 const STREAM_TOPICS: readonly StreamTopic[] = [
   "status",
@@ -29,6 +30,7 @@ const STREAM_TOPICS: readonly StreamTopic[] = [
   "downloads",
   "notifications",
   "parsing",
+  "subplaylists",
 ];
 
 // EventSource retries network errors by itself, but gives up for good on an
@@ -128,7 +130,9 @@ export function openEventStream(opts: {
   const setOpen = (open: boolean) => {
     if (open === streamOpen) return;
     streamOpen = open;
-    if (!open) streamTopics = new Set();
+    if (!open) {
+      streamTopics = new Set();
+    }
     notifyOpen();
   };
 

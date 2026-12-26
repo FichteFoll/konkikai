@@ -27,7 +27,7 @@ def is_marker(line: str) -> bool:
     return bool(_MARKER_RE.match(line))
 
 
-def _section_marker(line: str) -> tuple[bool, str] | None:
+def section_marker(line: str) -> tuple[bool, str] | None:
     """``(is_end, name)`` of a section marker line, else None."""
     m = _SECTION_RE.match(line)
     if not m or not m.group(2).strip():
@@ -37,7 +37,7 @@ def _section_marker(line: str) -> tuple[bool, str] | None:
 
 def is_section_end(line: str) -> bool:
     """Whether ``line`` is a closing section marker ``-----[/name]-----``."""
-    marker = _section_marker(line)
+    marker = section_marker(line)
     return marker is not None and marker[0]
 
 
@@ -57,6 +57,33 @@ def _closing_marker(name: str, taken: set[int]) -> str:
     return line
 
 
+def padding_length(line: str) -> int:
+    """The hyphens of a marker outside its brackets, which must differ between markers."""
+    return _padding_length(line)
+
+
+def unique_marker(line: str, taken: set[int]) -> str:
+    """The marker ``line`` with hyphens appended until no count in ``taken`` matches;
+    its count is added to ``taken``."""
+    while _padding_length(line) in taken:
+        line += "-"
+    taken.add(_padding_length(line))
+    return line
+
+
+def format_section_marker(name: str, existing: list[str]) -> str:
+    """Start marker for a section called ``name``, the mirror of the frontend's
+    ``formatPlaylistMarker``: brackets are stripped from the name and trailing
+    hyphens are added until no existing marker has as many hyphens."""
+    clean = name.replace("[", "").replace("]", "").strip()
+    side = "-" * _PADDING
+    line = f"{side}[{clean}]{side}" if clean else side + side
+    taken = {_padding_length(other) for other in existing if _MARKER_RE.match(other)}
+    while _padding_length(line) in taken:
+        line += "-"
+    return line
+
+
 def close_sections(files: list[str]) -> list[str]:
     """Add a closing marker to each section that ends implicitly,
     in front of the next marker or at the end of the playlist."""
@@ -65,7 +92,7 @@ def close_sections(files: list[str]) -> list[str]:
     open_name: str | None = None
     for line in files:
         if _MARKER_RE.match(line):
-            marker = _section_marker(line)
+            marker = section_marker(line)
             is_end = marker is not None and marker[0]
             if open_name is not None and not is_end:
                 out.append(_closing_marker(open_name, taken))
@@ -89,7 +116,7 @@ def name_section_ends(files: list[str]) -> list[str]:
     for index, line in enumerate(out):
         if not _MARKER_RE.match(line):
             continue
-        marker = _section_marker(line)
+        marker = section_marker(line)
         if marker is None:
             open_name = None
             continue

@@ -462,3 +462,297 @@ and also writes them to the backend log.
 The `room` event topic carries the last 80 of them (`_room_payload(80)` in `web/server.py`),
 `GET /api/room` the last `log_limit`, 100 by default.
 `_log_and_show` additionally shows a line on the mpv OSD.
+
+## Sub-playlists
+
+Sub-playlists live in hidden Syncplay rooms next to the main room,
+read and written by connections of their own
+(`backend/konkikai/subplaylists/`).
+
+### Idle connections
+
+`IdleConnection` (`subplaylists/idle.py`) is a connection
+that holds the playlist of one room at a time
+and never plays anything.
+`start(room)` sends a `Hello` with the user name the manager gives it (`_idle_name`),
+the same `version` and `realversion` as the main connection,
+and features without readiness.
+The name is `<configured name>.knk` for `R_knk` and `<configured name>.knk<id>` for `R_<id>`,
+so that each connection of a host has its own name.
+The server truncates names to its `maxUsernameLength` feature (16 by default)
+before making them unique,
+so the configured name is shortened to keep the suffix whole.
+The server makes the name unique (`findFreeUsername` in Syncplay's `server.py`)
+by appending `_`,
+which happens when another konkikai with the same name is in the room,
+or when a reconnecting connection's previous name is not gone yet;
+the name the server answered with is kept as `user`.
+
+The `subplaylists-idle` thread answers every `State` ping right away
+with `paused: true` at position 0,
+echoing `latencyCalculation`
+and bouncing a server `ignoringOnTheFly` once, like `_build_state_message`.
+An idle connection never sends `Set.file`, `Set.ready`
+or a `State` with `paused: false`,
+so it neither shows a file in the room nor changes its playback.
+Apart from pings it handles only `playlistChange`, the user updates and `List`.
+A lost socket calls `on_lost`;
+there is no reconnect loop, the caller opens a new connection.
+
+A connection stays in the room it joined until it is stopped or lost.
+On a join the room's playlist comes before the `Hello` reply (`addWatcher`),
+so the first `playlistChange` after `start` is the room's;
+it is held back until the `Hello` reply,
+so that `user` is known once the room is held.
+`room` is `None` while joining,
+and `wait_ready(room, timeout)` blocks until `room` is held.
+
+`set_playlist(files)` sends a `playlistChange` for the held room
+and adopts `files` at once in `playlist`;
+`confirmed` keeps the playlist as the server last sent it.
+`on_playlist(room, files, user)` reports every playlist the server sends,
+the one of the join included,
+never the optimistic adoption.
+The server answers a rejected change (`setPlaylist`)
+with the room's previous playlist and the room name as `user`;
+the connection adopts that list and calls `on_rejected(room)` instead of `on_playlist`.
+
+After the join playlist the connection requests the user `List`;
+its answer sets `members` to the names in the held room, the connection's own included,
+and `Set.user` join, leave and room-switch updates keep them current;
+`on_members` reports each change.
+Every callback runs on the `subplaylists-idle` thread,
+never on the thread calling `start`, `set_playlist` or `stop`.
+
+### Rooms and the metadata room
+
+The sub-playlists of room `R` live in `R_<id>`,
+`<id>` three random digits drawn again while already listed (`metadata.new_id`),
+and their names, order and the played rule in `R_knk` (`subplaylists/metadata.py`),
+one entry per line:
+
+```
+konkikai-subplaylists 1
+played 50 25
+042 Cozy
+917 Isekai backlog
+```
+
+The first line is the format;
+a non-empty `R_knk` with another first line disables sub-playlists (reason `metadata_foreign`)
+and is never written.
+`played <position %> <played %>` is optional, defaults 50 and 25;
+unknown lines are ignored and dropped on the next write.
+Without lists and with the default rule the room is cleared,
+so that a persistent server forgets it.
+Sub-playlists are disabled (reason `room_name_too_long`)
+when `len(R) + 4` exceeds the server's `maxRoomNameLength` (`server_feature`, 35 by default),
+as the server would truncate `R_knk` and `R_<id>`.
+
+### The manager
+
+`SubplaylistManager` (`subplaylists/manager.py`, `get_manager()` in the package)
+runs `tick()` every `SUPERVISOR_INTERVAL_S` (1 s) on the `subplaylists` thread,
+started and stopped by `Backend`.
+It waits until the main connection has settled in `R`
+(`is_settled`: the room's playlist and state seen,
+and the current item opened at the room position),
+or has been connected to the same room for `SETTLE_FALLBACK_S` (10 s),
+so that its connections do not slow down the join.
+Once settled it stays in `R` while the main connection does,
+even though an item change makes `is_settled` false for a while.
+A change of the main connection's room, server, name or object
+closes every connection and starts over;
+so does a disconnect.
+
+One idle connection holds `R_knk` for as long as konkikai is in `R`;
+a lost one is reopened by the next tick.
+
+With `-v` (see [Command-line flags](../configuration.md#command-line-flags)),
+the loggers `konkikai.subplaylists.*` trace the feature:
+the room followed and the server's limits,
+the metadata read and written, echoes and foreign changes,
+idle connections joining, closing and their members,
+sub-room writes and changes by others,
+and each played move with its delay and outcome.
+Its members are the konkikai instances in the room (`konkikai_members`, sorted case-insensitively),
+and `own_rank` is the index of the connection's own name among them.
+Metadata writes are read-modify-write against the manager's latest lines,
+which include own writes whose echo has not arrived yet,
+so that the echo of an earlier write does not undo a later one;
+they are forgotten when the metadata connection is lost.
+
+Every listed sub-room has a connection of its own while the state is `ready`,
+on servers with and without persistent rooms alike:
+
+- The tick opens the connection of every listed sub-room that has none,
+  so a list another konkikai created is joined by the next tick,
+  and a lost connection is reopened.
+- The tick closes the connection of a list that is no longer listed,
+  unless an action holds it (`restore` below).
+  A lost metadata connection closes none of them.
+- An action that needs a list uses its connection
+  and waits up to `LOAD_TIMEOUT_S` (5 s) for the room's playlist only while the room connects.
+  A timeout or a dropped connection answers `503 subplaylist_unavailable`,
+  a failed metadata write `409 unavailable` and leaves the metadata as it was.
+
+The snapshot (`GET /api/subplaylists`, topic `subplaylists`)
+carries the state, the lists, the played rule,
+the contents of every list a connection holds, with their `displays`,
+and as `loading` the listed lists whose contents are not held yet.
+
+### Actions and the room log
+
+`POST /api/subplaylists` takes an `action`:
+`create`, `rename`, `reorder`, `delete`, `restore`, `clear_played`
+and the host-only `played_rule`.
+They answer `409 unavailable` unless the state is `ready`.
+`delete` removes the list's metadata line, then clears the room's playlist,
+closes the connection and answers the name, index and former playlist;
+a failed metadata write leaves the contents in place.
+`restore` puts them back, contents first,
+and holds the sub-room until the metadata line is written,
+so that its connection is not closed as unlisted
+and a server without persistent rooms cannot drop the room in between.
+Read-modify-writes of a sub-room hold a lock per room.
+
+The actions log `Created sub-playlist "<name>"`, `Renamed sub-playlist "<old>" to "<new>"`,
+`Deleted sub-playlist "<name>"`, `Restored sub-playlist "<name>"`
+and `Cleared the played section of <name>` through `add_log_line`.
+Changes seen in a connected sub-room are diffed against the previous playlist
+the server sent on the same connection, like `_log_playlist_change`,
+and logged as `<editor> added "<file>" to <name>` (`removed ... from`, `moved ... in`,
+or `<n> items`), the editor's name without `.knk`, a list id and trailing `_`;
+own writes are logged this way too, when their echo arrives.
+The first playlist after a join is not logged.
+A rejected change logs `The server rejected the change of sub-playlist "<name>", probably because the playlist is too long`
+and publishes it as a `playlist_rejected` notification.
+Edits made while konkikai is not in the room are not seen.
+
+### Editing sub-playlists
+
+Every op of `POST /api/syncplay_playlist` may carry `list`:
+`main` (the default) or a sub-playlist id.
+A body without any `list` and without the ops below
+goes to the main connection's `apply_playlist_ops` exactly as before.
+Otherwise the ops are applied in order,
+consecutive ops of one list as one write:
+the main playlist's through `apply_playlist_ops`,
+a sub-playlist's through `SubplaylistManager.apply_list_ops`,
+which applies them with `playlist_ops.apply_ops` to the room's latest playlist,
+normalizes the result and writes it when it changed.
+Four ops work across lists:
+
+- `send_back` (on `main`, with `to` and `paths`)
+  removes the paths from the main playlist
+  and appends to `to` every path whose entry `to` lacks (`entries.append_missing`).
+- `move_to` (on a sub-playlist, with `to` and `paths`)
+  removes the paths from that list and appends the missing ones to `to`;
+  a move to the same list does nothing.
+- `copy_to` (on any list, with `to` and `paths`)
+  appends the missing ones to `to` and leaves the list it is sent for alone.
+- `remove_everywhere` (on `main`, with `paths`)
+  removes the exact paths from the main playlist
+  and every entry with the same entry key from every sub-playlist,
+  the played section included.
+  The sub-playlists are visited one after another through the sub-room connections (`_visit`);
+  one whose room cannot be loaded is skipped.
+
+Markers among the paths are appended too, so a section moves or copies as a whole;
+one whose hyphen count `to` already has gets hyphens added (`unique_marker`).
+`send_back` on a sub-playlist, `remove_everywhere` on a sub-playlist
+or `move_to` on `main` answer `400 invalid_op`;
+an unknown list answers `404 unknown_list`,
+sub-playlists that are not ready, or not yet following a replaced main connection
+(`require_main`, until the next tick), `409 unavailable`
+and a room that cannot be loaded in time `503 subplaylist_unavailable`.
+The answer carries the main `playlist`,
+the new contents of every sub-playlist the request wrote as `lists`,
+and for `remove_everywhere` the `removed` entries as `{list, index, path}`,
+indices before the removal and ascending per list.
+The frontend undoes `remove_everywhere` with ordinary `add` ops
+carrying each removal's `list` and `index` as `at`.
+
+Cross-list writes are not atomic.
+`send_back` and `move_to` load every sub-playlist they write before writing any,
+so an unknown or unavailable list changes nothing;
+the main playlist is written first, then the sub-playlists.
+Own writes are logged like any other edit when their echo arrives,
+under the main connection's name.
+
+A read-modify-write of a sub-room starts from the latest own write
+whose echo has not arrived yet, like the metadata writes,
+since the echo of an older write sets the connection's playlist back;
+a playlist from someone else or a rejection drops the pending writes.
+The echo of a quiet write (`_Pooled.quiet`, used by the played move below) logs no diff.
+
+### The played move
+
+An entry of the main playlist moves into the played section of the sub-playlists
+once the room has played it.
+This applies to any played item whose entry key matches a sub-playlist row,
+whether it was pulled from that sub-playlist or added to the main playlist otherwise.
+The played rule is shared by the room:
+the `played <p> <q>` line of `R_knk` (`SubplaylistManager.played_rule`, defaults 50 and 25),
+independent of the AniList settings.
+
+`PlayedTracker` (`subplaylists/played.py`) ticks every 2 s on the `subplaylists-played-tracker` thread,
+started and stopped by `Backend` with the manager,
+whether or not anyone is logged in to AniList.
+It follows the main connection's current item
+and accumulates the time this host's mpv really played it,
+with `PlayedTime` and `threshold_met` from `playback_progress.py`
+like the AniList tracker:
+only while mpv plays and its path has the item's base name (`entry_key`),
+never for a marker line.
+Once the position and the played time reach their shares of the length,
+the item is marked as met;
+a change of the current item to another item then calls `mark_played` with the item played.
+A changed current item resets the evaluation,
+and a change of server or room, or a disconnect, forgets the item without a move.
+
+Every konkikai whose own mpv met the rule performs the move,
+in turns, so that they do not write a sub-room at the same time
+(a read-modify-write from a stale playlist could drop an edit made in between):
+
+- The instances are ranked by the members of `R_knk`,
+  which are exactly the konkikai instances in the room,
+  sorted case-insensitively (`konkikai_members`);
+  `own_rank` is the index of the metadata connection's own server-assigned name.
+  With `isolateRooms` the user list holds the own room only, which is `R_knk` itself.
+- `mark_played` counts the listed sub-playlists holding the entry outside their played section
+  in this host's held contents (`_holders`);
+  a list whose contents are not held yet counts as holding it.
+  When none holds it, no turn starts: nothing waits and nothing is written.
+- Otherwise it waits `own_rank() * played_slot_s(n)` on a `subplaylists-played` thread,
+  `n` being that count when the item changed,
+  with `played_slot_s(n) = PLAYED_SLOT_BASE_S + PLAYED_SLOT_PER_LIST_S * n` (4 s, 1 s per list holding it).
+  The base covers the 2 s tick of the tracker as skew between the hosts
+  and the echo of the previous turn's writes.
+  Hosts see the same rooms, so their counts usually agree.
+  When they differ, a turn shifts by the rank times the difference,
+  a second per differing list and rank,
+  which eats into the base's margin.
+  A late turn costs nothing, as the move is idempotent and the turn finds the work done.
+  An early turn may overlap the previous one,
+  and two passes editing the same sub-room at once can drop an edit made in between,
+  which the base's margin makes unlikely.
+  The wait ends early when the manager leaves the room, and then nothing is written.
+  The pass writes only the sub-rooms of the room it waited for (`_visit` and `_editing` with `expected`):
+  a room change before or during the pass ends it.
+- It then visits every sub-room through the sub-room connections (`_visit`)
+  and moves the entry wherever it is found outside the played section
+  (`entries.move_to_played`, normalized).
+  An entry already in the played section is left alone,
+  so a later turn finds the work done and writes nothing;
+  a host that did not meet the rule never acts,
+  and one that leaves mid-pass leaves the remaining rooms to the next turn.
+  Moves are serialized by one lock.
+
+The played section is the first section whose start marker is named exactly `played`;
+when none exists, one is created at the top of the sub-playlist,
+and moved entries go to its end.
+Each sub-playlist changed logs `Moved "<file>" to the played section of <name>`.
+These writes are quiet: besides `pending`, the connection's entry keeps them in `_Pooled.quiet`,
+and the echo of a quiet write logs no diff of its own,
+which would only list the markers and the moved entry.

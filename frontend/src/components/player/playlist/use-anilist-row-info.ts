@@ -11,6 +11,12 @@ const ANILIST_RETRY_MAX_S = 120;
 /** Coalesces a burst of playlist changes into one lookup. */
 const ANILIST_LOOKUP_DEBOUNCE_MS = 300;
 
+/**
+ * How many sources the info map keeps before it forgets those no longer shown.
+ * Kept info lets a tab switched back to show titles and covers at once.
+ */
+const ANILIST_INFO_KEEP = 1000;
+
 /** Retry hint when the list status request itself fails. */
 const LIST_STATUS_ERROR_RETRY_S = 5;
 
@@ -106,8 +112,8 @@ function sameRunInputs(a: RunInputs, b: RunInputs): boolean {
  * AniList info of the playlist rows by source: covers for every match,
  * list progress and status for color hints when logged in.
  *
- * Match results are kept across playlist reshuffles; only new sources are
- * looked up. List progress is refreshed on a timer, when the backend's list
+ * Match results are kept across playlist reshuffles and for rows that left,
+ * so a tab switched back shows them at once; only new sources are looked up. List progress is refreshed on a timer, when the backend's list
  * revision changes, after a progress toast, and when the user flushes the
  * cache - not wiped on every items change.
  */
@@ -136,6 +142,8 @@ export function useAnilistRowInfo(items: MediaItem[], anilistLoggedIn: boolean) 
   const lastStatusTickRef = useRef(-1);
   const lastAnilistTopicRef = useRef<AnilistTopicPayload | null>(null);
   const lastParseSettingsRevRef = useRef<number | null>(null);
+  /** Sources of the last run, to tell rows that came back with kept info. */
+  const lastRunSourcesRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     const onFlush = () => {
@@ -226,10 +234,12 @@ export function useAnilistRowInfo(items: MediaItem[], anilistLoggedIn: boolean) 
     };
   }, [anilistLoggedIn]);
 
-  // Drop rows that left the playlist; keep the rest so reshuffles do not flash.
+  // Rows that left keep their info, so that a reshuffle or a tab switched back does not flash,
+  // until the map grows past ANILIST_INFO_KEEP: then only the current rows' info stays.
   useEffect(() => {
     const alive = new Set(items.map((it) => it.source));
     setAnilistInfo((prev) => {
+      if (Object.keys(prev).length <= ANILIST_INFO_KEEP) return prev;
       let changed = false;
       const next: Record<string, AnilistRowInfo> = {};
       for (const [source, info] of Object.entries(prev)) {
@@ -275,6 +285,12 @@ export function useAnilistRowInfo(items: MediaItem[], anilistLoggedIn: boolean) 
       const rematch = anilistRematchRef.current;
       const pending = items.filter((it) => !/^\s*-{10,}/.test(it.source));
       const cached = infoRef.current;
+      // Kept info of rows that came back missed the list status passes while they were away.
+      const lastSources = lastRunSourcesRef.current;
+      const returned = pending.some(
+        (it) => !lastSources.has(it.source) && cached[it.source]?.progress !== undefined,
+      );
+      lastRunSourcesRef.current = new Set(pending.map((it) => it.source));
 
       // --- Match pass: only sources we do not already know (unless retry/force) ---
       const toMatch = new Set<string>();
@@ -376,6 +392,7 @@ export function useAnilistRowInfo(items: MediaItem[], anilistLoggedIn: boolean) 
         || rematch
         || statusTickFired
         || statusRetryRef.current
+        || returned
         || [...sourceByMedia.keys()].some((mid) => {
           const sources = sourceByMedia.get(mid) || [];
           return sources.some((s) => cached[s]?.progress === undefined);

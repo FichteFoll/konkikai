@@ -1,11 +1,15 @@
 import { useState, type ComponentType, type MouseEvent } from "react";
 import {
   CheckCheck,
+  Copy,
   Download,
+  FolderInput,
   Link2,
   ListPlus,
+  ListX,
   MoreVertical,
   Pencil,
+  Play,
   Search,
   SeparatorHorizontal,
   ShieldPlus,
@@ -17,6 +21,10 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuPortal,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { konkikaiApi } from "@/lib/player/api";
@@ -113,7 +121,8 @@ function SiteLinksRow({
  * Row menu shared by playlist rows, the current item's menu and add-sheet files:
  * AniList link (only for a matched row), a row of title lookups on other sites (`SiteLinksRow`),
  * next-episode adds, plus matching, marking, scoring,
- * downloads, trusting the domain, markers, editing and removal when their handlers are given.
+ * downloads, trusting the domain, markers, editing and removal when their handlers are given,
+ * and for sub-playlists copying into the room's playlist and moving between playlists.
  */
 function MediaLinksMenuInner({
   label,
@@ -144,6 +153,12 @@ function MediaLinksMenuInner({
   onDownload,
   untrustedDomain,
   onTrustDomain,
+  pullLabel = "Play next",
+  onPullNext,
+  onPlayNow,
+  moveTargets = [],
+  onSendTo,
+  onRemoveEverywhere,
 }: {
   /** Accessible name for the trigger (usually the filename or title). */
   label: string;
@@ -197,6 +212,17 @@ function MediaLinksMenuInner({
   /** Untrusted domain of this entry's URL, offered to be trusted with `onTrustDomain`. */
   untrustedDomain?: string | null;
   onTrustDomain?: () => void;
+  /** Label of `onPullNext`: "Queue" when a marker follows the room's playing row. */
+  pullLabel?: string;
+  /** Sub-playlist row: copy the entry into the room's playlist, next or queued. */
+  onPullNext?: () => void;
+  /** Sub-playlist row: copy the entry next into the room's playlist and play it. */
+  onPlayNow?: () => void;
+  /** Sub-playlists "Move to ..." and "Copy to ..." offer; both are left out without any. */
+  moveTargets?: readonly { id: string; name: string }[];
+  onSendTo?: (to: string, copy: boolean) => void;
+  /** "Remove, including sub-playlists". */
+  onRemoveEverywhere?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [nextBusy, setNextBusy] = useState(false);
@@ -292,6 +318,18 @@ function MediaLinksMenuInner({
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" sideOffset={menuSideOffset} className="w-52">
+        {onPullNext ? (
+          <DropdownMenuItem onSelect={onPullNext} className="gap-2">
+            <ListPlus className="size-3.5 shrink-0" />
+            {pullLabel}
+          </DropdownMenuItem>
+        ) : null}
+        {onPlayNow ? (
+          <DropdownMenuItem onSelect={onPlayNow} className="gap-2">
+            <Play className="size-3.5 shrink-0" />
+            Play now
+          </DropdownMenuItem>
+        ) : null}
         {showLookups ? (
           <>
             {anilistUrl ? (
@@ -389,6 +427,26 @@ function MediaLinksMenuInner({
             Add marker below
           </DropdownMenuItem>
         ) : null}
+        {onSendTo && moveTargets.length > 0
+          ? ([false, true] as const).map((copy) => (
+              <DropdownMenuSub key={copy ? "copy" : "move"}>
+                <DropdownMenuSubTrigger className="gap-2">
+                  {copy ? <Copy className="size-3.5" /> : <FolderInput className="size-3.5" />}
+                  {copy ? "Copy to ..." : "Move to ..."}
+                </DropdownMenuSubTrigger>
+                {/* In a portal, so that the menu's clipping does not cut it off. */}
+                <DropdownMenuPortal>
+                  <DropdownMenuSubContent className="w-52">
+                    {moveTargets.map((list) => (
+                      <DropdownMenuItem key={list.id} onSelect={() => onSendTo(list.id, copy)}>
+                        <span className="truncate">{list.name}</span>
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuSubContent>
+                </DropdownMenuPortal>
+              </DropdownMenuSub>
+            ))
+          : null}
         {onEdit ? (
           <DropdownMenuItem onSelect={onEdit} className="gap-2">
             <Pencil className="size-3.5" />
@@ -402,6 +460,15 @@ function MediaLinksMenuInner({
           >
             <Trash2 className="size-3.5" />
             Remove
+          </DropdownMenuItem>
+        ) : null}
+        {onRemoveEverywhere ? (
+          <DropdownMenuItem
+            onSelect={onRemoveEverywhere}
+            className="gap-2 text-destructive focus:text-destructive"
+          >
+            <ListX className="size-3.5" />
+            Remove, including sub-playlists
           </DropdownMenuItem>
         ) : null}
       </DropdownMenuContent>

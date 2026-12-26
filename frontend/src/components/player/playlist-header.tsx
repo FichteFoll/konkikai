@@ -4,8 +4,11 @@ import {
   ArrowUp,
   ChevronDown,
   CircleHelp,
+  Copy,
+  FolderInput,
   Group,
   ListPlus,
+  ListX,
   Plus,
   Search,
   Trash2,
@@ -13,20 +16,33 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { MarkerDialog } from "@/components/player/marker-dialog";
+import { NewSubplaylistButton, PlaylistTabs } from "@/components/player/playlist-tabs";
 import { PlaylistHelpSheet } from "@/components/player/playlist/playlist-help-sheet";
 import { useCurrentRowDirection } from "@/components/player/playlist/use-current-row-direction";
 import { centerCurrentRow } from "@/components/player/playlist/use-follow-current-row";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuPortal,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
+import type { ListEditor } from "@/lib/player/list-editor";
 import { playlistFilterCounts, type PlaylistTitleNames } from "@/lib/player/playlist-filter";
-import { isQueueAction } from "@/lib/player/playlist-markers";
+import { isQueueAction, isQueueActionForAppended } from "@/lib/player/playlist-markers";
 import { usePlayerStore } from "@/lib/player/store";
+import type { MediaItem } from "@/lib/player/types";
 import { cn } from "@/lib/utils";
 
 /**
  * Sticky playlist title with the filter toggle and the Add button, or the
  * actions for the selected rows while multi-selecting, and the filter input
- * below them while it is open.
+ * below them while it is open. The sub-playlist tabs sit above the title.
  */
 export function PlaylistHeader({
   selecting,
@@ -37,6 +53,13 @@ export function PlaylistHeader({
   onCollapse,
   active = true,
   titleNames,
+  items,
+  sub = false,
+  editor,
+  onPlaySelectionNext,
+  moveTargets = [],
+  onSendSelection,
+  onRemoveSelectionEverywhere,
 }: {
   selecting: boolean;
   selectedIds: string[];
@@ -49,11 +72,26 @@ export function PlaylistHeader({
   active?: boolean;
   /** AniList names of the matched rows, which the filter also searches. */
   titleNames?: PlaylistTitleNames;
+  /** Rows of the shown list. */
+  items: MediaItem[];
+  /** The shown list is a sub-playlist: nothing in it plays next. */
+  sub?: boolean;
+  /** Editor of the shown list, for grouping the selection. */
+  editor: ListEditor;
+  /** Sub-playlist: copies the selection into the room's playlist instead of the main play-next. */
+  onPlaySelectionNext?: () => void;
+  /** Sub-playlists "Move to ..." and "Copy to ..." offer; without any the buttons are left out. */
+  moveTargets?: readonly { id: string; name: string }[];
+  onSendSelection?: (to: string, copy: boolean) => void;
+  /** "Remove, including sub-playlists" of the selection; left out when not given. */
+  onRemoveSelectionEverywhere?: () => void;
 }) {
-  const playlist = usePlayerStore((s) => s.playlist);
   const currentIndex = usePlayerStore((s) => s.currentIndex);
+  // A sub-playlist's rows go into the room's playlist like rows appended from the add sheet.
+  const subQueue = usePlayerStore(
+    (s) => sub && isQueueActionForAppended(s.playlistPaths, s.currentIndex),
+  );
   const playNextMany = usePlayerStore((s) => s.playNextMany);
-  const insertSection = usePlayerStore((s) => s.insertSection);
   const playlistFilter = usePlayerStore((s) => s.playlistFilter);
   const playlistFilterOpen = usePlayerStore((s) => s.playlistFilterOpen);
   const playlistFilterFocusEpoch = usePlayerStore((s) => s.playlistFilterFocusEpoch);
@@ -80,19 +118,25 @@ export function PlaylistHeader({
   }, [playlistFilterFocusEpoch, active]);
 
   const filterCounts = useMemo(
-    () => playlistFilterCounts(playlist, playlistFilter, titleNames),
-    [playlist, playlistFilter, titleNames],
+    () => playlistFilterCounts(items, playlistFilter, titleNames),
+    [items, playlistFilter, titleNames],
   );
   const filtering = playlistFilter.trim() !== "";
 
   const count = selectedIds.length;
-  const queue = isQueueAction(
-    selectedIds.map((id) => playlist.findIndex((it) => it.id === id)).filter((i) => i >= 0),
-    playlist.map((it) => it.source),
-    currentIndex,
-  );
+  const queue = sub
+    ? subQueue
+    : isQueueAction(
+        selectedIds.map((id) => items.findIndex((it) => it.id === id)).filter((i) => i >= 0),
+        items.map((it) => it.source),
+        currentIndex,
+      );
 
   const playSelectionNext = () => {
+    if (onPlaySelectionNext) {
+      onPlaySelectionNext();
+      return;
+    }
     playNextMany(selectedIds);
     toast(
       count === 1
@@ -133,6 +177,7 @@ export function PlaylistHeader({
             className="absolute top-1.5 left-1/2 h-1 w-10 -translate-x-1/2 rounded-full bg-muted-foreground/30"
           />
         ) : null}
+        <PlaylistTabs />
         <div className="flex items-end justify-between gap-2">
           {selecting ? (
             <div className="flex min-w-0 flex-1 items-center gap-1.5">
@@ -195,6 +240,7 @@ export function PlaylistHeader({
               )}
             </Button>
           ) : null}
+          {!selecting ? <NewSubplaylistButton /> : null}
           <Button
             type="button"
             variant="ghost"
@@ -222,21 +268,65 @@ export function PlaylistHeader({
               className="flex shrink-0 items-center justify-end gap-1.5"
               data-playlist-selection-actions
             >
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                disabled={count === 0}
-                onClick={playSelectionNext}
-                aria-label={queue ? "Queue" : "Play next"}
-                title={queue ? "Queue" : "Play next"}
-              >
-                <ListPlus className="size-4" />
-                <ActionLabel>{queue ? "Queue" : "Next"}</ActionLabel>
-                {count > 0 ? (
-                  <span className="font-mono text-xs tabular-nums opacity-70">{count}</span>
-                ) : null}
-              </Button>
+              {sub && !onPlaySelectionNext ? null : (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  disabled={count === 0}
+                  onClick={playSelectionNext}
+                  aria-label={queue ? "Queue" : "Play next"}
+                  title={queue ? "Queue" : "Play next"}
+                >
+                  <ListPlus className="size-4" />
+                  <ActionLabel>{queue ? "Queue" : "Next"}</ActionLabel>
+                  {count > 0 ? (
+                    <span className="font-mono text-xs tabular-nums opacity-70">{count}</span>
+                  ) : null}
+                </Button>
+              )}
+              {moveTargets.length > 0 && onSendSelection ? (
+                // One button for both, so that the phone's header keeps its width.
+                <DropdownMenu modal={false}>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      disabled={count === 0}
+                      aria-label="Move or copy to ..."
+                      title="Move or copy to ..."
+                    >
+                      <FolderInput className="size-4" />
+                      <ActionLabel>Move or copy</ActionLabel>
+                    </Button>
+                  </DropdownMenuTrigger>
+                  {/* An overlay of the selection, so that picking a list does not clear it first. */}
+                  <DropdownMenuContent data-overlay align="end" className="w-44">
+                    {([false, true] as const).map((copy) => (
+                      <DropdownMenuSub key={copy ? "copy" : "move"}>
+                        <DropdownMenuSubTrigger className="gap-2">
+                          {copy ? <Copy className="size-3.5" /> : <FolderInput className="size-3.5" />}
+                          {copy ? "Copy to ..." : "Move to ..."}
+                        </DropdownMenuSubTrigger>
+                        {/* In a portal and an overlay too, like its parent menu. */}
+                        <DropdownMenuPortal>
+                          <DropdownMenuSubContent data-overlay className="w-52">
+                            {moveTargets.map((list) => (
+                              <DropdownMenuItem
+                                key={list.id}
+                                onSelect={() => onSendSelection(list.id, copy)}
+                              >
+                                <span className="truncate">{list.name}</span>
+                              </DropdownMenuItem>
+                            ))}
+                          </DropdownMenuSubContent>
+                        </DropdownMenuPortal>
+                      </DropdownMenuSub>
+                    ))}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              ) : null}
               <Button
                 type="button"
                 variant="secondary"
@@ -262,6 +352,20 @@ export function PlaylistHeader({
                 <Trash2 className="size-4" />
                 <ActionLabel>Delete</ActionLabel>
               </Button>
+              {onRemoveSelectionEverywhere ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  className="text-destructive hover:text-destructive"
+                  disabled={count === 0}
+                  onClick={onRemoveSelectionEverywhere}
+                  aria-label="Remove, including sub-playlists"
+                  title="Remove, including sub-playlists"
+                >
+                  <ListX className="size-4" />
+                </Button>
+              ) : null}
             </div>
           ) : (
             <Button
@@ -316,7 +420,7 @@ export function PlaylistHeader({
           allowSeparator={false}
           onClose={() => setGroupOpen(false)}
           onSave={(name) => {
-            if (!insertSection(name, selectedIds)) {
+            if (!editor.insertSection(name, selectedIds)) {
               toast.error("Only separators and markers are selected");
               return;
             }

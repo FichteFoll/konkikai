@@ -490,6 +490,42 @@ async function postSave<T>(path: string, body: unknown): Promise<SaveResult<T>> 
   return { ...data, ok: true };
 }
 
+/** Answer of `POST /api/syncplay_playlist` with ops. */
+export type PlaylistOpsResult = {
+  message?: string;
+  error?: string;
+  playlist?: string[];
+  /** Every sub-playlist the request wrote, by id. */
+  lists?: Record<string, string[]>;
+  /** For `remove_everywhere`: the removed entries, indices before the removal. */
+  removed?: { list: string; index: number; path: string }[];
+};
+
+/** Body of `POST /api/subplaylists`. */
+export type SubplaylistAction =
+  | { action: "create"; name: string }
+  | { action: "rename"; id: string; name: string }
+  | { action: "reorder"; ids: string[] }
+  | { action: "delete"; id: string }
+  | { action: "restore"; id: string; name: string; index: number; playlist: string[] }
+  | { action: "clear_played"; id: string }
+  | { action: "played_rule"; position_percent: number; played_percent: number };
+
+/** Answer of `POST /api/subplaylists`; the fields besides `ok` depend on the action. */
+export type SubplaylistActionResult =
+  | {
+      ok: true;
+      /** `create` */
+      id?: string;
+      /** `delete` */
+      name?: string;
+      index?: number;
+      playlist?: string[];
+      /** `clear_played` */
+      removed?: number;
+    }
+  | { ok: false; error: string };
+
 export type AppSettings = {
   ftpHost?: string;
   ftpDownloadDir?: string;
@@ -516,6 +552,34 @@ export type PlayerStatus = {
   volume?: number | null;
   muted?: boolean;
   thumbnail?: string | null;
+};
+
+/** The most sources one `POST /api/anilist/match_batch` accepts (the backend's `MATCH_BATCH_MAX`). */
+const ANILIST_MATCH_BATCH_MAX = 1000;
+
+type AnilistMatchBatch = {
+  ok?: boolean;
+  results: Record<
+    string,
+    {
+      matched: boolean;
+      id?: number | null;
+      title?: string | null;
+      names?: AnilistTitleNames;
+      mode?: string;
+      url?: string | null;
+      coverImage?: string | null;
+      rateLimited?: boolean;
+      rateLimitedFor?: number;
+      episode: number | null;
+      /** The series match and episode after anime-relations; null without both. */
+      target: { mediaId: number; episode: number; coverImage?: string | null } | null;
+    }
+  >;
+  rateLimited?: boolean;
+  rateLimitedFor?: number;
+  /** Seconds after which deferred sources are worth requesting again. */
+  retryAfter?: number | null;
 };
 
 export const konkikaiApi = {
@@ -685,9 +749,17 @@ export const konkikaiApi = {
 
   /** Race-safe playlist mutation — server applies ops to its current list. */
   applySyncplayPlaylistOps: (ops: Array<Record<string, unknown>>) =>
-    postJson<{ message?: string; error?: string; playlist?: string[] }>("/api/syncplay_playlist", {
-      ops,
-    }),
+    postJson<PlaylistOpsResult>("/api/syncplay_playlist", { ops }),
+
+  /** Like `applySyncplayPlaylistOps`, but an error answer (e.g. `unknown_list`) is returned, not thrown. */
+  applyPlaylistOpsResult: (ops: Array<Record<string, unknown>>) =>
+    postJsonResult<PlaylistOpsResult>("/api/syncplay_playlist", { ops }),
+
+  /** The sub-playlists snapshot, see `parseSubplaylistsSnapshot`. */
+  subplaylists: () => getJson<unknown>("/api/subplaylists"),
+
+  subplaylistAction: (body: SubplaylistAction) =>
+    postJsonResult<SubplaylistActionResult>("/api/subplaylists", body),
 
   setSyncplayIndex: (index: number) =>
     postJson<{ message?: string; error?: string }>("/api/syncplay_set_index", { index }),
@@ -932,31 +1004,25 @@ export const konkikaiApi = {
     }),
 
   /** Series match, backend-parsed episode and progress target of playlist sources. */
-  anilistMatchBatch: (sources: string[]) =>
-    postJson<{
-      ok?: boolean;
-      results: Record<
-        string,
-        {
-          matched: boolean;
-          id?: number | null;
-          title?: string | null;
-          names?: AnilistTitleNames;
-          mode?: string;
-          url?: string | null;
-          coverImage?: string | null;
-          rateLimited?: boolean;
-          rateLimitedFor?: number;
-          episode: number | null;
-          /** The series match and episode after anime-relations; null without both. */
-          target: { mediaId: number; episode: number; coverImage?: string | null } | null;
-        }
-      >;
-      rateLimited?: boolean;
-      rateLimitedFor?: number;
-      /** Seconds after which deferred sources are worth requesting again. */
-      retryAfter?: number | null;
-    }>("/api/anilist/match_batch", { sources }),
+  /** Asks in batches of the backend's `MATCH_BATCH_MAX` sources and merges the answers. */
+  anilistMatchBatch: async (sources: string[]): Promise<AnilistMatchBatch> => {
+    const answers: AnilistMatchBatch[] = [];
+    for (let i = 0; i < sources.length || i === 0; i += ANILIST_MATCH_BATCH_MAX) {
+      answers.push(
+        await postJson<AnilistMatchBatch>("/api/anilist/match_batch", {
+          sources: sources.slice(i, i + ANILIST_MATCH_BATCH_MAX),
+        }),
+      );
+    }
+    if (answers.length === 1) return answers[0]!;
+    const retryAfters = answers.flatMap((a) => (typeof a.retryAfter === "number" ? [a.retryAfter] : []));
+    return {
+      ...answers.at(-1)!,
+      results: Object.assign({}, ...answers.map((a) => a.results)),
+      rateLimited: answers.some((a) => a.rateLimited),
+      retryAfter: retryAfters.length ? Math.max(...retryAfters) : null,
+    };
+  },
 
   anilistMediaProgress: (username: string, mediaId: number) =>
     getJson<{

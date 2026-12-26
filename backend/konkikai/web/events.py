@@ -177,7 +177,7 @@ class EventHub:
         """Called by the stream once it ended, also after the hub closed it."""
         with self._lock:
             self._drop_locked(sub)
-        sub._ended.set()
+            sub._ended.set()
 
     def shutdown(self, timeout: float) -> None:
         """End every stream with a ``shutdown`` event, waiting up to ``timeout`` for its delivery."""

@@ -2,6 +2,7 @@
  * Playlist color hints from AniList list progress and episode order.
  * Kept free of `@/` imports so that it runs under `node --experimental-strip-types`.
  */
+import { parsePlaylistMarker } from "./playlist-markers.ts";
 import type { MediaItem } from "./types.ts";
 
 /** Parse EP08 / E21 style labels to a number. */
@@ -257,4 +258,45 @@ export function anilistTitleTooltip(info: AnilistTooltipInfo | undefined): strin
   if (!info.inList) return "AniList: not on your list";
   const status = info.status ?? "";
   return `AniList: ${LIST_STATUS_LABEL[status] ?? (status.toLowerCase() || "unknown")}`;
+}
+
+export type SubplaylistSequence = {
+  /** The combined rows: unmatched played rows, the main playlist, the other unmatched sub rows. */
+  items: MediaItem[];
+  /** Index of the main playlist's current row in `items`, -1 without one. */
+  currentIndex: number;
+  /** Index in `items` that rates each sub row, by sub row id. */
+  indexBySubId: Map<string, number>;
+};
+
+/**
+ * The sequence a sub-playlist row is rated against (R15): a row whose entry is in main
+ * takes that copy's position. Main rows keep their indices, markers included,
+ * so `mainCurrentIndex` and `mainIndexBySubId` index into `main` as given.
+ */
+export function subplaylistSequence(opts: {
+  main: MediaItem[];
+  mainCurrentIndex: number;
+  sub: MediaItem[];
+  /** Ids of sub rows inside the played section. */
+  playedIds: ReadonlySet<string>;
+  /** Index of the main row with the same entry, by sub row id. */
+  mainIndexBySubId: ReadonlyMap<string, number>;
+}): SubplaylistSequence {
+  const { main, sub, playedIds, mainIndexBySubId } = opts;
+  const rows = sub.filter(
+    (it) => !mainIndexBySubId.has(it.id) && parsePlaylistMarker(it.source) == null,
+  );
+  const prefix = rows.filter((it) => playedIds.has(it.id));
+  const suffix = rows.filter((it) => !playedIds.has(it.id));
+  const items = [...prefix, ...main, ...suffix];
+
+  const indexBySubId = new Map<string, number>();
+  prefix.forEach((it, i) => indexBySubId.set(it.id, i));
+  suffix.forEach((it, i) => indexBySubId.set(it.id, prefix.length + main.length + i));
+  for (const [id, mainIndex] of mainIndexBySubId) {
+    indexBySubId.set(id, prefix.length + mainIndex);
+  }
+  const currentIndex = opts.mainCurrentIndex < 0 ? -1 : prefix.length + opts.mainCurrentIndex;
+  return { items, currentIndex, indexBySubId };
 }

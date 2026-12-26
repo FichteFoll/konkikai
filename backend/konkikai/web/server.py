@@ -27,7 +27,7 @@ from flask import (
 )
 
 import konkikai as _app
-from konkikai import config, logutil
+from konkikai import config, logutil, subplaylists
 from konkikai.anilist import details as anilist_details
 from konkikai.anilist import mapping as anilist_mapping
 from konkikai.anilist import overrides as anilist_overrides
@@ -43,6 +43,8 @@ from konkikai.media.sftp import downloads, routes
 from konkikai.mpv import audio_devices, thumbnail
 from konkikai.mpv import client as mpv_client
 from konkikai.mpv import ipc as mpv_ipc
+from konkikai.subplaylists import routes as subplaylist_routes
+from konkikai.subplaylists.manager import SubplaylistError
 from konkikai.web import events, notifications
 from konkikai.web.client_identity import client_key
 from konkikai.web.dual_server import DualServer, is_local_request
@@ -165,6 +167,7 @@ routes.register_routes(app)
 episode_candidates.register_episode_candidates(app)
 audio_devices.register_audio_devices(app)
 anilist_sync.register_anilist_sync(app)
+subplaylist_routes.register_subplaylists(app)
 
 
 # The producers mirror the error handling of /api/status, /api/mpv/tracks
@@ -257,6 +260,7 @@ def _register_event_topics() -> None:
     hub.register("tracks", _tracks_event)
     hub.register("chapters", _chapters_event)
     hub.register("parsing", lambda: {"rev": parse_media.revision()})
+    hub.register("subplaylists", lambda: subplaylists.get_manager().snapshot())
     mpv_client.get_mpv_client().subscribe(_on_mpv_event)
 
 
@@ -385,6 +389,8 @@ def update_syncplay_playlist():
             return jsonify({"error": "Syncplay connection not initialized"}), 500
         body = json_object()
         ops = body.get("ops")
+        if isinstance(ops, list) and ops and _uses_lists(ops):
+            return _apply_list_ops(ops)
         if isinstance(ops, list) and ops:
             result = _sp().apply_playlist_ops(ops)
             logger.info(
@@ -413,6 +419,90 @@ def update_syncplay_playlist():
         return jsonify({"error": "ops or playlist required"}), 400
     except Exception as e:
         return jsonify({"error": str(e)}), 500
+
+
+_CROSS_LIST_OPS = frozenset({"send_back", "move_to", "copy_to", "remove_everywhere"})
+
+
+def _op_kind(op: object) -> str:
+    kind = op.get("op") if isinstance(op, dict) else None
+    return kind.strip().lower() if isinstance(kind, str) else ""
+
+
+def _op_list(op: object) -> object:
+    return op.get("list", "main") if isinstance(op, dict) else "main"
+
+
+def _uses_lists(ops: list) -> bool:
+    """Whether ops address a sub-playlist; without, the main connection takes them as before."""
+    return any(
+        isinstance(op, dict) and ("list" in op or _op_kind(op) in _CROSS_LIST_OPS) for op in ops
+    )
+
+
+def _group_ops(ops: list) -> list[list]:
+    """Consecutive ops of one list form a group, written at once; a cross-list op stands alone."""
+    groups: list[list] = []
+    for op in ops:
+        if (
+            groups
+            and _op_list(groups[-1][0]) == _op_list(op)
+            and _op_kind(groups[-1][0]) not in _CROSS_LIST_OPS
+            and _op_kind(op) not in _CROSS_LIST_OPS
+        ):
+            groups[-1].append(op)
+        else:
+            groups.append([op])
+    return groups
+
+
+def _cross_list_paths(op: dict) -> list[str] | None:
+    """The op's paths, or ``None`` when the op does not belong to its list."""
+    kind, on_main = _op_kind(op), _op_list(op) == "main"
+    paths = op.get("paths")
+    if not isinstance(paths, list) or (kind != "copy_to" and (kind == "move_to") == on_main):
+        return None
+    return [p for p in paths if isinstance(p, str) and p.strip()]
+
+
+def _apply_list_ops(ops: list):
+    """Ops with ``list`` or a cross-list kind: each group goes to its list, main first."""
+    groups = _group_ops(ops)
+    cross = [group[0] for group in groups if _op_kind(group[0]) in _CROSS_LIST_OPS]
+    if any(_cross_list_paths(op) is None for op in cross):
+        return jsonify({"error": "invalid_op"}), 400
+    manager, main = subplaylists.get_manager(), _sp()
+    lists: dict[str, list[str]] = {}
+    removed: list[dict] | None = None
+    try:
+        manager.require_main(main)
+        for group in groups:
+            op, list_id = group[0], _op_list(group[0])
+            kind = _op_kind(op)
+            if kind == "send_back":
+                lists |= manager.send_back(main, op.get("to"), _cross_list_paths(op))
+            elif kind == "move_to":
+                lists |= manager.move_to(list_id, op.get("to"), _cross_list_paths(op))
+            elif kind == "copy_to":
+                lists |= manager.copy_to(op.get("to"), _cross_list_paths(op))
+            elif kind == "remove_everywhere":
+                found, written = manager.remove_everywhere(main, _cross_list_paths(op))
+                removed = (removed or []) + found
+                lists |= written
+            elif list_id == "main":
+                main.apply_playlist_ops(group)
+            else:
+                lists[list_id] = manager.apply_list_ops(list_id, group)
+    except SubplaylistError as e:
+        return jsonify({"error": e.error}), e.status
+    answer = {
+        "message": "Playlist updated successfully",
+        "playlist": main.get_playlist(),
+        "lists": lists,
+    }
+    if removed is not None:
+        answer["removed"] = removed
+    return jsonify(answer), 200
 
 
 @app.route("/")

@@ -205,6 +205,7 @@ Each topic is registered with a producer that returns the topic's current JSON v
 | `downloads` | `downloads.downloads_snapshot()` |
 | `notifications` | the newest notification `seq`; tabs then read `GET /api/notifications` |
 | `parsing` | the revision of the parse settings (file name rules, series titles, catalog titles) |
+| `subplaylists` | the sub-playlists of the room and the contents of the connected ones, as `GET /api/subplaylists` |
 
 Code that changes state calls `notify(topic, ...)`,
 which only marks the topics dirty.
@@ -222,7 +223,8 @@ A stream:
 
 1. starts with `retry: 2000`, the reconnect delay `EventSource` should use
    (a literal in `event_stream` in `web/server.py`);
-2. sends a `topics` event listing the topics this client receives;
+2. sends a `topics` event listing the topics this client receives
+   (`{"topics": [...]}`);
 3. sends the current value of every topic:
    the last value sent for deduplicated topics,
    a fresh producer run for `status` and for topics never computed yet;
@@ -258,6 +260,11 @@ which matters on the LAN listener.
   episode and second line of each row (`playlistFromPayload` in `playlist-items.ts`).
   On a `shutdown` event it sets `backendOnline` false and `backendStopped`,
   which shows the "konkikai has stopped" overlay.
+- `backend-sync.ts` also applies `subplaylists` events
+  to the sub-playlist store (`subplaylist-store.ts`),
+  which parses them with `parseSubplaylistsSnapshot` (`subplaylists.ts`)
+  and builds the rows of every sub-playlist the snapshot carries.
+  Without the stream it polls `GET /api/subplaylists` every 12 s.
 - The other topics are consumed where they are shown:
   the room snapshot hook (`use-room-snapshot.ts`) for `room`,
   the room sync status for `sync`,

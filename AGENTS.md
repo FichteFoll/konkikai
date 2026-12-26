@@ -41,15 +41,17 @@ and `player/` stands for `frontend/src/components/player/`.
 | Windows launcher, packaging, release workflow (`scripts/`, `packaging/windows/`, `.github/workflows/`) | `docs/windows.md`, `docs/internals/windows.md` |
 | layouts, header, connection overlay, first-run import prompt, settings sheet (`player/app-shell.tsx`, `player/connection-overlay.tsx`, `player/local-room-panel.tsx`, `player/syncplay-import-prompt.tsx`, `player/confirm-dialog.tsx`, `player/audio-settings.tsx`, `player/settings/`) | `docs/interface.md` |
 | now playing, transport, seek bar, volume, info panel, media session, keyboard shortcuts (`player/now-playing.tsx`, `player/transport.tsx`, `player/seek-bar.tsx`, `player/volume-control.tsx`, `player/thumbnail.tsx`, `player/track-selects.tsx`, `player/media-session-audio.tsx`, `player/info-panel/`, `lib/player/use-keyboard-shortcuts.ts`) | `docs/playback.md` |
-| playlist rows, markers, selection, gestures, row menu (`player/playlist/`, `player/playlist-header.tsx`, `player/playlist-sheet.tsx`, `player/marker-dialog.tsx`, `player/media-links-menu.tsx`, `player/site-icons.tsx`, `lib/player/playlist-*`) | `docs/playlist.md` |
+| playlist rows, markers, selection, gestures, row menu (`player/playlist/`, `player/playlist-header.tsx`, `player/playlist-sheet.tsx`, `player/marker-dialog.tsx`, `player/media-links-menu.tsx`, `player/site-icons.tsx`, `player/playlist-tabs.tsx`, `lib/player/playlist-*`, `lib/player/subplaylists.ts`, `lib/player/list-editor.ts`) | `docs/playlist.md` |
 | the add sheet (`player/add-sheet/`, `lib/player/add-sheet-*`) | `docs/adding-media.md` |
 | join control, room users, room log (`player/room-join-control.tsx`, `player/room-users.tsx`, `player/room-sync-status.tsx`) | `docs/rooms.md`, `docs/interface.md` |
 | Syncplay behaviour (`syncplay/`, `media/warmup.py`) | `docs/rooms.md`, `docs/internals/syncplay.md` |
+| sub-playlist rooms, edits and the played move (`subplaylists/`) | `docs/playlist.md`, `docs/rooms.md`, `docs/internals/syncplay.md` |
 | listeners, certificate, LAN route restrictions (`web/dual_server.py`, `web/server.py`) | `docs/lan-clients.md`, `docs/internals/architecture.md` |
-| process model, SSE topics, frontend state flow (`backend.py`, `web/events.py`, `lib/player/store.ts`, `lib/player/event-stream.ts`, `lib/player/backend-sync.ts`, `lib/player/open-external.ts`, `lib/player/external-links.ts`) | `docs/internals/architecture.md` |
+| process model, SSE topics, frontend state flow (`backend.py`, `web/events.py`, `lib/player/store.ts`, `lib/player/event-stream.ts`, `lib/player/backend-sync.ts`, `lib/player/subplaylist-store.ts`, `lib/player/open-external.ts`, `lib/player/external-links.ts`) | `docs/internals/architecture.md` |
 | mpv process, IPC and lifecycle (`mpv/manager.py`, `mpv/client.py`, `mpv/ipc.py`, `mpv/winpipe.py`) | `docs/internals/architecture.md`, and `docs/playback.md` or `docs/configuration.md` where users notice it |
 | thumbnails and audio devices (`mpv/thumbnail.py`, `mpv/audio_devices.py`) | `docs/internals/media.md`, `docs/playback.md`, `docs/interface.md` |
 | AniList login, progress sync, matching, scores, notifications (`anilist/`, `web/notifications.py`, `player/anilist/`, `player/anilist-menu.tsx`, `player/anilist-accounts.tsx`, `player/anilist-token-field.tsx`, `player/anilist-icon.tsx`, `player/score-dialog.tsx`) | `docs/anilist.md`, `docs/internals/anilist.md` |
+| played-time evaluation shared by AniList and the sub-playlists' played rule (`playback_progress.py`) | `docs/internals/anilist.md`, `docs/internals/syncplay.md` |
 | SFTP, search script, downloads, candidates, media index (`media/`, `player/download-queue.tsx`, `player/downloads-button.tsx`) | `docs/downloads.md`, `docs/internals/media.md` |
 | visible UI changes | screenshots, `mise run screenshots` (see `CONTRIBUTING.md`) |
 | a new page or a page's scope | `docs/README.md` and the "Docs to update" table here |
