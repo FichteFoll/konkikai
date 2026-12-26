@@ -160,8 +160,20 @@ which git ignores, for looking at them locally.
 It needs Chromium or Chrome on `PATH`,
 or the path of the browser binary in `CHROMIUM`.
 
-Regenerate them when the UI changes visibly,
-and commit them with that change.
+> [!IMPORTANT]
+> Commit regenerated screenshots rarely:
+> git keeps every version of an image forever, so each one grows every clone.
+
+- Regenerate them at most once per branch, in a commit of its own at the end,
+  not with every commit that changes the UI.
+- Skip them when the change is barely noticeable in the images.
+  Slightly outdated screenshots are fine.
+- Commit only the images that show the change,
+  and restore the others with `git restore docs/images/<name>.webp`.
+- When unpushed commits already contain regenerated screenshots,
+  fold the new ones into them instead of adding another version.
+
+To check a UI change visually, run the task without committing its output.
 When the change needs new API data,
 extend the fixtures in `frontend/doc-screenshots/fixtures.ts`.
 
