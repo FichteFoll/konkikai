@@ -575,6 +575,9 @@ the metadata read and written, echoes and foreign changes,
 idle connections joining, closing and their members,
 sub-room writes and changes by others,
 and each played move with its delay and outcome.
+Log messages quote room names and add the sub-playlist's name, as in `'R_123' ('Backlog')`
+(`_describe_room`);
+the names of lists deleted since konkikai joined the room are kept for this.
 Its members are the konkikai instances in the room (`konkikai_members`, sorted case-insensitively),
 and `own_rank` is the index of the connection's own name among them.
 Metadata writes are read-modify-write against the manager's latest lines,

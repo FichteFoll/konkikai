@@ -59,13 +59,16 @@ class IdleConnection:
         on_rejected: Callable[[str], None],
         on_lost: Callable[[], None] | None = None,
         on_members: Callable[[], None] | None = None,
+        describe_room: Callable[[str], str] = repr,
     ) -> None:
+        """``describe_room`` names a room in log messages; it may run under this lock, so it takes none."""
         self._server = server
         self._name = name
         self._on_playlist = on_playlist
         self._on_rejected = on_rejected
         self._on_lost = on_lost
         self._on_members = on_members
+        self._describe_room = describe_room
         self._lock = threading.Lock()
         self._changed = threading.Condition(self._lock)
         self._conn: JsonProtocolConnection | None = None
@@ -136,7 +139,12 @@ class IdleConnection:
                 conn.close()
                 raise
             self._conn = conn
-            logger.debug("idle connection %s joins %s on %s", self._name, room, self._server)
+            logger.debug(
+                "idle connection %s joins room %s on %s",
+                self._name,
+                self._describe_room(room),
+                self._server,
+            )
             self._thread = threading.Thread(
                 target=self._receive_loop, args=(conn,), name="subplaylists-idle", daemon=True
             )
@@ -200,7 +208,11 @@ class IdleConnection:
             self._stopped = True
             self._changed.notify_all()
         conn.close()
-        logger.info("idle connection to %s (%s) lost", self._server, self._target)
+        logger.info(
+            "lost the idle connection to room %s on %s",
+            self._describe_room(self._target),
+            self._server,
+        )
         if self._on_lost is not None:
             self._on_lost()
 
@@ -220,7 +232,11 @@ class IdleConnection:
         if isinstance(listed := msg.get("List"), dict):
             self._handle_list(listed)
         if isinstance(error := msg.get("Error"), dict):
-            logger.warning("Syncplay server error on an idle connection: %s", error)
+            logger.warning(
+                "Syncplay server error on the idle connection to room %s: %s",
+                self._describe_room(self.target),
+                error,
+            )
         settings = msg.get("Set")
         if not isinstance(settings, dict):
             return
@@ -285,7 +301,9 @@ class IdleConnection:
 
     def _notify_members(self) -> None:
         with self._lock:
-            logger.debug("members of %s: %s", self._room, sorted(self._members))
+            logger.debug(
+                "members of room %s: %s", self._describe_room(self._room), sorted(self._members)
+            )
         if self._on_members is not None:
             self._on_members()
 

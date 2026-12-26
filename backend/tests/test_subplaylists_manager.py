@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import time
 from collections.abc import Callable, Iterator
 
@@ -16,7 +17,7 @@ from konkikai.subplaylists.manager import (
     SubplaylistManager,
     _editor,
 )
-from konkikai.subplaylists.metadata import FORMAT_LINE, PlayedRule, sub_room
+from konkikai.subplaylists.metadata import FORMAT_LINE, PlayedRule, meta_room, sub_room
 from konkikai.web import server
 from konkikai.web.dual_server import ENV_KEY
 
@@ -632,6 +633,31 @@ def test_a_peer_edit_in_a_sub_room_is_logged(fake_syncplay, make_manager):
 
     _wait_until(lambda: len(main.log) == 3)
     assert main.log[1:] == ['peer added "b.mkv" to Cozy', 'Bob removed "a.mkv" from Cozy']
+
+
+def test_log_messages_name_the_sub_playlist_of_a_room(fake_syncplay, make_manager, caplog):
+    # `configure_logging` gives every module logger a level of its own.
+    for module in ("idle", "manager"):
+        caplog.set_level(logging.DEBUG, logger=f"konkikai.subplaylists.{module}")
+    manager, _main = make_manager(fake_syncplay)
+    _ready(manager)
+    cozy = manager.create("Cozy")
+    room = sub_room(ROOM, cozy)
+    manager.tick()
+    _wait_until(lambda: cozy in manager.snapshot()["contents"])
+    described = f"'{room}' ('Cozy')"
+
+    assert f"starting a connection to sub-room {described}" in caplog.messages
+    assert any(f"joins room {described} on" in message for message in caplog.messages)
+    assert any(
+        f"joins room '{meta_room(ROOM)}' (sub-playlist metadata) on" in message
+        for message in caplog.messages
+    )
+
+    manager.delete(cozy)
+
+    # The name is still known when the deleted list's room is cleared.
+    assert f"writing sub-playlist {described}: 0 lines" in caplog.messages
 
 
 # Turn order of the played move
