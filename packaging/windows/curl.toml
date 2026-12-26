@@ -1,0 +1,16 @@
+# The curl in the Windows package, written by `mise run update:curl`.
+version = "8.24.0_4"
+sha256 = "0dde57adcdb805c3eb0a1200d944527c19c16bddc84c5465ce3efdad7b4e4064"
+libraries = [
+    "brotli",
+    "libpsl",
+    "libressl",
+    "libssh2",
+    "nghttp2",
+    "nghttp3",
+    "ngtcp2",
+    "psl",
+    "trurl",
+    "zlibng",
+    "zstd",
+]

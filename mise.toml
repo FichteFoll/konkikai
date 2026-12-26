@@ -106,8 +106,12 @@ depends = ["install:backend", "build"]
 env = { KONKIKAI_WWW = "{{config_root}}/frontend/dist-spa", FORCE_COLOR = "1" }
 run = "konkikai"
 
+[tasks."update:curl"]
+description = "Pin the current curl for Windows for the Windows package"
+run = "python3 scripts/update-curl.py"
+
 [tasks."release:prepare"]
-description = "Set the version and move the changelog fragments into its section"
+description = "Set the version, update the bundled curl and move the changelog fragments into its section"
 usage = 'arg "<version>" help="Version without the v prefix, for example 1.1.0"'
 depends = ["install:backend"]
 run = [
@@ -115,7 +119,8 @@ run = [
     "find changelog.d -name '*.md' ! -name README.md | grep -q . || { echo 'No fragments in changelog.d/ to release' >&2; exit 1; }",
     # Rejects invalid fragments before anything is changed.
     "towncrier build --draft --version {{usage.version}}",
+    { task = "update:curl" },
     "uv version --project backend --no-sync {{usage.version}}",
     "towncrier build --yes --version {{usage.version}}",
-    "git add backend/pyproject.toml backend/uv.lock",
+    "git add backend/pyproject.toml backend/uv.lock packaging/windows/curl.toml",
 ]

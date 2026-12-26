@@ -20,6 +20,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tomllib
 import urllib.error
 import urllib.request
 import zipfile
@@ -27,11 +28,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
-# The x64 build and its checksum from https://curl.se/windows/,
-# which only keeps the builds of the last few curl versions.
-CURL_VERSION = "8.24.0_4"
-CURL_SHA256 = "0dde57adcdb805c3eb0a1200d944527c19c16bddc84c5465ce3efdad7b4e4064"
-CURL_URL = f"https://curl.se/windows/dl-{CURL_VERSION}/curl-{CURL_VERSION}-win64-mingw.zip"
+_CURL = tomllib.loads((ROOT / "packaging" / "windows" / "curl.toml").read_text(encoding="utf-8"))
+CURL_SHA256 = _CURL["sha256"]
+CURL_URL = "https://curl.se/windows/dl-{0}/curl-{0}-win64-mingw.zip".format(_CURL["version"])
 _CURL_LICENSE = re.compile(r"(?:dep/(?P<library>[^/]+)/)?(?:COPYING|LICENSE)\.(?:txt|md)")
 
 
@@ -47,7 +46,7 @@ def fetch_curl(target: Path) -> None:
         with urllib.request.urlopen(CURL_URL, timeout=60) as response:
             data = response.read()
     except urllib.error.URLError as e:
-        sys.exit(f"cannot download curl: {e}; update CURL_VERSION if that build is gone")
+        sys.exit(f"cannot download curl: {e}; run `mise run update:curl` if that build is gone")
     if hashlib.sha256(data).hexdigest() != CURL_SHA256:
         sys.exit(f"checksum mismatch for {CURL_URL}")
 
