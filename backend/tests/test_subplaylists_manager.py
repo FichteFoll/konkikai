@@ -429,6 +429,8 @@ def test_lists_listed_and_unlisted_by_someone_else_are_followed(fake_syncplay, m
     cozy = manager.create("Cozy")
     peer_list = "917" if cozy != "917" else "918"
     peer_room = sub_room(ROOM, peer_list)
+    # `create` does not wait for the server, where its write could still replace the peer's.
+    _wait_until(lambda: _playlist(fake_syncplay, META) == [FORMAT_LINE, f"{cozy} Cozy"])
 
     fake_syncplay.set_playlist(META, [FORMAT_LINE, f"{cozy} Cozy", f"{peer_list} Peer list"])
     _wait_until(lambda: len(manager.snapshot()["lists"]) == 2)
