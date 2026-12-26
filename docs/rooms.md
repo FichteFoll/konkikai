@@ -62,7 +62,7 @@ The name others see in the room is the "Username" in the host UI under Settings,
 An empty name becomes `Anonymous`.
 Changing the name rejoins the current room under the new name at once,
 since Syncplay has no way to rename a user in place;
-the room log shows "Rejoining as ...".
+the room log shows `Rejoining as '<name>'`.
 
 When the server rejects the name, for example because it is taken,
 konkikai tries once more with `_` appended.
@@ -154,7 +154,7 @@ Shown on the OSD only:
 - "`<name>` joined the room" and "`<name>` left the room".
   The log writes "`<name>` is in the room" and "`<name>` left" instead.
 - "Reconnected to room `<room>`".
-  The log writes "Connected to `<server>` room=`<room>` as `<name>`" instead,
+  The log writes "Connected to `<server>/<room>` as `<name>`" instead,
   as on every connection.
 
 Written to the log only,
@@ -173,17 +173,17 @@ The lines about sub-playlists
 (see [Sub-playlists and hidden rooms](#sub-playlists-and-hidden-rooms)),
 where `<name>` is a sub-playlist:
 
-- `Created sub-playlist "<name>"`,
-  `Renamed sub-playlist "<old>" to "<new>"`,
-  `Deleted sub-playlist "<name>"`,
-  `Restored sub-playlist "<name>"` (after "Undo")
-  and `Cleared the played section of <name>`.
-- "`<editor>` added ... to `<name>`", "`<editor>` removed ... from `<name>`"
-  and "`<editor>` moved ... in `<name>`",
-  with the file name or the number of items, for example "`<editor>` added 3 items to `<name>`".
+- `Created sub-playlist '<name>'`,
+  `Renamed sub-playlist '<old>' to '<new>'`,
+  `Deleted sub-playlist '<name>'`,
+  `Restored sub-playlist '<name>'` (after "Undo")
+  and `Cleared the played section of '<name>'`.
+- `<editor> added ... to '<name>'`, `<editor> removed ... from '<name>'`
+  and `<editor> moved ... in '<name>'`,
+  with the file name or the number of items, for example `<editor> added 3 items to '<name>'`.
   Only edits made while konkikai is in the room are seen.
-- `Moved "<file>" to the played section of <name>`.
-- `The server rejected the change of sub-playlist "<name>", probably because the playlist is too long`,
+- `Moved '<file>' to the played section of '<name>'`.
+- `The server rejected the change of sub-playlist '<name>', probably because the playlist is too long`,
   which also comes as a notification.
 
 They are never shown on the OSD.

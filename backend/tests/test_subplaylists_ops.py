@@ -301,7 +301,7 @@ def test_a_rejected_sub_playlist_change_is_logged_and_published(make_server, mon
         status, _ = room.post([{"op": "add", "paths": ["a", "b", "c"], "list": cozy}])
 
         line = (
-            'The server rejected the change of sub-playlist "Cozy",'
+            "The server rejected the change of sub-playlist 'Cozy',"
             " probably because the playlist is too long"
         )
         _wait_until(lambda: line in main.log)
@@ -317,7 +317,7 @@ def test_an_own_edit_is_logged_with_the_main_name(room):
 
     room.post([{"op": "add", "paths": ["/media/x.mkv"], "list": cozy}])
 
-    _wait_until(lambda: 'me added "x.mkv" to Cozy' in room.main.log)
+    _wait_until(lambda: "me added 'x.mkv' to 'Cozy'" in room.main.log)
 
 
 def test_a_write_keeps_an_earlier_own_write_whose_echo_is_late(room, monkeypatch):
@@ -343,7 +343,7 @@ def test_a_write_keeps_an_earlier_own_write_whose_echo_is_late(room, monkeypatch
         assert second == ["a.mkv", "b.mkv"]
         # The first write's echo arrives; the second's is held back by the server.
         gates[0].set()
-        _wait_until(lambda: 'me added "a.mkv" to Cozy' in room.main.log)
+        _wait_until(lambda: "me added 'a.mkv' to 'Cozy'" in room.main.log)
 
         third = room.manager.apply_list_ops(cozy, [{"op": "add", "paths": ["c.mkv"]}])
     finally:

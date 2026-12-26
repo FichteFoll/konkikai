@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import time
 from collections.abc import Callable, Iterator
 
@@ -16,7 +17,7 @@ from konkikai.subplaylists.manager import (
     SubplaylistManager,
     _editor,
 )
-from konkikai.subplaylists.metadata import FORMAT_LINE, PlayedRule, sub_room
+from konkikai.subplaylists.metadata import FORMAT_LINE, PlayedRule, meta_room, sub_room
 from konkikai.web import server
 from konkikai.web.dual_server import ENV_KEY
 
@@ -214,9 +215,9 @@ def test_create_rename_and_reorder_write_the_metadata_room(fake_syncplay, make_m
     ]
     assert manager.snapshot()["has_metadata"] is True
     assert main.log == [
-        'Created sub-playlist "Cozy"',
-        'Created sub-playlist "Isekai backlog"',
-        'Renamed sub-playlist "Cozy" to "Cozy picks"',
+        "Created sub-playlist 'Cozy'",
+        "Created sub-playlist 'Isekai backlog'",
+        "Renamed sub-playlist 'Cozy' to 'Cozy picks'",
     ]
 
 
@@ -324,7 +325,7 @@ def test_delete_clears_the_sub_room_and_restore_brings_it_back(fake_syncplay, ma
     _wait_until(
         lambda: _playlist(fake_syncplay, room) == [] and room not in _members(fake_syncplay)
     )
-    assert 'Deleted sub-playlist "Cozy"' in main.log
+    assert "Deleted sub-playlist 'Cozy'" in main.log
 
     manager.restore(cozy, "Cozy", 0, ["a.mkv", "b.mkv"])
 
@@ -332,7 +333,7 @@ def test_delete_clears_the_sub_room_and_restore_brings_it_back(fake_syncplay, ma
         lambda: fake_syncplay.playlist(META) == [FORMAT_LINE, f"{cozy} Cozy", f"{keep} Keep"]
     )
     _wait_until(lambda: _playlist(fake_syncplay, room) == ["a.mkv", "b.mkv"])
-    assert 'Restored sub-playlist "Cozy"' in main.log
+    assert "Restored sub-playlist 'Cozy'" in main.log
     assert _error(lambda: manager.restore(cozy, "Again", 0, [])) == (409, "id_taken")
 
 
@@ -388,8 +389,8 @@ def test_clear_played_drops_the_played_section(fake_syncplay, make_manager):
 
     _wait_until(lambda: fake_syncplay.playlist(room) == ["c.mkv"])
     # The echo of the write is logged as an edit of its own.
-    _wait_until(lambda: "me removed 2 items from Cozy" in main.log)
-    assert "Cleared the played section of Cozy" in main.log
+    _wait_until(lambda: "me removed 2 items from 'Cozy'" in main.log)
+    assert "Cleared the played section of 'Cozy'" in main.log
 
 
 # The connection pool
@@ -631,7 +632,32 @@ def test_a_peer_edit_in_a_sub_room_is_logged(fake_syncplay, make_manager):
     fake_syncplay.set_playlist(room, ["/srv/b.mkv"], user=f"Bob.knk{cozy}_")
 
     _wait_until(lambda: len(main.log) == 3)
-    assert main.log[1:] == ['peer added "b.mkv" to Cozy', 'Bob removed "a.mkv" from Cozy']
+    assert main.log[1:] == ["peer added 'b.mkv' to 'Cozy'", "Bob removed 'a.mkv' from 'Cozy'"]
+
+
+def test_log_messages_name_the_sub_playlist_of_a_room(fake_syncplay, make_manager, caplog):
+    # `configure_logging` gives every module logger a level of its own.
+    for module in ("idle", "manager"):
+        caplog.set_level(logging.DEBUG, logger=f"konkikai.subplaylists.{module}")
+    manager, _main = make_manager(fake_syncplay)
+    _ready(manager)
+    cozy = manager.create("Cozy")
+    room = sub_room(ROOM, cozy)
+    manager.tick()
+    _wait_until(lambda: cozy in manager.snapshot()["contents"])
+    described = f"'{room}' ('Cozy')"
+
+    assert f"starting a connection to sub-room {described}" in caplog.messages
+    assert any(f"joins room {described} on" in message for message in caplog.messages)
+    assert any(
+        f"joins room '{meta_room(ROOM)}' (sub-playlist metadata) on" in message
+        for message in caplog.messages
+    )
+
+    manager.delete(cozy)
+
+    # The name is still known when the deleted list's room is cleared.
+    assert f"writing sub-playlist {described}: 0 lines" in caplog.messages
 
 
 # Turn order of the played move

@@ -153,7 +153,7 @@ def _editor(user: str | None) -> str:
 def _label(entry: str) -> str:
     if is_marker(entry):
         return entry.strip()
-    return f'"{entry.strip().replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]}"'
+    return repr(entry.strip().replace("\\", "/").rstrip("/").rsplit("/", 1)[-1])
 
 
 def _change_lines(editor: str, name: str, previous: list[str], files: list[str]) -> list[str]:
@@ -165,9 +165,9 @@ def _change_lines(editor: str, name: str, previous: list[str], files: list[str])
         ("moved", [move.entry for move in diff.moved], "in"),
     ):
         if len(items) == 1:
-            lines.append(f"{editor} {verb} {_label(items[0])} {preposition} {name}")
+            lines.append(f"{editor} {verb} {_label(items[0])} {preposition} {name!r}")
         elif items:
-            lines.append(f"{editor} {verb} {len(items)} items {preposition} {name}")
+            lines.append(f"{editor} {verb} {len(items)} items {preposition} {name!r}")
     return lines
 
 
@@ -240,6 +240,9 @@ class SubplaylistManager:
         # Own metadata writes whose echo has not arrived yet, oldest first.
         self._meta_pending: list[list[str]] = []
         self._pool: list[_Pooled] = []
+        # Names by list id for log messages, including lists deleted since the room was joined.
+        # Replaced as a whole, never changed in place, see `_describe_room`.
+        self._known_names: dict[str, str] = {}
 
     # Lifecycle
 
@@ -346,6 +349,7 @@ class SubplaylistManager:
         self._meta_files = []
         self._meta_pending = []
         self._pool = []
+        self._known_names = {}
         return closing
 
     def _close_unlisted_locked(self) -> list[Any]:
@@ -358,7 +362,10 @@ class SubplaylistManager:
         closing = []
         for entry in list(self._pool):
             if entry.list_id not in listed and not entry.busy:
-                logger.debug("closing the connection of unlisted sub-playlist %s", entry.list_id)
+                logger.debug(
+                    "closing the connection of unlisted sub-playlist %s",
+                    self._describe_list(entry.list_id),
+                )
                 self._pool.remove(entry)
                 closing.append(entry.conn)
         return closing
@@ -386,16 +393,38 @@ class SubplaylistManager:
         if main is not None:
             main.add_log_line(line)
 
+    def _describe_room(self, room: str) -> str:
+        """The quoted room name for log messages, with the sub-playlist's name if it has one.
+
+        Takes no lock, as callers hold the manager's or an idle connection's.
+        """
+        target, names = self._target, self._known_names
+        if target is not None:
+            if room == meta_room(target.room):
+                return f"{room!r} (sub-playlist metadata)"
+            for list_id, name in names.items():
+                if room == sub_room(target.room, list_id):
+                    return f"{room!r} ({name!r})"
+        return repr(room)
+
+    def _describe_list(self, list_id: str) -> str:
+        """``_describe_room`` for the sub-room of a list."""
+        target = self._target
+        if target is None:
+            return repr(list_id)
+        return self._describe_room(sub_room(target.room, list_id))
+
     # The metadata room
 
     def _open_meta(self, target: _Target) -> None:
-        logger.debug("connecting the metadata room %s", meta_room(target.room))
+        logger.debug("connecting room %s", self._describe_room(meta_room(target.room)))
         conn = self._connect(
             target.server,
             _idle_name(target),
             on_playlist=lambda _room, files, _user: self._on_meta_playlist(conn, files),
             on_rejected=lambda _room: self._on_meta_rejected(conn),
             on_lost=lambda: self._on_meta_lost(conn),
+            describe_room=self._describe_room,
         )
         with self._lock:
             if self._target != target or self._meta_conn is not None:
@@ -406,7 +435,9 @@ class SubplaylistManager:
         try:
             conn.start(meta_room(target.room))
         except OSError as e:
-            logger.warning("could not connect the sub-playlist metadata room: %s", e)
+            logger.warning(
+                "could not connect room %s: %s", self._describe_room(meta_room(target.room)), e
+            )
             with self._lock:
                 if self._meta_conn is conn:
                     self._meta_conn = None
@@ -453,6 +484,7 @@ class SubplaylistManager:
             self._meta = Metadata([], PlayedRule(), False)
             self._state, self._reason = "disabled", "metadata_foreign"
             return
+        self._known_names = self._known_names | {item.id: item.name for item in self._meta.lists}
         logger.debug(
             "metadata: lists %s, played rule %s",
             [f"{item.id} {item.name}" for item in self._meta.lists],
@@ -528,17 +560,18 @@ class SubplaylistManager:
             on_playlist=lambda room, files, user: self._on_sub_playlist(entry, room, files, user),
             on_rejected=lambda room: self._on_sub_rejected(entry, room),
             on_lost=lambda: self._on_sub_lost(entry),
+            describe_room=self._describe_room,
         )
         self._pool.append(entry)
         return entry, "start"
 
     def _activate(self, entry: _Pooled, action: str | None, room: str) -> None:
         if action == "start":
-            logger.debug("starting a connection to sub-room %s", room)
+            logger.debug("starting a connection to sub-room %s", self._describe_room(room))
             try:
                 entry.conn.start(room)
             except (OSError, RuntimeError) as e:
-                logger.warning("could not connect sub-room %s: %s", room, e)
+                logger.warning("could not connect sub-room %s: %s", self._describe_room(room), e)
                 self._drop_entry(entry)
                 raise SubplaylistUnavailable from None
 
@@ -598,7 +631,7 @@ class SubplaylistManager:
     def _write(self, entry: _Pooled, files: list[str], *, quiet: bool = False) -> None:
         logger.debug(
             "writing sub-playlist %s: %d lines%s",
-            entry.list_id,
+            self._describe_list(entry.list_id),
             len(files),
             " (quiet)" if quiet else "",
         )
@@ -611,7 +644,7 @@ class SubplaylistManager:
         try:
             entry.conn.set_playlist(files)
         except (OSError, RuntimeError) as e:
-            logger.warning("could not write a sub-room: %s", e)
+            logger.warning("could not write sub-room %s: %s", self._describe_list(entry.list_id), e)
             with self._lock:
                 entry.pending = [p for p in entry.pending if p is not record]
                 entry.quiet = [p for p in entry.quiet if p is not record]
@@ -648,7 +681,7 @@ class SubplaylistManager:
                 # Someone else's change, which the server applied before the own writes.
                 logger.debug(
                     "sub-room %s changed by %s: %d lines, dropping %d pending own writes",
-                    room,
+                    self._describe_room(room),
                     user or "the server",
                     len(files),
                     len(entry.pending),
@@ -675,7 +708,7 @@ class SubplaylistManager:
             entry.pending.clear()
             entry.quiet.clear()
         line = (
-            f'The server rejected the change of sub-playlist "{name}",'
+            f"The server rejected the change of sub-playlist {name!r},"
             " probably because the playlist is too long"
         )
         main.add_log_line(line)
@@ -690,7 +723,9 @@ class SubplaylistManager:
         with self._lock:
             if entry not in self._pool:
                 return
-            logger.debug("lost the connection of sub-playlist %s", entry.list_id)
+            logger.debug(
+                "lost the connection of sub-playlist %s", self._describe_list(entry.list_id)
+            )
             self._pool.remove(entry)
         self._notify()
 
@@ -827,7 +862,7 @@ class SubplaylistManager:
         if not written:
             logger.debug("played move of %r: nothing left to move", entry)
         for list_id in written:
-            self._log(f"Moved {_label(entry)} to the played section of {names[list_id]}")
+            self._log(f"Moved {_label(entry)} to the played section of {names[list_id]!r}")
 
     # Actions
 
@@ -839,7 +874,7 @@ class SubplaylistManager:
             return list_id, clean
 
         list_id, clean = self._edit_meta(edit)
-        self._log(f'Created sub-playlist "{clean}"')
+        self._log(f"Created sub-playlist {clean!r}")
         return list_id
 
     def rename(self, list_id: object, name: object) -> None:
@@ -851,7 +886,7 @@ class SubplaylistManager:
             return old, clean
 
         old, new = self._edit_meta(edit)
-        self._log(f'Renamed sub-playlist "{old}" to "{new}"')
+        self._log(f"Renamed sub-playlist {old!r} to {new!r}")
 
     def reorder(self, ids: object) -> None:
         def edit(meta: Metadata) -> None:
@@ -883,10 +918,13 @@ class SubplaylistManager:
                 held.write([])
             except SubplaylistUnavailable:
                 # The list is gone either way; only a persistent server keeps the stray room.
-                logger.warning("could not clear the room of the deleted sub-playlist %s", list_id)
+                logger.warning(
+                    "could not clear the room of the deleted sub-playlist %s",
+                    self._describe_list(list_id),
+                )
         # The connection leaves, so that a persistent server forgets the empty room.
         self._close_list(list_id)
-        self._log(f'Deleted sub-playlist "{name}"')
+        self._log(f"Deleted sub-playlist {name!r}")
         return {"name": name, "index": index, "playlist": former}
 
     def restore(self, list_id: object, name: object, index: object, playlist: object) -> None:
@@ -920,7 +958,7 @@ class SubplaylistManager:
         with self._editing(list_id) as held:
             held.write(normalize_playlist(playlist))
             self._edit_meta(edit)
-        self._log(f'Restored sub-playlist "{clean}"')
+        self._log(f"Restored sub-playlist {clean!r}")
 
     def clear_played(self, list_id: object) -> int:
         """Drop the played section with its markers; returns the number of entries removed."""
@@ -931,7 +969,7 @@ class SubplaylistManager:
             if files == held.files:
                 return removed
             held.write(files)
-        self._log(f"Cleared the played section of {item.name}")
+        self._log(f"Cleared the played section of {item.name!r}")
         return removed
 
     def set_played_rule(self, position_percent: object, played_percent: object) -> None:
@@ -1067,7 +1105,9 @@ class SubplaylistManager:
                     held.write(files, quiet=quiet)
                     written[item.id] = files
             except SubplaylistUnavailable:
-                logger.warning("sub-playlist %s skipped: its room is unavailable", item.name)
+                logger.warning(
+                    "sub-playlist %s skipped: its room is unavailable", self._describe_list(item.id)
+                )
         return written
 
     @staticmethod
