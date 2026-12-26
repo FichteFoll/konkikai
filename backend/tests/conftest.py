@@ -23,8 +23,11 @@ from konkikai.anilist import sync as anilist_sync
 from konkikai.anilist import user_lists as anilist_user_lists
 from konkikai.media import library, name_rules, series_titles
 from konkikai.media.sftp import index as sftp_index
+from konkikai.mpv import client as mpv_client
 from konkikai.mpv.client import MpvClient, MpvEvent
 from konkikai.web import notifications
+
+HAS_UNIX_SOCKETS = hasattr(socket, "AF_UNIX")
 
 # Importing ``server`` runs ``register_anilist_sync``, which would start the
 # real tracker thread against the host's mpv and AniList sessions and race
@@ -178,7 +181,11 @@ class _FakeConnection:
 
 
 class FakeMpv:
-    """Minimal mpv JSON IPC server on a Unix socket, answering from ``props``.
+    """Minimal mpv JSON IPC server, answering from ``props``.
+
+    It listens on a Unix socket, or on a loopback TCP port
+    where Python has no Unix sockets (Windows);
+    ``fake_mpv`` makes the client connect to the latter.
 
     Like mpv, a request without ``request_id`` gets a reply with
     ``"request_id": 0``, and the ``property-change`` caused by a
@@ -186,7 +193,8 @@ class FakeMpv:
     """
 
     def __init__(self, path: Path, props: dict[str, Any] | None = None) -> None:
-        self.path = str(path)
+        self._server = _listen(path)
+        self.path = str(path) if HAS_UNIX_SOCKETS else _tcp_path(self._server)
         self.props: dict[str, Any] = dict(props or {})
         self.commands: list[list[Any]] = []
         self.connections = 0
@@ -196,9 +204,6 @@ class FakeMpv:
         self._prefaces: dict[str, list[dict[str, Any]]] = {}
         self._lock = threading.Lock()
         self._clients: list[_FakeConnection] = []
-        self._server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        self._server.bind(self.path)
-        self._server.listen(8)
         self._running = True
         threading.Thread(target=self._accept_loop, name="fake-mpv", daemon=True).start()
 
@@ -247,6 +252,7 @@ class FakeMpv:
                 sock, _ = self._server.accept()
             except OSError:
                 return
+            _disable_nagle(sock)
             conn = _FakeConnection(sock)
             with self._lock:
                 self._clients.append(conn)
@@ -254,6 +260,12 @@ class FakeMpv:
             threading.Thread(target=self._serve, args=(conn,), daemon=True).start()
 
     def _serve(self, conn: _FakeConnection) -> None:
+        # Closing the connection ends a `recv` of the client,
+        # which on Windows its own `shutdown` does not.
+        with conn.sock:
+            self._answer(conn)
+
+    def _answer(self, conn: _FakeConnection) -> None:
         buf = b""
         while True:
             try:
@@ -314,8 +326,38 @@ def _property_change(obs_id: int, name: str, value: Any) -> dict[str, Any]:
     return msg
 
 
+def _listen(path: Path) -> socket.socket:
+    if not HAS_UNIX_SOCKETS:
+        return socket.create_server(("127.0.0.1", 0))
+    server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    server.bind(str(path))
+    server.listen(8)
+    return server
+
+
+def _tcp_path(server: socket.socket) -> str:
+    host, port = server.getsockname()
+    return f"{host}:{port}"
+
+
+def _disable_nagle(sock: socket.socket) -> None:
+    """Send small messages at once, as Unix sockets and named pipes do."""
+    if sock.family == socket.AF_INET:
+        sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+
+
+def _open_tcp_ipc(path: str, timeout: float) -> socket.socket:
+    host, port = path.split(":")
+    sock = socket.create_connection((host, int(port)), timeout)
+    sock.settimeout(None)
+    _disable_nagle(sock)
+    return sock
+
+
 @pytest.fixture
-def fake_mpv(tmp_path):
+def fake_mpv(tmp_path, monkeypatch):
+    if not HAS_UNIX_SOCKETS:
+        monkeypatch.setattr(mpv_client, "_open_ipc", _open_tcp_ipc)
     fake = FakeMpv(tmp_path / "mpv.sock")
     yield fake
     fake.close()
