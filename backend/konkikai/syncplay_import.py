@@ -13,8 +13,6 @@ from konkikai.syncplay import ini
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_SYNCPLAY_PORT = "8999"
-
 
 def _only_trusted_is_set(text: str) -> bool:
     """Whether `onlySwitchToTrustedDomains` has a value on its line, the only place the reader looks."""
@@ -46,7 +44,7 @@ def _server(ini_path: Path, text: str) -> str | None:
     host = parser.get("server_data", "host", fallback="").strip()
     if not host:
         return None
-    port = parser.get("server_data", "port", fallback="").strip() or DEFAULT_SYNCPLAY_PORT
+    port = parser.get("server_data", "port", fallback="").strip() or config.DEFAULT_SYNCPLAY_PORT
     try:
         host, port_number = config.parse_server_address(f"{host}:{port}")
     except ValueError:

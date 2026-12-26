@@ -31,7 +31,8 @@ from tomlkit.exceptions import TOMLKitError
 from konkikai import paths
 from konkikai.syncplay.trusted_domains import DEFAULT_TRUSTED_DOMAINS
 
-DEFAULT_SERVER = "syncplay.pl:8999"
+DEFAULT_SYNCPLAY_PORT = "8999"
+DEFAULT_SERVER = f"syncplay.pl:{DEFAULT_SYNCPLAY_PORT}"
 DEFAULT_NAME = "Anonymous"
 DEFAULT_ROOM = "default"
 DEFAULT_DOWNLOAD_DIR = "~/Downloads/konkikai"

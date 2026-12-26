@@ -285,7 +285,7 @@ export const ROOM_STATE: Payload<"room"> = {
   ],
   last_pause: { by: "ren", position: 655, at: FIXED_TIME.getTime() / 1000 - 140 },
   log: [
-    `[21:02:11] Connected to ${SERVER} room=${ROOM} as ${SELF_NAME}`,
+    `[21:02:11] Connected to ${SERVER.replace(/:8999$/, "")}/${ROOM} as ${SELF_NAME}`,
     "[21:02:11] Successfully connected to server",
     "[21:02:12] aki is in the room",
     "[21:02:12] playlist loaded (12 items)",

@@ -154,7 +154,7 @@ Shown on the OSD only:
 - "`<name>` joined the room" and "`<name>` left the room".
   The log writes "`<name>` is in the room" and "`<name>` left" instead.
 - "Reconnected to room `<room>`".
-  The log writes "Connected to `<server>` room=`<room>` as `<name>`" instead,
+  The log writes "Connected to `<server>/<room>` as `<name>`" instead,
   as on every connection.
 
 Written to the log only,

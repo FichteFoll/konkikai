@@ -10,7 +10,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
-from konkikai.config import read_trusted_domains
+from konkikai.config import DEFAULT_SYNCPLAY_PORT, read_trusted_domains
 from konkikai.logutil import TRACE, fmt_duration
 from konkikai.media import warmup as media_warmup
 from konkikai.mpv import client as mpv_client
@@ -504,7 +504,7 @@ class SyncplayConnection:
         self._fwd_delay = 0.05
         with self.lock:
             self._last_pause = None
-        self._log_line(f"Connected to {self.server} room={room} as {self.name}")
+        self._log_line(f"Connected to {_room_address(server, room)} as {self.name}")
         if self._connection_lost:
             self._connection_lost = False
             self._show_osd(f"Reconnected to room {room}")
@@ -2855,6 +2855,11 @@ if hasattr(time, "CLOCK_BOOTTIME"):
         return time.clock_gettime(time.CLOCK_BOOTTIME)
 else:
     _clock = time.monotonic
+
+
+def _room_address(server: str, room: str) -> str:
+    """``host[:port]/room`` without the default port, as the web UI shows it (`room-address.ts`)."""
+    return f"{server.removesuffix(f':{DEFAULT_SYNCPLAY_PORT}')}/{room}"
 
 
 class JsonProtocolConnection:

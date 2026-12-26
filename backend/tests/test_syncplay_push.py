@@ -1594,3 +1594,14 @@ def test_is_not_settled_before_the_join_completed(conn, unsettle):
     unsettle(conn)
 
     assert not conn.is_settled()
+
+
+@pytest.mark.parametrize(
+    ("server", "address"),
+    [
+        ("syncplay.pl:8999", "syncplay.pl/anime"),
+        ("syncplay.pl:8997", "syncplay.pl:8997/anime"),
+    ],
+)
+def test_room_address_omits_the_default_port(server, address):
+    assert syncplay_client._room_address(server, "anime") == address
