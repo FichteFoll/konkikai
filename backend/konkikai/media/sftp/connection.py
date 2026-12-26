@@ -152,7 +152,8 @@ SFTP_SHUTDOWN_WAIT_S = 2.0
 _session_lock = threading.Lock()
 _session = None
 _session_endpoint: tuple[str, int] | None = None
-_session_last_used = 0.0
+# Counts the finished operations, so that an idle timer can tell whether it was replaced.
+_session_uses = 0
 _session_timer: threading.Timer | None = None
 
 
@@ -211,7 +212,7 @@ def _is_connection_error(exc: Exception) -> bool:
 
 def with_sftp[T](op: Callable[[Any], T]) -> T:
     """Run `op` on the shared SFTP session, opening it or reopening a dropped one."""
-    global _session_last_used, _session_timer
+    global _session_uses, _session_timer
     with _session_lock:
         try:
             endpoint = (server_hostname(), server_port())
@@ -234,25 +235,27 @@ def with_sftp[T](op: Callable[[Any], T]) -> T:
                     _drop_session()
                 raise
         finally:
-            _session_last_used = time.monotonic()
+            _session_uses += 1
             if _session_timer is not None:
                 _session_timer.cancel()
                 _session_timer = None
             if _session is not None:
-                _session_timer = threading.Timer(SFTP_IDLE_TIMEOUT_S, _close_idle_session)
+                _session_timer = threading.Timer(
+                    SFTP_IDLE_TIMEOUT_S, _close_idle_session, args=(_session_uses,)
+                )
                 _session_timer.daemon = True
                 _session_timer.start()
 
 
-def _close_idle_session() -> None:
+def _close_idle_session(uses: int) -> None:
+    """Close the session unless it was used again since the timer started at `uses`."""
     with _session_lock:
-        if _session is None:
-            return
-        idle = time.monotonic() - _session_last_used
-        if idle < SFTP_IDLE_TIMEOUT_S:
+        # Not decided by the elapsed time: on Windows, a timer can fire slightly early,
+        # and the session would then stay open since nothing starts another timer.
+        if _session is None or uses != _session_uses:
             return
         _drop_session()
-        logger.debug("SFTP session closed after %.0fs idle", idle)
+        logger.debug("SFTP session closed after %.0f s idle", SFTP_IDLE_TIMEOUT_S)
 
 
 def close_session() -> None:

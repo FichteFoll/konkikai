@@ -89,7 +89,6 @@ def sftp(monkeypatch):
     monkeypatch.setattr(sftp_connection, "_session", None, raising=False)
     monkeypatch.setattr(sftp_connection, "_session_endpoint", None, raising=False)
     monkeypatch.setattr(sftp_connection, "_session_timer", None, raising=False)
-    monkeypatch.setattr(sftp_connection, "_session_last_used", 0.0, raising=False)
     monkeypatch.setattr(sftp_listing, "_list_cache", {}, raising=False)
     yield state
     timer = getattr(sftp_connection, "_session_timer", None)
@@ -111,6 +110,8 @@ def test_consecutive_operations_share_one_session(sftp):
 
 def test_idle_session_is_closed(sftp, monkeypatch):
     monkeypatch.setattr(sftp_connection, "SFTP_IDLE_TIMEOUT_S", 0.05, raising=False)
+    # On Windows, the timer can fire slightly before the clock reaches the timeout.
+    monkeypatch.setattr(sftp_connection, "time", SimpleNamespace(monotonic=lambda: 1000.0))
 
     sftp_listing.list_dir("/a")
 
@@ -119,6 +120,18 @@ def test_idle_session_is_closed(sftp, monkeypatch):
         time.sleep(0.01)
     assert sftp_connection._session is None
     assert not sftp.created[0]._konkikai_transport.is_active()
+
+
+def test_replaced_idle_timer_leaves_the_session_open(sftp):
+    sftp_listing.list_dir("/a")
+    replaced = sftp_connection._session_timer
+    sftp_listing.list_dir("/b")
+
+    # As if it had fired while the second listing held the session.
+    replaced.function(*replaced.args)
+
+    assert sftp_connection._session is sftp.created[0]
+    assert sftp.created[0]._konkikai_transport.is_active()
 
 
 def test_dropped_session_is_reopened_once(sftp):
