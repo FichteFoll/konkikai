@@ -108,6 +108,7 @@ _STATIC_MIME = {
     ".html": "text/html",
     ".htm": "text/html",
     ".json": "application/json",
+    ".webmanifest": "application/manifest+json",
     ".svg": "image/svg+xml",
     ".webp": "image/webp",
     ".png": "image/png",

@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 import viteReact from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
+import { appIcons } from "./app-icons";
 
 const root =
   typeof import.meta.dirname === "string"
@@ -12,7 +13,11 @@ const root =
 export default defineConfig({
   root,
   publicDir: path.join(root, "public"),
-  plugins: [tailwindcss(), viteReact()],
+  plugins: [
+    tailwindcss(),
+    viteReact(),
+    appIcons(path.join(root, "public", "icons", "konkikai-wheel.svg")),
+  ],
   resolve: {
     alias: {
       "@": path.join(root, "src"),

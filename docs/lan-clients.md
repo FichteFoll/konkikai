@@ -52,6 +52,20 @@ When the host's address changes, delete the `certs` folder
 and start the listener again to generate a new certificate,
 then accept the new one on each device.
 
+## Installing the remote UI as an app
+
+The remote UI can be installed as an app on phones and tablets,
+which puts an icon on the home screen
+and opens the remote UI in its own window
+without the browser's address bar, tabs and toolbars.
+
+- In Chrome, open the menu and choose "Add to home screen", then "Install".
+- In Firefox, open the menu and choose "Add app to Home screen".
+
+If the browser only offers a plain shortcut
+that opens the remote UI in a normal tab,
+it does not trust the self-signed certificate enough to install the app.
+
 ## Firewall
 
 Allow inbound TCP connections to port 8080 on the host,

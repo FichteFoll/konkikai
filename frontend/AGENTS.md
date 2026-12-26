@@ -58,5 +58,6 @@ src/
                               playlist editing and markers, AniList helpers, hooks
                               (`*.test.ts` run with `npm test`)
 public/                       silent audio for media sessions, notification service worker,
+                              web app manifest (its PNG icons are rendered by `app-icons.ts` at build time),
                               favicon icons (`icons/`, one wheel per season)
 ```
