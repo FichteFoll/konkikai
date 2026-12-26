@@ -21,7 +21,7 @@ from konkikai.anilist import relations as anime_relations
 from konkikai.anilist import sessions as anilist_sessions
 from konkikai.anilist import sync as anilist_sync
 from konkikai.anilist import user_lists as anilist_user_lists
-from konkikai.media import library, name_rules, resolve_title, series_titles
+from konkikai.media import library, name_rules, resolve_title, series_titles, yt_dlp
 from konkikai.media.sftp import index as sftp_index
 from konkikai.mpv import client as mpv_client
 from konkikai.mpv.client import MpvClient, MpvEvent
@@ -159,7 +159,7 @@ def _isolated_link_titles(monkeypatch):
     The lookups are forgotten after the test as well, before monkeypatch restores yt-dlp,
     so that a thread left over from a failed test never runs the real one.
     """
-    monkeypatch.setattr(resolve_title, "YT_DLP", None)
+    monkeypatch.setattr(yt_dlp, "find", lambda: None)
     monkeypatch.setattr(resolve_title, "_loaded", False)
     resolve_title._state = (resolve_title._state[0] + 1, resolve_title._state[1])
     _forget_link_lookups()

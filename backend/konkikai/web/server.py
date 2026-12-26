@@ -38,7 +38,7 @@ from konkikai.anilist import sync as anilist_sync
 from konkikai.anilist import user_lists as anilist_user_lists
 from konkikai.media import browser as media_browser
 from konkikai.media import candidates as episode_candidates
-from konkikai.media import imdb, name_rules, resolve_title, series_titles
+from konkikai.media import imdb, name_rules, resolve_title, series_titles, yt_dlp
 from konkikai.media import parse as parse_media
 from konkikai.media.sftp import downloads, routes
 from konkikai.mpv import audio_devices, thumbnail
@@ -884,7 +884,7 @@ def _link_titles_payload(settings: resolve_title.Settings) -> dict:
         "ok": True,
         "enabled": settings.enabled,
         "hosts": list(settings.hosts),
-        "available": bool(resolve_title.YT_DLP),
+        "available": yt_dlp.find() is not None,
     }
 
 

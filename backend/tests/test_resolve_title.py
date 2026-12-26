@@ -219,7 +219,7 @@ def test_get_answers_the_defaults_to_everyone(client):
 
 def test_get_reports_an_installed_yt_dlp(client, monkeypatch):
     http, _, _ = client
-    monkeypatch.setattr(resolve_title, "YT_DLP", "/usr/bin/yt-dlp")
+    monkeypatch.setattr(resolve_title.yt_dlp, "find", lambda: "/usr/bin/yt-dlp")
 
     assert http.get("/api/link_titles", environ_base=LOCAL).get_json().get("available") is True
 
@@ -299,6 +299,7 @@ class _FakeYtDlp:
     """
 
     def __init__(self) -> None:
+        self.programs: list[str] = []
         self.urls: list[str] = []
         self.answers: dict[str, Any] = {}
         self.started = threading.Semaphore(0)
@@ -307,6 +308,7 @@ class _FakeYtDlp:
 
     def run(self, cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
         url = cmd[-1]
+        self.programs.append(cmd[0])
         self.urls.append(url)
         self.started.release()
         assert self.released.wait(TIMEOUT_S)
@@ -333,7 +335,7 @@ def _finish_lookups() -> None:
 def yt_dlp(toml, monkeypatch):
     fake = _FakeYtDlp()
     monkeypatch.setattr(winproc, "run", fake.run)
-    monkeypatch.setattr(resolve_title, "YT_DLP", "/usr/bin/yt-dlp")
+    monkeypatch.setattr(resolve_title.yt_dlp, "find", lambda: "/usr/bin/yt-dlp")
     yield fake
     fake.released.set()
     _finish_lookups()
@@ -420,12 +422,46 @@ def test_links_that_may_not_be_looked_up_start_no_run(yt_dlp, changes):
     assert yt_dlp.urls == []
 
 
-def test_nothing_is_queued_without_yt_dlp(yt_dlp, monkeypatch):
-    monkeypatch.setattr(resolve_title, "YT_DLP", None)
+def test_a_lookup_without_yt_dlp_fails_and_is_retried_after_a_while(yt_dlp, clock, monkeypatch):
+    found: list[str | None] = [None]
+    monkeypatch.setattr(resolve_title.yt_dlp, "find", lambda: found[0])
+    assert _looked_up(YOUTUBE_URL) is None
+    assert resolve_title._store[YOUTUBE_URL].failed
+
+    found[0] = "/opt/yt-dlp"
+    clock.now += resolve_title.RETRY_S - 1
+    assert _looked_up(YOUTUBE_URL) is None
+    assert yt_dlp.urls == []
+
+    clock.now += 1
+    assert _looked_up(YOUTUBE_URL) is not None
+    assert yt_dlp.programs == ["/opt/yt-dlp"]
+
+
+def test_yt_dlp_is_searched_by_the_lookup_thread_without_a_lock(yt_dlp, monkeypatch):
+    """The search asks mpv, which must hold up neither the playlist nor other lookups."""
+    calls: list[tuple[str, bool, bool]] = []
+
+    def find() -> str:
+        locked = resolve_title._store_lock.locked(), resolve_title._lock.locked()
+        calls.append((threading.current_thread().name, *locked))
+        return "/usr/bin/yt-dlp"
+
+    monkeypatch.setattr(resolve_title.yt_dlp, "find", find)
+
+    assert _looked_up(YOUTUBE_URL) is not None
+    assert calls == [("link-titles", False, False)]
+
+
+def test_a_lookup_switched_off_during_the_search_for_yt_dlp_is_not_run(yt_dlp, monkeypatch):
+    def find() -> str:
+        resolve_title.save(enabled=False)
+        return "/usr/bin/yt-dlp"
+
+    monkeypatch.setattr(resolve_title.yt_dlp, "find", find)
 
     assert _looked_up(YOUTUBE_URL) is None
     assert yt_dlp.urls == []
-    assert not resolve_title._store, "a lookup was queued and failed"
 
 
 def test_a_known_title_is_not_returned_while_the_lookup_is_off(yt_dlp):
@@ -673,7 +709,7 @@ def test_a_title_survives_a_restart_without_yt_dlp(yt_dlp, clock, monkeypatch):
     assert _cached_links() == {YOUTUBE_URL: _entry(fetched_at=EPOCH + clock.now)}
 
     _restart()
-    monkeypatch.setattr(resolve_title, "YT_DLP", None)
+    monkeypatch.setattr(resolve_title.yt_dlp, "find", lambda: None)
 
     assert resolve_title.link_info(YOUTUBE_URL) == CACHED_INFO
     _finish_lookups()

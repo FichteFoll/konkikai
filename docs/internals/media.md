@@ -365,6 +365,15 @@ and their subdomains, while `media.resolve_link_titles` is on,
 so local paths and arbitrary URLs never reach yt-dlp;
 credentials are dropped from the URL.
 
+`yt_dlp.find` finds the program the way mpv's `player/lua/ytdl_hook.lua` does,
+so that both use the same one;
+[Configuration](../configuration.md#mpv) lists the places.
+It asks the running mpv for its `script-opts` and, through `expand-path`, for its config directory,
+and searches only `PATH` for the default names when mpv does not answer.
+A lookup thread calls it before each run,
+so a yt-dlp installed or moved later is found without a restart.
+It waits for mpv, so it is never called by `link_info` or while a lock is held.
+
 `link_info` is called for every video link while `displays` is built,
 so it never waits:
 it answers the known `LinkInfo` (title, scope and channel name),
@@ -373,20 +382,19 @@ A title older than `REFRESH_S` (30 days), or dated in the future, is answered an
 Up to `_LOOKUP_THREADS` (5) daemon threads work through the queue,
 with one yt-dlp process per link.
 They start on demand and end when the queue is empty.
-Right before a run they check `is_resolvable` again,
+Right before a run, after yt-dlp was found, they check `is_resolvable` again,
 so nothing queued earlier is run once the lookup is off.
 Each new or changed title marks the `playlist` and `subplaylists` topics,
 which then carry it to every client.
 
 The outcomes are kept in memory for up to `_STORE_MAX` (4096) URLs.
-A failed run, such as a timeout, is retried after `RETRY_S` (600 s) at the earliest,
+A failed run, such as a timeout or a missing yt-dlp, is retried after `RETRY_S` (600 s) at the earliest,
 when the display fields are built again,
 or after the link title settings were saved.
 A page without a title is not looked up again.
 When looking up an old title again fails or finds none, the old one stays,
 as the video may have been deleted,
 and the next attempt follows the rules of a failed run.
-Without yt-dlp nothing is queued.
 
 The titles found are also kept in `link_titles.json` in the cache directory,
 as `{"version": 1, "links": {<URL>: {"title", "scope", "channel", "fetchedAt"}}}`,
@@ -420,7 +428,7 @@ and the date and time that yt-dlp appends to a running live stream's are dropped
 
 The two settings are loaded from `config.toml` on first use
 and replaced by `POST /api/link_titles`, which stores only the keys it is given.
-`GET /api/link_titles` answers the settings in use and whether yt-dlp was found.
+`GET /api/link_titles` answers the settings in use and whether yt-dlp is found.
 When a setting in the file has the wrong type, the lookup is off,
 as falling back to the default "on" could ignore a wish to turn it off.
 

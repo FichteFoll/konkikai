@@ -23,7 +23,6 @@ import logging
 import math
 import os
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -36,11 +35,10 @@ from typing import Any
 from urllib.parse import urlparse
 
 from konkikai import config, paths, winproc
+from konkikai.media import yt_dlp
 from konkikai.web import events
 
 logger = logging.getLogger(__name__)
-
-YT_DLP = shutil.which("yt-dlp") or shutil.which("youtube-dl")
 
 _HOST_NAME = re.compile(r"[\w-]+(\.[\w-]+)+")
 
@@ -345,12 +343,14 @@ class _TransientFailure(Exception):
 
 def _run_yt_dlp(url: str) -> _Lookup | None:
     """Run yt-dlp for a normalized URL; `None` when it finds no title."""
-    if not YT_DLP:
+    program = yt_dlp.find()
+    # The search asks mpv and can take a while, in which the lookup may have been switched off.
+    if program is None or not is_resolvable(url):
         raise _TransientFailure
     try:
         proc = winproc.run(
             [
-                YT_DLP,
+                program,
                 "-J",
                 "--no-download",
                 "--no-warnings",
@@ -414,7 +414,8 @@ class _Lookup:
 
 
 # Guards everything below but `_write_lock`.
-# No yt-dlp run, no `notify` and no write of the cache file happens while it is held.
+# No search for yt-dlp or run of it, no `notify` and no write of the cache file
+# happens while it is held.
 # `_lock` may be taken while holding it, never the other way round.
 _store_lock = threading.Lock()
 # By normalized URL, oldest first
@@ -452,7 +453,7 @@ def link_info(raw: str) -> LinkInfo | None:
 def _enqueue(url: str) -> None:
     """Queue a lookup unless one is pending; the caller holds `_store_lock`."""
     global _threads
-    if not YT_DLP or url in _pending:
+    if url in _pending:
         return
     _pending.add(url)
     _queue.append(url)

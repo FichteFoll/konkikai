@@ -165,6 +165,7 @@ so hand edits take effect at once as well, with these exceptions:
 - `resolve_link_titles`: default `true`.
   konkikai looks up the titles of links on the hosts of `link_title_hosts`
   with yt-dlp, which must be installed and contacts the site of each link.
+  It uses the same yt-dlp as mpv, see [`[mpv]`](#mpv).
   `false` turns the lookup off.
 - `link_title_hosts`: the hosts whose links are looked up, as host names such as `youtube.com`.
   Subdomains are included, and a leading `www.` is ignored.
@@ -235,6 +236,22 @@ and the download queue work.
   `--keep-open`, `--no-keep-open` and `--no-terminal`,
   with or without a value.
   This guards against accidents and is not a security boundary.
+
+konkikai looks for yt-dlp where mpv does:
+for each of the names `yt-dlp`, `yt-dlp_x86` and `youtube-dl`,
+first in mpv's config directory, then (on Windows) next to `mpv.exe`, then on `PATH`.
+On Windows, the files end in `.exe`.
+While mpv does not answer, only `PATH` is searched.
+
+There is no setting of konkikai's own for it.
+To use another yt-dlp in both, set mpv's option `ytdl_path`
+to a path, or to several names or paths separated by `:` (`;` on Windows), in one of these places:
+
+- `args`, for example
+  `args = "--script-opts-append=ytdl_hook-ytdl_path=/opt/yt-dlp/yt-dlp"`
+- your `mpv.conf`: `script-opts-append=ytdl_hook-ytdl_path=/opt/yt-dlp/yt-dlp`
+- `script-opts/ytdl_hook.conf` in mpv's config directory: `ytdl_path=/opt/yt-dlp/yt-dlp`,
+  which counts only when `script-opts` does not set it
 
 konkikai starts mpv with `--idle=yes --force-window=yes --keep-open=yes --no-terminal`
 and its own IPC socket.
