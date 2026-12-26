@@ -39,7 +39,6 @@ import {
   actionErrorText,
   type SubplaylistsSnapshot,
 } from "@/lib/player/subplaylists";
-import { useSubplaylistView } from "@/lib/player/use-subplaylist-view";
 import { cn } from "@/lib/utils";
 
 /** Hold a tab this long on a touch screen to open its menu. */
@@ -162,7 +161,6 @@ export function NewSubplaylistButton() {
  * Each sub-playlist tab has a menu on right click or long press.
  */
 export function PlaylistTabs() {
-  useSubplaylistView();
   const snapshot = useSubplaylistStore((s) => s.snapshot);
   const shown = useShownList();
   const selectList = useSubplaylistStore((s) => s.selectList);

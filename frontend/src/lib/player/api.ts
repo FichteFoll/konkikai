@@ -755,18 +755,11 @@ export const konkikaiApi = {
   applyPlaylistOpsResult: (ops: Array<Record<string, unknown>>) =>
     postJsonResult<PlaylistOpsResult>("/api/syncplay_playlist", { ops }),
 
-  /** The sub-playlists snapshot, see `parseSubplaylistsSnapshot`; `view` renews a poll view of that list. */
-  subplaylists: (view?: string) => getJson<unknown>("/api/subplaylists", { view }),
+  /** The sub-playlists snapshot, see `parseSubplaylistsSnapshot`. */
+  subplaylists: () => getJson<unknown>("/api/subplaylists"),
 
   subplaylistAction: (body: SubplaylistAction) =>
     postJsonResult<SubplaylistActionResult>("/api/subplaylists", body),
-
-  /** Show `list` (null: the main playlist) on the event stream `stream`, until it closes. */
-  subplaylistView: (stream: string, list: string | null) =>
-    postJsonResult<{ ok: true } | { ok: false; error: string }>("/api/subplaylists/view", {
-      stream,
-      list,
-    }),
 
   setSyncplayIndex: (index: number) =>
     postJson<{ message?: string; error?: string }>("/api/syncplay_set_index", { index }),

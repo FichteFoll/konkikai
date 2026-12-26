@@ -78,7 +78,6 @@ def test_event_stream_sends_topics_and_values(hub, environ, expected_topics):
     assert text.startswith("retry: 2000\n\n")
     received = _events(text)
     assert received["topics"]["topics"] == expected_topics
-    assert isinstance(received["topics"]["stream"], str)
     assert received["status"] == {"result": "Playing"}
     assert ("room" in received) == ("room" in expected_topics)
     assert hub._subscriptions == []

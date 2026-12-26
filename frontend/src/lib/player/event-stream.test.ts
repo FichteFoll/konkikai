@@ -1,7 +1,6 @@
 import { afterEach, describe, it, mock } from "node:test";
 import assert from "node:assert/strict";
 import {
-  currentStreamId,
   isStreamOpen,
   openEventStream,
   shouldPollTopic,
@@ -178,26 +177,6 @@ describe("event stream", () => {
       [true, false],
       [true, true],
     ]);
-  });
-
-  it("keeps the stream id of the last topics event until the stream closes", () => {
-    const recorded = track(open());
-    latest().emit("open");
-    assert.equal(currentStreamId(), null);
-
-    latest().emit("topics", '{"topics":["status"],"stream":"abc"}');
-    assert.equal(currentStreamId(), "abc");
-    latest().emit("topics", '{"topics":["status"],"stream":5}');
-    assert.equal(currentStreamId(), null);
-    latest().emit("topics", '{"topics":["status"],"stream":"def"}');
-    assert.equal(currentStreamId(), "def");
-
-    latest().emit("error");
-    assert.equal(currentStreamId(), null);
-    latest().emit("open");
-    latest().emit("topics", '{"topics":["status"],"stream":"ghi"}');
-    recorded.close();
-    assert.equal(currentStreamId(), null);
   });
 
   it("toggles the open state on open and error, and clears the topics on error", () => {

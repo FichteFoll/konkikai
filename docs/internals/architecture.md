@@ -224,7 +224,7 @@ A stream:
 1. starts with `retry: 2000`, the reconnect delay `EventSource` should use
    (a literal in `event_stream` in `web/server.py`);
 2. sends a `topics` event listing the topics this client receives
-   and the stream's id (`{"topics": [...], "stream": "<id>"}`, a fresh `uuid4` hex per subscription);
+   (`{"topics": [...]}`);
 3. sends the current value of every topic:
    the last value sent for deduplicated topics,
    a fresh producer run for `status` and for topics never computed yet;
@@ -244,16 +244,11 @@ One stream per tab with named events, rather than one per topic,
 keeps a tab within the about six HTTP/1.1 connections a browser allows per origin,
 which matters on the LAN listener.
 
-The stream id lets a tab tie state to its stream.
-`EventHub.has_stream(id)` tells whether a stream is open,
-and close listeners (`add_close_listener`) are called with the id once it ended.
-
 ### How the frontend consumes it
 
 - `frontend/src/lib/player/event-stream.ts` owns the `EventSource`.
   It tracks whether the stream is open and which topics it delivers,
   dispatches each event to the listeners of its topic (`subscribeTopic`),
-  keeps the stream id that the `topics` event carries (`currentStreamId`, null while closed),
   and reconnects after `RECONNECT_MS` (5 s)
   when the browser gave up after an HTTP error,
   for example the dev proxy's 502 while Flask is down.
@@ -269,14 +264,7 @@ and close listeners (`add_close_listener`) are called with the id once it ended.
   to the sub-playlist store (`subplaylist-store.ts`),
   which parses them with `parseSubplaylistsSnapshot` (`subplaylists.ts`)
   and builds the rows of every sub-playlist the snapshot carries.
-  Without the stream it polls `GET /api/subplaylists` every 12 s,
-  passing the shown sub-playlist as `view`,
-  which renews the backend's poll view of that list.
-- `useSubplaylistView` (`use-subplaylist-view.ts`) posts `POST /api/subplaylists/view`
-  with the stream id and the shown list (null for the main playlist)
-  whenever either changes,
-  so that the backend keeps the shown sub-playlist's room connected
-  until the stream closes.
+  Without the stream it polls `GET /api/subplaylists` every 12 s.
 - The other topics are consumed where they are shown:
   the room snapshot hook (`use-room-snapshot.ts`) for `room`,
   the room sync status for `sync`,

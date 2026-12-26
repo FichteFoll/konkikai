@@ -32,10 +32,6 @@ Design notes:
   The address and not the client id is the key, since the client picks its id.
 - ``shutdown`` ends every stream with a ``shutdown`` event, so that tabs
   show the backend as gone right away instead of after failed polls.
-- Each subscription has a random id, sent in its ``topics`` event, so that
-  a tab can name its stream in requests that last as long as the stream,
-  such as the sub-playlist it shows. Close listeners learn when a stream
-  ended; they run outside the hub's lock, after the subscription is gone.
 """
 
 from __future__ import annotations
@@ -46,7 +42,6 @@ import logging
 import queue
 import threading
 import time
-import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -90,7 +85,6 @@ class _Topic:
 
 class Subscription:
     def __init__(self, *, local: bool, remote: str | None = None) -> None:
-        self.id = uuid.uuid4().hex
         self.local = local
         self.remote = remote
         self.closed = False
@@ -132,7 +126,6 @@ class EventHub:
         self._last: dict[str, str] = {}
         self._dirty: dict[str, None] = {}
         self._subscriptions: list[Subscription] = []
-        self._close_listeners: list[Callable[[str], None]] = []
         self._thread: threading.Thread | None = None
         self._shutting_down = False
 
@@ -146,15 +139,6 @@ class EventHub:
     ) -> None:
         with self._lock:
             self._topics[topic] = _Topic(producer, local_only, dedupe)
-
-    def add_close_listener(self, listener: Callable[[str], None]) -> None:
-        """Call ``listener`` with a stream's id once the stream is unsubscribed."""
-        with self._lock:
-            self._close_listeners.append(listener)
-
-    def has_stream(self, stream: str) -> bool:
-        with self._lock:
-            return any(sub.id == stream for sub in self._subscriptions)
 
     def topics_for(self, *, local: bool) -> list[str]:
         with self._lock:
@@ -178,7 +162,7 @@ class EventHub:
             if remote is not None:
                 self._evict_streams_of_locked(remote)
             topics = self._topics_for_locked(local)
-            sub._queue.put_nowait(("topics", json.dumps({"topics": topics, "stream": sub.id})))
+            sub._queue.put_nowait(("topics", json.dumps({"topics": topics})))
             for topic in topics:
                 last = self._last.get(topic)
                 if self._topics[topic].dedupe and last is not None:
@@ -193,14 +177,7 @@ class EventHub:
         """Called by the stream once it ended, also after the hub closed it."""
         with self._lock:
             self._drop_locked(sub)
-            first = not sub._ended.is_set()
-            listeners = list(self._close_listeners) if first else []
             sub._ended.set()
-        for listener in listeners:
-            try:
-                listener(sub.id)
-            except Exception:
-                logger.exception("event stream close listener failed")
 
     def shutdown(self, timeout: float) -> None:
         """End every stream with a ``shutdown`` event, waiting up to ``timeout`` for its delivery."""

@@ -40,17 +40,8 @@ const EVENT_SOURCE_CLOSED = 2;
 
 let streamOpen = false;
 let streamTopics = new Set<StreamTopic>();
-let streamId: string | null = null;
 const topicListeners = new Map<StreamTopic, Set<(data: unknown) => void>>();
 const openListeners = new Set<(open: boolean) => void>();
-
-/**
- * The id the backend gave the open stream in its `topics` event, which
- * `POST /api/subplaylists/view` names; null while closed.
- */
-export function currentStreamId(): string | null {
-  return streamId;
-}
 
 export function isStreamOpen(): boolean {
   return streamOpen;
@@ -141,16 +132,14 @@ export function openEventStream(opts: {
     streamOpen = open;
     if (!open) {
       streamTopics = new Set();
-      streamId = null;
     }
     notifyOpen();
   };
 
   const onTopics = (event: MessageEvent) => {
-    const data = parseData(event) as { topics?: unknown; stream?: unknown } | undefined;
+    const data = parseData(event) as { topics?: unknown } | undefined;
     if (!data || !Array.isArray(data.topics)) return;
     streamTopics = new Set(data.topics.filter(isStreamTopic));
-    streamId = typeof data.stream === "string" ? data.stream : null;
     notifyOpen();
   };
 

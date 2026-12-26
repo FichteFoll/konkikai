@@ -16,7 +16,6 @@ import {
 } from "./server-samples";
 import { usePlayerStore } from "./store";
 import { useSubplaylistStore } from "./subplaylist-store";
-import { resolveSelectedList } from "./subplaylists";
 
 function applyStreamStatus(data: unknown): void {
   // A status poll still in flight carries an older sample than this event.
@@ -42,11 +41,8 @@ function applyStreamTopic(topic: StreamTopic, data: unknown): void {
   }
 }
 
-/** Fetch the sub-playlists, renewing the poll view of the shown sub-playlist. */
 function refreshSubplaylists(): void {
-  const { selectedList, snapshot } = useSubplaylistStore.getState();
-  const list = resolveSelectedList(selectedList, snapshot);
-  void konkikaiApi.subplaylists(list === "main" ? undefined : list).then(
+  void konkikaiApi.subplaylists().then(
     (data) => {
       // The stream's events are newer than a poll that was in flight when it opened.
       if (!streamHasTopic("subplaylists")) useSubplaylistStore.getState().applySnapshot(data);

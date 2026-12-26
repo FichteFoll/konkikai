@@ -34,7 +34,7 @@ export type SubplaylistsSnapshot = {
   playedRule: { positionPercent: number; playedPercent: number };
   /** Every sub-playlist the backend holds a connection to, by id. */
   contents: Record<string, SubplaylistContents>;
-  /** Viewed lists whose contents are not there yet. */
+  /** Listed sub-playlists whose contents the backend does not hold yet. */
   loading: string[];
 };
 
