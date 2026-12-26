@@ -249,7 +249,12 @@ within `RESOLVE_MANY_BUDGET_S` (2.0 s) of waiting for AniList;
 titles still unasked come back deferred.
 Concurrent lookups of the same title wait for the first one instead of asking twice.
 `POST /api/anilist/match_batch` accepts at most `MATCH_BATCH_MAX` (1000) sources,
-each at most `targets.MAX_SOURCE_LENGTH` (1000) characters.
+each at most `targets.MAX_SOURCE_LENGTH` (1000) characters;
+the frontend splits larger lookups into batches of that size.
+The playlist's lookup (`use-anilist-row-info.ts`) covers the room's playlist
+and every sub-playlist the frontend holds, not only the shown tab,
+and keeps the info of rows that left, up to 1000 sources,
+so that a tab switched back shows titles and covers at once.
 
 ### The catalog
 

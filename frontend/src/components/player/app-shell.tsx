@@ -124,11 +124,13 @@ export function AppShell() {
     () => subLists.filter((list) => list.id !== shownList),
     [subLists, shownList],
   );
-  // Sub rows need AniList info as well.
-  const anilistRows = useMemo(
-    () => (subItems ? [...playlist, ...subItems] : playlist),
-    [playlist, subItems],
-  );
+  // Every sub-playlist the store holds, not only the shown one,
+  // so that switching tabs finds their titles and covers already looked up.
+  const heldSubItems = useSubplaylistStore((s) => s.items);
+  const anilistRows = useMemo(() => {
+    const subRowLists = Object.values(heldSubItems);
+    return subRowLists.length ? [...playlist, ...subRowLists.flat()] : playlist;
+  }, [playlist, heldSubItems]);
   const anilistInfo = useAnilistRowInfo(anilistRows, anilist.loggedIn);
   /** Sub variant: rows waiting in the room's playlist, and the sequence rating their colours. */
   const subRows = useMemo(() => {

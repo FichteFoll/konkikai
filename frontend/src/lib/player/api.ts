@@ -554,6 +554,34 @@ export type PlayerStatus = {
   thumbnail?: string | null;
 };
 
+/** The most sources one `POST /api/anilist/match_batch` accepts (the backend's `MATCH_BATCH_MAX`). */
+const ANILIST_MATCH_BATCH_MAX = 1000;
+
+type AnilistMatchBatch = {
+  ok?: boolean;
+  results: Record<
+    string,
+    {
+      matched: boolean;
+      id?: number | null;
+      title?: string | null;
+      names?: AnilistTitleNames;
+      mode?: string;
+      url?: string | null;
+      coverImage?: string | null;
+      rateLimited?: boolean;
+      rateLimitedFor?: number;
+      episode: number | null;
+      /** The series match and episode after anime-relations; null without both. */
+      target: { mediaId: number; episode: number; coverImage?: string | null } | null;
+    }
+  >;
+  rateLimited?: boolean;
+  rateLimitedFor?: number;
+  /** Seconds after which deferred sources are worth requesting again. */
+  retryAfter?: number | null;
+};
+
 export const konkikaiApi = {
   get base() {
     return resolveBase();
@@ -983,31 +1011,25 @@ export const konkikaiApi = {
     }),
 
   /** Series match, backend-parsed episode and progress target of playlist sources. */
-  anilistMatchBatch: (sources: string[]) =>
-    postJson<{
-      ok?: boolean;
-      results: Record<
-        string,
-        {
-          matched: boolean;
-          id?: number | null;
-          title?: string | null;
-          names?: AnilistTitleNames;
-          mode?: string;
-          url?: string | null;
-          coverImage?: string | null;
-          rateLimited?: boolean;
-          rateLimitedFor?: number;
-          episode: number | null;
-          /** The series match and episode after anime-relations; null without both. */
-          target: { mediaId: number; episode: number; coverImage?: string | null } | null;
-        }
-      >;
-      rateLimited?: boolean;
-      rateLimitedFor?: number;
-      /** Seconds after which deferred sources are worth requesting again. */
-      retryAfter?: number | null;
-    }>("/api/anilist/match_batch", { sources }),
+  /** Asks in batches of the backend's `MATCH_BATCH_MAX` sources and merges the answers. */
+  anilistMatchBatch: async (sources: string[]): Promise<AnilistMatchBatch> => {
+    const answers: AnilistMatchBatch[] = [];
+    for (let i = 0; i < sources.length || i === 0; i += ANILIST_MATCH_BATCH_MAX) {
+      answers.push(
+        await postJson<AnilistMatchBatch>("/api/anilist/match_batch", {
+          sources: sources.slice(i, i + ANILIST_MATCH_BATCH_MAX),
+        }),
+      );
+    }
+    if (answers.length === 1) return answers[0]!;
+    const retryAfters = answers.flatMap((a) => (typeof a.retryAfter === "number" ? [a.retryAfter] : []));
+    return {
+      ...answers.at(-1)!,
+      results: Object.assign({}, ...answers.map((a) => a.results)),
+      rateLimited: answers.some((a) => a.rateLimited),
+      retryAfter: retryAfters.length ? Math.max(...retryAfters) : null,
+    };
+  },
 
   anilistMediaProgress: (username: string, mediaId: number) =>
     getJson<{
