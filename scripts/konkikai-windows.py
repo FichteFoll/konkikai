@@ -21,9 +21,8 @@ import subprocess
 import sys
 import threading
 import time
+from importlib.metadata import version
 from pathlib import Path
-
-__version__ = "0.1.0-windows-poc"
 
 
 def _frozen() -> bool:
@@ -155,7 +154,7 @@ def _setup_frozen_log() -> Path | None:
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     if "--version" in argv or "-V" in argv:
-        print(f"konkikai-windows {__version__}")
+        print(f"konkikai-windows {version('konkikai')}")
         return 0
     if "-h" in argv or "--help" in argv:
         print(
