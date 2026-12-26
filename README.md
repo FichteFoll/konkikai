@@ -88,7 +88,8 @@ mise run install    # backend and frontend dependencies
 mise run serve      # build the web UI and start konkikai
 ```
 
-Then open the address it logs, by default `http://127.0.0.1:5000`, in a browser.
+Then open the address it logs, by default `http://127.0.0.1:5000`, in a browser,
+or run `mise run serve --app` to open it in a window of its own.
 Closing mpv stops konkikai.
 
 To update, run `git pull`, `mise install` and `mise run serve`.

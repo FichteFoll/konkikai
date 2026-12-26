@@ -137,7 +137,7 @@ def _www_root() -> Path | None:
         Path(os.environ["KONKIKAI_WWW"]) if os.environ.get("KONKIKAI_WWW") else None,
         Path("/usr/share/konkikai/www"),
         here.parents[2] / "www",
-        # Monorepo dev / Windows PoC layouts
+        # Checkout
         here.parents[3] / "frontend" / "dist-spa",
         here.parents[3] / "frontend" / "dist",
     ]
@@ -277,7 +277,7 @@ def _resume_partial_on_load(ev: mpv_client.MpvEvent) -> None:
 
 _register_event_topics()
 
-# Shared dual-listener controller (started from konkikai.__main__ / launcher).
+# Shared dual-listener controller (started by konkikai.backend).
 dual_server: DualServer | None = None
 
 
