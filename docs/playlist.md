@@ -75,6 +75,13 @@ except for links to video sites such as YouTube or Vimeo, whose titles konkikai 
   the file is an unfinished download.
   Playing it resumes the download,
   and with SFTP set up the row menu offers "Resume download".
+- **sub-playlist name**, only in the room's playlist:
+  the entry is also in a [sub-playlist](#sub-playlists).
+  The badge shows the name of the first such sub-playlist in tab order,
+  followed by `+<n>` when more of them hold it.
+  A second, dimmed badge with a dashed border
+  names the sub-playlists that hold the entry only in their [played section](#the-played-section).
+  Hovering a badge lists all of its sub-playlists.
 - **untrusted**:
   the entry is a URL on a domain that is not trusted.
   It opens only when it is picked in konkikai,

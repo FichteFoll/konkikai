@@ -198,6 +198,60 @@ export function subRowStates(
   return { queued, inPlayed, mainIndex };
 }
 
+/** A sub-playlist that also holds an entry; `played` when it holds it only in its played section. */
+export type SubplaylistMembership = { id: string; name: string; played: boolean };
+
+/**
+ * For each main playlist path, the sub-playlists in `lists` (tab order) holding the same entry.
+ * Markers and blank paths are in none.
+ */
+export function subplaylistMemberships(
+  mainPaths: readonly string[],
+  lists: readonly { id: string; name: string; paths: readonly string[] }[],
+): SubplaylistMembership[][] {
+  // Per list, each held entry key mapped to whether all its copies are in the played section.
+  const held = lists.map((list) => {
+    const played = playedSectionRows(list.paths);
+    const onlyPlayed = new Map<string, boolean>();
+    list.paths.forEach((path, index) => {
+      const key = entryKey(path);
+      if (key === null) return;
+      onlyPlayed.set(key, (onlyPlayed.get(key) ?? true) && played.has(index));
+    });
+    return onlyPlayed;
+  });
+  return mainPaths.map((path) => {
+    const key = entryKey(path);
+    if (key === null) return [];
+    return lists.flatMap((list, i) => {
+      const played = held[i]!.get(key);
+      return played === undefined ? [] : [{ id: list.id, name: list.name, played }];
+    });
+  });
+}
+
+export type SubplaylistBadge = { label: string; title: string; played: boolean };
+
+function membershipBadge(names: readonly string[], played: boolean): SubplaylistBadge {
+  const more = names.length > 1 ? ` +${names.length - 1}` : "";
+  const lists = names.length > 1 ? "sub-playlists" : "sub-playlist";
+  return {
+    label: `${names[0]}${more}`,
+    title: `${played ? "Played" : "Also"} in the ${lists} ${names.join(", ")}`,
+    played,
+  };
+}
+
+/** The badges of a main playlist row: the unplayed memberships first, the played ones second. */
+export function subplaylistBadges(
+  memberships: readonly SubplaylistMembership[],
+): SubplaylistBadge[] {
+  return [false, true].flatMap((played) => {
+    const names = memberships.filter((m) => m.played === played).map((m) => m.name);
+    return names.length > 0 ? [membershipBadge(names, played)] : [];
+  });
+}
+
 /**
  * The list to show for the stored selection: a listed sub-playlist, else the main playlist.
  * While the metadata is still connecting the stored id is kept, so a reload does not lose it.

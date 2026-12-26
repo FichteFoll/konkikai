@@ -66,7 +66,11 @@ import type { ListEditor } from "@/lib/player/list-editor";
 import type { PathAdd } from "@/lib/player/playlist-edits";
 import { openScoreDialog } from "@/lib/player/score-dialog-request";
 import { usePlayerStore } from "@/lib/player/store";
-import { PLAYED_SECTION, type PullAction } from "@/lib/player/subplaylists";
+import {
+  PLAYED_SECTION,
+  type PullAction,
+  type SubplaylistMembership,
+} from "@/lib/player/subplaylists";
 import { domainOf, trustDomain } from "@/lib/player/trusted-domains";
 import type { SwipeActionId } from "@/lib/player/swipe-actions";
 import type { MediaItem } from "@/lib/player/types";
@@ -103,6 +107,7 @@ export const Playlist = memo(function Playlist({
   onSendTo,
   onRemoveEverywhere,
   onDropOnList,
+  subplaylistMemberships = NO_MEMBERSHIPS,
 }: {
   items: MediaItem[];
   currentId: string | null;
@@ -149,6 +154,8 @@ export const Playlist = memo(function Playlist({
   onRemoveEverywhere?: (ids: string[]) => void;
   /** Rows dropped on a playlist tab, by the tab's list id. */
   onDropOnList?: (ids: string[], list: string) => void;
+  /** Main variant: the sub-playlists that also hold each row's entry, by item id. */
+  subplaylistMemberships?: ReadonlyMap<string, SubplaylistMembership[]>;
 }) {
   const sub = variant === "sub";
   const { configured: sftpConfigured } = useFtpConfigured();
@@ -559,6 +566,7 @@ export const Playlist = memo(function Playlist({
               playing={playing && item.id === currentId}
               played={(currentIndex >= 0 && index < currentIndex) || playedIds.has(item.id)}
               queued={queuedIds.has(item.id)}
+              subplaylists={subplaylistMemberships.get(item.id)}
               selecting={selecting}
               selected={selected}
               onPlay={playRow}
@@ -732,6 +740,7 @@ export const Playlist = memo(function Playlist({
 });
 
 const NO_IDS: ReadonlySet<string> = new Set();
+const NO_MEMBERSHIPS: ReadonlyMap<string, SubplaylistMembership[]> = new Map();
 
 type MoveTarget = { id: string; name: string };
 const NO_TARGETS: readonly MoveTarget[] = [];

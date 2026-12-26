@@ -23,7 +23,12 @@ import { parsePlaylistMarker } from "@/lib/player/playlist-markers";
 import { rowTitleState, type RowTitleState } from "@/lib/player/playlist-row-style";
 import { domainOf } from "@/lib/player/trusted-domains";
 import { swipeActionFor, swipeRevealLabel, type SwipeActionId } from "@/lib/player/swipe-actions";
-import { PLAYED_SECTION, type PullAction } from "@/lib/player/subplaylists";
+import {
+  PLAYED_SECTION,
+  subplaylistBadges,
+  type PullAction,
+  type SubplaylistMembership,
+} from "@/lib/player/subplaylists";
 import type { MediaItem } from "@/lib/player/types";
 import { seriesTitleForAnilist } from "@/lib/player/use-anilist-sync";
 import { cn } from "@/lib/utils";
@@ -235,6 +240,7 @@ export const PlaylistRow = memo(function PlaylistRow({
   playing,
   played = false,
   queued = false,
+  subplaylists,
   selecting,
   selected,
   onPlay,
@@ -292,6 +298,8 @@ export const PlaylistRow = memo(function PlaylistRow({
   played?: boolean;
   /** Sub-playlist row whose entry waits in the room's playlist: greyed out, marked "in room". */
   queued?: boolean;
+  /** Main playlist row: the sub-playlists that also hold its entry, in tab order. */
+  subplaylists?: readonly SubplaylistMembership[];
   selecting: boolean;
   selected: boolean;
   onPlay: (index: number) => void;
@@ -629,6 +637,20 @@ export const PlaylistRow = memo(function PlaylistRow({
                     in room
                   </span>
                 ) : null}
+                {subplaylistBadges(subplaylists ?? []).map((badge) => (
+                  <span
+                    key={badge.played ? "played" : "unplayed"}
+                    className={cn(
+                      LOCAL_FILE_BADGE_CLASS,
+                      "max-w-32 truncate normal-case",
+                      "border-muted-foreground/60 bg-card text-muted-foreground",
+                      badge.played && "border-dashed opacity-60",
+                    )}
+                    title={badge.title}
+                  >
+                    {badge.label}
+                  </span>
+                ))}
                 {untrusted ? (
                   <span
                     className={cn(

@@ -11,6 +11,8 @@ import {
   resolveSelectedList,
   restoreRemovedOps,
   subplaylistAppendIndex,
+  subplaylistBadges,
+  subplaylistMemberships,
   subRowStates,
   transferIndices,
   type SubplaylistsSnapshot,
@@ -101,6 +103,97 @@ describe("subRowStates", () => {
     const states = subRowStates([OTHER, "ep2.mkv", OTHER_END], [OTHER, "ep2.mkv", OTHER_END], 0);
     assert.deepEqual(states.mainIndex, [null, 1, null]);
     assert.deepEqual(states.queued, [false, true, false]);
+  });
+});
+
+describe("subplaylistMemberships", () => {
+  const cozy = { id: "1", name: "Cozy", paths: ["/s/ep1.mkv", "https://x.org/v/1"] };
+  const backlog = { id: "2", name: "Isekai backlog", paths: [PLAYED, "ep2.mkv", PLAYED_END] };
+
+  it("gives a row no sub-playlist holds no membership", () => {
+    assert.deepEqual(subplaylistMemberships(["/m/ep9.mkv"], [cozy, backlog]), [[]]);
+  });
+
+  it("names a sub-playlist holding the entry unplayed", () => {
+    assert.deepEqual(subplaylistMemberships(["https://x.org/v/1"], [cozy]), [
+      [{ id: "1", name: "Cozy", played: false }],
+    ]);
+  });
+
+  it("matches a local path by its base name in another directory", () => {
+    assert.deepEqual(subplaylistMemberships(["C:\\dl\\ep1.mkv"], [cozy]), [
+      [{ id: "1", name: "Cozy", played: false }],
+    ]);
+  });
+
+  it("marks a sub-playlist holding the entry only in its played section as played", () => {
+    assert.deepEqual(subplaylistMemberships(["/m/ep2.mkv"], [backlog]), [
+      [{ id: "2", name: "Isekai backlog", played: true }],
+    ]);
+  });
+
+  it("counts a sub-playlist holding the entry both unplayed and played as unplayed", () => {
+    const both = { id: "3", name: "Both", paths: ["ep2.mkv", PLAYED, "/x/ep2.mkv", PLAYED_END] };
+    assert.deepEqual(subplaylistMemberships(["/m/ep2.mkv"], [both]), [
+      [{ id: "3", name: "Both", played: false }],
+    ]);
+  });
+
+  it("lists the sub-playlists in the given tab order", () => {
+    const later = { id: "4", name: "Later", paths: ["ep1.mkv"] };
+    assert.deepEqual(subplaylistMemberships(["/m/ep1.mkv"], [later, cozy]), [
+      [
+        { id: "4", name: "Later", played: false },
+        { id: "1", name: "Cozy", played: false },
+      ],
+    ]);
+  });
+
+  it("gives marker and blank rows no membership, even when a sub-playlist holds the line", () => {
+    assert.deepEqual(subplaylistMemberships([PLAYED, "", "/m/ep2.mkv"], [backlog]), [
+      [],
+      [],
+      [{ id: "2", name: "Isekai backlog", played: true }],
+    ]);
+  });
+});
+
+describe("subplaylistBadges", () => {
+  const cozy = { id: "1", name: "Cozy", played: false };
+  const backlog = { id: "2", name: "Isekai backlog", played: false };
+  const later = { id: "3", name: "Later", played: false };
+
+  it("shows no badge without memberships", () => {
+    assert.deepEqual(subplaylistBadges([]), []);
+  });
+
+  it("names the one sub-playlist holding the entry", () => {
+    assert.deepEqual(subplaylistBadges([cozy]), [
+      { label: "Cozy", title: "Also in the sub-playlist Cozy", played: false },
+    ]);
+  });
+
+  it("names the first sub-playlist and counts the others", () => {
+    assert.deepEqual(subplaylistBadges([cozy, backlog, later]), [
+      {
+        label: "Cozy +2",
+        title: "Also in the sub-playlists Cozy, Isekai backlog, Later",
+        played: false,
+      },
+    ]);
+  });
+
+  it("puts the played sub-playlists into a second badge after the unplayed one", () => {
+    assert.deepEqual(subplaylistBadges([{ ...cozy, played: true }, backlog]), [
+      { label: "Isekai backlog", title: "Also in the sub-playlist Isekai backlog", played: false },
+      { label: "Cozy", title: "Played in the sub-playlist Cozy", played: true },
+    ]);
+  });
+
+  it("names every played sub-playlist in the played badge's title", () => {
+    assert.deepEqual(subplaylistBadges([{ ...cozy, played: true }, { ...later, played: true }]), [
+      { label: "Cozy +1", title: "Played in the sub-playlists Cozy, Later", played: true },
+    ]);
   });
 });
 

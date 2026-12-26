@@ -45,10 +45,12 @@ import {
   pullOrder,
   pullPlan,
   restoreRemovedOps,
+  subplaylistMemberships,
   subRowStates,
   transferIndices,
   type PullAction,
   type RemovedEntry,
+  type SubplaylistMembership,
 } from "@/lib/player/subplaylists";
 import type { MediaItem } from "@/lib/player/types";
 import { useAnilistAccount } from "@/lib/player/use-anilist-account";
@@ -132,6 +134,19 @@ export function AppShell() {
     return subRowLists.length ? [...playlist, ...subRowLists.flat()] : playlist;
   }, [playlist, heldSubItems]);
   const anilistInfo = useAnilistRowInfo(anilistRows, anilist.loggedIn);
+  /** Main variant: the sub-playlists that also hold each row's entry, by item id. */
+  const mainMemberships = useMemo(() => {
+    const lists = subLists.flatMap((list) => {
+      const items = heldSubItems[list.id];
+      return items ? [{ ...list, paths: items.map((it) => it.source) }] : [];
+    });
+    const byId = new Map<string, SubplaylistMembership[]>();
+    subplaylistMemberships(playlistPaths, lists).forEach((memberships, i) => {
+      const item = playlist[i];
+      if (item && memberships.length > 0) byId.set(item.id, memberships);
+    });
+    return byId;
+  }, [playlist, playlistPaths, subLists, heldSubItems]);
   /** Sub variant: rows waiting in the room's playlist, and the sequence rating their colours. */
   const subRows = useMemo(() => {
     if (!subItems) return null;
@@ -441,6 +456,7 @@ export function AppShell() {
           onSendTo={sendRowsToList}
           onRemoveEverywhere={hasSubLists ? removeRowsEverywhere : undefined}
           onDropOnList={hasSubLists ? dropRowsOnList : undefined}
+          subplaylistMemberships={mainMemberships}
         />
       )}
     </>
