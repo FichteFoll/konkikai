@@ -61,7 +61,8 @@ See [Windows](docs/windows.md) for the details and known gaps.
 
 > [!IMPORTANT]
 > mpv is not included:
-> put `mpv.exe` next to `konkikai.exe` or on `PATH`.
+> set its location under Settings, Playback, "mpv binary",
+> or put `mpv.exe` next to `konkikai.exe` or on `PATH`.
 
 ### Linux
 

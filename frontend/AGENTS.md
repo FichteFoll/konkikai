@@ -52,7 +52,7 @@ src/
     add-sheet/                adding media from local directories, FTP and search
     info-panel/               info panel and its tabs, in the remote now-playing views and the host UI
     playlist/                 shared playlist with markers, drag and drop, selection
-    settings/                 settings sheet: device, room, library, AniList and audio tabs
+    settings/                 settings sheet: device, room, library, playback, AniList and audio tabs
   components/ui/              shadcn-style primitives (Radix, Tailwind)
   lib/player/                 state and logic: zustand store, API client, event stream,
                               playlist editing and markers, AniList helpers, hooks

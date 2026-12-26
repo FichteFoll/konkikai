@@ -138,14 +138,17 @@ and asks `GET /api/capabilities` which one it is talking to:
   "ok": true,
   "local": true,
   "can_open_url": true,
+  "platform": "linux",
   "lan": { "running": false, "port": 8080 },
   "loopback_port": 5000
 }
 ```
 
 `local` and `can_open_url` are both `is_local_request()`;
+`platform` is the `sys.platform` of the host;
 `loopback_port` is only sent to local requests.
-`backend-sync.ts` stores `local` as `isLocal` in the zustand store,
+`backend-sync.ts` stores `platform` as `hostPlatform`
+and `local` as `isLocal` in the zustand store,
 which starts out `false`, so a page renders as the remote UI
 until the answer arrives.
 

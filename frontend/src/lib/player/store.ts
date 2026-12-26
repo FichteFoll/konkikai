@@ -67,6 +67,8 @@ export interface PlayerStoreState {
    * Set once from /api/capabilities; LAN clients never get true.
    */
   isLocal: boolean;
+  /** Python's `sys.platform` of the host, from /api/capabilities; null until known. */
+  hostPlatform: string | null;
   /** mpv chapter markers for the current file (empty when unavailable). */
   chapters: Chapter[];
   /** Current mpv chapter index, or null if unknown / no chapters. */
@@ -344,6 +346,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
   backendOnline: true,
   backendStopped: false,
   isLocal: false,
+  hostPlatform: null,
   chapters: [],
   chapterIndex: null,
   chaptersPath: null,

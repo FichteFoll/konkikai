@@ -21,14 +21,14 @@ Closing that window stops konkikai and mpv.
 
 > [!IMPORTANT]
 > mpv is not bundled.
-> Put `mpv.exe` next to `konkikai.exe` or on `PATH`,
-> or set its location under Settings, Library, "mpv binary".
+> Set its location under Settings, Playback, "mpv binary",
+> or put `mpv.exe` next to `konkikai.exe` or on `PATH`.
 
 "Import from Syncplay" also takes over the mpv path
 that the official Syncplay client uses, see [Configuration](configuration.md#importing-from-syncplay).
 
 When mpv is not found, the UI still opens,
-so that you can set the path under Settings, Library;
+so that you can set the path under Settings, Playback;
 then restart konkikai.
 See [Configuration](configuration.md#mpv) for the exact lookup order,
 what happens when a set path is wrong,
@@ -45,8 +45,8 @@ See [Configuration](configuration.md#files) for the full list.
 
 ## Known gaps
 
-- The "Audio output" settings tab cannot list or switch audio devices on Windows;
-  it shows that system audio control is unavailable.
+- konkikai cannot list or switch audio devices on Windows,
+  so the "Audio output" settings tab is hidden.
   Choose the device in mpv or in Windows instead.
 - There is no installer, no Start menu entry and no bundled mpv.
 
@@ -65,7 +65,7 @@ See [Configuration](configuration.md#files) for the full list.
   and install Edge or Chrome, or add it to `PATH`.
 - **mpv does not start.**
   `konkikai.log` says why.
-  Set the mpv binary under Settings, Library, and restart konkikai.
+  Set the mpv binary under Settings, Playback, and restart konkikai.
 
 ## Search scripts on Windows
 

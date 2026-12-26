@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 import threading
 
 import pytest
@@ -252,6 +253,13 @@ def test_capabilities_exposes_can_open_url_local(client):
     body = res.get_json()
     assert body["local"] is True
     assert body["can_open_url"] is True
+
+
+@pytest.mark.parametrize("environ", [LOCAL, {}])
+def test_capabilities_name_the_platform_of_the_host(client, environ):
+    res = client.get("/api/capabilities", environ_base=environ)
+
+    assert res.get_json()["platform"] == sys.platform
 
 
 def test_capabilities_can_open_url_false_for_non_local(client):

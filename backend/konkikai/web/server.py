@@ -5,6 +5,7 @@ import hashlib
 import logging
 import mimetypes
 import os
+import sys
 import threading
 import time
 import webbrowser
@@ -582,6 +583,7 @@ def capabilities():
     `local` is True only when this request hit the loopback listener.
     LAN clients can never obtain local=true (Host allowlist + separate bind).
     `can_open_url` mirrors that: only the host may ask the OS to open links.
+    `platform` is the host's, whichever device asks.
     """
     local = is_local_request()
     ds = get_dual_server()
@@ -589,6 +591,7 @@ def capabilities():
         "ok": True,
         "local": local,
         "can_open_url": local,
+        "platform": sys.platform,
         "lan": {
             "running": bool(ds and ds.lan_running),
             "port": ds.lan_port if ds else 8080,

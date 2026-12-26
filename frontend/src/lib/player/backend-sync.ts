@@ -103,7 +103,7 @@ function runPlayerBackendSync(): () => void {
     (c) => {
       noteCapabilities(c);
       if (typeof c?.local === "boolean") {
-        usePlayerStore.setState({ isLocal: c.local });
+        usePlayerStore.setState({ isLocal: c.local, hostPlatform: c.platform ?? null });
       }
     },
     () => {},

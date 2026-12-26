@@ -14,9 +14,7 @@ type SearchKey =
   | "ftpHost"
   | "ftpDownloadDir"
   | "maxConcurrentDownloads"
-  | "downloadSpeedLimit"
-  | "mpvPath"
-  | "mpvArgs";
+  | "downloadSpeedLimit";
 
 async function saveSetting(key: SearchKey, value: string) {
   const r = await konkikaiApi.setAppSettings({ [key]: value });
@@ -188,26 +186,6 @@ export function LibraryTab() {
             save={(v) => saveSetting("downloadSpeedLimit", v)}
           />
         </div>
-      </SettingRow>
-      <SettingRow
-        label="mpv binary"
-        hint="Empty uses mpv next to the app binary, then PATH. Restart required after change."
-      >
-        <CommitInput
-          value={value("mpvPath")}
-          placeholder="mpv"
-          save={(v) => saveSetting("mpvPath", v)}
-        />
-      </SettingRow>
-      <SettingRow
-        label="mpv arguments"
-        hint="Extra flags when starting mpv. IPC flags are ignored as a safety net; --script and friends still apply. Restart required."
-      >
-        <CommitInput
-          value={value("mpvArgs")}
-          placeholder="--vo=gpu"
-          save={(v) => saveSetting("mpvArgs", v)}
-        />
       </SettingRow>
     </>
   );

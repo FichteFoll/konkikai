@@ -87,11 +87,11 @@ either does not show it or is refused.
 | `media.name_rules` | Library, "File name rules" | host only |
 | `downloads.ftp_host`, `downloads.index_root`, `downloads.download_dir`, `downloads.max_concurrent`, `downloads.speed_limit` | Library, "SFTP downloads", "Host", "Search folder", "Download folder", "Parallel downloads" and "Speed limit per download" | host only |
 | `downloads.search_script` | Library, "Search script" | host only |
-| `mpv.path`, `mpv.args` | Library, "mpv binary" and "mpv arguments" | host only |
+| `mpv.path`, `mpv.args` | Playback, "mpv binary" and "mpv arguments" | host only |
 | `anilist.sync` | AniList, "Update AniList from playback" | host only |
 | `anilist.position_percent`, `anilist.played_percent` | AniList, "Progress rule" | everyone |
 
-The Library tab is shown in the host UI only.
+The Library and Playback tabs are shown in the host UI only.
 
 ## When changes take effect
 
@@ -199,7 +199,8 @@ and the download queue work.
   then `mpv` or `mpv.exe` on `PATH`.
   When a configured path does not exist, mpv does not start.
   The UI still comes up, so that you can fix the path and restart.
-- `args`: extra mpv command-line arguments, for example `--vo=gpu`.
+- `args`: extra mpv command-line arguments, for example `--profile=anime`
+  to apply a profile of your `mpv.conf`.
   On Linux they are split like a shell would (quotes, backslash escapes);
   on Windows, double quotes keep a value with spaces together.
   Flags that konkikai needs to control mpv are dropped with a warning:
