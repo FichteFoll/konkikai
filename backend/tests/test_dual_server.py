@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import socket
 import time
 import urllib.error
 import urllib.request
@@ -13,6 +14,7 @@ from konkikai.web.dual_server import (
     DualServer,
     _TaggingMiddleware,
     is_local_request,
+    local_ips,
 )
 
 
@@ -97,8 +99,6 @@ def test_host_allowlist_concept():
 
 
 def test_loopback_listener_on_given_port():
-    import socket
-
     from flask import Flask
 
     with socket.socket() as s:
@@ -129,3 +129,42 @@ def test_lan_toggle_is_rejected_from_lan_clients(monkeypatch):
     for enabled in (True, False):
         response = client.post("/api/lan", json={"enabled": enabled}, environ_base={ENV_KEY: "lan"})
         assert response.status_code == 403
+
+
+def test_local_ips_lists_the_default_route_first(monkeypatch):
+    class FakeSocket(socket.socket):
+        def connect(self, address):
+            pass
+
+        def getsockname(self):
+            return ("192.168.1.20", 50000)
+
+    resolved = ["127.0.1.1", "172.17.0.1", "192.168.1.20"]
+    monkeypatch.setattr(socket, "socket", FakeSocket)
+    monkeypatch.setattr(
+        socket, "getaddrinfo", lambda *_: [(None, None, None, "", (ip, 0)) for ip in resolved]
+    )
+
+    assert local_ips() == ["192.168.1.20", "172.17.0.1"]
+
+
+@pytest.mark.parametrize(
+    ("running", "listener", "expected"),
+    [
+        (True, "local", ["192.168.1.20"]),
+        (True, "lan", None),
+        (False, "local", None),
+    ],
+)
+def test_lan_status_addresses(monkeypatch, running, listener, expected):
+    from konkikai.web import server
+
+    dual = DualServer(app=server.app)
+    monkeypatch.setattr(dual, "_lan_server", object() if running else None)
+    monkeypatch.setattr(server, "dual_server", dual)
+    monkeypatch.setattr(server, "local_ips", lambda: ["192.168.1.20"])
+
+    response = server.app.test_client().get("/api/lan", environ_base={ENV_KEY: listener})
+
+    assert response.json["running"] is running
+    assert response.json.get("addresses") == expected

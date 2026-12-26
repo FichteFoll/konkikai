@@ -37,37 +37,22 @@ def cert_dir() -> Path:
     return d
 
 
-def _local_ips() -> list[str]:
-    """Best-effort non-loopback IPv4 addresses currently on the host."""
-    ips: list[str] = []
-    try:
-        hostname = socket.gethostname()
-        for info in socket.getaddrinfo(hostname, None, socket.AF_INET):
-            addr = info[4][0]
-            try:
-                if not ipaddress.ip_address(addr).is_loopback:
-                    ips.append(addr)
-            except ValueError:
-                continue
-    except OSError:
-        pass
-    # Also scan common interfaces via UDP connect trick
-    try:
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-            s.connect(("8.8.8.8", 80))
-            addr = s.getsockname()[0]
-            if addr and addr not in ips and not addr.startswith("127."):
-                ips.append(addr)
-    except OSError:
-        pass
-    # Dedup preserve order
-    seen: set[str] = set()
-    out: list[str] = []
-    for a in ips:
-        if a not in seen:
-            seen.add(a)
-            out.append(a)
-    return out
+def local_ips() -> list[str]:
+    """
+    Best-effort non-loopback IPv4 addresses currently on the host.
+
+    The address of the default route comes first: it is the one other devices most likely reach,
+    while the hostname may also resolve to container bridges and other virtual interfaces.
+    """
+    addrs: list[str] = []
+    # Connecting a UDP socket sends nothing, but selects the outgoing interface.
+    with contextlib.suppress(OSError), socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.connect(("8.8.8.8", 80))
+        addrs.append(s.getsockname()[0])
+    with contextlib.suppress(OSError):
+        infos = socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)
+        addrs.extend(str(info[4][0]) for info in infos)
+    return [a for a in dict.fromkeys(addrs) if not ipaddress.ip_address(a).is_loopback]
 
 
 def _hostname() -> str | None:
@@ -121,7 +106,7 @@ def ensure_self_signed_cert(
         short = host.split(".")[0]
         if short and short != host:
             san_names.append(x509.DNSName(short))
-    for ip in _local_ips():
+    for ip in local_ips():
         try:
             san_names.append(x509.IPAddress(ipaddress.ip_address(ip)))
         except ValueError:

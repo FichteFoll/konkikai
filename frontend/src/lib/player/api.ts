@@ -597,7 +597,14 @@ export const konkikaiApi = {
       loopback_port?: number;
     }>("/api/capabilities"),
 
-  lanStatus: () => getJson<{ ok: boolean; running?: boolean; port?: number }>("/api/lan"),
+  lanStatus: () =>
+    getJson<{
+      ok: boolean;
+      running?: boolean;
+      port?: number;
+      /** The host's LAN addresses, most likely one first; only sent to the host while running. */
+      addresses?: string[];
+    }>("/api/lan"),
 
   setLan: (enabled: boolean) =>
     postJson<{ ok: boolean; running?: boolean; error?: string }>("/api/lan", {

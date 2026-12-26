@@ -17,8 +17,8 @@ on the loopback address `127.0.0.1`.
 
 ## Starting the listener
 
-The host UI has a "LAN :8080 off" button next to the join control.
-Pressing it starts the listener and turns the button into "LAN :8080 on";
+The host UI has a "LAN off" button next to the join control.
+Pressing it starts the listener and turns the button into "LAN on";
 pressing it again stops the listener
 and disconnects every open remote UI at once.
 
@@ -34,9 +34,14 @@ with `--lan` or `KONKIKAI_LAN`, konkikai then does not start at all.
 
 ## Opening the remote UI
 
-Open `https://<lan-ip>:8080/` in the browser of the other device,
-where `<lan-ip>` is the host's address on the local network,
-for example `192.168.1.20`.
+While the listener runs,
+the host UI shows the address of the remote UI below the "LAN on" button,
+for example `https://192.168.1.20:8080/`.
+Open it in the browser of the other device.
+If the host has several addresses, for example because of a VPN or containers,
+the host UI shows the one it uses for outgoing connections
+and lists the others in the tooltip.
+Try those if the first one does not work.
 The host's name works too where the network resolves it.
 
 The listener uses a self-signed certificate,

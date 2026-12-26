@@ -47,7 +47,7 @@ from konkikai.subplaylists import routes as subplaylist_routes
 from konkikai.subplaylists.manager import SubplaylistError
 from konkikai.web import events, notifications
 from konkikai.web.client_identity import client_key
-from konkikai.web.dual_server import DualServer, is_local_request
+from konkikai.web.dual_server import DualServer, is_local_request, local_ips
 from konkikai.web.request_body import json_object
 
 
@@ -682,11 +682,19 @@ def open_url():
 
 @app.route("/api/lan", methods=["GET"])
 def lan_status():
+    """
+    LAN listener state.
+
+    While it runs, the host also gets the `addresses` to reach it at, the most likely one first.
+    """
     ds = get_dual_server()
     if not ds:
         return jsonify({"ok": False, "error": "dual_server_not_started"}), 503
     st = ds.status()
-    return jsonify({"ok": True, **st["lan"], "loopback": st["loopback"]})
+    payload = {"ok": True, **st["lan"], "loopback": st["loopback"]}
+    if ds.lan_running and is_local_request():
+        payload["addresses"] = local_ips()
+    return jsonify(payload)
 
 
 @app.route("/api/lan", methods=["POST"])

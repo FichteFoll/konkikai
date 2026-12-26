@@ -87,7 +87,12 @@ function getRoutes(local: boolean): Record<string, () => unknown> {
     "/api/mpv/tracks": () => fixtures.TRACKS,
     "/api/room": () => fixtures.ROOM_STATE,
     "/api/room/sync": () => fixtures.ROOM_SYNC,
-    "/api/lan": () => ({ ok: true, running: true, port: 8080 }),
+    "/api/lan": () => ({
+      ok: true,
+      running: true,
+      port: 8080,
+      ...(local ? { addresses: ["192.168.1.20"] } : {}),
+    }),
     "/api/settings": () => fixtures.SETTINGS,
     "/api/syncplay_room": () => fixtures.SYNCPLAY_ROOM,
     "/api/syncplay_recent_rooms": () => fixtures.SYNCPLAY_RECENT_ROOMS,

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { X } from "lucide-react";
 import type { AnilistRowInfo } from "@/components/player/playlist/use-anilist-row-info";
 import { RoomJoinControl } from "@/components/player/room-join-control";
@@ -28,18 +28,28 @@ export function LocalRoomPanel({
   anilistLoggedIn: boolean;
 }) {
   const [lanRunning, setLanRunning] = useState(false);
+  const [remoteUrls, setRemoteUrls] = useState<string[]>([]);
+
+  const refreshLan = useCallback(
+    () =>
+      konkikaiApi.lanStatus().then(
+        (s) => {
+          setLanRunning(!!s.running);
+          setRemoteUrls((s.addresses ?? []).map((address) => `https://${address}:${s.port}/`));
+        },
+        () => {},
+      ),
+    [],
+  );
 
   useEffect(() => {
-    void konkikaiApi.lanStatus().then(
-      (s) => setLanRunning(!!s?.running),
-      () => {},
-    );
-  }, []);
+    void refreshLan();
+  }, [refreshLan]);
 
   const toggleLan = () => {
     void konkikaiApi.lanStatus().then((s) => {
       const on = !!s?.running;
-      void konkikaiApi.setLan(!on).then((r) => setLanRunning(r?.ok ? !!r.running : false));
+      void konkikaiApi.setLan(!on).then(refreshLan, refreshLan);
     });
   };
 
@@ -47,8 +57,7 @@ export function LocalRoomPanel({
     <div className="flex shrink-0 flex-col gap-4">
       <div className="flex flex-col gap-2">
         <p className="text-xs text-muted-foreground">Local mode — control playback in mpv</p>
-        <div className="flex flex-wrap items-end gap-2">
-          <RoomJoinControl liveRoom={room.name} liveServer={room.server} />
+        <RoomJoinControl liveRoom={room.name} liveServer={room.server}>
           <Button
             type="button"
             size="sm"
@@ -60,9 +69,10 @@ export function LocalRoomPanel({
             {lanRunning ? (
               <span className="size-1.5 animate-pulse rounded-full bg-playing" aria-hidden />
             ) : null}
-            {lanRunning ? "LAN :8080 on" : "LAN :8080 off"}
+            {lanRunning ? "LAN on" : "LAN off"}
           </Button>
-        </div>
+        </RoomJoinControl>
+        {lanRunning && remoteUrls.length > 0 ? <RemoteAddress urls={remoteUrls} /> : null}
       </div>
       {room.motd ? <RoomMotd motd={room.motd} /> : null}
       <HostNowPlaying
@@ -72,6 +82,19 @@ export function LocalRoomPanel({
       />
       <RoomCard users={room.users} lastPause={room.lastPause} />
     </div>
+  );
+}
+
+/** Where other devices open the remote UI; further addresses of the host are in the tooltip. */
+function RemoteAddress({ urls: [url, ...others] }: { urls: string[] }) {
+  return (
+    <p
+      className="text-xs text-muted-foreground"
+      title={others.length > 0 ? `Other addresses:\n${others.join("\n")}` : undefined}
+    >
+      Open on your phone:{" "}
+      <span className="inline-block select-all font-mono text-foreground">{url}</span>
+    </p>
   );
 }
 

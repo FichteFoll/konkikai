@@ -106,8 +106,8 @@ To update, run `git pull`, `mise install` and `mise run serve`.
 4. **Log in to AniList.**
    Open the [AniList](docs/anilist.md) menu in the header and log in.
 5. **Use your phone as a remote.**
-   Press "LAN :8080 off" to start the LAN listener,
-   then open `https://<your-computer's-address>:8080/` on the phone
+   Press "LAN off" to start the LAN listener,
+   then open the address shown below the button on the phone
    and accept the certificate warning.
 
 > [!WARNING]

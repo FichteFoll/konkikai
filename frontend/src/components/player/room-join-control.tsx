@@ -6,6 +6,7 @@ import {
   useState,
   type FormEvent,
   type KeyboardEvent,
+  type ReactNode,
 } from "react";
 import { ChevronDown } from "lucide-react";
 import { toast } from "sonner";
@@ -31,13 +32,15 @@ export type RoomJoinControlProps = {
   liveRoom?: string;
   /** Server the host is connected to, applied like `liveRoom`. */
   liveServer?: string;
+  /** Further buttons, which wrap onto a new line together with Join and Leave. */
+  children?: ReactNode;
 };
 
 /**
  * One `host[:port]/room` field with a dropdown of the recently joined rooms.
  * The server saves a pair once it accepts the join, so joining here never writes the list.
  */
-export function RoomJoinControl({ liveRoom, liveServer }: RoomJoinControlProps) {
+export function RoomJoinControl({ liveRoom, liveServer, children }: RoomJoinControlProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const groupRef = useRef<HTMLDivElement>(null);
   const listId = useId();
@@ -215,7 +218,7 @@ export function RoomJoinControl({ liveRoom, liveServer }: RoomJoinControlProps) 
   };
 
   return (
-    <form onSubmit={submit} className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+    <form onSubmit={submit} className="flex flex-wrap items-center gap-2">
       <Popover open={listOpen} onOpenChange={(next) => (next ? openList() : closeList())}>
         <PopoverAnchor asChild>
           <div
@@ -298,14 +301,17 @@ export function RoomJoinControl({ liveRoom, liveServer }: RoomJoinControlProps) 
           )}
         </PopoverContent>
       </Popover>
-      <Button type="submit" size="sm" disabled={busy || !value.trim()}>
-        Join
-      </Button>
-      {connected ? (
-        <Button type="button" size="sm" variant="outline" disabled={busy} onClick={leave}>
-          Leave
+      <div className="flex gap-2">
+        <Button type="submit" size="sm" disabled={busy || !value.trim()}>
+          Join
         </Button>
-      ) : null}
+        {connected ? (
+          <Button type="button" size="sm" variant="outline" disabled={busy} onClick={leave}>
+            Leave
+          </Button>
+        ) : null}
+        {children}
+      </div>
     </form>
   );
 }

@@ -26,8 +26,9 @@ On wide windows the host UI has two columns.
 The left column holds, from top to bottom:
 
 - a note that playback is controlled in mpv,
-- the room join control and the "LAN :8080 off" / "LAN :8080 on" button
-  that starts and stops the LAN listener
+- the room join control and the "LAN off" / "LAN on" button
+  that starts and stops the LAN listener,
+  with the address of the remote UI below them while it runs
   (see [Rooms](rooms.md) and [LAN clients](lan-clients.md)),
 - the server's message of the day,
   which can be dismissed and comes back when the server sends a different one,

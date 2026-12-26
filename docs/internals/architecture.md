@@ -90,6 +90,8 @@ on two werkzeug servers, each on its own thread:
   Stopping the listener also closes the event streams of LAN clients
   (`EventHub.close_subscriptions(local=False)`),
   which would otherwise keep running.
+  While the listener runs, `GET /api/lan` sends the host its LAN addresses
+  (`local_ips()`), the one of the default route first.
   The user's side of this is in [LAN clients](../lan-clients.md).
 
 Each server wraps the app in `_TaggingMiddleware`,
