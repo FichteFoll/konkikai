@@ -12,6 +12,7 @@ import { MediaSessionAudio } from "@/components/player/media-session-audio";
 import { APP_MAX_WIDTH, WIDE_LAYOUT_QUERY } from "@/components/player/layout";
 import { NowPlaying } from "@/components/player/now-playing";
 import { CurrentItemHost, Playlist } from "@/components/player/playlist/playlist";
+import type { MenuAnchor } from "@/components/player/menu-parts";
 import { PlaylistHeader } from "@/components/player/playlist-header";
 import { PlaylistSheet } from "@/components/player/playlist-sheet";
 import { useAnilistRowInfo } from "@/components/player/playlist/use-anilist-row-info";
@@ -76,6 +77,8 @@ export function AppShell() {
   const [pendingDeleteIds, setPendingDeleteIds] = useState<string[] | null>(null);
   const [playlistSelecting, setPlaylistSelecting] = useState(false);
   const [playlistSelectedIds, setPlaylistSelectedIds] = useState<string[]>([]);
+  /** Where a selected row was right-clicked, while the selection's menu is open there. */
+  const [selectionMenuAnchor, setSelectionMenuAnchor] = useState<MenuAnchor | null>(null);
   const [selectionClearEpoch, setSelectionClearEpoch] = useState(0);
   const [itemMenuSlot, setItemMenuSlot] = useState<HTMLElement | null>(null);
   /** Whether the playlist sheet of narrow remotes is open. */
@@ -110,6 +113,7 @@ export function AppShell() {
     setSelectionList(shownList);
     setPlaylistSelecting(false);
     setPlaylistSelectedIds([]);
+    setSelectionMenuAnchor(null);
     setPendingDeleteIds(null);
   }
   const subItems = useSubplaylistStore((s) => (sub ? s.items[shownList] : undefined));
@@ -237,6 +241,7 @@ export function AppShell() {
   const onSelectionChange = useCallback(({ selecting, selectedIds }: PlaylistSelectionChange) => {
     setPlaylistSelecting(selecting);
     setPlaylistSelectedIds(selectedIds);
+    if (!selecting) setSelectionMenuAnchor(null);
   }, []);
 
   const removeItems = useCallback(
@@ -377,6 +382,8 @@ export function AppShell() {
         onRemoveSelectionEverywhere={
           !sub && hasSubLists ? () => removeRowsEverywhere(playlistSelectedIds) : undefined
         }
+        selectionMenuAnchor={selectionMenuAnchor}
+        onSelectionMenuClose={() => setSelectionMenuAnchor(null)}
       />
       {pendingDeleteIds ? (
         <ConfirmDialog
@@ -423,6 +430,7 @@ export function AppShell() {
           onReorderMany={editor.reorderMany}
           selectionClearEpoch={selectionClearEpoch}
           onSelectionChange={onSelectionChange}
+          onSelectionMenu={setSelectionMenuAnchor}
           onUpdateItem={onUpdateItem}
           anilistUsername={anilist.username}
           anilistLoggedIn={anilist.loggedIn}
@@ -445,6 +453,7 @@ export function AppShell() {
           onReorderMany={editor.reorderMany}
           selectionClearEpoch={selectionClearEpoch}
           onSelectionChange={onSelectionChange}
+          onSelectionMenu={setSelectionMenuAnchor}
           onUpdateItem={onUpdateItem}
           anilistUsername={anilist.username}
           anilistLoggedIn={anilist.loggedIn}

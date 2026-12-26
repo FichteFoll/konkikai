@@ -4,9 +4,9 @@ import {
   ArrowUp,
   ChevronDown,
   CircleHelp,
-  Copy,
   FolderInput,
   Group,
+  ListEnd,
   ListPlus,
   ListX,
   Plus,
@@ -16,6 +16,12 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { MarkerDialog } from "@/components/player/marker-dialog";
+import {
+  MenuGroup,
+  PointMenuTrigger,
+  SendToMenuItems,
+  type MenuAnchor,
+} from "@/components/player/menu-parts";
 import { NewSubplaylistButton, PlaylistTabs } from "@/components/player/playlist-tabs";
 import { PlaylistHelpSheet } from "@/components/player/playlist/playlist-help-sheet";
 import { useCurrentRowDirection } from "@/components/player/playlist/use-current-row-direction";
@@ -25,10 +31,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuPortal,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
+  DropdownMenuLabel,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
@@ -60,6 +63,8 @@ export function PlaylistHeader({
   moveTargets = [],
   onSendSelection,
   onRemoveSelectionEverywhere,
+  selectionMenuAnchor,
+  onSelectionMenuClose,
 }: {
   selecting: boolean;
   selectedIds: string[];
@@ -85,6 +90,9 @@ export function PlaylistHeader({
   onSendSelection?: (to: string, copy: boolean) => void;
   /** "Remove, including sub-playlists" of the selection; left out when not given. */
   onRemoveSelectionEverywhere?: () => void;
+  /** Where a selected row was right-clicked: opens the selection's actions as a menu there. */
+  selectionMenuAnchor?: MenuAnchor | null;
+  onSelectionMenuClose?: () => void;
 }) {
   const currentIndex = usePlayerStore((s) => s.currentIndex);
   // A sub-playlist's rows go into the room's playlist like rows appended from the add sheet.
@@ -149,6 +157,9 @@ export function PlaylistHeader({
     );
     onClearSelection();
   };
+
+  const PlayNextIcon = queue ? ListEnd : ListPlus;
+  const canPlayNext = !sub || onPlaySelectionNext != null;
 
   const jumpToCurrentRow = () => {
     const root = stickyRef.current?.closest<HTMLElement>("[data-playlist-root]");
@@ -268,7 +279,7 @@ export function PlaylistHeader({
               className="flex shrink-0 items-center justify-end gap-1.5"
               data-playlist-selection-actions
             >
-              {sub && !onPlaySelectionNext ? null : (
+              {canPlayNext ? (
                 <Button
                   type="button"
                   variant="secondary"
@@ -278,13 +289,13 @@ export function PlaylistHeader({
                   aria-label={queue ? "Queue" : "Play next"}
                   title={queue ? "Queue" : "Play next"}
                 >
-                  <ListPlus className="size-4" />
+                  <PlayNextIcon className="size-4" />
                   <ActionLabel>{queue ? "Queue" : "Next"}</ActionLabel>
                   {count > 0 ? (
                     <span className="font-mono text-xs tabular-nums opacity-70">{count}</span>
                   ) : null}
                 </Button>
-              )}
+              ) : null}
               {moveTargets.length > 0 && onSendSelection ? (
                 // One button for both, so that the phone's header keeps its width.
                 <DropdownMenu modal={false}>
@@ -303,27 +314,7 @@ export function PlaylistHeader({
                   </DropdownMenuTrigger>
                   {/* An overlay of the selection, so that picking a list does not clear it first. */}
                   <DropdownMenuContent data-overlay align="end" className="w-44">
-                    {([false, true] as const).map((copy) => (
-                      <DropdownMenuSub key={copy ? "copy" : "move"}>
-                        <DropdownMenuSubTrigger className="gap-2">
-                          {copy ? <Copy className="size-3.5" /> : <FolderInput className="size-3.5" />}
-                          {copy ? "Copy to ..." : "Move to ..."}
-                        </DropdownMenuSubTrigger>
-                        {/* In a portal and an overlay too, like its parent menu. */}
-                        <DropdownMenuPortal>
-                          <DropdownMenuSubContent data-overlay className="w-52">
-                            {moveTargets.map((list) => (
-                              <DropdownMenuItem
-                                key={list.id}
-                                onSelect={() => onSendSelection(list.id, copy)}
-                              >
-                                <span className="truncate">{list.name}</span>
-                              </DropdownMenuItem>
-                            ))}
-                          </DropdownMenuSubContent>
-                        </DropdownMenuPortal>
-                      </DropdownMenuSub>
-                    ))}
+                    <SendToMenuItems targets={moveTargets} onSend={onSendSelection} />
                   </DropdownMenuContent>
                 </DropdownMenu>
               ) : null}
@@ -413,6 +404,65 @@ export function PlaylistHeader({
           </div>
         ) : null}
       </div>
+      {selecting && selectionMenuAnchor?.row.isConnected ? (
+        <DropdownMenu
+          open
+          onOpenChange={(open) => {
+            if (!open) onSelectionMenuClose?.();
+          }}
+          modal={false}
+        >
+          <PointMenuTrigger {...selectionMenuAnchor} />
+          {/* An overlay of the selection, so that choosing an action does not clear it first. */}
+          <DropdownMenuContent
+            data-overlay
+            align="start"
+            sideOffset={4}
+            className="max-h-(--radix-dropdown-menu-content-available-height) w-52 overflow-y-auto"
+          >
+            <DropdownMenuLabel>{count} selected</DropdownMenuLabel>
+            <MenuGroup>
+              {canPlayNext ? (
+                <DropdownMenuItem onSelect={playSelectionNext}>
+                  <PlayNextIcon className="size-3.5 shrink-0" />
+                  {queue ? "Queue" : "Play next"}
+                </DropdownMenuItem>
+              ) : null}
+            </MenuGroup>
+            <MenuGroup>
+              {moveTargets.length > 0 && onSendSelection ? (
+                <SendToMenuItems targets={moveTargets} onSend={onSendSelection} />
+              ) : null}
+              <DropdownMenuItem onSelect={() => setGroupOpen(true)}>
+                <Group className="size-3.5 shrink-0" />
+                Group
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={onClearSelection}>
+                <X className="size-3.5 shrink-0" />
+                Clear selection
+              </DropdownMenuItem>
+            </MenuGroup>
+            <MenuGroup>
+              <DropdownMenuItem
+                onSelect={onDeleteSelection}
+                className="text-destructive focus:text-destructive"
+              >
+                <Trash2 className="size-3.5 shrink-0" />
+                Delete
+              </DropdownMenuItem>
+              {onRemoveSelectionEverywhere ? (
+                <DropdownMenuItem
+                  onSelect={onRemoveSelectionEverywhere}
+                  className="text-destructive focus:text-destructive"
+                >
+                  <ListX className="size-3.5 shrink-0" />
+                  Remove, including sub-playlists
+                </DropdownMenuItem>
+              ) : null}
+            </MenuGroup>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ) : null}
       {groupOpen ? (
         <MarkerDialog
           title="Group selection"

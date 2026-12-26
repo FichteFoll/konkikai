@@ -1,10 +1,9 @@
 import { useState, type ComponentType, type MouseEvent } from "react";
 import {
   CheckCheck,
-  Copy,
   Download,
-  FolderInput,
   Link2,
+  ListEnd,
   ListPlus,
   ListX,
   MoreVertical,
@@ -21,14 +20,16 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuPortal,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { konkikaiApi } from "@/lib/player/api";
 import { AnilistIcon } from "@/components/player/anilist-icon";
+import {
+  MenuGroup,
+  PointMenuTrigger,
+  SendToMenuItems,
+  type MenuAnchor,
+} from "@/components/player/menu-parts";
 import { AnidbIcon, ImdbIcon, KeyframeIcon, MyAnimeListIcon } from "@/components/player/site-icons";
 import {
   anidbSearchUrl,
@@ -121,8 +122,8 @@ function SiteLinksRow({
  * Row menu shared by playlist rows, the current item's menu and add-sheet files:
  * AniList link (only for a matched row), a row of title lookups on other sites (`SiteLinksRow`),
  * next-episode adds, plus matching, marking, scoring,
- * downloads, trusting the domain, markers, editing and removal when their handlers are given,
- * and for sub-playlists copying into the room's playlist and moving between playlists.
+ * playing, downloads, trusting the domain, markers, moving between playlists,
+ * editing and removal when their handlers are given.
  */
 function MediaLinksMenuInner({
   label,
@@ -153,12 +154,15 @@ function MediaLinksMenuInner({
   onDownload,
   untrustedDomain,
   onTrustDomain,
-  pullLabel = "Play next",
-  onPullNext,
+  playbackFirst = false,
+  queueAction = false,
+  onPlayNext,
   onPlayNow,
   moveTargets = [],
   onSendTo,
   onRemoveEverywhere,
+  anchor,
+  onClose,
 }: {
   /** Accessible name for the trigger (usually the filename or title). */
   label: string;
@@ -212,19 +216,30 @@ function MediaLinksMenuInner({
   /** Untrusted domain of this entry's URL, offered to be trusted with `onTrustDomain`. */
   untrustedDomain?: string | null;
   onTrustDomain?: () => void;
-  /** Label of `onPullNext`: "Queue" when a marker follows the room's playing row. */
-  pullLabel?: string;
-  /** Sub-playlist row: copy the entry into the room's playlist, next or queued. */
-  onPullNext?: () => void;
-  /** Sub-playlist row: copy the entry next into the room's playlist and play it. */
+  /** Put "Play next" and "Play now" above the AniList and site links instead of below them. */
+  playbackFirst?: boolean;
+  /** `onPlayNext` queues the row: "Queue" instead of "Play next". */
+  queueAction?: boolean;
+  /** Play the row after the playing one, or queue it. */
+  onPlayNext?: () => void;
+  /** Play the row now. */
   onPlayNow?: () => void;
   /** Sub-playlists "Move to ..." and "Copy to ..." offer; both are left out without any. */
   moveTargets?: readonly { id: string; name: string }[];
   onSendTo?: (to: string, copy: boolean) => void;
   /** "Remove, including sub-playlists". */
   onRemoveEverywhere?: () => void;
+  /** Shows the menu, already open, at this point instead of a button that opens it. */
+  anchor?: MenuAnchor;
+  /** The menu at `anchor` was closed; it stays open until the caller stops rendering it. */
+  onClose?: () => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const [buttonOpen, setButtonOpen] = useState(false);
+  const open = anchor != null || buttonOpen;
+  const setOpen = (next: boolean) => {
+    if (!anchor) setButtonOpen(next);
+    else if (!next) onClose?.();
+  };
   const [nextBusy, setNextBusy] = useState(false);
   const [downloadBusy, setDownloadBusy] = useState(false);
   // Parent missingLocal is the same flag as the row's "missing" badge (basename under media dirs).
@@ -297,180 +312,190 @@ function MediaLinksMenuInner({
 
   const username = (anilistUsername || "").trim();
 
+  const PlayNextIcon = queueAction ? ListEnd : ListPlus;
+  const playback = (
+    <MenuGroup>
+      {onPlayNext ? (
+        <DropdownMenuItem onSelect={onPlayNext} className="gap-2">
+          <PlayNextIcon className="size-3.5 shrink-0" />
+          {queueAction ? "Queue" : "Play next"}
+        </DropdownMenuItem>
+      ) : null}
+      {onPlayNow ? (
+        <DropdownMenuItem onSelect={onPlayNow} className="gap-2">
+          <Play className="size-3.5 shrink-0" />
+          Play now
+        </DropdownMenuItem>
+      ) : null}
+    </MenuGroup>
+  );
+
   return (
     <DropdownMenu open={open} onOpenChange={setOpen} modal={false}>
-      <DropdownMenuTrigger asChild>
-        <button
-          type="button"
-          aria-label={`Options for ${label}`}
-          className={
-            triggerClassName ??
-            "inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground opacity-80 transition-opacity hover:bg-secondary hover:text-foreground data-[state=open]:bg-foreground data-[state=open]:text-background data-[state=open]:opacity-100"
-          }
-          onClick={(e) => e.stopPropagation()}
-          onPointerDown={(e) => {
-            e.stopPropagation();
-            onResetSwipe?.();
-          }}
-          onPointerUp={(e) => e.stopPropagation()}
-        >
-          <MoreVertical className="size-4" />
-        </button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" sideOffset={menuSideOffset} className="w-52">
-        {onPullNext ? (
-          <DropdownMenuItem onSelect={onPullNext} className="gap-2">
-            <ListPlus className="size-3.5 shrink-0" />
-            {pullLabel}
-          </DropdownMenuItem>
-        ) : null}
-        {onPlayNow ? (
-          <DropdownMenuItem onSelect={onPlayNow} className="gap-2">
-            <Play className="size-3.5 shrink-0" />
-            Play now
-          </DropdownMenuItem>
-        ) : null}
-        {showLookups ? (
-          <>
-            {anilistUrl ? (
-              <DropdownMenuItem asChild className="gap-2">
-                <a
-                  href={anilistUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={followLink}
-                  onAuxClick={followLink}
-                >
-                  <AnilistIcon />
-                  AniList
-                </a>
-              </DropdownMenuItem>
-            ) : null}
-            {query ? <SiteLinksRow links={titleLookupLinks(query)} onFollow={followLink} /> : null}
-            {onFixMatch ? (
-              <DropdownMenuItem onSelect={onFixMatch} className="gap-2">
-                <Link2 className="size-3.5 shrink-0" />
-                Fix AniList match
-              </DropdownMenuItem>
-            ) : null}
-            {onMarkWatched ? (
-              <DropdownMenuItem onSelect={onMarkWatched} className="gap-2">
-                <CheckCheck className="size-3.5 shrink-0" />
-                Mark ep {markWatchedEpisode} watched
-              </DropdownMenuItem>
-            ) : null}
-            {onScore ? (
-              <DropdownMenuItem onSelect={onScore} className="gap-2">
-                <Star className="size-3.5 shrink-0" />
-                Score
-              </DropdownMenuItem>
-            ) : null}
-          </>
-        ) : null}
-        {showLookups && afterEpisode != null && onAddPath ? (
-          <DropdownMenuItem
-            disabled={nextBusy}
-            onSelect={(e) => {
-              e.preventDefault();
-              void runAddNext(() => addEpisodeAfter({ source, onAddPath }));
+      {anchor ? (
+        <PointMenuTrigger {...anchor} />
+      ) : (
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            aria-label={`Options for ${label}`}
+            className={
+              triggerClassName ??
+              "inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground opacity-80 transition-opacity hover:bg-secondary hover:text-foreground data-[state=open]:bg-foreground data-[state=open]:text-background data-[state=open]:opacity-100"
+            }
+            onClick={(e) => e.stopPropagation()}
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              onResetSwipe?.();
             }}
-            className="gap-2"
+            onPointerUp={(e) => e.stopPropagation()}
           >
-            <ListPlus className="size-3.5 shrink-0" />
-            {nextBusy ? "Next episode…" : `Add episode ${afterEpisode + 1}`}
-          </DropdownMenuItem>
-        ) : null}
-        {showLookups && username && afterEpisode !== null && !anilistNextFollows && onAddPath ? (
-          <DropdownMenuItem
-            disabled={nextBusy}
-            onSelect={(e) => {
-              e.preventDefault();
-              void runAddNext(() => addNextFromAnilistList({ username, source, onAddPath }));
-            }}
-            className="gap-2"
-          >
-            <ListPlus className="size-3.5 shrink-0" />
-            {nextBusy
-              ? "Next episode…"
-              : anilistNextEpisode != null
-                ? `Add episode ${anilistNextEpisode} (AniList)`
-                : "Add next from AniList list"}
-          </DropdownMenuItem>
-        ) : null}
-        {showResume ? (
-          <DropdownMenuItem
-            disabled={downloadBusy}
-            onSelect={(e) => {
-              e.preventDefault();
-              void resumePartial();
-            }}
-            className="gap-2"
-          >
-            <Download className="size-3.5 shrink-0" />
-            {downloadBusy ? "Resume download…" : "Resume download"}
-          </DropdownMenuItem>
-        ) : showDownload && onDownload ? (
-          <DropdownMenuItem onSelect={onDownload} className="gap-2">
-            <Download className="size-3.5 shrink-0" />
-            Download
-          </DropdownMenuItem>
-        ) : null}
-        {untrustedDomain && onTrustDomain ? (
-          <DropdownMenuItem onSelect={onTrustDomain} className="gap-2">
-            <ShieldPlus className="size-3.5 shrink-0" />
-            <span className="truncate">Trust {untrustedDomain}</span>
-          </DropdownMenuItem>
-        ) : null}
-        {onAddMarker ? (
-          <DropdownMenuItem onSelect={onAddMarker} className="gap-2">
-            <SeparatorHorizontal className="size-3.5" />
-            Add marker below
-          </DropdownMenuItem>
-        ) : null}
-        {onSendTo && moveTargets.length > 0
-          ? ([false, true] as const).map((copy) => (
-              <DropdownMenuSub key={copy ? "copy" : "move"}>
-                <DropdownMenuSubTrigger className="gap-2">
-                  {copy ? <Copy className="size-3.5" /> : <FolderInput className="size-3.5" />}
-                  {copy ? "Copy to ..." : "Move to ..."}
-                </DropdownMenuSubTrigger>
-                {/* In a portal, so that the menu's clipping does not cut it off. */}
-                <DropdownMenuPortal>
-                  <DropdownMenuSubContent className="w-52">
-                    {moveTargets.map((list) => (
-                      <DropdownMenuItem key={list.id} onSelect={() => onSendTo(list.id, copy)}>
-                        <span className="truncate">{list.name}</span>
-                      </DropdownMenuItem>
-                    ))}
-                  </DropdownMenuSubContent>
-                </DropdownMenuPortal>
-              </DropdownMenuSub>
-            ))
-          : null}
-        {onEdit ? (
-          <DropdownMenuItem onSelect={onEdit} className="gap-2">
-            <Pencil className="size-3.5" />
-            {editLabel}
-          </DropdownMenuItem>
-        ) : null}
-        {onRemove ? (
-          <DropdownMenuItem
-            onSelect={onRemove}
-            className="gap-2 text-destructive focus:text-destructive"
-          >
-            <Trash2 className="size-3.5" />
-            Remove
-          </DropdownMenuItem>
-        ) : null}
-        {onRemoveEverywhere ? (
-          <DropdownMenuItem
-            onSelect={onRemoveEverywhere}
-            className="gap-2 text-destructive focus:text-destructive"
-          >
-            <ListX className="size-3.5" />
-            Remove, including sub-playlists
-          </DropdownMenuItem>
-        ) : null}
+            <MoreVertical className="size-4" />
+          </button>
+        </DropdownMenuTrigger>
+      )}
+      <DropdownMenuContent
+        // An overlay of the selection: a row outside of it opens its own menu without clearing it.
+        data-overlay
+        align={anchor ? "start" : "end"}
+        sideOffset={anchor ? 4 : menuSideOffset}
+        // Scrolls where neither side of the trigger has room for all entries.
+        className="max-h-(--radix-dropdown-menu-content-available-height) w-52 overflow-y-auto"
+      >
+        {playbackFirst ? playback : null}
+        <MenuGroup>
+          {showLookups ? (
+            <>
+              {anilistUrl ? (
+                <DropdownMenuItem asChild className="gap-2">
+                  <a
+                    href={anilistUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={followLink}
+                    onAuxClick={followLink}
+                  >
+                    <AnilistIcon />
+                    AniList
+                  </a>
+                </DropdownMenuItem>
+              ) : null}
+              {query ? <SiteLinksRow links={titleLookupLinks(query)} onFollow={followLink} /> : null}
+              {onFixMatch ? (
+                <DropdownMenuItem onSelect={onFixMatch} className="gap-2">
+                  <Link2 className="size-3.5 shrink-0" />
+                  Fix AniList match
+                </DropdownMenuItem>
+              ) : null}
+              {onMarkWatched ? (
+                <DropdownMenuItem onSelect={onMarkWatched} className="gap-2">
+                  <CheckCheck className="size-3.5 shrink-0" />
+                  Mark ep {markWatchedEpisode} watched
+                </DropdownMenuItem>
+              ) : null}
+              {onScore ? (
+                <DropdownMenuItem onSelect={onScore} className="gap-2">
+                  <Star className="size-3.5 shrink-0" />
+                  Score
+                </DropdownMenuItem>
+              ) : null}
+            </>
+          ) : null}
+        </MenuGroup>
+        {playbackFirst ? null : playback}
+        <MenuGroup>
+          {showLookups && afterEpisode != null && onAddPath ? (
+            <DropdownMenuItem
+              disabled={nextBusy}
+              onSelect={(e) => {
+                e.preventDefault();
+                void runAddNext(() => addEpisodeAfter({ source, onAddPath }));
+              }}
+              className="gap-2"
+            >
+              <ListPlus className="size-3.5 shrink-0" />
+              {nextBusy ? "Next episode…" : `Add episode ${afterEpisode + 1}`}
+            </DropdownMenuItem>
+          ) : null}
+          {showLookups && username && afterEpisode !== null && !anilistNextFollows && onAddPath ? (
+            <DropdownMenuItem
+              disabled={nextBusy}
+              onSelect={(e) => {
+                e.preventDefault();
+                void runAddNext(() => addNextFromAnilistList({ username, source, onAddPath }));
+              }}
+              className="gap-2"
+            >
+              <ListPlus className="size-3.5 shrink-0" />
+              {nextBusy
+                ? "Next episode…"
+                : anilistNextEpisode != null
+                  ? `Add episode ${anilistNextEpisode} (AniList)`
+                  : "Add next from AniList list"}
+            </DropdownMenuItem>
+          ) : null}
+          {showResume ? (
+            <DropdownMenuItem
+              disabled={downloadBusy}
+              onSelect={(e) => {
+                e.preventDefault();
+                void resumePartial();
+              }}
+              className="gap-2"
+            >
+              <Download className="size-3.5 shrink-0" />
+              {downloadBusy ? "Resume download…" : "Resume download"}
+            </DropdownMenuItem>
+          ) : showDownload && onDownload ? (
+            <DropdownMenuItem onSelect={onDownload} className="gap-2">
+              <Download className="size-3.5 shrink-0" />
+              Download
+            </DropdownMenuItem>
+          ) : null}
+          {untrustedDomain && onTrustDomain ? (
+            <DropdownMenuItem onSelect={onTrustDomain} className="gap-2">
+              <ShieldPlus className="size-3.5 shrink-0" />
+              <span className="truncate">Trust {untrustedDomain}</span>
+            </DropdownMenuItem>
+          ) : null}
+        </MenuGroup>
+        <MenuGroup>
+          {onAddMarker ? (
+            <DropdownMenuItem onSelect={onAddMarker} className="gap-2">
+              <SeparatorHorizontal className="size-3.5" />
+              Add marker below
+            </DropdownMenuItem>
+          ) : null}
+          {onSendTo && moveTargets.length > 0 ? (
+            <SendToMenuItems targets={moveTargets} onSend={onSendTo} />
+          ) : null}
+          {onEdit ? (
+            <DropdownMenuItem onSelect={onEdit} className="gap-2">
+              <Pencil className="size-3.5" />
+              {editLabel}
+            </DropdownMenuItem>
+          ) : null}
+        </MenuGroup>
+        <MenuGroup>
+          {onRemove ? (
+            <DropdownMenuItem
+              onSelect={onRemove}
+              className="gap-2 text-destructive focus:text-destructive"
+            >
+              <Trash2 className="size-3.5" />
+              Remove
+            </DropdownMenuItem>
+          ) : null}
+          {onRemoveEverywhere ? (
+            <DropdownMenuItem
+              onSelect={onRemoveEverywhere}
+              className="gap-2 text-destructive focus:text-destructive"
+            >
+              <ListX className="size-3.5" />
+              Remove, including sub-playlists
+            </DropdownMenuItem>
+          ) : null}
+        </MenuGroup>
       </DropdownMenuContent>
     </DropdownMenu>
   );

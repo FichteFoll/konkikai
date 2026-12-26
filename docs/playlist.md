@@ -193,7 +193,7 @@ and playback stops at the end of the playing row's region
 For rows outside of that region, "Next" becomes "Queue":
 they move to the end of the playing row's region,
 in front of the marker that ends it.
-Swipe labels, the selection header and the add sheet
+Swipe labels, the row menu, the selection header and the add sheet
 all show "Queue" instead of "Next" when this applies.
 
 The "Up next" tab of the info panel lists the rows that will play one after another
@@ -243,6 +243,7 @@ While the room has sub-playlists, it also offers "Move or copy",
 whose menu has "Move to ..." and "Copy to ..." as in the row menu,
 and "Remove, including sub-playlists"
 (see [Sub-playlists](#sub-playlists)).
+A right-click on a selected row opens a menu with the same actions at the pointer.
 The X in the header, deselecting the last row,
 or a tap or click outside the playlist leaves multi-select.
 
@@ -427,8 +428,9 @@ offer these actions on sub-playlist rows:
   An entry that is already in the room's playlist at or after the playing row
   is moved there instead of being added a second time.
 - "Play now" copies the entry after the playing row and plays it.
-- Double-clicking or double-tapping a row opens a popup
+- Double-clicking or double-tapping a row opens a popup below the pointer
   with "Play next", "Queue" and "Play now".
+  The up and down arrow keys move between them and Enter chooses one.
   Escape or a click outside closes it without a change.
 - "Move to ..." moves the entry to another sub-playlist,
   "Copy to ..." copies it there and keeps it here.
@@ -489,7 +491,10 @@ and says so: "Add to `<name>`"
 
 ## The row menu
 
-The menu button at the right end of each row opens its menu.
+The menu button at the right end of each row opens its menu,
+and so does a right-click anywhere on the row, at the pointer.
+While selecting, a right-click on a selected row
+opens the [actions for the selection](#selection) instead.
 Some entries appear only when they apply:
 
 - **AniList**: opens the show on AniList.
@@ -506,6 +511,13 @@ Some entries appear only when they apply:
   Only while logged in, and not when your progress is already at this episode.
 - **Score**: sets your AniList score for the show,
   while logged in and when the show is on your list.
+- **Play next** or **Queue**, and **Play now**:
+  play the row after the playing one (see [Next and Queue](#next-and-queue)) or right away.
+  Not on the playing row.
+  In a sub-playlist they copy the entry into the room's playlist,
+  see [Actions in a sub-playlist](#actions-in-a-sub-playlist).
+  These entries come first in the menu
+  when neither swipe direction is set to "Play next / queue" (see [Swipes](#swipes)).
 - **Add episode N+1**: adds the file of the next episode from the library below the row,
   or at the end when the row is in the played section.
   An episode that is already listed is moved there instead.
@@ -518,20 +530,22 @@ Some entries appear only when they apply:
   (see [Downloads](downloads.md)).
 - **Trust** with the domain name:
   for untrusted URLs, in the host UI only.
-- **Move to ...** and **Remove, including sub-playlists**:
-  while the room has sub-playlists, see [Sub-playlists](#sub-playlists).
-  In a sub-playlist the menu also offers "Next", "Queue" and "Play now".
 - **Add marker below**: see [Markers and sections](#markers-and-sections).
+- **Move to ...** and **Copy to ...**:
+  while the room has sub-playlists, see [Sub-playlists](#sub-playlists).
 - **Edit path**: edits the raw playlist line,
   or **Rename group** on a section marker.
 - **Remove**.
+- **Remove, including sub-playlists**:
+  in the room's playlist while the room has sub-playlists.
 
-Marker rows only offer the last three.
+Marker rows only offer "Add marker below", "Edit path" or "Rename group", and "Remove",
+and sections also "Move to ..." and "Copy to ...".
 AniList matching, marking and scores are described in [AniList](anilist.md).
 
 The now-playing view of the remote UI has a menu for the playing entry
-with the same entries,
-except "Add marker below", "Edit path" and "Remove".
+with the entries about the item itself,
+so without those that play, move, edit or remove a row or add a marker.
 
 ## Other gestures
 

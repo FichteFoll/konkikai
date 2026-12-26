@@ -5,6 +5,7 @@ import {
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
+import type { ClientPoint } from "@/components/player/menu-parts";
 import { copyToClipboard, vibrate } from "@/lib/player/feedback";
 import {
   clampSwipeOffset,
@@ -71,7 +72,7 @@ export function useRowGestures({
   sharedSwipeOffset?: number;
   sharedSwiping?: boolean;
   onSharedSwipeOffset?: (offset: number, swiping: boolean) => void;
-  onPlay: () => void;
+  onPlay: (point: ClientPoint) => void;
   onToggleSelect: () => void;
   onShiftSelect: () => void;
   onSwipeLeft: () => void;
@@ -217,7 +218,7 @@ export function useRowGestures({
         const prev = lastTapRef.current;
         if (prev && prev.id === id && now - prev.t < 380) {
           lastTapRef.current = null;
-          if (playable) onPlay();
+          if (playable) onPlay({ x: event.clientX, y: event.clientY });
         } else {
           lastTapRef.current = { id, t: now };
         }
@@ -241,7 +242,7 @@ export function useRowGestures({
     if (event.shiftKey) return;
     if (isFromRowChrome(event.target)) return;
     lastTapRef.current = null;
-    if (playable) onPlay();
+    if (playable) onPlay({ x: event.clientX, y: event.clientY });
   };
 
   // Active swiper: local offsetX. Other selected rows follow the shared offset

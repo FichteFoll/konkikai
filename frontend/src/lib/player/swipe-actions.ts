@@ -45,6 +45,11 @@ export function swipeActsOnSelection(action: SwipeActionId): boolean {
   return action === "playNext" || action === "remove";
 }
 
+/** Whether the row menu starts with the playback entries: not when a swipe already plays next. */
+export function rowMenuStartsWithPlayback(actions: Record<SwipeDirection, SwipeActionId>): boolean {
+  return actions.left !== "playNext" && actions.right !== "playNext";
+}
+
 /** Short uppercase-rendered reveal label. */
 export function swipeRevealLabel(
   action: SwipeActionId,

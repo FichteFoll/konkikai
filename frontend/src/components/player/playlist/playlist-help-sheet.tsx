@@ -18,10 +18,13 @@ import { cn } from "@/lib/utils";
 type HelpEntry = { gesture: string; effect: string };
 type InputMode = "touch" | "mouse";
 
+const PLAY_ROW_EFFECT =
+  "Plays it now. A file missing locally also opens its download picker. In a sub-playlist, asks whether to play it next, queue it or play it now in the room's playlist.";
+
 const MENU_HELP: HelpEntry = {
   gesture: "⋮ menu",
   effect:
-    "Looks the row up on AniList when it is matched, or under More on IMDb, AniDB, MyAnimeList and KeyFrame Staff List; fixes its AniList match, marks its episode as watched on AniList, adds the next episode, or the one after your AniList progress when that differs, picks a file of the same episode to download or add below, adds a marker below it, edits its path or removes it.",
+    "Opens the show on AniList when the row is matched, or looks it up on IMDb, AniDB, MyAnimeList and KeyFrame Staff List; fixes its AniList match, marks its episode as watched on AniList, sets your score, plays the row next (or queues it) or now, adds the next episode, or the one after your AniList progress when that differs, picks a file of the same episode to download or add below, adds a marker below it, moves or copies it to a sub-playlist, edits its path or removes it.",
 };
 
 const TOUCH_HELP_BEFORE_SWIPES: HelpEntry[] = [
@@ -44,7 +47,7 @@ const TOUCH_HELP_BEFORE_SWIPES: HelpEntry[] = [
 const TOUCH_HELP_AFTER_SWIPES: HelpEntry[] = [
   {
     gesture: "Double-tap a row",
-    effect: "Plays it now. A file missing locally also opens its download picker.",
+    effect: PLAY_ROW_EFFECT,
   },
   {
     gesture: "Long-press a row",
@@ -65,12 +68,16 @@ const TOUCH_HELP_AFTER_SWIPES: HelpEntry[] = [
 const MOUSE_HELP: HelpEntry[] = [
   {
     gesture: "Double-click a row",
-    effect: "Plays it now. A file missing locally also opens its download picker.",
+    effect: PLAY_ROW_EFFECT,
   },
   {
     gesture: "Shift+click",
     effect:
       "Starts multi-select, then selects every row from the last selected one through the clicked one. While selecting, a plain click adds or removes a row.",
+  },
+  {
+    gesture: "Right-click a row",
+    effect: "Opens its ⋮ menu at the pointer, or the actions for the selection on a selected row.",
   },
   {
     gesture: "Drag the grip",
