@@ -747,9 +747,9 @@ def test_playlist_updates_log_what_changed(conn, monkeypatch):
         return [line.split("] ", 1)[1] for line in conn.get_log()[before:]]
 
     assert change(["a.mkv", "b.mkv", "c.mkv"]) == ["playlist loaded (3 items)"]
-    assert change(["a.mkv", "b.mkv", "c.mkv", "x.mkv"]) == ['bob added "x.mkv" to the playlist']
-    assert change(["a.mkv", "c.mkv", "x.mkv"]) == ['bob removed "b.mkv" from the playlist']
-    assert change(["c.mkv", "x.mkv", "a.mkv"]) == ['bob moved "a.mkv" from position 1 to 3']
+    assert change(["a.mkv", "b.mkv", "c.mkv", "x.mkv"]) == ["bob added 'x.mkv' to the playlist"]
+    assert change(["a.mkv", "c.mkv", "x.mkv"]) == ["bob removed 'b.mkv' from the playlist"]
+    assert change(["c.mkv", "x.mkv", "a.mkv"]) == ["bob moved 'a.mkv' from position 1 to 3"]
     assert change(["c.mkv", "y.mkv", "z.mkv"]) == [
         "bob removed 2 items from the playlist",
         "bob added 2 items to the playlist",
@@ -774,10 +774,10 @@ def test_moves_after_the_current_item_show_how_soon_it_comes_up(conn, monkeypatc
         [line] = conn.get_log()[before:]
         return line.split("] ", 1)[1]
 
-    assert move("20.mkv", 5) == 'bob moved "20.mkv" from position 20 to 5 (+1)'
-    assert move("19.mkv", 13) == 'bob moved "19.mkv" from position 20 to 13 (+9)'
-    assert move("18.mkv", 15) == 'bob moved "18.mkv" from position 20 to 15'
-    assert move("10.mkv", 2) == 'bob moved "10.mkv" from position 11 to 2'
+    assert move("20.mkv", 5) == "bob moved '20.mkv' from position 20 to 5 (+1)"
+    assert move("19.mkv", 13) == "bob moved '19.mkv' from position 20 to 13 (+9)"
+    assert move("18.mkv", 15) == "bob moved '18.mkv' from position 20 to 15"
+    assert move("10.mkv", 2) == "bob moved '10.mkv' from position 11 to 2"
 
 
 def test_peer_playlist_edits_show_on_the_osd_as_one_message(conn, osd, monkeypatch):
@@ -790,7 +790,7 @@ def test_peer_playlist_edits_show_on_the_osd_as_one_message(conn, osd, monkeypat
     )
     conn._process_message({"Set": {"playlistChange": {"user": "bob", "files": ["b.mkv", "x.mkv"]}}})
 
-    assert osd == ['bob removed 2 items from the playlist\nbob added "x.mkv" to the playlist']
+    assert osd == ["bob removed 2 items from the playlist\nbob added 'x.mkv' to the playlist"]
 
 
 def test_selection_is_logged_only_when_the_item_changes(conn, monkeypatch):
@@ -807,14 +807,14 @@ def test_selection_is_logged_only_when_the_item_changes(conn, monkeypatch):
 
     assert step(["a.mkv", "b.mkv", "c.mkv"], 1) == [
         "playlist loaded (3 items)",
-        'playlist → "b.mkv"',
+        "playlist → 'b.mkv'",
     ]
-    assert step(None, 2) == ['bob changed the playlist selection to "c.mkv"']
-    assert step(["x.mkv", "a.mkv", "b.mkv", "c.mkv"], 3) == ['bob added "x.mkv" to the playlist']
-    assert step(["x.mkv", "b.mkv", "c.mkv"], 2) == ['bob removed "a.mkv" from the playlist']
+    assert step(None, 2) == ["bob changed the playlist selection to 'c.mkv'"]
+    assert step(["x.mkv", "a.mkv", "b.mkv", "c.mkv"], 3) == ["bob added 'x.mkv' to the playlist"]
+    assert step(["x.mkv", "b.mkv", "c.mkv"], 2) == ["bob removed 'a.mkv' from the playlist"]
 
     conn.set_playlist_index(1)
-    assert step(None, 1, user="me") == ['me changed the playlist selection to "b.mkv"']
+    assert step(None, 1, user="me") == ["me changed the playlist selection to 'b.mkv'"]
 
 
 def test_messages_of_a_torn_down_connection_are_dropped(conn, monkeypatch):
@@ -1266,7 +1266,7 @@ def test_a_missing_file_is_announced_once_per_wait(conn, missing_file, osd):
     conn._load_requested += 1
     conn._mpv_load_current()
 
-    assert osd == ['"b.mkv" was not found in the media directories']
+    assert osd == ["'b.mkv' was not found in the media directories"]
 
 
 def test_a_switch_to_a_missing_file_pauses_the_playing_room_once(conn, missing_file):
@@ -1282,7 +1282,7 @@ def test_a_switch_to_a_missing_file_pauses_the_playing_room_once(conn, missing_f
     assert out_ps == {"position": 0.0, "paused": True, "doSeek": False}
     assert conn.client_ignoring_on_the_fly == 1
     assert conn.get_last_pause()["by"] == "me"
-    assert any('"b.mkv" is not available here' in line for line in conn.get_log())
+    assert any("'b.mkv' is not available here" in line for line in conn.get_log())
 
     # bob unpauses anyway: follow the room instead of pausing it again.
     unpaused = {"position": 0.0, "paused": False, "setBy": "bob", "doSeek": False}
@@ -1342,7 +1342,7 @@ def test_an_own_download_of_the_missing_file_loads_once_it_has_enough_data(conn,
 
     assert file_wait["loads"] == 1
     assert file_wait["grow"] == [20]
-    assert any('"b.mkv" is available now' in line for line in conn.get_log())
+    assert any("'b.mkv' is available now" in line for line in conn.get_log())
 
 
 def test_a_small_external_file_loads_once_its_size_settles(conn, file_wait, monkeypatch):
@@ -1457,7 +1457,7 @@ def test_a_peer_switch_to_an_untrusted_url_is_not_opened(conn, loads, trusted_co
 
     assert loads["loaded"] == []
     assert any("evil.com is not a trusted domain" in line for line in conn.get_log())
-    assert osd == ['Not opening "b.mkv": evil.com is not a trusted domain']
+    assert osd == ["Not opening 'b.mkv': evil.com is not a trusted domain"]
 
 
 def test_an_untrusted_url_picked_locally_is_opened(conn, loads, trusted_config):
@@ -1495,7 +1495,7 @@ def test_eof_does_not_advance_to_an_untrusted_url(conn, monkeypatch, trusted_con
 
     assert conn.playlist_index == 0
     assert conn.connection.sent == []
-    assert osd == ['Not advancing to "b.mkv": untrusted domain']
+    assert osd == ["Not advancing to 'b.mkv': untrusted domain"]
 
 
 @pytest.mark.parametrize(

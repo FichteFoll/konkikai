@@ -619,16 +619,16 @@ so that its connection is not closed as unlisted
 and a server without persistent rooms cannot drop the room in between.
 Read-modify-writes of a sub-room hold a lock per room.
 
-The actions log `Created sub-playlist "<name>"`, `Renamed sub-playlist "<old>" to "<new>"`,
-`Deleted sub-playlist "<name>"`, `Restored sub-playlist "<name>"`
-and `Cleared the played section of <name>` through `add_log_line`.
+The actions log `Created sub-playlist '<name>'`, `Renamed sub-playlist '<old>' to '<new>'`,
+`Deleted sub-playlist '<name>'`, `Restored sub-playlist '<name>'`
+and `Cleared the played section of '<name>'` through `add_log_line`.
 Changes seen in a connected sub-room are diffed against the previous playlist
 the server sent on the same connection, like `_log_playlist_change`,
-and logged as `<editor> added "<file>" to <name>` (`removed ... from`, `moved ... in`,
+and logged as `<editor> added '<file>' to '<name>'` (`removed ... from`, `moved ... in`,
 or `<n> items`), the editor's name without `.knk`, a list id and trailing `_`;
 own writes are logged this way too, when their echo arrives.
 The first playlist after a join is not logged.
-A rejected change logs `The server rejected the change of sub-playlist "<name>", probably because the playlist is too long`
+A rejected change logs `The server rejected the change of sub-playlist '<name>', probably because the playlist is too long`
 and publishes it as a `playlist_rejected` notification.
 Edits made while konkikai is not in the room are not seen.
 
@@ -755,7 +755,7 @@ in turns, so that they do not write a sub-room at the same time
 The played section is the first section whose start marker is named exactly `played`;
 when none exists, one is created at the top of the sub-playlist,
 and moved entries go to its end.
-Each sub-playlist changed logs `Moved "<file>" to the played section of <name>`.
+Each sub-playlist changed logs `Moved '<file>' to the played section of '<name>'`.
 These writes are quiet: besides `pending`, the connection's entry keeps them in `_Pooled.quiet`,
 and the echo of a quiet write logs no diff of its own,
 which would only list the markers and the moved entry.

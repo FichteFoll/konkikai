@@ -395,7 +395,7 @@ The section is collapsed by default, like any section (see [Markers and sections
 and its rows have a dimmed title, like the rows above the playing one in the room's playlist.
 Every konkikai whose own mpv met the rule may do the move,
 one after the other, so that it happens once;
-the room log shows `Moved "<file>" to the played section of <name>`.
+the room log shows `Moved '<file>' to the played section of '<name>'`.
 The entry is moved wherever it is found outside the played section,
 in every sub-playlist.
 

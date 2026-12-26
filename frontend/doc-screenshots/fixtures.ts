@@ -290,10 +290,10 @@ export const ROOM_STATE: Payload<"room"> = {
     "[21:02:12] aki is in the room",
     "[21:02:12] playlist loaded (12 items)",
     "[21:03:40] ren is in the room",
-    `[21:03:52] aki changed the playlist selection to "${CURRENT.file}"`,
+    `[21:03:52] aki changed the playlist selection to '${CURRENT.file}'`,
     "[21:04:30] <ren> snacks are ready, starting in a minute",
     // Long enough to wrap: the continuation lines up after the timestamp.
-    `[21:05:02] aki moved "[SubsPlus+] ${SHOWS.harbor.title} - S01E09v2 (AMZN WEB-DL 1080p AVC EAC3) [8BEEC3C6].mkv" from position 8 to 7 (+1)`,
+    `[21:05:02] aki moved '[SubsPlus+] ${SHOWS.harbor.title} - S01E09v2 (AMZN WEB-DL 1080p AVC EAC3) [8BEEC3C6].mkv' from position 8 to 7 (+1)`,
     "[21:11:46] ren paused at 10:55",
     "[21:12:05] aki unpaused",
   ],

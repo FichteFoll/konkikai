@@ -153,7 +153,7 @@ def _editor(user: str | None) -> str:
 def _label(entry: str) -> str:
     if is_marker(entry):
         return entry.strip()
-    return f'"{entry.strip().replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]}"'
+    return repr(entry.strip().replace("\\", "/").rstrip("/").rsplit("/", 1)[-1])
 
 
 def _change_lines(editor: str, name: str, previous: list[str], files: list[str]) -> list[str]:
@@ -165,9 +165,9 @@ def _change_lines(editor: str, name: str, previous: list[str], files: list[str])
         ("moved", [move.entry for move in diff.moved], "in"),
     ):
         if len(items) == 1:
-            lines.append(f"{editor} {verb} {_label(items[0])} {preposition} {name}")
+            lines.append(f"{editor} {verb} {_label(items[0])} {preposition} {name!r}")
         elif items:
-            lines.append(f"{editor} {verb} {len(items)} items {preposition} {name}")
+            lines.append(f"{editor} {verb} {len(items)} items {preposition} {name!r}")
     return lines
 
 
@@ -708,7 +708,7 @@ class SubplaylistManager:
             entry.pending.clear()
             entry.quiet.clear()
         line = (
-            f'The server rejected the change of sub-playlist "{name}",'
+            f"The server rejected the change of sub-playlist {name!r},"
             " probably because the playlist is too long"
         )
         main.add_log_line(line)
@@ -862,7 +862,7 @@ class SubplaylistManager:
         if not written:
             logger.debug("played move of %r: nothing left to move", entry)
         for list_id in written:
-            self._log(f"Moved {_label(entry)} to the played section of {names[list_id]}")
+            self._log(f"Moved {_label(entry)} to the played section of {names[list_id]!r}")
 
     # Actions
 
@@ -874,7 +874,7 @@ class SubplaylistManager:
             return list_id, clean
 
         list_id, clean = self._edit_meta(edit)
-        self._log(f'Created sub-playlist "{clean}"')
+        self._log(f"Created sub-playlist {clean!r}")
         return list_id
 
     def rename(self, list_id: object, name: object) -> None:
@@ -886,7 +886,7 @@ class SubplaylistManager:
             return old, clean
 
         old, new = self._edit_meta(edit)
-        self._log(f'Renamed sub-playlist "{old}" to "{new}"')
+        self._log(f"Renamed sub-playlist {old!r} to {new!r}")
 
     def reorder(self, ids: object) -> None:
         def edit(meta: Metadata) -> None:
@@ -924,7 +924,7 @@ class SubplaylistManager:
                 )
         # The connection leaves, so that a persistent server forgets the empty room.
         self._close_list(list_id)
-        self._log(f'Deleted sub-playlist "{name}"')
+        self._log(f"Deleted sub-playlist {name!r}")
         return {"name": name, "index": index, "playlist": former}
 
     def restore(self, list_id: object, name: object, index: object, playlist: object) -> None:
@@ -958,7 +958,7 @@ class SubplaylistManager:
         with self._editing(list_id) as held:
             held.write(normalize_playlist(playlist))
             self._edit_meta(edit)
-        self._log(f'Restored sub-playlist "{clean}"')
+        self._log(f"Restored sub-playlist {clean!r}")
 
     def clear_played(self, list_id: object) -> int:
         """Drop the played section with its markers; returns the number of entries removed."""
@@ -969,7 +969,7 @@ class SubplaylistManager:
             if files == held.files:
                 return removed
             held.write(files)
-        self._log(f"Cleared the played section of {item.name}")
+        self._log(f"Cleared the played section of {item.name!r}")
         return removed
 
     def set_played_rule(self, position_percent: object, played_percent: object) -> None:

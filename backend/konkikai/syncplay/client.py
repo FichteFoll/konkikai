@@ -272,7 +272,7 @@ class SyncplayConnection:
             self._pending_mpv_load = True
         self._notify_ui("playlist")
         logger.debug("eof: advancing playlist %s → %s (%r)", from_idx, next_idx, nxt)
-        self._log_line(f'Next after EOF → "{self._syncplay_filename(nxt) or nxt}"')
+        self._log_line(f"Next after EOF → {self._syncplay_filename(nxt) or nxt!r}")
         try:
             self._send({"Set": {"playlistIndex": {"index": next_idx}}})
         except Exception as e:
@@ -836,9 +836,9 @@ class SyncplayConnection:
         if base == self._room_selection:
             return
         if self._room_selection is None or not who:
-            self._log_line(f'playlist → "{base}"')
+            self._log_line(f"playlist → {base!r}")
         else:
-            self._log_line(f'{who} changed the playlist selection to "{base}"')
+            self._log_line(f"{who} changed the playlist selection to {base!r}")
         self._room_selection = base
 
     def _set_current_from_playlist(self, idx: int, user: str | None = None) -> None:
@@ -955,7 +955,7 @@ class SyncplayConnection:
     def _playlist_entry_label(self, entry: str) -> str:
         if self._is_separator_line(entry):
             return entry.strip()
-        return f'"{self._basename(entry)}"'
+        return repr(self._basename(entry))
 
     def _same_media_path(self, a: str, b: str) -> bool:
         """True when two paths refer to the same local file.
@@ -1194,7 +1194,7 @@ class SyncplayConnection:
                 if base == self._missing_advertise_logged:
                     return
                 self._missing_advertise_logged = base
-                self._log_line(f'Not advertising missing file: "{base}"')
+                self._log_line(f"Not advertising missing file: {base!r}")
                 return
             self._missing_advertise_logged = None
         name = self._syncplay_filename(path_or_name)

@@ -291,8 +291,8 @@ def test_mark_played_moves_the_entry_in_every_sub_playlist(fake_syncplay, make_m
     assert cozy_played[1:] == ["/srv/a.mkv", cozy_played[2], "b.mkv"]
     assert fake_syncplay.playlist(sub_room(ROOM, untouched)) == ["y.mkv"]
     assert main.log[created:] == [
-        'Moved "a.mkv" to the played section of Cozy',
-        'Moved "a.mkv" to the played section of Backlog',
+        "Moved 'a.mkv' to the played section of 'Cozy'",
+        "Moved 'a.mkv' to the played section of 'Backlog'",
     ]
 
     writes = _sub_writes(fake_syncplay)
@@ -301,8 +301,8 @@ def test_mark_played_moves_the_entry_in_every_sub_playlist(fake_syncplay, make_m
 
     assert _sub_writes(fake_syncplay) == writes == 2
     assert main.log[created:] == [
-        'Moved "a.mkv" to the played section of Cozy',
-        'Moved "a.mkv" to the played section of Backlog',
+        "Moved 'a.mkv' to the played section of 'Cozy'",
+        "Moved 'a.mkv' to the played section of 'Backlog'",
     ]
 
 
@@ -471,7 +471,7 @@ def test_the_next_turn_finds_the_move_done(fake_syncplay, make_manager):
     assert fake_syncplay.playlist(sub_room(ROOM, cozy))[0].endswith("[played]" + "-" * 25)
     assert fake_syncplay.playlist(sub_room(ROOM, backlog))[0].endswith("[played]" + "-" * 25)
     assert [line for line in first_main.log if line.startswith("Moved")] == [
-        'Moved "a.mkv" to the played section of Cozy',
-        'Moved "a.mkv" to the played section of Backlog',
+        "Moved 'a.mkv' to the played section of 'Cozy'",
+        "Moved 'a.mkv' to the played section of 'Backlog'",
     ]
     assert not any(line.startswith("Moved") for line in later_main.log)
