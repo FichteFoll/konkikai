@@ -182,7 +182,7 @@ export function LibraryTab() {
             label="Speed limit per download"
             value={value("downloadSpeedLimit")}
             placeholder="unlimited"
-            suffix="B/s"
+            suffix={<span className="pl-2 text-sm whitespace-nowrap">B/s</span>}
             save={(v) => saveSetting("downloadSpeedLimit", v)}
           />
         </div>
