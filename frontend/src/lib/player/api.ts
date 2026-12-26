@@ -465,6 +465,9 @@ async function postJsonResult<T>(path: string, body: unknown): Promise<T> {
 /** Syncplay's `onlySwitchToTrustedDomains` and `trustedDomains`. */
 export type TrustedDomains = { only_trusted: boolean; domains: string[] };
 
+/** The lookup of link titles; `available` says whether the host has yt-dlp. */
+export type LinkTitles = { enabled: boolean; hosts: string[]; available: boolean };
+
 export type SaveResult<T> = ({ ok: true } & T) | { ok: false; error: string };
 
 /** Like `postJson`, but every failure is returned as `{ ok: false, error }`, never thrown. */
@@ -623,6 +626,9 @@ export const konkikaiApi = {
   /** Open to LAN clients; `added` is false when the title is already in the list. */
   addSeriesTitle: (title: string) =>
     postSave<{ titles: string[]; added: boolean }>("/api/series_titles/add", { title }),
+  linkTitles: () => getJson<{ ok: boolean } & LinkTitles>("/api/link_titles"),
+  setLinkTitles: (body: Partial<Pick<LinkTitles, "enabled" | "hosts">>) =>
+    postSave<LinkTitles>("/api/link_titles", body),
   mediaDirectories: () =>
     getJson<{ ok: boolean; directories: string[]; path?: string }>("/api/media_directories"),
 
