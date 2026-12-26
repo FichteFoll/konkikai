@@ -1,9 +1,15 @@
-import { memo, useCallback, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useMemo, useRef, useState, type ComponentType } from "react";
 import { createPortal } from "react-dom";
+import { ListEnd, ListPlus, Play } from "lucide-react";
 import { useFtpConfigured } from "@/lib/player/use-ftp-configured";
 import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/player/confirm-dialog";
-import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { MarkerDialog } from "@/components/player/marker-dialog";
 import { MediaLinksMenu } from "@/components/player/media-links-menu";
 import { AnilistMappingDialog } from "@/components/player/playlist/anilist-mapping-dialog";
@@ -23,6 +29,7 @@ import { useMissingLocalSources } from "@/components/player/playlist/use-missing
 import { useUntrustedSources } from "@/components/player/playlist/use-untrusted-sources";
 import { usePlaylistDrag } from "@/components/player/playlist/use-playlist-drag";
 import { usePlaylistFileDrop } from "@/components/player/playlist/use-playlist-file-drop";
+import type { ClientPoint } from "@/components/player/playlist/use-row-gestures";
 import {
   usePlaylistSelection,
   type PlaylistSelectionChange,
@@ -272,18 +279,18 @@ export const Playlist = memo(function Playlist({
     isPartialLocal,
   );
   const { openForFocus: openDownloadForFocus } = downloadPrompt;
-  /** Sub variant: id of the row whose double-click popup is open. */
-  const [pullMenuId, setPullMenuId] = useState<string | null>(null);
+  /** Sub variant: the row whose double-click popup is open, and where it was clicked. */
+  const [pullMenu, setPullMenu] = useState<{ id: string; point: ClientPoint } | null>(null);
   /**
    * Offer download only when the file is fully absent — not when a partial is already playing.
    * A sub-playlist row does not play itself: it asks how to get into the room's playlist instead.
    */
   const playRow = useCallback(
-    (index: number) => {
+    (index: number, point?: ClientPoint) => {
       const { items, isMissingLocal, isPartialLocal, onPlay } = latestRef.current;
       const item = items[index];
       if (sub) {
-        if (item) setPullMenuId(item.id);
+        if (item && point) setPullMenu({ id: item.id, point });
         return;
       }
       if (item && isMissingLocal(item.source) && !isPartialLocal(item.source)) {
@@ -531,7 +538,7 @@ export const Playlist = memo(function Playlist({
     currentItem && parsePlaylistMarker(currentItem.source) == null ? currentItem : null;
   const menuMissing = menuItem != null && isMissingLocal(menuItem.source);
   const menuPartial = menuItem != null && isPartialLocal(menuItem.source);
-  const pullMenuIndex = pullMenuId == null ? -1 : items.findIndex((it) => it.id === pullMenuId);
+  const pullMenuIndex = pullMenu == null ? -1 : items.findIndex((it) => it.id === pullMenu.id);
 
   return (
     <>
@@ -624,19 +631,20 @@ export const Playlist = memo(function Playlist({
         })}
       </ul>
 
-      {sub && pullMenuIndex >= 0 ? (
+      {sub && pullMenu && pullMenuIndex >= 0 ? (
         <PullPopup
-          key={pullMenuId}
-          anchor={
+          key={pullMenu.id}
+          point={pullMenu.point}
+          row={
             listRef.current?.querySelector<HTMLElement>(
               `li[data-playlist-index="${pullMenuIndex}"]`,
             ) ?? null
           }
           onChoose={(action) => {
-            setPullMenuId(null);
+            setPullMenu(null);
             pullRow(items[pullMenuIndex]!.id, action);
           }}
-          onClose={() => setPullMenuId(null)}
+          onClose={() => setPullMenu(null)}
         />
       ) : null}
 
@@ -751,47 +759,69 @@ function isPlayedSectionStart(line: string): boolean {
   return marker?.kind === "section" && marker.name === PLAYED_SECTION;
 }
 
-const PULL_CHOICES: { action: PullAction; label: string }[] = [
-  { action: "next", label: "Play next" },
-  { action: "queue", label: "Queue" },
-  { action: "now", label: "Play now" },
+const PULL_CHOICES: {
+  action: PullAction;
+  label: string;
+  icon: ComponentType<{ className?: string }>;
+}[] = [
+  { action: "next", label: "Play next", icon: ListPlus },
+  { action: "queue", label: "Queue", icon: ListEnd },
+  { action: "now", label: "Play now", icon: Play },
 ];
 
+/** Lets Enter choose the first item right away; by itself the menu does this only for keyboard users. */
+function focusOnMount(element: HTMLElement | null) {
+  element?.focus({ preventScroll: true });
+}
+
 /**
- * What a double-click on a sub-playlist row offers, at the row:
+ * What a double-click on a sub-playlist row offers, below the click:
  * how its entry gets into the room's playlist. Escape or a click outside closes it.
  */
 function PullPopup({
-  anchor,
+  row,
+  point,
   onChoose,
   onClose,
 }: {
-  anchor: HTMLElement | null;
+  row: HTMLElement | null;
+  point: ClientPoint;
   onChoose: (action: PullAction) => void;
   onClose: () => void;
 }) {
-  const anchorRef = useMemo(() => ({ current: anchor }), [anchor]);
+  const offset = useMemo(() => {
+    const rect = row?.getBoundingClientRect();
+    return rect && { left: point.x - rect.left, top: point.y - rect.top };
+  }, [row, point]);
+  if (!row) return null;
   return (
-    <Popover
+    <DropdownMenu
       open
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
+      modal={false}
     >
-      <PopoverAnchor virtualRef={anchorRef} />
-      <PopoverContent align="center" sideOffset={0} className="flex w-40 flex-col">
-        {PULL_CHOICES.map(({ action, label }) => (
-          <button
+      {/* An invisible anchor inside the row, so that the menu moves along when the list scrolls. */}
+      {createPortal(
+        <DropdownMenuTrigger asChild>
+          <span aria-hidden="true" className="pointer-events-none absolute size-0" style={offset} />
+        </DropdownMenuTrigger>,
+        row,
+      )}
+      <DropdownMenuContent align="start" sideOffset={4} className="w-40 min-w-0">
+        {PULL_CHOICES.map(({ action, label, icon: Icon }, index) => (
+          <DropdownMenuItem
             key={action}
-            type="button"
-            className="rounded-lg px-2 py-1.5 text-left text-sm hover:bg-secondary focus-visible:bg-secondary focus-visible:outline-none"
-            onClick={() => onChoose(action)}
+            ref={index === 0 ? focusOnMount : undefined}
+            onSelect={() => onChoose(action)}
           >
+            <Icon className="size-3.5 shrink-0" />
             {label}
-          </button>
+          </DropdownMenuItem>
         ))}
-      </PopoverContent>
-    </Popover>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 

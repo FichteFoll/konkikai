@@ -12,7 +12,11 @@ import type { PathAdd } from "@/lib/player/playlist-edits";
 import { openScoreDialog } from "@/lib/player/score-dialog-request";
 import { MarkerLine } from "@/components/player/playlist/marker-rows";
 import { RowText } from "@/components/player/playlist/row-text";
-import { SWIPE_THRESHOLD, useRowGestures } from "@/components/player/playlist/use-row-gestures";
+import {
+  SWIPE_THRESHOLD,
+  useRowGestures,
+  type ClientPoint,
+} from "@/components/player/playlist/use-row-gestures";
 import {
   ANILIST_TONE_BAR_CLASS,
   ANILIST_TONE_CLASS,
@@ -299,7 +303,7 @@ export const PlaylistRow = memo(function PlaylistRow({
   subplaylists?: readonly SubplaylistMembership[];
   selecting: boolean;
   selected: boolean;
-  onPlay: (index: number) => void;
+  onPlay: (index: number, point: ClientPoint) => void;
   onRemove: (id: string) => void;
   onEdit: (item: MediaItem) => void;
   /** Open the AniList mapping dialog for this entry. */
@@ -438,7 +442,7 @@ export const PlaylistRow = memo(function PlaylistRow({
     sharedSwipeOffset,
     sharedSwiping,
     onSharedSwipeOffset,
-    onPlay: () => onPlay(index),
+    onPlay: (point) => onPlay(index, point),
     onToggleSelect: () => onToggleSelect(item.id),
     onShiftSelect: () => onShiftSelect(item.id),
     onSwipeLeft: () => onSwipeAction(leftAction, item.id),

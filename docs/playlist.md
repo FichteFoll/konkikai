@@ -427,8 +427,9 @@ offer these actions on sub-playlist rows:
   An entry that is already in the room's playlist at or after the playing row
   is moved there instead of being added a second time.
 - "Play now" copies the entry after the playing row and plays it.
-- Double-clicking or double-tapping a row opens a popup
+- Double-clicking or double-tapping a row opens a popup below the pointer
   with "Play next", "Queue" and "Play now".
+  The up and down arrow keys move between them and Enter chooses one.
   Escape or a click outside closes it without a change.
 - "Move to ..." moves the entry to another sub-playlist,
   "Copy to ..." copies it there and keeps it here.

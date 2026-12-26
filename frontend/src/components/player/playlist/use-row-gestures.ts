@@ -16,6 +16,9 @@ export const SWIPE_THRESHOLD = 72;
 /** Hold row body this long (without moving): copy title, or range-select when multi-selecting. */
 const COPY_LONG_PRESS_MS = 480;
 
+/** Viewport coordinates of a tap or click. */
+export type ClientPoint = { x: number; y: number };
+
 /** Taps on the row's buttons and menu belong to them, not to the row. */
 function isFromRowChrome(target: EventTarget) {
   const el = target as HTMLElement;
@@ -71,7 +74,7 @@ export function useRowGestures({
   sharedSwipeOffset?: number;
   sharedSwiping?: boolean;
   onSharedSwipeOffset?: (offset: number, swiping: boolean) => void;
-  onPlay: () => void;
+  onPlay: (point: ClientPoint) => void;
   onToggleSelect: () => void;
   onShiftSelect: () => void;
   onSwipeLeft: () => void;
@@ -217,7 +220,7 @@ export function useRowGestures({
         const prev = lastTapRef.current;
         if (prev && prev.id === id && now - prev.t < 380) {
           lastTapRef.current = null;
-          if (playable) onPlay();
+          if (playable) onPlay({ x: event.clientX, y: event.clientY });
         } else {
           lastTapRef.current = { id, t: now };
         }
@@ -241,7 +244,7 @@ export function useRowGestures({
     if (event.shiftKey) return;
     if (isFromRowChrome(event.target)) return;
     lastTapRef.current = null;
-    if (playable) onPlay();
+    if (playable) onPlay({ x: event.clientX, y: event.clientY });
   };
 
   // Active swiper: local offsetX. Other selected rows follow the shared offset
