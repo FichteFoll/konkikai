@@ -380,7 +380,8 @@ export function PlaylistTabs() {
       <div
         ref={rowRef}
         data-playlist-tabs
-        className="-mx-4 flex touch-pan-x overflow-x-auto px-4 md:-mx-6 md:px-6"
+        // Where scrollbars are not overlays, one would add almost half the row's height.
+        className="-mx-4 flex touch-pan-x overflow-x-auto px-4 [scrollbar-width:none] md:-mx-6 md:px-6"
       >
         {/* Underlined like the now playing info tabs; the rule spans the content width. */}
         <div className="flex min-w-full shrink-0 items-center gap-2 border-b border-border">

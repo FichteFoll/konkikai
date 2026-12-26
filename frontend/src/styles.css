@@ -125,6 +125,8 @@
 @layer base {
   * {
     border-color: var(--color-border);
+    /* Not inherited, so it has to be set on every element that scrolls. */
+    scrollbar-width: thin;
   }
 
   html {
