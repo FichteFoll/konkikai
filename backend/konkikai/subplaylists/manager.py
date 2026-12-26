@@ -50,8 +50,11 @@ logger = logging.getLogger(__name__)
 SUPERVISOR_INTERVAL_S = 1.0
 SETTLE_FALLBACK_S = 10.0
 LOAD_TIMEOUT_S = 5.0
-PLAYED_SLOT_MIN_S = 10.0
-PLAYED_SLOT_PER_LIST_S = 3.0
+# A turn of the played move lasts the base plus a second per sub-playlist holding the entry.
+# The base covers the played tracker's tick as skew between the hosts
+# plus the round trip of the previous turn's echo.
+PLAYED_SLOT_BASE_S = 4.0
+PLAYED_SLOT_PER_LIST_S = 1.0
 
 DEFAULT_MAX_ROOM_NAME_LENGTH = 35
 TOPIC = "subplaylists"
@@ -150,6 +153,20 @@ def _change_lines(editor: str, name: str, previous: list[str], files: list[str])
         elif items:
             lines.append(f"{editor} {verb} {len(items)} items {preposition} {name}")
     return lines
+
+
+# A pool entry's list id, connection and latest own write, copied under the lock.
+_Contents = tuple[str, Any, list[str] | None]
+
+
+def _held(room: str | None, pool: list[_Contents]) -> dict[str, list[str]]:
+    """The playlists of the pool entries whose connection holds their sub-room of ``room``."""
+    held = {}
+    for list_id, conn, pending in pool:
+        files = pending if pending is not None else conn.playlist
+        if room is not None and conn.room == sub_room(room, list_id) and files is not None:
+            held[list_id] = files
+    return held
 
 
 def _percent(value: object) -> float:
@@ -669,13 +686,7 @@ class SubplaylistManager:
         from konkikai.media.parse import playlist_displays
 
         with self._lock:
-            room = self._target.room if self._target is not None else None
-            listed = {item.id for item in self._meta.lists}
-            pool = [
-                (entry.list_id, entry.conn, list(entry.pending[-1]) if entry.pending else None)
-                for entry in self._pool
-                if entry.list_id in listed
-            ]
+            room, listed, pool = self._contents_locked()
             out = {
                 "state": self._state,
                 "reason": self._reason,
@@ -689,17 +700,24 @@ class SubplaylistManager:
                     "played_percent": self._meta.rule.played_percent,
                 },
             }
-        held = {}
-        for list_id, conn, pending in pool:
-            files = pending if pending is not None else conn.playlist
-            if room is not None and conn.room == sub_room(room, list_id) and files is not None:
-                held[list_id] = files
+        held = _held(room, pool)
         out["contents"] = {
             list_id: {"playlist": files, "displays": playlist_displays(files)}
             for list_id, files in held.items()
         }
         out["loading"] = sorted(listed - held.keys())
         return out
+
+    def _contents_locked(self) -> tuple[str | None, set[str], list[_Contents]]:
+        """The target room, the listed ids and the pool entries of listed lists, for ``_held``."""
+        room = self._target.room if self._target is not None else None
+        listed = {item.id for item in self._meta.lists}
+        pool = [
+            (entry.list_id, entry.conn, list(entry.pending[-1]) if entry.pending else None)
+            for entry in self._pool
+            if entry.list_id in listed
+        ]
+        return room, listed, pool
 
     def played_rule(self) -> PlayedRule:
         with self._lock:
@@ -717,11 +735,24 @@ class SubplaylistManager:
         user = None if conn is None else conn.user
         return members.index(user) if user in members else 0
 
-    def played_slot_s(self) -> float:
-        """The time each turn of the played move gets, longer than a pass over every sub-room."""
+    @staticmethod
+    def played_slot_s(holders: int) -> float:
+        """The time each turn of the played move gets, longer than a pass over the ``holders``."""
+        return PLAYED_SLOT_BASE_S + PLAYED_SLOT_PER_LIST_S * holders
+
+    def _holders(self, entry: str) -> int:
+        """The listed sub-playlists holding ``entry`` outside their played section.
+
+        A list whose contents are not held yet counts as holding it.
+        The lists are scanned outside the lock, as ``snapshot`` does.
+        """
         with self._lock:
-            lists = len(self._meta.lists)
-        return max(PLAYED_SLOT_MIN_S, PLAYED_SLOT_PER_LIST_S * lists)
+            room, listed, pool = self._contents_locked()
+        held = _held(room, pool)
+        unheld = len(listed - held.keys())
+        return unheld + sum(
+            entries.move_to_played(files, entry) is not None for files in held.values()
+        )
 
     # The played move
 
@@ -736,12 +767,19 @@ class SubplaylistManager:
             if self._state != "ready" or not self._meta.lists:
                 return
             target = self._target
+        holders = self._holders(entry)
+        if not holders:
+            logger.debug("played move of %r: no sub-playlist holds it", entry)
+            return
         threading.Thread(
-            target=self._played_turn, args=(target, entry), name="subplaylists-played", daemon=True
+            target=self._played_turn,
+            args=(target, entry, holders),
+            name="subplaylists-played",
+            daemon=True,
         ).start()
 
-    def _played_turn(self, target: _Target, entry: str) -> None:
-        delay = self.own_rank() * self.played_slot_s()
+    def _played_turn(self, target: _Target, entry: str, holders: int) -> None:
+        delay = self.own_rank() * self.played_slot_s(holders)
         logger.debug("played move of %r in %.1f s (rank %d)", entry, delay, self.own_rank())
         if delay > 0:
             if self._sleep is None:

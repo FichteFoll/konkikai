@@ -714,9 +714,23 @@ in turns, so that they do not write a sub-room at the same time
   sorted case-insensitively (`konkikai_members`);
   `own_rank` is the index of the metadata connection's own server-assigned name.
   With `isolateRooms` the user list holds the own room only, which is `R_knk` itself.
-- `mark_played` waits `own_rank() * played_slot_s()` on a `subplaylists-played` thread,
-  with `played_slot_s() = max(PLAYED_SLOT_MIN_S, PLAYED_SLOT_PER_LIST_S * <lists>)` (10 s, 3 s per list),
-  longer than one pass over the sub-rooms.
+- `mark_played` counts the listed sub-playlists holding the entry outside their played section
+  in this host's held contents (`_holders`);
+  a list whose contents are not held yet counts as holding it.
+  When none holds it, no turn starts: nothing waits and nothing is written.
+- Otherwise it waits `own_rank() * played_slot_s(n)` on a `subplaylists-played` thread,
+  `n` being that count when the item changed,
+  with `played_slot_s(n) = PLAYED_SLOT_BASE_S + PLAYED_SLOT_PER_LIST_S * n` (4 s, 1 s per list holding it).
+  The base covers the 2 s tick of the tracker as skew between the hosts
+  and the echo of the previous turn's writes.
+  Hosts see the same rooms, so their counts usually agree.
+  When they differ, a turn shifts by the rank times the difference,
+  a second per differing list and rank,
+  which eats into the base's margin.
+  A late turn costs nothing, as the move is idempotent and the turn finds the work done.
+  An early turn may overlap the previous one,
+  and two passes editing the same sub-room at once can drop an edit made in between,
+  which the base's margin makes unlikely.
   The wait ends early when the manager leaves the room, and then nothing is written.
   The pass writes only the sub-rooms of the room it waited for (`_visit` and `_editing` with `expected`):
   a room change before or during the pass ends it.

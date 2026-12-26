@@ -12,11 +12,11 @@ from test_subplaylists_manager import Clock, FakeMain, _ready, _wait_until
 
 from konkikai.subplaylists.entries import move_to_played, played_section
 from konkikai.subplaylists.manager import (
-    PLAYED_SLOT_MIN_S,
+    PLAYED_SLOT_BASE_S,
     PLAYED_SLOT_PER_LIST_S,
     SubplaylistManager,
 )
-from konkikai.subplaylists.metadata import Metadata, PlayedRule, SubList, sub_room
+from konkikai.subplaylists.metadata import PlayedRule, sub_room
 from konkikai.subplaylists.played import PlayedTracker
 
 if TYPE_CHECKING:
@@ -239,6 +239,17 @@ def _create(fake: FakeSyncplay, manager: SubplaylistManager, name: str, files: l
     return list_id
 
 
+def _held(manager: SubplaylistManager, playlists: dict[str, list[str]]) -> None:
+    """Connect every listed sub-room and wait until it holds the playlist written there."""
+    manager.tick()
+    _wait_until(
+        lambda: all(
+            manager.snapshot()["contents"].get(list_id, {}).get("playlist") == files
+            for list_id, files in playlists.items()
+        )
+    )
+
+
 def _moves_done() -> None:
     _wait_until(lambda: not any(t.name == "subplaylists-played" for t in threading.enumerate()))
 
@@ -306,31 +317,54 @@ def test_rank_zero_moves_without_waiting(fake_syncplay, make_manager):
     assert sleeps.waits == []
 
 
-def test_a_later_rank_waits_its_slots(fake_syncplay, make_manager, monkeypatch):
+def test_an_entry_no_sub_playlist_holds_unplayed_starts_no_turn(
+    fake_syncplay, make_manager, monkeypatch
+):
+    sleeps = Sleeps()
+    manager, _ = make_manager(fake_syncplay, sleep=sleeps)
+    others = ["b.mkv"]
+    played = move_to_played(["c.mkv", ENTRY], ENTRY)
+    cozy = _create(fake_syncplay, manager, "Cozy", others)
+    backlog = _create(fake_syncplay, manager, "Backlog", played)
+    _held(manager, {cozy: others, backlog: played})
+    monkeypatch.setattr(manager, "own_rank", lambda: 1)
+    writes = _sub_writes(fake_syncplay)
+
+    manager.mark_played(ENTRY)
+
+    _moves_done()
+    assert sleeps.waits == []
+    assert _sub_writes(fake_syncplay) == writes
+
+
+def test_a_later_rank_waits_the_slots_of_the_lists_holding_the_entry(
+    fake_syncplay, make_manager, monkeypatch
+):
     sleeps = Sleeps()
     manager, main = make_manager(fake_syncplay, sleep=sleeps)
-    _create(fake_syncplay, manager, "Cozy", [ENTRY])
+    playlists = {
+        _create(fake_syncplay, manager, "Cozy", [ENTRY]): [ENTRY],
+        _create(fake_syncplay, manager, "Backlog", ["x.mkv", ENTRY]): ["x.mkv", ENTRY],
+        _create(fake_syncplay, manager, "Other", ["y.mkv"]): ["y.mkv"],
+    }
+    _held(manager, playlists)
     monkeypatch.setattr(manager, "own_rank", lambda: 2)
 
     manager.mark_played(ENTRY)
 
-    _wait_until(lambda: 'Moved "a.mkv" to the played section of Cozy' in main.log)
+    _wait_until(lambda: sum(line.startswith("Moved") for line in main.log) == 2)
     _moves_done()
-    assert sleeps.waits == [2 * PLAYED_SLOT_MIN_S]
+    assert sleeps.waits == [2 * (PLAYED_SLOT_BASE_S + 2 * PLAYED_SLOT_PER_LIST_S)]
+    for list_id, files in playlists.items():
+        expected = move_to_played(files, ENTRY) or files
+        assert fake_syncplay.playlist(sub_room(ROOM, list_id)) == expected
 
 
-@pytest.mark.parametrize(
-    ("lists", "slot"),
-    [(1, PLAYED_SLOT_MIN_S), (5, 5 * PLAYED_SLOT_PER_LIST_S)],
-    ids=["minimum", "per-list"],
-)
-def test_the_slot_grows_with_the_number_of_lists(lists, slot):
+@pytest.mark.parametrize(("holders", "slot"), [(1, 5.0), (3, 7.0)])
+def test_the_slot_grows_with_the_lists_holding_the_entry(holders, slot):
     manager = SubplaylistManager(main=lambda: None)
-    manager._meta = Metadata(
-        [SubList(f"{i:03d}", str(i)) for i in range(lists)], PlayedRule(), False
-    )
 
-    assert manager.played_slot_s() == slot
+    assert manager.played_slot_s(holders) == slot
 
 
 def test_a_room_change_during_the_wait_writes_nothing(fake_syncplay, make_manager, monkeypatch):
@@ -347,7 +381,7 @@ def test_a_room_change_during_the_wait_writes_nothing(fake_syncplay, make_manage
 
     manager.mark_played(ENTRY)
 
-    _wait_until(lambda: sleeps.waits == [PLAYED_SLOT_MIN_S])
+    _wait_until(lambda: sleeps.waits == [manager.played_slot_s(1)])
     _moves_done()
     assert fake_syncplay.playlist(sub_room(ROOM, cozy)) == [ENTRY]
     assert _sub_writes(fake_syncplay) == 0
@@ -403,7 +437,7 @@ def test_the_wait_ends_early_when_the_room_changes(fake_syncplay, make_manager, 
     main.room = "S"
     manager.tick()
 
-    # Far less than the slot of PLAYED_SLOT_MIN_S.
+    # Far less than the slot of one list holding the entry.
     _moves_done()
     assert fake_syncplay.playlist(sub_room(ROOM, cozy)) == [ENTRY]
 
@@ -428,7 +462,8 @@ def test_the_next_turn_finds_the_move_done(fake_syncplay, make_manager):
     release.set()
     _moves_done()
 
-    assert later_sleeps.waits == [PLAYED_SLOT_MIN_S]
+    # The later host holds no sub-room, so both lists count as holding the entry.
+    assert later_sleeps.waits == [later.played_slot_s(2)]
     # The later turn did load the sub-rooms.
     assert fake_syncplay.received("bob.knk_")
     assert _sub_writes(fake_syncplay) == 2
