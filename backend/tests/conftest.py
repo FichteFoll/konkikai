@@ -34,7 +34,9 @@ anilist_sync._watch_thread_started = True
 
 @pytest.fixture(autouse=True)
 def _isolated_anilist_store(monkeypatch, tmp_path):
-    """Keep every test away from the user's real files in every XDG home."""
+    """Keep every test away from the user's real files in every application directory."""
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
