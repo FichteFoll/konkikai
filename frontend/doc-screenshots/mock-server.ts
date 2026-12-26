@@ -74,6 +74,7 @@ function getRoutes(local: boolean): Record<string, () => unknown> {
       ok: true,
       local,
       can_open_url: local,
+      platform: "linux",
       lan: { running: true, port: 8080 },
       ...(local ? { loopback_port: 5000 } : {}),
     }),

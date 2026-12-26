@@ -100,7 +100,7 @@ class Backend:
         try:
             self._mpv.start()
         except MpvStartError as e:
-            # Allow Settings → Library to set a custom path, then restart.
+            # Allow Settings → Playback to set a custom path, then restart.
             # The message says what to fix; a traceback would bury it.
             logger.error(  # ruff: ignore[logging-error-instead-of-exception]
                 "mpv did not start: %s — UI is up; fix the path and restart", e

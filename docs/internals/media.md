@@ -354,7 +354,8 @@ The frontend keeps its own host list, `RESOLVABLE_HOST_RULES` in
 ## Audio devices
 
 `backend/konkikai/mpv/audio_devices.py` lists and switches the system's output devices
-through `pactl` (PulseAudio or PipeWire), so it works on Linux only;
+through `pactl` (PulseAudio or PipeWire), so it works on Linux only
+and the UI hides its settings tab when the host runs Windows;
 on Windows and without a reachable `pactl` the routes report `available: false`.
 `GET /api/audio/sinks` lists the sinks with their volume and mute state,
 `POST /api/audio/default_sink` sets the default sink

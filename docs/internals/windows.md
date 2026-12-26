@@ -19,7 +19,7 @@ konkikai --app
 
 This runs the same code as `konkikai.exe`,
 except that it logs to the console
-and finds mpv only on `PATH` or at the path set under Settings, Library.
+and finds mpv only on `PATH` or at the path set under Settings, Playback.
 See [Command-line flags](../configuration.md#command-line-flags) for `--app` and the other flags.
 
 ## Building the package

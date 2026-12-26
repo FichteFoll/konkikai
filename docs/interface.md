@@ -147,10 +147,13 @@ each tab names that scope at its top.
   and says "Applies to room `<room>` and every konkikai in it".
   See [Rooms](rooms.md) and [Sub-playlists](playlist.md#the-played-section).
 - **Library** (host UI only), settings of the host computer:
-  media directories, series titles, file name rules, the search script,
-  SFTP downloads, and the mpv binary and arguments.
+  media directories, series titles, file name rules, the search script
+  and SFTP downloads.
   See [Configuration](configuration.md), [File names](file-names.md)
   and [Downloads](downloads.md).
+- **Playback** (host UI only), settings of the host computer:
+  the mpv binary and arguments.
+  See [Configuration](configuration.md#mpv).
 - **AniList** (both variants):
   your account, which is logged in per browser,
   the title language, the progress rule, which applies to everyone,
@@ -159,4 +162,5 @@ each tab names that scope at its top.
   See [AniList](anilist.md).
 - **Audio output** (both variants), the host computer's playback devices:
   pick the default device and set each device's volume.
-  This uses `pactl` and is only available on Linux.
+  This uses `pactl` and is only available on Linux;
+  the tab is hidden when konkikai runs on Windows.

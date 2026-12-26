@@ -593,6 +593,8 @@ export const konkikaiApi = {
       local: boolean;
       /** True only on the loopback host; gates system-browser opens. */
       can_open_url?: boolean;
+      /** Python's `sys.platform` of the host, such as "linux" or "win32". */
+      platform?: string;
       lan?: { running: boolean; port: number };
       loopback_port?: number;
     }>("/api/capabilities"),

@@ -102,7 +102,8 @@ The remote UI on a LAN client can:
   fix AniList matches, correct series titles
   and change the progress rule, which applies to everyone
   (see [AniList](anilist.md)),
-- change the host's audio output under Settings, "Audio output",
+- change the host's audio output under Settings, "Audio output"
+  (not on a Windows host),
 - change its own settings under Settings, "This device".
 
 ## What LAN clients cannot do

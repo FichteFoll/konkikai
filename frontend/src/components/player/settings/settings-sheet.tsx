@@ -7,6 +7,7 @@ import { APP_MAX_WIDTH } from "@/components/player/layout";
 import { AnilistTab } from "@/components/player/settings/anilist-tab";
 import { DeviceTab } from "@/components/player/settings/device-tab";
 import { LibraryTab } from "@/components/player/settings/library-tab";
+import { PlaybackTab } from "@/components/player/settings/playback-tab";
 import { RoomTab } from "@/components/player/settings/room-tab";
 import type { AnilistNotice } from "@/lib/player/api";
 import { settingsTabs, type SettingsTabId } from "@/lib/player/settings-tabs";
@@ -92,7 +93,8 @@ function SettingsBody({
   onClose: () => void;
 }) {
   const isLocal = usePlayerStore((s) => s.isLocal);
-  const tabs = settingsTabs(isLocal);
+  const hostPlatform = usePlayerStore((s) => s.hostPlatform);
+  const tabs = settingsTabs({ isLocal, hostPlatform });
   const active = tabs.find((tab) => tab.id === requested) ?? tabs[0];
   const tabRefs = useRef(new Map<SettingsTabId, HTMLButtonElement>());
   const baseId = useId();
@@ -220,6 +222,8 @@ function ActiveTab({
       return <RoomTab />;
     case "library":
       return <LibraryTab />;
+    case "playback":
+      return <PlaybackTab />;
     case "anilist":
       return (
         <AnilistTab
