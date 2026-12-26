@@ -3,9 +3,9 @@
 
 Steps:
   1. npm ci && npm run build in frontend/ (unless --skip-frontend finds a build)
-  2. pip install -e backend + pyinstaller
-  3. download curl with its licenses to build/curl (Windows only)
-  4. pyinstaller packaging/windows/konkikai.spec
+  2. download curl with its licenses to build/curl (Windows only)
+  3. pyinstaller packaging/windows/konkikai.spec, run by uv
+     with the dependencies locked in backend/uv.lock
 
 Artifacts land in dist/konkikai/. Place mpv.exe next to konkikai.exe
 (or on PATH) before running.
@@ -71,11 +71,6 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Reuse an existing frontend/dist-spa build",
     )
-    parser.add_argument(
-        "--python",
-        default=sys.executable,
-        help="Python used for pip / PyInstaller (default: this interpreter)",
-    )
     args = parser.parse_args(argv)
 
     if sys.platform != "win32":
@@ -84,6 +79,10 @@ def main(argv: list[str] | None = None) -> int:
             f"running on {sys.platform} is only useful for frontend checks.",
             flush=True,
         )
+
+    uv = shutil.which("uv")
+    if not uv:
+        sys.exit("uv not found, install it from https://docs.astral.sh/uv/")
 
     spa = ROOT / "frontend" / "dist-spa" / "index.html"
     if not args.skip_frontend or not spa.is_file():
@@ -95,9 +94,6 @@ def main(argv: list[str] | None = None) -> int:
     if not spa.is_file():
         sys.exit(f"SPA missing at {spa}")
 
-    py = args.python
-    run([py, "-m", "pip", "install", "-e", str(ROOT / "backend"), "pyinstaller"])
-
     # Clean previous build outputs so COLLECT does not merge stale files.
     for path in (ROOT / "build", ROOT / "dist" / "konkikai"):
         if path.exists():
@@ -108,9 +104,14 @@ def main(argv: list[str] | None = None) -> int:
 
     run(
         [
-            py,
-            "-m",
-            "PyInstaller",
+            uv,
+            "run",
+            "--project",
+            str(ROOT / "backend"),
+            "--locked",
+            "--group",
+            "package",
+            "pyinstaller",
             "--noconfirm",
             "--clean",
             str(ROOT / "packaging" / "windows" / "konkikai.spec"),

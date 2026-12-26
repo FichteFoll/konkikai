@@ -7,14 +7,11 @@ The [Windows page](../windows.md) describes the portable package from the user's
 
 ## Running from a checkout
 
-On Windows, with Python 3.14, Node and mpv:
+On Windows, with [uv](https://docs.astral.sh/uv/), Node and mpv:
 
 ```powershell
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -e backend
 cd frontend; npm ci; npm run build; cd ..
-konkikai --app
+uv run --project backend konkikai --app
 ```
 
 This runs the same code as `konkikai.exe`,
@@ -24,16 +21,16 @@ See [Command-line flags](../configuration.md#command-line-flags) for `--app` and
 
 ## Building the package
 
-On Windows, with Python and Node:
+On Windows, with uv and Node:
 
 ```powershell
-python scripts\build-windows.py
+uv run --no-project scripts\build-windows.py
 ```
 
 The script builds the web UI (skip it with `--skip-frontend` when `frontend/dist-spa/` is current),
-installs the backend and PyInstaller,
 downloads curl to `build/curl/`,
-and runs `packaging/windows/konkikai.spec`,
+and has uv install the backend and PyInstaller as locked in `backend/uv.lock`
+and run `packaging/windows/konkikai.spec`,
 which bundles the web UI, curl and `packaging/windows/konkikai.ico`.
 Its entry point `packaging/windows/launcher.py` runs `konkikai --app`
 with `konkikai.log` in place of the console.
