@@ -14,6 +14,8 @@ import pytest
 
 from konkikai.media import library
 from konkikai.media.sftp import connection as sftp_connection
+from konkikai.media.sftp import credentials as sftp_credentials
+from konkikai.media.sftp import curl as sftp_curl
 from konkikai.media.sftp import downloads as sftp_downloads
 from konkikai.media.sftp import settings as sftp_settings
 from konkikai.mpv.client import MpvEvent
@@ -176,7 +178,8 @@ def downloads(tmp_path, monkeypatch):
     monkeypatch.setattr(sftp_settings, "configured_host", lambda: "host")
     monkeypatch.setattr(sftp_connection, "server_hostname", lambda: "host")
     monkeypatch.setattr(sftp_connection, "server_port", lambda: 22)
-    monkeypatch.setattr(sftp_connection, "netrc_auth", lambda _host: ("user", "pw"))
+    monkeypatch.setattr(sftp_credentials, "login", lambda *_: ("user", "pw"))
+    monkeypatch.setattr(sftp_curl, "find_curl", lambda: "curl")
     monkeypatch.setattr(sftp_downloads, "pump_download_queue", lambda: None)
     monkeypatch.setattr(sftp_downloads, "_downloads", {})
     monkeypatch.setattr(sftp_downloads, "_order", [], raising=False)

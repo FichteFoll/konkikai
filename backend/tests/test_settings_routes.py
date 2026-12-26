@@ -87,6 +87,7 @@ def test_settings_routes_leave_syncplay_ini_alone(tmp_path: Path, monkeypatch, o
     assert settings == {
         "ok": True,
         "ftpHost": "toml-ftp",
+        "ftpUser": "",
         "ftpDownloadDir": "",
         "searchScript": "toml-script",
         "ftpIndexRoot": "",

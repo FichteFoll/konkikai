@@ -368,6 +368,7 @@ export function CommitInput({
   validate,
   placeholder,
   inputMode,
+  password = false,
   className,
   inputClassName,
   suffix,
@@ -382,6 +383,8 @@ export function CommitInput({
   validate?: (value: string) => string | null;
   placeholder?: string;
   inputMode?: HTMLAttributes<HTMLInputElement>["inputMode"];
+  /** Hides the input, and saves it with its surrounding spaces. */
+  password?: boolean;
   /** Classes of the wrapper around label, field, status and error, e.g. a width. */
   className?: string;
   inputClassName?: string;
@@ -397,7 +400,7 @@ export function CommitInput({
     initial: value,
     save,
     validate,
-    normalize: (s) => s.trim(),
+    normalize: password ? undefined : (s) => s.trim(),
   });
   const { labelledBy, wrapperClassName } = useFieldLayout(className);
   const id = useId();
@@ -416,6 +419,7 @@ export function CommitInput({
       <div className={cn("flex items-center gap-2", suffix !== undefined && "gap-0")}>
         <Input
           id={id}
+          type={password ? "password" : "text"}
           aria-label={ariaLabel}
           aria-labelledby={label || ariaLabel ? undefined : labelledBy}
           aria-invalid={state.status === "error"}
@@ -425,7 +429,7 @@ export function CommitInput({
           inputMode={inputMode}
           spellCheck={false}
           autoCapitalize="off"
-          autoComplete="off"
+          autoComplete={password ? "new-password" : "off"}
           className={cn("h-9 min-w-0 font-mono", inputClassName)}
           onChange={(e) => edit(e.target.value)}
           onBlur={() => void commit()}

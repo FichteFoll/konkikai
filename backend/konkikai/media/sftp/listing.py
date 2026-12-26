@@ -44,6 +44,13 @@ def _listing_copy(listing: dict[str, Any], *, cached: bool) -> dict[str, Any]:
     return {**listing, "entries": [dict(e) for e in listing["entries"]], "cached": cached}
 
 
+def clear() -> None:
+    """Discard the cached listings of all folders."""
+    with _list_cache_lock:
+        _list_cache.clear()
+    logger.debug("SFTP list cache cleared")
+
+
 def list_dir(path: str = "/", *, refresh: bool = False) -> dict:
     """List one SFTP directory (non-recursive), from the cache unless it expired.
 
@@ -51,9 +58,7 @@ def list_dir(path: str = "/", *, refresh: bool = False) -> dict:
     """
     target = connection.normalize_path(path)
     if refresh:
-        with _list_cache_lock:
-            _list_cache.clear()
-        logger.debug("SFTP list cache cleared")
+        clear()
     key = (connection.server_hostname(), connection.server_port(), target)
     cached = _cached_listing(key)
     if cached is not None:

@@ -95,6 +95,7 @@ function getRoutes(local: boolean): Record<string, () => unknown> {
       ...(local ? { addresses: ["192.168.1.20"] } : {}),
     }),
     "/api/settings": () => fixtures.SETTINGS,
+    "/api/ftp/password": () => ({ ok: true, saved: true }),
     "/api/syncplay_room": () => fixtures.SYNCPLAY_ROOM,
     "/api/syncplay_recent_rooms": () => fixtures.SYNCPLAY_RECENT_ROOMS,
     "/api/syncplay_name": () => ({ ok: true, name: fixtures.SELF_NAME, configured: fixtures.SELF_NAME }),

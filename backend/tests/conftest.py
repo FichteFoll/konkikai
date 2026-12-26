@@ -10,7 +10,10 @@ import time
 from pathlib import Path
 from typing import Any
 
+import keyring
 import pytest
+from keyring.backend import KeyringBackend
+from keyring.errors import PasswordDeleteError
 
 from konkikai.anilist import catalog as anilist_catalog
 from konkikai.anilist import overrides as anilist_overrides
@@ -38,6 +41,31 @@ def _isolated_anilist_store(monkeypatch, tmp_path):
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     monkeypatch.delenv("KONKIKAI_CONFIG", raising=False)
     monkeypatch.setattr(anilist_sessions, "_holds", {})
+
+
+class _MemoryKeyring(KeyringBackend):
+    priority = 1
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.passwords: dict[tuple[str, str], str] = {}
+
+    def get_password(self, service, username):
+        return self.passwords.get((service, username))
+
+    def set_password(self, service, username, password):
+        self.passwords[service, username] = password
+
+    def delete_password(self, service, username):
+        if self.passwords.pop((service, username), None) is None:
+            raise PasswordDeleteError(service)
+
+
+@pytest.fixture(autouse=True)
+def memory_keyring():
+    """Keep every test away from the user's real keyring."""
+    keyring.set_keyring(_MemoryKeyring())
+    return keyring.get_keyring()
 
 
 @pytest.fixture(autouse=True)

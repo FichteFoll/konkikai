@@ -528,6 +528,7 @@ export type SubplaylistActionResult =
 
 export type AppSettings = {
   ftpHost?: string;
+  ftpUser?: string;
   ftpDownloadDir?: string;
   searchScript?: string;
   ftpIndexRoot?: string;
@@ -644,6 +645,11 @@ export const konkikaiApi = {
   appSettings: () => getJson<{ ok?: boolean } & AppSettings>("/api/settings"),
   setAppSettings: (body: AppSettings) =>
     postSave<AppSettings>("/api/settings", body),
+  /** Host only. Tells whether a password is saved, never the password itself. */
+  ftpPassword: () => getJson<{ ok?: boolean; saved?: boolean }>("/api/ftp/password"),
+  /** `""` removes the saved password. */
+  setFtpPassword: (password: string) =>
+    postSave<{ saved: boolean }>("/api/ftp/password", { password }),
   trustedDomains: () => getJson<{ ok?: boolean } & TrustedDomains>("/api/trusted_domains"),
   setTrustedDomains: (body: TrustedDomains) =>
     postSave<TrustedDomains>("/api/trusted_domains", body),

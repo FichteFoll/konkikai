@@ -81,7 +81,9 @@ The main ones:
   and `lint:changelog` (names of the changelog fragments)
 - `mise run screenshots`: regenerate the documentation screenshots,
   see [Screenshots](#screenshots)
-- `mise run release:prepare <version>`: set the version and write the changelog section,
+- `mise run update:curl`: pin the current curl for the Windows package
+- `mise run release:prepare <version>`: set the version, update that curl
+  and write the changelog section,
   see [Releasing](docs/internals/windows.md#releasing)
 
 Tasks install what they need first,

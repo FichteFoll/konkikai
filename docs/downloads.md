@@ -20,8 +20,22 @@ see [configuration](configuration.md).
 > Set the host in the settings even when an environment variable overrides it:
 > the UI shows its download features only while that setting is filled in.
 
-konkikai reads the login from `.netrc` in your home directory
-(`%USERPROFILE%\.netrc` on Windows).
+Then fill in "Username" and "Password" next to it.
+konkikai saves the password in the keyring of your system,
+which is the Credential Manager on Windows
+and the Secret Service on Linux, provided by GNOME Keyring or KWallet for example.
+It is saved for this server, port and username only,
+so enter it again after changing one of them.
+"Remove" deletes the saved password.
+
+### Using `.netrc`
+
+Leave "Username" empty to keep the login in `.netrc` in your home directory instead
+(`%USERPROFILE%\.netrc` on Windows),
+for example on a system without a keyring.
+With a username but no saved password,
+konkikai uses the entry in `.netrc` if it is for the same username.
+
 The machine name may be the host,
 `host:port`, `sftp://host` or `sftp://host:port`,
 so a line written for lftp works as well:
@@ -34,11 +48,16 @@ On Linux, make the file readable only by you (`chmod 600 ~/.netrc`):
 Python's `netrc` module, which konkikai reads it with,
 refuses a file that other users can read.
 
+### Requirements
+
 > [!WARNING]
 > konkikai does not verify the server's host key.
 
-Downloads run `curl`, which must be on `PATH`
-and support SFTP: `curl -V` lists `sftp` among its protocols.
+Downloads run `curl`, which must support SFTP:
+`curl -V` lists `sftp` among its protocols.
+The [Windows package](windows.md#sftp-downloads) includes one;
+otherwise konkikai uses the first such `curl` on `PATH`.
+The `curl.exe` that comes with Windows does not support SFTP and is skipped.
 
 ## Browsing the server
 

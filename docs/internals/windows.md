@@ -32,16 +32,54 @@ python scripts\build-windows.py
 
 The script builds the web UI (skip it with `--skip-frontend` when `frontend/dist-spa/` is current),
 installs the backend and PyInstaller,
+downloads curl to `build/curl/`,
 and runs `packaging/windows/konkikai.spec`,
-which bundles the web UI and `packaging/windows/konkikai.ico`.
+which bundles the web UI, curl and `packaging/windows/konkikai.ico`.
 Its entry point `packaging/windows/launcher.py` runs `konkikai --app`
 with `konkikai.log` in place of the console.
 The result is the onedir package `dist/konkikai/` with `konkikai.exe`.
 Put `mpv.exe` next to it, or on `PATH`, to run it.
 
+### The bundled curl
+
+`packaging/windows/curl.toml` pins the x64 build from <https://curl.se/windows/>
+with its checksum and the libraries in it.
+`mise run update:curl` updates it to the current version.
+That site deletes builds after a few curl versions,
+and the package build then fails until the pin is updated.
+
+### Licenses
+
+`packaging/windows/third_party_licenses.py` fills the `licenses` folder of the package:
+
+- `python-packages`: the license files of every installed package
+  that PyInstaller bundled a file of.
+  The build fails when one of them has no license file.
+- `python`: the `LICENSE.txt` of the Python installation,
+  and Python's list of software in its standard library,
+  a copy of `Doc/license.rst` in Python's repository.
+- `curl`: the licenses in curl's archive,
+  the notice of the MinGW-w64 runtime, which the archive lacks,
+  and a `README.txt` with the required acknowledgements
+  and where to get the source of the Public Suffix List data (MPL 2.0).
+- `web-ui`: `frontend/dist-spa/licenses/`, which Vite writes (`build.license`).
+  Packages that only CSS imports are missing there
+  and listed for `cssLicenses` in `frontend/vite.config.ts`.
+
+The files that do not come from an installation or archive
+are in `packaging/windows/licenses/`.
+
+A notice is not enough for every license.
+The LGPL and the MPL ask for source code, and the LGPL also for a replaceable library,
+so the hooks in `packaging/windows/hooks/` bundle the unmodified paramiko and aniparse
+as source files instead of compiled into `konkikai.exe`.
+Check the license of a new dependency,
+and of a library that an update adds to `curl.toml`.
+
 ## Releasing
 
-1. `mise run release:prepare 1.1.0` sets the version
+1. `mise run release:prepare 1.1.0` sets the version,
+   updates the [bundled curl](#the-bundled-curl)
    and moves the fragments of `changelog.d/`
    into a section of `CHANGELOG.md` with the current date.
    It stages everything it changes.

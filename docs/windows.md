@@ -34,6 +34,13 @@ See [Configuration](configuration.md#mpv) for the exact lookup order,
 what happens when a set path is wrong,
 mpv arguments and how they combine with your own `mpv.conf`.
 
+## SFTP downloads
+
+The package includes [curl](https://curl.se/windows/) for [downloads](downloads.md) over SFTP,
+because the `curl.exe` that comes with Windows does not support SFTP.
+To use another version, put its `curl.exe` next to `konkikai.exe`.
+When running from a checkout, put it on `PATH`.
+
 ## Files
 
 `config.toml` lives in `%APPDATA%\konkikai`,
@@ -42,6 +49,17 @@ including the profile of the app-mode browser window.
 konkikai writes its log to `konkikai.log` next to `konkikai.exe`,
 replaced on every start.
 See [Configuration](configuration.md#files) for the full list.
+
+## Licenses
+
+The `licenses` folder in the package has the licenses of konkikai
+and of all software that comes with it.
+
+The Python packages paramiko (LGPL 2.1) and aniparse (MPL 2.0) are unmodified.
+They are included as source code, in `_internal\paramiko` and `_internal\aniparse`,
+because their licenses require access to it.
+The LGPL also lets you use konkikai with another version of paramiko:
+replace the files in its folder and restart konkikai.
 
 ## Known gaps
 

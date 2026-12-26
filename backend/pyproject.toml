@@ -9,6 +9,7 @@ dependencies = [
     "aniparse>=2.1",
     "cryptography>=50.0",
     "flask>=3.1",
+    "keyring>=25.7.0",
     "paramiko>=5.1",
     "rapidfuzz>=3.14",
     "tomlkit>=0.15.2",

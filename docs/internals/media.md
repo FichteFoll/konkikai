@@ -108,8 +108,14 @@ each operation times out after `SFTP_OP_TIMEOUT_S` (30 s),
 and a dropped connection is reopened once per operation.
 Its banner and authentication timeouts come from `FTP_TIMEOUT`
 (`sftp.connection._connect`; see [Configuration](../configuration.md)).
-The SFTP endpoint, port and `~/.netrc` lookup are in `sftp.connection.parse_endpoint`
-and `sftp.connection.netrc_auth`.
+`sftp.connection.parse_endpoint` reads the host and port.
+`sftp.credentials.login` returns the username and password:
+those of the setting and the system keyring (through the `keyring` package),
+or else those in `~/.netrc`.
+The keyring entry names the host and port,
+so a password is never sent to a server it was not entered for.
+`/api/ftp/password` is host only, saves or removes the password
+and only reports whether one is saved.
 
 ## Parse pipeline
 
@@ -251,10 +257,15 @@ it never contains local paths, as LAN clients receive it too.
 since paramiko transfers aborted after a few megabytes on the SFTP server used:
 
 ```text
-curl -sS -k --netrc-file <tmp> --connect-timeout 30 --max-time <FTP_TIMEOUT or 0>
+<curl> -sS -k --netrc-file <tmp> --connect-timeout 30 --max-time <FTP_TIMEOUT or 0>
      -C - -o <download dir>/<name> sftp://<host>:<port>/<path>
 ```
 
+- `sftp/curl.py` `find_curl` picks the first curl whose `-V` output lists `sftp`,
+  next to a frozen executable, in its bundle and then on `PATH`,
+  and passes its full path:
+  Windows would resolve a plain `curl` to the one in its system directory,
+  which has no SFTP support.
 - The credentials go into a temporary netrc file with mode 600,
   quoted for curl 7.84 and later, and deleted afterwards,
   so the password never appears on the command line.

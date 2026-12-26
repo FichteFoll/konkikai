@@ -49,7 +49,9 @@ konkikai/
                      episode candidates for the download picker
     sftp/            SFTP browsing, search and downloads
       settings.py    config readers: host, download directory, limits, search script and folder
-      connection.py  endpoint, netrc credentials, shared paramiko session, remote paths
+      connection.py  endpoint, shared paramiko session, remote paths
+      credentials.py the login: username setting, system keyring, `.netrc`
+      curl.py        finding a curl with SFTP support
       listing.py     folder listings with their cache
       search.py      `unified_search` and the search script
       index.py       the built-in search: an in-memory index of the server's video files

@@ -42,6 +42,7 @@ _RECENT_ROOMS = "syncplay.recent_rooms"
 # The JSON keys of `/api/settings` and where they live in the file.
 _APP_SETTINGS = {
     "ftpHost": ("downloads", "ftp_host"),
+    "ftpUser": ("downloads", "ftp_user"),
     "ftpDownloadDir": ("downloads", "download_dir"),
     "searchScript": ("downloads", "search_script"),
     "ftpIndexRoot": ("downloads", "index_root"),

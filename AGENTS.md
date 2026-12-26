@@ -19,7 +19,7 @@ only when a task needs them.
 | `frontend/` | React SPA, talks to the backend via `/api` and `/thumb` (see `frontend/AGENTS.md`) |
 | `docs/` | user guides and reference pages, `docs/internals/` for contributors (index in `docs/README.md`) |
 | `changelog.d/` | one fragment per user-visible change, assembled into `CHANGELOG.md` on release (see `changelog.d/README.md`) |
-| `scripts/` | Windows package build, the doc link checker, the release notes extraction |
+| `scripts/` | Windows package build, the curl update for it, the doc link checker, the release notes extraction |
 
 One process, two listeners sharing the same state:
 loopback HTTP for the host UI (requests tagged local),
