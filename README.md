@@ -88,7 +88,8 @@ mise run install    # backend and frontend dependencies
 mise run serve      # build the web UI and start konkikai
 ```
 
-Then open the address it logs, by default `http://127.0.0.1:5000`, in a browser.
+Then open the address it logs, by default `http://127.0.0.1:5000`, in a browser,
+or run `mise run serve --app` to open it in a window of its own.
 Closing mpv stops konkikai.
 
 To update, run `git pull`, `mise install` and `mise run serve`.
@@ -121,6 +122,7 @@ To update, run `git pull`, `mise install` and `mise run serve`.
   including [the interface](docs/interface.md)
   and [playback and keyboard shortcuts](docs/playback.md)
 - [Configuration](docs/configuration.md): `config.toml`, flags, environment variables and file locations
+- [Changelog](CHANGELOG.md): the user-visible changes of each release
 - [Contributing](CONTRIBUTING.md): development setup, checks and conventions
 
 ## License

@@ -11,9 +11,8 @@ for setting up a development checkout see [`CONTRIBUTING.md`](../../CONTRIBUTING
 
 konkikai is a single Python process.
 `konkikai.backend.Backend` owns its lifetime
-and is used by both entry points,
-the `konkikai` command (`konkikai/__main__.py`)
-and the Windows launcher (`scripts/konkikai-windows.py`).
+and is run by the `konkikai` command (`konkikai/__main__.py`),
+which the Windows package starts with `--app`.
 `Backend.start()`, in this order:
 
 1. starts mpv (`mpv/manager.py`),
@@ -62,14 +61,14 @@ mpv and the backend share one lifetime:
   `MpvManager.stop()` sends SIGTERM to its process group
   and SIGKILL after a 2 s grace period.
 - On Windows, a dying parent does not take its children along.
-  The launcher creates a Job Object with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`
+  konkikai creates a Job Object with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`
   (`konkikai/winjob.py`),
   and mpv and the app-mode browser window are assigned to it,
   so that Windows ends both when the konkikai process goes away.
-  The launcher also shuts the backend down when the browser window exits,
-  unless it exited with code 0 within 3 s
-  (a literal in `_watch` in `scripts/konkikai-windows.py`),
+- With `--app`, `konkikai/app_window.py` also requests the shutdown when the browser exits,
+  unless it exited with code 0 within 3 s (`HANDOFF_S`),
   which usually means it handed the window to a browser that was already running.
+  Stopping the backend closes the window.
 
 ## Two listeners
 

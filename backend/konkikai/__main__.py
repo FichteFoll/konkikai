@@ -8,12 +8,14 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
+from importlib.metadata import version
 
 log = logging.getLogger("konkikai")
 
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="konkikai backend")
+    parser.add_argument("--version", action="version", version=f"konkikai {version('konkikai')}")
     parser.add_argument(
         "-v",
         "--verbose",
@@ -24,8 +26,12 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--port",
         type=int,
-        default=5000,
-        help="Loopback port (default: 5000, 0: a free one)",
+        help="Loopback port (default: 5000, or 0 with --app; 0: the last one or a free one)",
+    )
+    parser.add_argument(
+        "--app",
+        action="store_true",
+        help="Open the UI in an app window of Edge, Chrome or Chromium; closing it stops konkikai",
     )
     parser.add_argument(
         "--lan",
@@ -51,20 +57,37 @@ def main(argv: list[str] | None = None) -> int:
         level = logging.INFO
     logutil.configure_logging(level)
 
+    from konkikai import app_window
     from konkikai.backend import Backend, BackendStartError
 
     if args.verbose:
         log.info("verbose logging on (level=%s)", logging.getLevelName(level))
 
-    backend = Backend(port=args.port, lan=args.lan)
+    browser = None
+    if args.app:
+        try:
+            browser = app_window.find_browser()
+        except app_window.BrowserNotFoundError as e:
+            log.error("%s", e)  # ruff: ignore[logging-error-instead-of-exception]
+            return 1
+
+    port = args.port
+    if port is None:
+        port = 0 if args.app else 5000
+    backend = Backend(port=port, lan=args.lan)
+    window = None
     try:
-        backend.start()
+        url = backend.start()
+        if browser:
+            window = app_window.AppWindow(browser, url, on_close=backend.request_shutdown)
         backend.wait()
     except BackendStartError as e:
         # The message says what to fix; a traceback would bury it.
         log.error("%s", e)  # ruff: ignore[logging-error-instead-of-exception]
         return 1
     finally:
+        if window:
+            window.close()
         backend.stop()
     return 0
 

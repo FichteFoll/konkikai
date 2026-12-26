@@ -19,7 +19,8 @@ toggled from the UI.
 ```
 konkikai/
   __main__.py        CLI entry point (`konkikai`)
-  backend.py         process lifecycle shared with the launcher
+  backend.py         process lifecycle
+  app_window.py      the host UI in a browser window of its own (`--app`)
   logutil.py         logging helpers
   config.py          settings in `config.toml`, read and written with tomlkit
   paths.py           XDG config, cache, data and state directories

@@ -54,9 +54,14 @@ run = "npm run lint && npm run typecheck"
 description = "Check relative links in the Markdown docs"
 run = "python3 scripts/check-doc-links.py"
 
+[tasks."lint:changelog"]
+description = "Check the names of the changelog fragments and preview their section"
+depends = ["install:backend"]
+run = "towncrier build --draft --version next"
+
 [tasks.lint]
-description = "Lint the backend, the frontend and the docs"
-depends = ["lint:backend", "lint:frontend", "lint:docs"]
+description = "Lint the backend, the frontend, the docs and the changelog fragments"
+depends = ["lint:backend", "lint:frontend", "lint:docs", "lint:changelog"]
 
 [tasks.build]
 description = "Build the static SPA into frontend/dist-spa/ for Flask to serve"
@@ -100,3 +105,17 @@ depends = ["install:backend", "build"]
 # mise pipes task output to prefix it, so colored logs must be forced.
 env = { KONKIKAI_WWW = "{{config_root}}/frontend/dist-spa", FORCE_COLOR = "1" }
 run = "konkikai"
+
+[tasks."release:prepare"]
+description = "Set the version and move the changelog fragments into its section"
+usage = 'arg "<version>" help="Version without the v prefix, for example 1.1.0"'
+depends = ["install:backend"]
+run = [
+    "echo '{{usage.version}}' | grep -Eqx '[0-9]+[.][0-9]+[.][0-9]+' || { echo 'Expected a version such as 1.1.0' >&2; exit 1; }",
+    "find changelog.d -name '*.md' ! -name README.md | grep -q . || { echo 'No fragments in changelog.d/ to release' >&2; exit 1; }",
+    # Rejects invalid fragments before anything is changed.
+    "towncrier build --draft --version {{usage.version}}",
+    "uv version --project backend --no-sync {{usage.version}}",
+    "towncrier build --yes --version {{usage.version}}",
+    "git add backend/pyproject.toml backend/uv.lock",
+]

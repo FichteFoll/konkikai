@@ -1,0 +1,62 @@
+# Draft a GitHub Release when a version tag is pushed.
+#
+# The tag has to match the version in backend/pyproject.toml
+# and CHANGELOG.md needs a section for it, which becomes the text of the release.
+# windows-package.yml builds the zip that gets attached.
+# The draft is reviewed and published by hand.
+
+name: Release
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+
+permissions:
+  contents: read
+
+jobs:
+  notes:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      - name: Extract the release notes
+        run: python scripts/release-notes.py "$GITHUB_REF_NAME" > release-notes.md
+
+      - name: Upload the release notes
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-notes
+          path: release-notes.md
+          if-no-files-found: error
+
+  windows:
+    # A tag that cannot be released fails before the build starts.
+    needs: notes
+    uses: ./.github/workflows/windows-package.yml
+
+  draft:
+    needs: [notes, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download the notes and packages
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" artifacts/konkikai-*.zip \
+            --draft --verify-tag --title "$GITHUB_REF_NAME" --notes-file artifacts/release-notes.md

@@ -1,5 +1,5 @@
 """
-Lifecycle of the backend process, shared by `konkikai.__main__` and the launcher.
+Lifecycle of the backend process, run by `konkikai.__main__`.
 
 The managed mpv and the HTTP listeners share one lifetime:
 SIGINT, SIGTERM and the exit of mpv all end the backend.

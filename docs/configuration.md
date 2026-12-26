@@ -237,13 +237,20 @@ The `konkikai` command, also runnable as `python -m konkikai`, takes these flags
 - `-v`: debug logging.
 - `-vv`: trace logging, which adds the Syncplay messages repeated on every ping,
   about once per second.
-- `--port N`: the loopback port of the host UI, default 5000.
+- `--app`: open the host UI in a window of its own,
+  in the app mode of Microsoft Edge, Google Chrome or Chromium,
+  with a browser profile of its own (see [Files](#files)).
+  Closing the window stops konkikai and mpv,
+  and stopping konkikai closes the window.
+  konkikai exits when it finds none of these browsers.
+- `--port N`: the loopback port of the host UI, default 5000, or 0 with `--app`.
   `--port 0` reuses the port of the last start, or picks a free one.
   When the port is busy, konkikai picks a free one and logs the URL.
   The port in use is saved in `loopback_port` (see [Files](#files)).
 - `--lan`: start the LAN listener on port 8080 right away,
   as `KONKIKAI_LAN` does.
   konkikai exits when it cannot start it.
+- `--version`: print the version and exit.
 
 Unknown flags are ignored.
 
@@ -251,11 +258,11 @@ Reusing the port matters because the browser keeps its storage per origin:
 on a new port, the host UI forgets its theme, its other device settings
 and its AniList login.
 
-In a checkout, `mise run serve` starts `konkikai` without flags.
+In a checkout, `mise run serve` starts `konkikai` without flags,
+and `mise run serve --app` passes a flag on.
 
-The Windows package's `konkikai.exe` accepts `-v` (or `-d`) and `-vv`,
-always reuses the port of the last start,
-and starts the LAN listener only when `KONKIKAI_LAN` is set.
+The Windows package's `konkikai.exe` takes the same flags and always runs with `--app`.
+It has no console, so `--version` prints to its log (see [Logging](#logging)).
 
 ## Environment variables
 
@@ -308,12 +315,11 @@ default to `~/.config`, `~/.cache`, `~/.local/share` and `~/.local/state`):
 | `certs/` | LAN listener certificate | `$XDG_DATA_HOME/konkikai` |
 | `notifications.json` | AniList notification log | `$XDG_STATE_HOME/konkikai` |
 | `loopback_port` | last loopback port | `$XDG_STATE_HOME/konkikai` |
+| `chromium-profile/` | browser profile of the `--app` window | `$XDG_DATA_HOME/konkikai` |
 
 On Windows, `config.toml` lives in `%APPDATA%\konkikai`
 and all other files in `%LOCALAPPDATA%\konkikai`,
 so that certificates and tokens do not roam.
-The Windows package also keeps the profile of its browser window
-in `%LOCALAPPDATA%\konkikai\chromium-profile`.
 
 The cache may be deleted at any time.
 Deleting `certs/` makes konkikai create a new certificate on the next LAN start,

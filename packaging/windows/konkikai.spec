@@ -7,18 +7,19 @@
 
 from pathlib import Path
 
-from PyInstaller.utils.hooks import collect_submodules
+from PyInstaller.utils.hooks import collect_submodules, copy_metadata
 
 SPECPATH = Path(SPECPATH).resolve()
 ROOT = SPECPATH.parents[1]
 BACKEND = ROOT / "backend"
 SPA = ROOT / "frontend" / "dist-spa"
-ENTRY = ROOT / "scripts" / "konkikai-windows.py"
+ENTRY = SPECPATH / "launcher.py"
 ICON = SPECPATH / "konkikai.ico"
 if not ICON.is_file():
     raise SystemExit(f"missing icon {ICON}")
 
-datas = []
+# `--version` reads the package metadata.
+datas = copy_metadata("konkikai")
 if (SPA / "index.html").is_file():
     datas.append((str(SPA), "www"))
 
