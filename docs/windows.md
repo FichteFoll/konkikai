@@ -41,9 +41,6 @@ because the `curl.exe` that comes with Windows does not support SFTP.
 To use another version, put its `curl.exe` next to `konkikai.exe`.
 When running from a checkout, put it on `PATH`.
 
-The licenses of curl and of the libraries in it
-are in `_internal\licenses\curl` in the package.
-
 ## Files
 
 `config.toml` lives in `%APPDATA%\konkikai`,
@@ -52,6 +49,11 @@ including the profile of the app-mode browser window.
 konkikai writes its log to `konkikai.log` next to `konkikai.exe`,
 replaced on every start.
 See [Configuration](configuration.md#files) for the full list.
+
+## Licenses
+
+The `licenses` folder in the package has the licenses of konkikai
+and of all software that comes with it.
 
 ## Known gaps
 

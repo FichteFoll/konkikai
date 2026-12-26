@@ -48,14 +48,26 @@ with its checksum and the libraries in it.
 That site deletes builds after a few curl versions,
 and the package build then fails until the pin is updated.
 
-The licenses of curl and its libraries require their notices in the package.
-The build takes them from curl's archive
-and adds the files in `packaging/windows/licenses/curl/`:
-the notice of the MinGW-w64 runtime, which the archive lacks,
-and a `README.txt` with the required acknowledgements
-and where to get the source of the Public Suffix List data (MPL 2.0).
-When an update adds a library to `curl.toml`,
-check whether its license asks for more than its notice.
+### Licenses
+
+`packaging/windows/third_party_licenses.py` fills the `licenses` folder of the package:
+
+- `python-packages`: the license files of every installed package
+  that PyInstaller bundled a file of.
+  The build fails when one of them has no license file.
+- `python`: the `LICENSE.txt` of the Python installation,
+  and Python's list of software in its standard library,
+  a copy of `Doc/license.rst` in Python's repository.
+- `curl`: the licenses in curl's archive,
+  the notice of the MinGW-w64 runtime, which the archive lacks,
+  and a `README.txt` with the required acknowledgements
+  and where to get the source of the Public Suffix List data (MPL 2.0).
+- `web-ui`: `frontend/dist-spa/licenses/`, which Vite writes (`build.license`).
+  Packages that only CSS imports are missing there
+  and listed for `cssLicenses` in `frontend/vite.config.ts`.
+
+The files that do not come from an installation or archive
+are in `packaging/windows/licenses/`.
 
 ## Releasing
 
