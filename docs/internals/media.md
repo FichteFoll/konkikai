@@ -369,12 +369,13 @@ credentials are dropped from the URL.
 so it never waits:
 it answers the known `LinkInfo` (title, scope and channel name),
 or queues a lookup and answers `None`.
+A title older than `REFRESH_S` (30 days), or dated in the future, is answered and looked up again.
 Up to `_LOOKUP_THREADS` (5) daemon threads work through the queue,
 with one yt-dlp process per link.
 They start on demand and end when the queue is empty.
 Right before a run they check `is_resolvable` again,
 so nothing queued earlier is run once the lookup is off.
-Each title found marks the `playlist` and `subplaylists` topics,
+Each new or changed title marks the `playlist` and `subplaylists` topics,
 which then carry it to every client.
 
 The outcomes are kept in memory for up to `_STORE_MAX` (4096) URLs.
@@ -382,7 +383,20 @@ A failed run, such as a timeout, is retried after `RETRY_S` (600 s) at the earli
 when the display fields are built again,
 or after the link title settings were saved.
 A page without a title is not looked up again.
+When looking up an old title again fails or finds none, the old one stays,
+as the video may have been deleted,
+and the next attempt follows the rules of a failed run.
 Without yt-dlp nothing is queued.
+
+The titles found are also kept in `link_titles.json` in the cache directory,
+as `{"version": 1, "links": {<URL>: {"title", "scope", "channel", "fetchedAt"}}}`,
+oldest first and with `fetchedAt` in epoch seconds.
+The file is loaded on the first `link_info`,
+so a link in it is shown without running yt-dlp,
+and written after every successful lookup, through a temporary file.
+Failed lookups, pages without a title and running or upcoming live streams are left out.
+Turning the lookup off or removing a host deletes nothing from the file,
+but its titles are not shown until the link may be looked up again.
 
 `LinkInfo.scope` identifies the channel of a link:
 `link:<site>:channel:<id>`,

@@ -168,13 +168,17 @@ def _isolated_link_titles(monkeypatch):
 
 
 def _forget_link_lookups() -> None:
-    """Empty the store and the queue; a running thread belongs to an older generation then."""
+    """Empty the store and the queue, and load the cache file again on the next use.
+
+    A running thread belongs to an older generation then.
+    """
     with resolve_title._store_lock:
         resolve_title._store.clear()
         resolve_title._queue.clear()
         resolve_title._pending.clear()
         resolve_title._threads = 0
         resolve_title._generation += 1
+        resolve_title._cache_loaded = False
 
 
 @pytest.fixture(autouse=True)

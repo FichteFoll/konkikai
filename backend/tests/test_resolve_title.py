@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import subprocess
 import threading
 import tomllib
@@ -13,7 +14,7 @@ from typing import Any
 
 import pytest
 
-from konkikai import config, winproc
+from konkikai import config, paths, winproc
 from konkikai.anilist import sync as anilist_sync
 from konkikai.media import parse, resolve_title
 from konkikai.media.resolve_title import LinkInfo
@@ -27,6 +28,8 @@ OTHER_URL = "https://youtu.be/other"
 CHANNEL_ID = "UC" + "a-_4" * 5 + "zz"
 # Only a broken test waits this long.
 TIMEOUT_S = 20
+# The time of day when the monotonic clock of the `clock` fixture is at 0
+EPOCH = 1_800_000_000.0
 DEFAULT_HOSTS = [
     "youtube.com",
     "youtube-nocookie.com",
@@ -345,9 +348,10 @@ def hub(monkeypatch) -> _RecordingHub:
 
 @pytest.fixture
 def clock(monkeypatch) -> SimpleNamespace:
-    """The clock of the retries, which stands still at `now`."""
+    """The monotonic clock, which stands still at `now`, and the time of day in step with it."""
     fake = SimpleNamespace(now=1000.0)
     fake.monotonic = lambda: fake.now
+    fake.time = lambda: EPOCH + fake.now
     monkeypatch.setattr(resolve_title, "time", fake)
     return fake
 
@@ -461,6 +465,9 @@ class _HookedLock:
         self._left = count
         self._after_release = after_release
 
+    def locked(self) -> bool:
+        return self._lock.locked()
+
     def __enter__(self) -> None:
         self._lock.acquire()
 
@@ -473,9 +480,10 @@ class _HookedLock:
             self._after_release()
 
 
-@pytest.mark.parametrize("releases", [1, 2, 3])
+@pytest.mark.parametrize("releases", [1, 2, 3, 4])
 def test_a_link_queued_as_the_last_thread_ends_is_still_looked_up(yt_dlp, monkeypatch, releases):
-    """The thread takes the URL, stores the result and sees the empty queue, each under the lock.
+    """The thread takes the lock for each of its steps:
+    to take the URL, store the result, copy the store for the file and see the empty queue.
 
     With one thread, a link queued between any two steps depends on that thread,
     and one queued after the last step on a new one.
@@ -596,6 +604,7 @@ def test_a_thread_of_an_older_generation_changes_nothing(yt_dlp, hub):
     assert not resolve_title._store
     assert resolve_title._threads == 3
     assert hub.notified == []
+    assert not _cache_file().exists()
 
 
 @pytest.mark.parametrize(
@@ -615,6 +624,287 @@ def test_a_thread_of_an_older_generation_changes_nothing(yt_dlp, hub):
 )
 def test_placeholders_name_the_site(url, expected):
     assert resolve_title.placeholder_title(url) == expected
+
+
+# --- the cache file ---
+
+
+def _cache_file() -> Path:
+    return paths.cache_dir() / "link_titles.json"
+
+
+def _write_cache(links: Any, version: int = 1) -> None:
+    _cache_file().parent.mkdir(parents=True, exist_ok=True)
+    _cache_file().write_text(json.dumps({"version": version, "links": links}), encoding="utf-8")
+
+
+def _cached_links() -> dict[str, Any]:
+    """The links in the file, which is missing until a lookup has succeeded."""
+    if not _cache_file().exists():
+        return {}
+    data = json.loads(_cache_file().read_text(encoding="utf-8"))
+    assert data["version"] == 1
+    return data["links"]
+
+
+def _entry(title: str = "Cached", fetched_at: float = EPOCH) -> dict[str, Any]:
+    return {
+        "title": title,
+        "scope": f"link:youtube:channel:{CHANNEL_ID}",
+        "channel": "Cat",
+        "fetchedAt": fetched_at,
+    }
+
+
+CACHED_INFO = LinkInfo("Cached", f"link:youtube:channel:{CHANNEL_ID}", "Cat")
+CACHED_OUTPUT = {"id": "x", "title": "Cached", "channel_id": CHANNEL_ID, "channel": "Cat"}
+
+
+def _restart() -> None:
+    """Forget everything that is only in memory."""
+    with resolve_title._store_lock:
+        resolve_title._store.clear()
+        resolve_title._cache_loaded = False
+
+
+def test_a_title_survives_a_restart_without_yt_dlp(yt_dlp, clock, monkeypatch):
+    yt_dlp.answers[YOUTUBE_URL] = CACHED_OUTPUT
+    assert _looked_up(YOUTUBE_URL) == CACHED_INFO
+    assert _cached_links() == {YOUTUBE_URL: _entry(fetched_at=EPOCH + clock.now)}
+
+    _restart()
+    monkeypatch.setattr(resolve_title, "YT_DLP", None)
+
+    assert resolve_title.link_info(YOUTUBE_URL) == CACHED_INFO
+    _finish_lookups()
+    assert yt_dlp.urls == [YOUTUBE_URL]
+
+
+def test_a_later_lookup_keeps_the_cached_links_in_the_file(yt_dlp, clock):
+    _write_cache({YOUTUBE_URL: _entry()})
+
+    assert _looked_up(OTHER_URL) is not None
+
+    assert list(_cached_links()) == [YOUTUBE_URL, OTHER_URL]
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        b"{not json",
+        b"\xff\xfe",
+        b"[]",
+        pytest.param(b"[" * 200_000, id="nested too deeply"),
+        b'{"version": 1, "links": []}',
+        json.dumps({"version": 2, "links": {YOUTUBE_URL: _entry()}}).encode(),
+    ],
+)
+def test_an_unusable_file_is_an_empty_cache(yt_dlp, caplog, content):
+    _cache_file().parent.mkdir(parents=True)
+    _cache_file().write_bytes(content)
+
+    assert resolve_title.link_info(YOUTUBE_URL) is None
+    assert "link_titles.json" in caplog.text
+
+    _finish_lookups()
+    assert list(_cached_links()) == [YOUTUBE_URL]
+
+
+def test_a_missing_file_is_no_reason_for_a_warning(toml, caplog):
+    assert resolve_title.link_info(YOUTUBE_URL) is None
+    assert not caplog.records
+
+
+@pytest.mark.parametrize(
+    "malformed",
+    [
+        "Cached",
+        {**_entry(), "title": None},
+        {**_entry(), "title": ""},
+        {**_entry(), "scope": 1},
+        {**_entry(), "channel": 1},
+        {**_entry(), "fetchedAt": "today"},
+        {**_entry(), "fetchedAt": True},
+        pytest.param({**_entry(), "fetchedAt": math.nan}, id="nan"),
+        pytest.param({**_entry(), "fetchedAt": math.inf}, id="infinity"),
+        pytest.param({**_entry(), "fetchedAt": 10**400}, id="huge int"),
+        {key: value for key, value in _entry().items() if key != "channel"},
+    ],
+)
+def test_a_malformed_entry_is_skipped(toml, malformed):
+    _write_cache({OTHER_URL: malformed, YOUTUBE_URL: _entry()})
+
+    assert resolve_title.link_info(OTHER_URL) is None
+    assert resolve_title.link_info(YOUTUBE_URL) == CACHED_INFO
+
+
+def test_the_limit_applies_to_the_file(yt_dlp, clock, monkeypatch):
+    monkeypatch.setattr(resolve_title, "_STORE_MAX", 2)
+    urls = [f"https://youtu.be/{n}" for n in range(4)]
+    _write_cache({url: _entry() for url in urls[:3]})
+
+    assert resolve_title.link_info(urls[2]) == CACHED_INFO
+    assert list(resolve_title._store) == urls[1:3]
+
+    assert _looked_up(urls[3]) is not None
+    assert list(_cached_links()) == urls[2:]
+
+
+def test_an_old_title_is_shown_while_it_is_looked_up_again(yt_dlp, hub, clock):
+    _write_cache({YOUTUBE_URL: _entry(), OTHER_URL: _entry()})
+    clock.now = resolve_title.REFRESH_S - 1
+    assert _looked_up(YOUTUBE_URL) == CACHED_INFO
+    assert yt_dlp.urls == []
+
+    clock.now += 1
+    yt_dlp.answers[YOUTUBE_URL] = {**CACHED_OUTPUT, "title": "Renamed"}
+    yt_dlp.released.clear()
+    assert resolve_title.link_info(YOUTUBE_URL) == CACHED_INFO
+    yt_dlp.wait_for_start()
+    assert resolve_title.link_info(YOUTUBE_URL) == CACHED_INFO
+    assert hub.notified == []
+
+    yt_dlp.released.set()
+    _finish_lookups()
+
+    assert _title_of(YOUTUBE_URL) == "Renamed"
+    _finish_lookups()
+    assert yt_dlp.urls == [YOUTUBE_URL]
+    assert hub.notified == ["playlist", "subplaylists"]
+    assert _cached_links() == {
+        OTHER_URL: _entry(),
+        YOUTUBE_URL: _entry("Renamed", EPOCH + clock.now),
+    }
+    assert list(_cached_links()) == [OTHER_URL, YOUTUBE_URL]
+
+
+def test_a_title_dated_in_the_future_is_looked_up_again(yt_dlp, hub, clock):
+    _write_cache({YOUTUBE_URL: _entry(fetched_at=EPOCH + clock.now + 1)})
+    yt_dlp.answers[YOUTUBE_URL] = CACHED_OUTPUT
+
+    assert _looked_up(YOUTUBE_URL) == CACHED_INFO
+    _finish_lookups()
+
+    assert yt_dlp.urls == [YOUTUBE_URL]
+    assert _cached_links() == {YOUTUBE_URL: _entry(fetched_at=EPOCH + clock.now)}
+
+
+def test_an_unchanged_title_is_not_announced(yt_dlp, hub, clock):
+    _write_cache({YOUTUBE_URL: _entry()})
+    clock.now = resolve_title.REFRESH_S
+    yt_dlp.answers[YOUTUBE_URL] = CACHED_OUTPUT
+
+    assert _looked_up(YOUTUBE_URL) == CACHED_INFO
+    _finish_lookups()
+
+    assert yt_dlp.urls == [YOUTUBE_URL]
+    assert hub.notified == []
+    assert _cached_links() == {YOUTUBE_URL: _entry(fetched_at=EPOCH + clock.now)}
+
+
+@pytest.mark.parametrize("answer", [None, RuntimeError("unexpected"), {"id": "x"}])
+def test_a_failed_refresh_keeps_the_title(yt_dlp, hub, clock, answer):
+    _write_cache({YOUTUBE_URL: _entry()})
+    clock.now = resolve_title.REFRESH_S
+    yt_dlp.answers[YOUTUBE_URL] = answer
+
+    assert _looked_up(YOUTUBE_URL) == CACHED_INFO
+    clock.now += resolve_title.RETRY_S - 1
+    assert _looked_up(YOUTUBE_URL) == CACHED_INFO
+    assert yt_dlp.urls == [YOUTUBE_URL]
+
+    clock.now += 1
+    assert _looked_up(YOUTUBE_URL) == CACHED_INFO
+    assert yt_dlp.urls == [YOUTUBE_URL] * 2
+    assert hub.notified == []
+    assert _cached_links() == {YOUTUBE_URL: _entry()}
+
+
+def test_saved_settings_retry_a_failed_refresh_and_keep_the_title(yt_dlp, clock):
+    _write_cache({YOUTUBE_URL: _entry()})
+    clock.now = resolve_title.REFRESH_S
+    yt_dlp.answers[YOUTUBE_URL] = None
+    assert _looked_up(YOUTUBE_URL) == CACHED_INFO
+
+    resolve_title.save(enabled=True)
+
+    assert _looked_up(YOUTUBE_URL) == CACHED_INFO
+    assert yt_dlp.urls == [YOUTUBE_URL] * 2
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        None,
+        {"id": "x"},
+        {**CACHED_OUTPUT, "live_status": "is_live"},
+        {**CACHED_OUTPUT, "live_status": "is_upcoming"},
+        {"id": "p", "entries": [{**CACHED_OUTPUT, "live_status": "is_live"}]},
+    ],
+)
+def test_failures_and_live_streams_are_not_written(yt_dlp, answer):
+    yt_dlp.answers[YOUTUBE_URL] = answer
+    _looked_up(YOUTUBE_URL)
+    assert _looked_up(OTHER_URL) is not None
+
+    assert list(_cached_links()) == [OTHER_URL]
+
+
+def test_a_failed_write_keeps_the_title_in_memory(yt_dlp, hub, caplog):
+    _cache_file().mkdir(parents=True)
+
+    assert _looked_up(YOUTUBE_URL) is not None
+
+    assert hub.notified == ["playlist", "subplaylists"]
+    assert "link titles not saved" in caplog.text
+    assert list(_cache_file().parent.iterdir()) == [_cache_file()], "a temporary file is left"
+
+
+def test_a_cached_title_is_not_returned_while_the_lookup_is_off(yt_dlp, clock):
+    _write_cache({YOUTUBE_URL: _entry()})
+    resolve_title.save(enabled=False)
+    assert resolve_title.link_info(YOUTUBE_URL) is None
+
+    resolve_title.save(enabled=True, hosts=["example.org"])
+    assert resolve_title.link_info(YOUTUBE_URL) is None
+    assert _cached_links() == {YOUTUBE_URL: _entry()}
+
+    resolve_title.save(hosts=DEFAULT_HOSTS)
+    assert resolve_title.link_info(YOUTUBE_URL) == CACHED_INFO
+
+
+def test_the_store_is_copied_under_the_write_lock_and_written_outside_its_own(yt_dlp, monkeypatch):
+    """Otherwise a slower thread could replace a newer file with an older copy,
+    or a slow disk could hold up the playlist."""
+    write_lock_held: list[bool] = []
+    store_lock_held: list[bool] = []
+    write_file = resolve_title._write_cache_file
+
+    def recorded_write(*args: Any) -> None:
+        store_lock_held.append(resolve_title._store_lock.locked())
+        write_file(*args)
+
+    hooked = _HookedLock(3, lambda: write_lock_held.append(resolve_title._write_lock.locked()))
+    monkeypatch.setattr(resolve_title, "_store_lock", hooked)
+    monkeypatch.setattr(resolve_title, "_write_cache_file", recorded_write)
+
+    assert _looked_up(YOUTUBE_URL) is not None
+
+    assert write_lock_held == [True]
+    assert store_lock_held == [False]
+
+
+def test_a_thread_of_an_older_generation_does_not_write_the_file(yt_dlp, monkeypatch):
+    def start_new_generation() -> None:
+        resolve_title._generation += 1
+
+    monkeypatch.setattr(resolve_title, "_store_lock", _HookedLock(2, start_new_generation))
+
+    resolve_title.link_info(YOUTUBE_URL)
+    _finish_lookups()
+
+    assert YOUTUBE_URL in resolve_title._store
+    assert not _cache_file().exists()
 
 
 # --- what yt-dlp's output says about a link ---

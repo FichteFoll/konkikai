@@ -7,6 +7,8 @@ never local paths or other URLs, and none while the lookup is off.
 `link_info` never waits: it answers what is known and queues a lookup of an unknown link.
 A few daemon threads work through the queue,
 and each title they find marks the event topics whose `displays` carry it.
+What they find is also kept in `link_titles.json` in the cache directory,
+so a link seen before needs no lookup after a restart.
 
 The settings are `media.resolve_link_titles` and `media.link_title_hosts` in `config.toml`.
 They are loaded from the file on first use and replaced by `save`,
@@ -15,20 +17,25 @@ so hand edits of the file take effect on the next start.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import math
+import os
 import re
 import shutil
 import subprocess
+import sys
+import tempfile
 import threading
 import time
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
-from konkikai import config, winproc
+from konkikai import config, paths, winproc
 from konkikai.web import events
 
 logger = logging.getLogger(__name__)
@@ -132,7 +139,7 @@ def save(*, enabled: bool | None = None, hosts: list[str] | None = None) -> Sett
     """Validate, store and install the given settings, keeping the others as the file has them.
 
     An invalid host or an unreadable file raises and writes nothing.
-    Failed lookups are forgotten, so that the new settings retry them.
+    Failures are forgotten, so that the new settings retry the lookups.
     """
     with _lock:
         valid = None if hosts is None else _validated(hosts)
@@ -144,8 +151,11 @@ def save(*, enabled: bool | None = None, hosts: list[str] | None = None) -> Sett
         )
         _swap(new)
     with _store_lock:
-        for url in [url for url, lookup in _store.items() if lookup.failed]:
-            del _store[url]
+        for url, lookup in [item for item in _store.items() if item[1].failed]:
+            if lookup.info is None:
+                del _store[url]
+            else:
+                _store[url] = replace(lookup, retry_at=-math.inf)
     return new
 
 
@@ -302,7 +312,7 @@ def _channel_id(data: dict[str, Any], site: _Site) -> str | None:
     return _text(data, "uploader_id") or _text(data, "channel_id")
 
 
-def _info_from(data: dict[str, Any], url: str) -> LinkInfo | None:
+def _lookup_from(data: dict[str, Any], url: str) -> _Lookup | None:
     """The fields of yt-dlp's output, or of its first entry when the output has no title."""
     site = _site_of(_hostname(url))
     title = _title(data, site)
@@ -314,6 +324,11 @@ def _info_from(data: dict[str, Any], url: str) -> LinkInfo | None:
         title = _title(data, site)
         if title is None:
             return None
+    live = data.get("live_status") in {"is_live", "is_upcoming"}
+    return _Lookup(_info_from(data, title, site, url), time.time(), live=live)
+
+
+def _info_from(data: dict[str, Any], title: str, site: _Site, url: str) -> LinkInfo:
     channel_id = _channel_id(data, site)
     if channel_id is None:
         video_id = _text(data, "id")
@@ -328,7 +343,7 @@ class _TransientFailure(Exception):
     """yt-dlp failed in a way a later attempt may not (timeout, network)."""
 
 
-def _run_yt_dlp(url: str) -> LinkInfo | None:
+def _run_yt_dlp(url: str) -> _Lookup | None:
     """Run yt-dlp for a normalized URL; `None` when it finds no title."""
     if not YT_DLP:
         raise _TransientFailure
@@ -356,11 +371,14 @@ def _run_yt_dlp(url: str) -> LinkInfo | None:
         data = json.loads(proc.stdout)
     except json.JSONDecodeError:
         return None
-    return _info_from(data, url)
+    return _lookup_from(data, url)
 
 
 # A failed run is not repeated before this many seconds have passed.
 RETRY_S = 600
+
+# A title older than this is still used, but looked up again.
+REFRESH_S = 30 * 24 * 3600
 
 _LOOKUP_THREADS = 5
 
@@ -372,18 +390,31 @@ _STORE_MAX = 4096
 
 @dataclass(frozen=True)
 class _Lookup:
-    """The outcome of a run; `info` is `None` after a failure and for a page without a title."""
+    """What the runs for a link have found; `info` is `None` until one finds a title."""
 
     info: LinkInfo | None
-    # On the monotonic clock; infinite unless the run failed.
-    retry_at: float = math.inf
+    # When `info` was found, in epoch seconds
+    fetched_at: float
+    # On the monotonic clock: finite after a failed run, infinite for a page without a title.
+    retry_at: float = -math.inf
+    # Whether the video is a running or upcoming live stream, whose title may soon be another
+    live: bool = False
 
     @property
     def failed(self) -> bool:
-        return self.info is None and self.retry_at != math.inf
+        return math.isfinite(self.retry_at)
+
+    @property
+    def due(self) -> bool:
+        """Whether the link is to be looked up again."""
+        if time.monotonic() < self.retry_at:
+            return False
+        # A negative age is from a clock that was wrong when the title was found.
+        return self.info is None or not 0 <= time.time() - self.fetched_at < REFRESH_S
 
 
-# Guards everything below. No yt-dlp run and no `notify` happens while it is held.
+# Guards everything below but `_write_lock`.
+# No yt-dlp run, no `notify` and no write of the cache file happens while it is held.
 # `_lock` may be taken while holding it, never the other way round.
 _store_lock = threading.Lock()
 # By normalized URL, oldest first
@@ -394,10 +425,16 @@ _pending: set[str] = set()
 _threads = 0
 # The tests bump it, which makes the running threads end without changing anything.
 _generation = 0
+_cache_loaded = False
+
+# Held while the store is copied and written to the cache file; taken before `_store_lock`.
+_write_lock = threading.Lock()
+
+_CACHE_VERSION = 1
 
 
 def link_info(raw: str) -> LinkInfo | None:
-    """What is known about a link, without waiting; an unknown link is queued for a lookup.
+    """What is known about a link, without waiting; an unknown or old one is queued for a lookup.
 
     `None` for anything that is not `is_resolvable`, also when its title was looked up before.
     """
@@ -405,8 +442,9 @@ def link_info(raw: str) -> LinkInfo | None:
     if url is None:
         return None
     with _store_lock:
+        _load_cache()
         lookup = _store.get(url)
-        if lookup is None or time.monotonic() >= lookup.retry_at:
+        if lookup is None or lookup.due:
             _enqueue(url)
     return lookup.info if lookup else None
 
@@ -452,20 +490,121 @@ def _next_url(generation: int) -> str | None:
 
 
 def _look_up(url: str, generation: int) -> None:
-    """Run yt-dlp for a URL, store the outcome and announce a title."""
+    """Run yt-dlp for a URL, store the outcome, announce a new title and save what was found."""
     try:
-        lookup = _Lookup(_run_yt_dlp(url))
+        lookup = _run_yt_dlp(url) or _Lookup(None, time.time(), retry_at=math.inf)
     except Exception as exc:
         if not isinstance(exc, _TransientFailure):
             logger.exception("looking up the title of %s failed", url)
-        lookup = _Lookup(None, time.monotonic() + RETRY_S)
+        lookup = _Lookup(None, time.time(), retry_at=time.monotonic() + RETRY_S)
     with _store_lock:
         if generation != _generation:
             return
         _pending.discard(url)
+        known = _store.get(url)
+        if lookup.info is None and known is not None and known.info is not None:
+            # The video may be gone, but its title still says what the link was.
+            _store[url] = replace(known, retry_at=time.monotonic() + RETRY_S)
+            return
         _store.pop(url, None)
         _store[url] = lookup
-        while len(_store) > _STORE_MAX:
-            del _store[next(iter(_store))]
-    if lookup.info is not None:
+        _drop_oldest()
+    if lookup.info is None:
+        return
+    if known is None or known.info != lookup.info:
         events.get_hub().notify("playlist", "subplaylists")
+    _save_cache(generation)
+
+
+def _drop_oldest() -> None:
+    """Keep the store within its limit; the caller holds `_store_lock`."""
+    while len(_store) > _STORE_MAX:
+        del _store[next(iter(_store))]
+
+
+def _cache_path() -> Path:
+    return paths.cache_dir() / "link_titles.json"
+
+
+def _load_cache() -> None:
+    """Fill the store from the cache file on first use; the caller holds `_store_lock`."""
+    global _cache_loaded
+    if _cache_loaded:
+        return
+    _cache_loaded = True
+    _store.update(_read_cache_file(_cache_path()))
+    _drop_oldest()
+
+
+def _read_cache_file(path: Path) -> dict[str, _Lookup]:
+    """The usable entries of the file; a missing or unusable file has none."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError, RecursionError) as exc:
+        logger.warning("link titles not loaded from %s: %s", path, exc)
+        return {}
+    links = data.get("links") if isinstance(data, dict) else None
+    if not isinstance(links, dict) or data.get("version") != _CACHE_VERSION:
+        logger.warning("link titles not loaded from %s: unknown format", path)
+        return {}
+    lookups = {url: _lookup_from_entry(entry) for url, entry in links.items()}
+    return {url: lookup for url, lookup in lookups.items() if lookup is not None}
+
+
+def _lookup_from_entry(entry: Any) -> _Lookup | None:
+    """An entry of the cache file, `None` when it is malformed."""
+    if not isinstance(entry, dict):
+        return None
+    title, scope = _text(entry, "title"), _text(entry, "scope")
+    # A missing channel is malformed, while `None` stands for a single video.
+    channel = entry.get("channel", False)
+    fetched_at = entry.get("fetchedAt")
+    if title is None or scope is None or not isinstance(channel, str | None):
+        return None
+    if isinstance(fetched_at, bool) or not isinstance(fetched_at, int | float):
+        return None
+    # Not `math.isfinite`, which raises for an integer beyond the range of a float.
+    if not abs(fetched_at) <= sys.float_info.max:
+        return None
+    return _Lookup(LinkInfo(title, scope, channel), fetched_at)
+
+
+def _save_cache(generation: int) -> None:
+    """Write the titles in the store to the cache file; a failure only costs a later lookup."""
+    # The copy is taken under the write lock as well,
+    # so that a slower thread cannot replace a newer file with an older copy.
+    with _write_lock:
+        with _store_lock:
+            if generation != _generation:
+                return
+            path = _cache_path()
+            lookups = list(_store.items())
+        links = {
+            url: {
+                "title": lookup.info.title,
+                "scope": lookup.info.scope,
+                "channel": lookup.info.channel,
+                "fetchedAt": lookup.fetched_at,
+            }
+            for url, lookup in lookups
+            if lookup.info is not None and not lookup.live
+        }
+        try:
+            _write_cache_file(path, links)
+        except OSError as exc:
+            logger.warning("link titles not saved to %s: %s", path, exc)
+
+
+def _write_cache_file(path: Path, links: dict[str, dict[str, Any]]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump({"version": _CACHE_VERSION, "links": links}, fh)
+        Path(tmp).replace(path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            Path(tmp).unlink()
+        raise

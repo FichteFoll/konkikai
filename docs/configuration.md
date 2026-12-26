@@ -338,6 +338,7 @@ default to `~/.config`, `~/.cache`, `~/.local/share` and `~/.local/state`):
 | `config.toml` | configuration | `$XDG_CONFIG_HOME/konkikai` |
 | `anime-relations.txt` | download of erengy/anime-relations, refetched weekly | `$XDG_CACHE_HOME/konkikai` |
 | `anilist_catalog.json` | AniList catalog and title map | `$XDG_CACHE_HOME/konkikai` |
+| `link_titles.json` | looked-up titles and channels of links | `$XDG_CACHE_HOME/konkikai` |
 | `anilist_sessions.json` | AniList tokens per browser | `$XDG_DATA_HOME/konkikai` |
 | `anilist_overrides.json` | manual title mappings | `$XDG_DATA_HOME/konkikai` |
 | `certs/` | LAN listener certificate | `$XDG_DATA_HOME/konkikai` |
