@@ -5,13 +5,16 @@
   </picture>
 </h1>
 
-konkikai is a [Syncplay](https://syncplay.pl) client for watching anime together.
-It joins a Syncplay room, plays the room's videos in mpv,
-and lets you run everything from a browser:
-the room, the shared playlist, your AniList list and downloads,
-on the computer that plays the video
-and from phones and laptops on the same network.
-It runs on Linux and Windows.
+Watch anime in sync with friends, and control it from your phone.
+
+konkikai is a [Syncplay](https://syncplay.pl) client with a web UI.
+It [joins a room](docs/rooms.md) alongside any other Syncplay client,
+plays the room's videos in [mpv](https://mpv.io),
+manages the shared playlist
+and updates your AniList progress while you watch.
+
+Runs on Linux and Windows.
+No Electron: the UI opens in the browser you already have.
 
 <table>
   <tr>
@@ -28,37 +31,23 @@ See [The interface](docs/interface.md) for all views.
 
 ## Features
 
-- **A Syncplay client that owns mpv.**
-  konkikai starts mpv, joins a room like the official Syncplay client,
-  and keeps mpv in sync with everyone else in it,
-  whether they use Syncplay or konkikai.
-  See [Rooms and sync](docs/rooms.md) and [Playback](docs/playback.md).
-- **A shared playlist with sections.**
-  Add, reorder, queue and group the room's videos,
-  with markers that split the playlist into named sections.
-  See [The playlist](docs/playlist.md) and [Adding media](docs/adding-media.md).
-- **Phones and laptops as remotes.**
-  Start the LAN listener,
-  and every device on the network can control playback,
-  including from the lock screen.
-  See [LAN clients](docs/lan-clients.md).
-- **AniList progress and matching.**
-  Everyone logged in gets their AniList progress updated while watching,
-  and the playlist shows which episode comes next on your list.
-  See [AniList](docs/anilist.md).
-- **Your library and SFTP downloads.**
-  Browse local media directories and an SFTP server,
-  find episodes with the built-in search,
-  or with a search script of your own for large servers,
-  and download them in a queue that can be paused and resumed.
-  See [Downloads](docs/downloads.md).
-- **Syncplay settings import.**
-  On the first start, konkikai offers to take over
-  the server, room, name and other settings of an installed Syncplay client.
-  See [Rooms and sync](docs/rooms.md#importing-from-syncplay).
-- **Linux and Windows.**
-  Run it from a checkout on Linux,
-  or from the portable package on Windows.
+- **Your phone is the remote.**
+  Pause, seek and edit the playlist from any device on your network,
+  and pause from the lock screen.
+  The remote UI can be installed to the home screen like an app.
+  [LAN clients](docs/lan-clients.md)
+- **AniList is kept in sync.**
+  Progress updates as you watch, for everyone who is logged in,
+  and the playlist highlights your next episodes.
+  [AniList](docs/anilist.md)
+- **A playlist that stays organized.**
+  Split it into named sections, queue episodes
+  and collect backlogs in sub-playlists.
+  [The playlist](docs/playlist.md)
+- **Missing an episode? Download it.**
+  Search your SFTP server and download from the UI,
+  with a queue you can pause and resume.
+  [Downloads](docs/downloads.md)
 
 ## Installation
 
@@ -82,10 +71,11 @@ konkikai runs from a checkout of this repository.
 Requirements:
 
 - [git](https://git-scm.com/), [mise](https://mise.jdx.dev/) and [mpv](https://mpv.io/)
-- optional: `ffmpeg` for video thumbnails,
-  `pactl` (PulseAudio or PipeWire) to choose the audio output,
-  `curl` and credentials in `~/.netrc` for SFTP downloads,
-  and `yt-dlp` for the titles of video URLs
+- optional:
+  - `ffmpeg` for video thumbnails
+  - `pactl` (PulseAudio or PipeWire) to choose the audio output
+  - `curl` and credentials in `~/.netrc` for SFTP downloads
+  - `yt-dlp` for the titles of video URLs
 
 mise installs Python, Node and the dependencies:
 
@@ -98,61 +88,39 @@ mise run install    # backend and frontend dependencies
 mise run serve      # build the web UI and start konkikai
 ```
 
-Then open `http://127.0.0.1:5000` in a browser.
-If port 5000 is taken, konkikai picks another one
-and logs the address it is using ("Loopback ready at ...").
-konkikai does not open a browser by itself on Linux.
+Then open the address it logs, by default `http://127.0.0.1:5000`, in a browser.
 Closing mpv stops konkikai.
 
-To update, run `git pull` and then `mise run serve`,
-which installs changed dependencies and rebuilds the web UI.
-Run `mise install` first when the Python or Node version in `mise.toml` changed.
+To update, run `git pull`, `mise install` and `mise run serve`.
 
 ## Usage
 
 1. **Set your name.**
-   On the first start, accept the offer to import your Syncplay settings,
-   or open the settings, "Room",
-   and enter your "Username".
-   See [Rooms and sync](docs/rooms.md).
+   Import your Syncplay settings when konkikai offers it on the first start,
+   or enter a "Username" in the settings under "Room".
 2. **Join a room.**
-   Type the address as `host[:port]/room`, for example `syncplay.pl/anime`,
-   and press "Join",
-   or pick a recent room from the dropdown, which joins it at once.
-   konkikai opens the room's current video in mpv,
-   paused at the room's position, and plays along with the room.
+   Enter `host[:port]/room`, for example `syncplay.pl/anime`, and press "Join".
 3. **Add media.**
    Press "Add" in the playlist header
-   to add files from your media directories, a path or a URL.
-   See [Adding media](docs/adding-media.md).
-4. **Use your phone as a remote.**
+   to [add files, paths or URLs](docs/adding-media.md).
+4. **Log in to AniList.**
+   Open the [AniList](docs/anilist.md) menu in the header and log in.
+5. **Use your phone as a remote.**
    Press "LAN :8080 off" to start the LAN listener,
    then open `https://<your-computer's-address>:8080/` on the phone
    and accept the certificate warning.
-   See [LAN clients](docs/lan-clients.md).
-5. **Log in to AniList.**
-   Open the AniList menu in the header and log in,
-   so that your progress is updated while you watch.
-   See [AniList](docs/anilist.md).
 
 > [!WARNING]
 > The LAN listener has no authentication:
 > while it runs, anyone on your network can control playback and edit the playlist.
-> See [LAN clients](docs/lan-clients.md) before you start it.
+> Read [LAN clients](docs/lan-clients.md) before you start it.
 
-[The interface](docs/interface.md) explains the views and the settings,
-[Playback](docs/playback.md) the controls and keyboard shortcuts.
+## Documentation
 
-## Configuration
-
-Every setting can be changed in the app's settings.
-konkikai stores them in `config.toml`;
-the [configuration reference](docs/configuration.md) describes the file,
-command-line flags, environment variables and where konkikai keeps its files.
-
-## More
-
-- [Documentation](docs/README.md): all guides and reference pages
+- [All guides and reference pages](docs/README.md),
+  including [the interface](docs/interface.md)
+  and [playback and keyboard shortcuts](docs/playback.md)
+- [Configuration](docs/configuration.md): `config.toml`, flags, environment variables and file locations
 - [Contributing](CONTRIBUTING.md): development setup, checks and conventions
 
 ## License
