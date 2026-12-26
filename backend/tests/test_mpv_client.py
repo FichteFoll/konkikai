@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import socket
 import threading
 import time
 
@@ -119,17 +118,12 @@ def test_no_reconnect_right_after_disconnect(client, fake_mpv):
 
 def test_failed_connect_holds_off_all_callers(tmp_path, caplog):
     path = tmp_path / "dead.sock"
-    # Bound but not listening, so connecting to it fails with ECONNREFUSED.
-    dead = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    try:
-        dead.bind(str(path))
-        client = MpvClient(lambda: str(path))
+    client = MpvClient(lambda: str(path))
 
-        with caplog.at_level(logging.DEBUG, logger="konkikai.mpv.client"):
-            first = client.ensure_connected(0.2)
-            second = client.ensure_connected(0.2)
-    finally:
-        dead.close()
+    # Nothing listens there, so connecting fails at once.
+    with caplog.at_level(logging.DEBUG, logger="konkikai.mpv.client"):
+        first = client.ensure_connected(0.2)
+        second = client.ensure_connected(0.2)
 
     assert first is False
     assert second is False

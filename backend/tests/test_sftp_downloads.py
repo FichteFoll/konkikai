@@ -1182,15 +1182,12 @@ def _broken_config(tmp_path, monkeypatch):
     monkeypatch.setenv("KONKIKAI_CONFIG", str(path))
 
 
-def test_broken_config_yields_the_default_download_dir(tmp_path, monkeypatch, caplog):
+def test_broken_config_yields_the_default_download_dir(tmp_path, home, monkeypatch, caplog):
     _broken_config(tmp_path, monkeypatch)
     monkeypatch.delenv("FTP_DOWNLOAD_DIR", raising=False)
-    monkeypatch.setenv("HOME", str(tmp_path / "home"))
 
     with caplog.at_level("WARNING", logger="konkikai.media.sftp.settings"):
-        assert (
-            sftp_settings.download_dir() == (tmp_path / "home" / "Downloads" / "konkikai").resolve()
-        )
+        assert sftp_settings.download_dir() == (home / "Downloads" / "konkikai").resolve()
     assert "using the default" in caplog.text
 
 

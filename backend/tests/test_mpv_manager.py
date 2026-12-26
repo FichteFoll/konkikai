@@ -22,6 +22,18 @@ def _no_configured_mpv(monkeypatch):
     )
 
 
+def _fake_mpv(directory: Path, exit_code: int = 0) -> Path:
+    """An executable script that a lookup of ``mpv`` in ``directory`` finds."""
+    if sys.platform == "win32":
+        script = directory / "mpv.bat"
+        script.write_text(f"@exit {exit_code}\n")
+    else:
+        script = directory / "mpv"
+        script.write_text(f"#!/bin/sh\nexit {exit_code}\n")
+        script.chmod(0o755)
+    return script
+
+
 def test_start_without_mpv_binary_raises(tmp_path, monkeypatch):
     monkeypatch.setenv("PATH", str(tmp_path))
     monkeypatch.setattr("konkikai.mpv.manager.extra_args_from_config", list)
@@ -31,9 +43,7 @@ def test_start_without_mpv_binary_raises(tmp_path, monkeypatch):
 
 
 def test_start_raises_when_mpv_exits_before_its_socket_is_up(tmp_path, monkeypatch):
-    fake = tmp_path / "mpv"
-    fake.write_text("#!/bin/sh\nexit 3\n")
-    fake.chmod(0o755)
+    _fake_mpv(tmp_path, exit_code=3)
     monkeypatch.setenv("PATH", str(tmp_path))
     monkeypatch.setattr("konkikai.mpv.manager.extra_args_from_config", list)
     manager = MpvManager(socket_path=tmp_path / "mpv.sock")
@@ -67,12 +77,11 @@ def test_resolve_mpv_binary_uses_path_not_sys_executable_dir(tmp_path, monkeypat
     """A venv interpreter lives under /usr/bin after resolve; must not win over PATH."""
     from konkikai.mpv import manager as m
 
-    fake = tmp_path / "mpv"
-    fake.write_text("#!/bin/sh\n")
-    fake.chmod(0o755)
+    fake = _fake_mpv(tmp_path)
     monkeypatch.setenv("PATH", str(tmp_path))
     monkeypatch.setattr(m.sys, "frozen", False, raising=False)
-    assert m.resolve_mpv_binary() == str(fake)
+    # As paths, since Windows appends the extension in the case of `PATHEXT`.
+    assert Path(m.resolve_mpv_binary()) == fake
 
 
 def test_boolean_protected_flags_do_not_swallow_the_next_arg(monkeypatch):

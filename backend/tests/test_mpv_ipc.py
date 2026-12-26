@@ -219,6 +219,7 @@ def test_mute_uses_mpv_mute_and_keeps_volume(fake):
     assert fake.props["volume"] == 80.0
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="looks up a Unix socket")
 def test_socket_lookup_before_mpv_start_does_not_hide_it(tmp_path, monkeypatch):
     import socket
 
@@ -260,6 +261,7 @@ class _RecordingClient:
 
 def test_load_file_opens_at_start_paused_through_per_file_options(monkeypatch):
     client = _RecordingClient()
+    monkeypatch.setattr(sys, "platform", "linux")
     monkeypatch.setattr(mpv_client, "get_mpv_client", lambda: client)
 
     mpv_ipc.load_file("/a.mkv", start=90.5)
