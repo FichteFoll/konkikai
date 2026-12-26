@@ -8,10 +8,14 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { MarkerDialog } from "@/components/player/marker-dialog";
 import { MediaLinksMenu } from "@/components/player/media-links-menu";
+import {
+  PointMenuTrigger,
+  type ClientPoint,
+  type MenuAnchor,
+} from "@/components/player/menu-parts";
 import { AnilistMappingDialog } from "@/components/player/playlist/anilist-mapping-dialog";
 import { DragCancelZone } from "@/components/player/playlist/drag-cancel-zone";
 import { DragGhost } from "@/components/player/playlist/drag-ghost";
@@ -29,7 +33,6 @@ import { useMissingLocalSources } from "@/components/player/playlist/use-missing
 import { useUntrustedSources } from "@/components/player/playlist/use-untrusted-sources";
 import { usePlaylistDrag } from "@/components/player/playlist/use-playlist-drag";
 import { usePlaylistFileDrop } from "@/components/player/playlist/use-playlist-file-drop";
-import type { ClientPoint } from "@/components/player/playlist/use-row-gestures";
 import {
   usePlaylistSelection,
   type PlaylistSelectionChange,
@@ -98,6 +101,7 @@ export const Playlist = memo(function Playlist({
   onReorderMany,
   onUpdateItem,
   onSelectionChange,
+  onSelectionMenu,
   selectionClearEpoch = 0,
   anilistUsername = "",
   anilistLoggedIn = false,
@@ -126,6 +130,8 @@ export const Playlist = memo(function Playlist({
   onReorderMany: (ids: string[], to: number) => void;
   onUpdateItem: (id: string, nextRaw: string) => void;
   onSelectionChange?: (state: PlaylistSelectionChange) => void;
+  /** A selected row was right-clicked: show the actions of the selection there. */
+  onSelectionMenu?: (anchor: MenuAnchor) => void;
   /** Increment to force-exit multi-select (e.g. after header Next/Delete). */
   selectionClearEpoch?: number;
   anilistUsername?: string;
@@ -648,6 +654,7 @@ export const Playlist = memo(function Playlist({
               moveTargets={onSendTo ? moveTargets : NO_TARGETS}
               onSendTo={sendRowTo}
               onRemoveEverywhere={onRemoveEverywhere ? removeRowEverywhere : undefined}
+              onSelectionMenu={onSelectionMenu}
             />
           );
         })}
@@ -811,10 +818,6 @@ function PullPopup({
   onChoose: (action: PullAction) => void;
   onClose: () => void;
 }) {
-  const offset = useMemo(() => {
-    const rect = row?.getBoundingClientRect();
-    return rect && { left: point.x - rect.left, top: point.y - rect.top };
-  }, [row, point]);
   if (!row) return null;
   return (
     <DropdownMenu
@@ -824,13 +827,7 @@ function PullPopup({
       }}
       modal={false}
     >
-      {/* An invisible anchor inside the row, so that the menu moves along when the list scrolls. */}
-      {createPortal(
-        <DropdownMenuTrigger asChild>
-          <span aria-hidden="true" className="pointer-events-none absolute size-0" style={offset} />
-        </DropdownMenuTrigger>,
-        row,
-      )}
+      <PointMenuTrigger row={row} point={point} />
       <DropdownMenuContent align="start" sideOffset={4} className="w-40 min-w-0">
         {PULL_CHOICES.map(({ action, label, icon: Icon }, index) => (
           <DropdownMenuItem

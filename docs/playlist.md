@@ -243,6 +243,7 @@ While the room has sub-playlists, it also offers "Move or copy",
 whose menu has "Move to ..." and "Copy to ..." as in the row menu,
 and "Remove, including sub-playlists"
 (see [Sub-playlists](#sub-playlists)).
+A right-click on a selected row opens a menu with the same actions at the pointer.
 The X in the header, deselecting the last row,
 or a tap or click outside the playlist leaves multi-select.
 
@@ -490,7 +491,10 @@ and says so: "Add to `<name>`"
 
 ## The row menu
 
-The menu button at the right end of each row opens its menu.
+The menu button at the right end of each row opens its menu,
+and so does a right-click anywhere on the row, at the pointer.
+While selecting, a right-click on a selected row
+opens the [actions for the selection](#selection) instead.
 Some entries appear only when they apply:
 
 - **AniList**: opens the show on AniList.

@@ -76,6 +76,10 @@ const MOUSE_HELP: HelpEntry[] = [
       "Starts multi-select, then selects every row from the last selected one through the clicked one. While selecting, a plain click adds or removes a row.",
   },
   {
+    gesture: "Right-click a row",
+    effect: "Opens its ⋮ menu at the pointer, or the actions for the selection on a selected row.",
+  },
+  {
     gesture: "Drag the grip",
     effect:
       "Moves the row, or the selection when dragging a selected grip. Drop on a group's name to append to that group.",

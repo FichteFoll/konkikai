@@ -1,9 +1,7 @@
-import { useState, type ComponentType, type MouseEvent, type ReactNode } from "react";
+import { useState, type ComponentType, type MouseEvent } from "react";
 import {
   CheckCheck,
-  Copy,
   Download,
-  FolderInput,
   Link2,
   ListEnd,
   ListPlus,
@@ -21,16 +19,17 @@ import { toast } from "sonner";
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuGroup,
   DropdownMenuItem,
-  DropdownMenuPortal,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { konkikaiApi } from "@/lib/player/api";
 import { AnilistIcon } from "@/components/player/anilist-icon";
+import {
+  MenuGroup,
+  PointMenuTrigger,
+  SendToMenuItems,
+  type MenuAnchor,
+} from "@/components/player/menu-parts";
 import { AnidbIcon, ImdbIcon, KeyframeIcon, MyAnimeListIcon } from "@/components/player/site-icons";
 import {
   anidbSearchUrl,
@@ -119,15 +118,6 @@ function SiteLinksRow({
   );
 }
 
-/** Related menu entries, set apart by a line from the groups before; nothing while all are left out. */
-function MenuGroup({ children }: { children: ReactNode }) {
-  return (
-    <DropdownMenuGroup className="-mx-1 border-border px-1 empty:hidden [:not(:empty)~&]:mt-1 [:not(:empty)~&]:border-t [:not(:empty)~&]:pt-1">
-      {children}
-    </DropdownMenuGroup>
-  );
-}
-
 /**
  * Row menu shared by playlist rows, the current item's menu and add-sheet files:
  * AniList link (only for a matched row), a row of title lookups on other sites (`SiteLinksRow`),
@@ -171,6 +161,8 @@ function MediaLinksMenuInner({
   moveTargets = [],
   onSendTo,
   onRemoveEverywhere,
+  anchor,
+  onClose,
 }: {
   /** Accessible name for the trigger (usually the filename or title). */
   label: string;
@@ -237,8 +229,17 @@ function MediaLinksMenuInner({
   onSendTo?: (to: string, copy: boolean) => void;
   /** "Remove, including sub-playlists". */
   onRemoveEverywhere?: () => void;
+  /** Shows the menu, already open, at this point instead of a button that opens it. */
+  anchor?: MenuAnchor;
+  /** The menu at `anchor` was closed; it stays open until the caller stops rendering it. */
+  onClose?: () => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const [buttonOpen, setButtonOpen] = useState(false);
+  const open = anchor != null || buttonOpen;
+  const setOpen = (next: boolean) => {
+    if (!anchor) setButtonOpen(next);
+    else if (!next) onClose?.();
+  };
   const [nextBusy, setNextBusy] = useState(false);
   const [downloadBusy, setDownloadBusy] = useState(false);
   // Parent missingLocal is the same flag as the row's "missing" badge (basename under media dirs).
@@ -331,27 +332,33 @@ function MediaLinksMenuInner({
 
   return (
     <DropdownMenu open={open} onOpenChange={setOpen} modal={false}>
-      <DropdownMenuTrigger asChild>
-        <button
-          type="button"
-          aria-label={`Options for ${label}`}
-          className={
-            triggerClassName ??
-            "inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground opacity-80 transition-opacity hover:bg-secondary hover:text-foreground data-[state=open]:bg-foreground data-[state=open]:text-background data-[state=open]:opacity-100"
-          }
-          onClick={(e) => e.stopPropagation()}
-          onPointerDown={(e) => {
-            e.stopPropagation();
-            onResetSwipe?.();
-          }}
-          onPointerUp={(e) => e.stopPropagation()}
-        >
-          <MoreVertical className="size-4" />
-        </button>
-      </DropdownMenuTrigger>
+      {anchor ? (
+        <PointMenuTrigger {...anchor} />
+      ) : (
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            aria-label={`Options for ${label}`}
+            className={
+              triggerClassName ??
+              "inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground opacity-80 transition-opacity hover:bg-secondary hover:text-foreground data-[state=open]:bg-foreground data-[state=open]:text-background data-[state=open]:opacity-100"
+            }
+            onClick={(e) => e.stopPropagation()}
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              onResetSwipe?.();
+            }}
+            onPointerUp={(e) => e.stopPropagation()}
+          >
+            <MoreVertical className="size-4" />
+          </button>
+        </DropdownMenuTrigger>
+      )}
       <DropdownMenuContent
-        align="end"
-        sideOffset={menuSideOffset}
+        // An overlay of the selection: a row outside of it opens its own menu without clearing it.
+        data-overlay
+        align={anchor ? "start" : "end"}
+        sideOffset={anchor ? 4 : menuSideOffset}
         // Scrolls where neither side of the trigger has room for all entries.
         className="max-h-(--radix-dropdown-menu-content-available-height) w-52 overflow-y-auto"
       >
@@ -459,26 +466,9 @@ function MediaLinksMenuInner({
               Add marker below
             </DropdownMenuItem>
           ) : null}
-          {onSendTo && moveTargets.length > 0
-            ? ([false, true] as const).map((copy) => (
-                <DropdownMenuSub key={copy ? "copy" : "move"}>
-                  <DropdownMenuSubTrigger className="gap-2">
-                    {copy ? <Copy className="size-3.5" /> : <FolderInput className="size-3.5" />}
-                    {copy ? "Copy to ..." : "Move to ..."}
-                  </DropdownMenuSubTrigger>
-                  {/* In a portal, so that the menu's clipping does not cut it off. */}
-                  <DropdownMenuPortal>
-                    <DropdownMenuSubContent className="w-52">
-                      {moveTargets.map((list) => (
-                        <DropdownMenuItem key={list.id} onSelect={() => onSendTo(list.id, copy)}>
-                          <span className="truncate">{list.name}</span>
-                        </DropdownMenuItem>
-                      ))}
-                    </DropdownMenuSubContent>
-                  </DropdownMenuPortal>
-                </DropdownMenuSub>
-              ))
-            : null}
+          {onSendTo && moveTargets.length > 0 ? (
+            <SendToMenuItems targets={moveTargets} onSend={onSendTo} />
+          ) : null}
           {onEdit ? (
             <DropdownMenuItem onSelect={onEdit} className="gap-2">
               <Pencil className="size-3.5" />

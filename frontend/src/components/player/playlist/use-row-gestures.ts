@@ -5,6 +5,7 @@ import {
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
+import type { ClientPoint } from "@/components/player/menu-parts";
 import { copyToClipboard, vibrate } from "@/lib/player/feedback";
 import {
   clampSwipeOffset,
@@ -15,9 +16,6 @@ import {
 export const SWIPE_THRESHOLD = 72;
 /** Hold row body this long (without moving): copy title, or range-select when multi-selecting. */
 const COPY_LONG_PRESS_MS = 480;
-
-/** Viewport coordinates of a tap or click. */
-export type ClientPoint = { x: number; y: number };
 
 /** Taps on the row's buttons and menu belong to them, not to the row. */
 function isFromRowChrome(target: EventTarget) {

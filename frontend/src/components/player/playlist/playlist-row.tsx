@@ -1,22 +1,22 @@
 import {
   memo,
   useCallback,
+  useRef,
+  useState,
   type ComponentType,
   type CSSProperties,
+  type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { Check, GripVertical, ListPlus, Play, Plus, Trash2 } from "lucide-react";
 import { AnilistIcon } from "@/components/player/anilist-icon";
 import { MediaLinksMenu } from "@/components/player/media-links-menu";
+import type { ClientPoint, MenuAnchor } from "@/components/player/menu-parts";
 import type { PathAdd } from "@/lib/player/playlist-edits";
 import { openScoreDialog } from "@/lib/player/score-dialog-request";
 import { MarkerLine } from "@/components/player/playlist/marker-rows";
 import { RowText } from "@/components/player/playlist/row-text";
-import {
-  SWIPE_THRESHOLD,
-  useRowGestures,
-  type ClientPoint,
-} from "@/components/player/playlist/use-row-gestures";
+import { SWIPE_THRESHOLD, useRowGestures } from "@/components/player/playlist/use-row-gestures";
 import {
   ANILIST_TONE_BAR_CLASS,
   ANILIST_TONE_CLASS,
@@ -76,6 +76,8 @@ const RowMenu = memo(function RowMenu({
   moveTargets,
   onSendTo,
   onRemoveEverywhere,
+  anchor,
+  onClose,
 }: {
   title: string;
   anilistSource: string;
@@ -110,6 +112,8 @@ const RowMenu = memo(function RowMenu({
   moveTargets?: readonly { id: string; name: string }[];
   onSendTo?: (to: string, copy: boolean) => void;
   onRemoveEverywhere?: () => void;
+  anchor?: MenuAnchor;
+  onClose?: () => void;
 }) {
   return (
     <MediaLinksMenu
@@ -150,6 +154,8 @@ const RowMenu = memo(function RowMenu({
       moveTargets={moveTargets}
       onSendTo={onSendTo}
       onRemoveEverywhere={onRemoveEverywhere}
+      anchor={anchor}
+      onClose={onClose}
     />
   );
 });
@@ -299,6 +305,7 @@ export const PlaylistRow = memo(function PlaylistRow({
   moveTargets,
   onSendTo,
   onRemoveEverywhere,
+  onSelectionMenu,
 }: {
   item: MediaItem;
   index: number;
@@ -384,6 +391,8 @@ export const PlaylistRow = memo(function PlaylistRow({
   onSendTo?: (id: string, to: string, copy: boolean) => void;
   /** Main playlist rows while sub-playlists exist: "Remove, including sub-playlists". */
   onRemoveEverywhere?: (id: string) => void;
+  /** Open the menu of the selection, for a right-click on one of its rows. */
+  onSelectionMenu?: (anchor: MenuAnchor) => void;
 }) {
   const episodeLabelTitle =
     [
@@ -462,6 +471,23 @@ export const PlaylistRow = memo(function PlaylistRow({
     onSwipeRight: () => onSwipeAction(rightAction, item.id),
   });
 
+  /** Where the row was right-clicked, while its menu is open there. */
+  const [menuAnchor, setMenuAnchor] = useState<MenuAnchor | null>(null);
+  const closeContextMenu = useCallback(() => setMenuAnchor(null), []);
+  const lastPointerType = useRef("");
+  const openContextMenu = (event: ReactMouseEvent<HTMLLIElement>) => {
+    // From inside an open menu, whose React parent is the row: its links keep the browser's menu.
+    if (!event.currentTarget.contains(event.target as Node)) return;
+    // A long press also fires this on some touch devices, but has its own gestures.
+    if (lastPointerType.current === "touch") return;
+    event.preventDefault();
+    // Ctrl+click on macOS has started a tap.
+    handlers.onPointerCancel();
+    const anchor = { row: event.currentTarget, point: { x: event.clientX, y: event.clientY } };
+    if (selecting && selected) onSelectionMenu?.(anchor);
+    else setMenuAnchor(anchor);
+  };
+
   const sheetStyle: CSSProperties = {
     transform: offset ? `translate3d(${offset}px, 0, 0)` : undefined,
     transition: animating ? "transform 160ms ease" : undefined,
@@ -478,6 +504,50 @@ export const PlaylistRow = memo(function PlaylistRow({
     played,
   });
 
+  /** The row's menu behind its button or, with `at`, open at that point. */
+  const rowMenu = (at?: MenuAnchor) => (
+    <RowMenu
+      key={`rm-${item.id}-${missingLocal ? "miss" : partialLocal ? "partial" : "ok"}`}
+      title={item.title}
+      anilistSource={item.source}
+      imdbQuery={seriesTitleForAnilist(item)}
+      anilistMediaId={anilistMediaId}
+      afterEpisode={episodeNumberFromLabel(item.episodeLabel)}
+      anilistNextFollows={anilistNextFollows}
+      anilistNextEpisode={anilistNextEpisode}
+      onEdit={handleEdit}
+      onFixMatch={marker ? undefined : handleFixMatch}
+      markWatchedEpisode={markWatchedEpisode}
+      onMarkWatched={marker || markWatchedEpisode == null ? undefined : handleMarkWatched}
+      onScore={marker || scoreMediaId == null ? undefined : handleScore}
+      onRemove={handleRemove}
+      onResetSwipe={resetSwipe}
+      anilistUsername={anilistUsername}
+      onAddPath={onAddAfterRow ? handleAddPath : undefined}
+      onAddMarker={handleAddMarker}
+      isMarker={marker != null}
+      isSection={marker?.kind === "section"}
+      missingLocal={missingLocal}
+      sftpConfigured={sftpConfigured}
+      partialLocal={showPartial}
+      sourceName={item.source}
+      onDownload={marker ? undefined : handleDownload}
+      untrustedDomain={untrustedDomain}
+      onTrustDomain={onTrustDomain ? handleTrustDomain : undefined}
+      playbackFirst={rowMenuStartsWithPlayback({ left: swipeLeft, right: swipeRight })}
+      queueAction={queueAction}
+      onPlayNext={offersPlayback ? handlePlayNext : undefined}
+      onPlayNow={offersPlayback ? handlePlayNow : undefined}
+      moveTargets={transferable ? moveTargets : undefined}
+      onSendTo={onSendTo && transferable ? handleSendTo : undefined}
+      onRemoveEverywhere={
+        onRemoveEverywhere && !marker ? handleRemoveEverywhere : undefined
+      }
+      anchor={at}
+      onClose={at ? closeContextMenu : undefined}
+    />
+  );
+
   return (
     <li
       data-playlist-index={index}
@@ -488,6 +558,10 @@ export const PlaylistRow = memo(function PlaylistRow({
         hidden && "hidden",
         selecting && selected && "ring-1 ring-inset ring-playing/50",
       )}
+      onPointerDownCapture={(e) => {
+        lastPointerType.current = e.pointerType;
+      }}
+      onContextMenu={openContextMenu}
     >
       <SwipeReveal
         action={rightAction}
@@ -574,6 +648,7 @@ export const PlaylistRow = memo(function PlaylistRow({
                     ...swipeHints,
                     "Long-press to copy title",
                     "Shift+click to multi-select",
+                    "Right-click for the menu",
                   ].join(" · ")
           }
         >
@@ -700,48 +775,12 @@ export const PlaylistRow = memo(function PlaylistRow({
         </div>
 
         {!selecting ? (
-          <RowMenu
-            key={`rm-${item.id}-${missingLocal ? "miss" : partialLocal ? "partial" : "ok"}`}
-            title={item.title}
-            anilistSource={item.source}
-            imdbQuery={seriesTitleForAnilist(item)}
-            anilistMediaId={anilistMediaId}
-            afterEpisode={episodeNumberFromLabel(item.episodeLabel)}
-            anilistNextFollows={anilistNextFollows}
-            anilistNextEpisode={anilistNextEpisode}
-            onEdit={handleEdit}
-            onFixMatch={marker ? undefined : handleFixMatch}
-            markWatchedEpisode={markWatchedEpisode}
-            onMarkWatched={marker || markWatchedEpisode == null ? undefined : handleMarkWatched}
-            onScore={marker || scoreMediaId == null ? undefined : handleScore}
-            onRemove={handleRemove}
-            onResetSwipe={resetSwipe}
-            anilistUsername={anilistUsername}
-            onAddPath={onAddAfterRow ? handleAddPath : undefined}
-            onAddMarker={handleAddMarker}
-            isMarker={marker != null}
-            isSection={marker?.kind === "section"}
-            missingLocal={missingLocal}
-            sftpConfigured={sftpConfigured}
-            partialLocal={showPartial}
-            sourceName={item.source}
-            onDownload={marker ? undefined : handleDownload}
-            untrustedDomain={untrustedDomain}
-            onTrustDomain={onTrustDomain ? handleTrustDomain : undefined}
-            playbackFirst={rowMenuStartsWithPlayback({ left: swipeLeft, right: swipeRight })}
-            queueAction={queueAction}
-            onPlayNext={offersPlayback ? handlePlayNext : undefined}
-            onPlayNow={offersPlayback ? handlePlayNow : undefined}
-            moveTargets={transferable ? moveTargets : undefined}
-            onSendTo={onSendTo && transferable ? handleSendTo : undefined}
-            onRemoveEverywhere={
-              onRemoveEverywhere && !marker ? handleRemoveEverywhere : undefined
-            }
-          />
+          rowMenu()
         ) : (
           <span aria-hidden />
         )}
       </div>
+      {menuAnchor ? rowMenu(menuAnchor) : null}
     </li>
   );
 });
