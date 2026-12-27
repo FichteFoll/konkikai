@@ -1,3 +1,6 @@
+import time
+from types import SimpleNamespace
+
 import pytest
 from flask import Flask
 
@@ -8,7 +11,6 @@ from konkikai.anilist import resolve as anilist_resolve
 @pytest.fixture
 def anilist(monkeypatch):
     """Route client; `calls` logs (query, variables), `answers` is consumed per `_graphql` call."""
-    monkeypatch.setattr(details, "_cache", {})
     monkeypatch.setattr(anilist_resolve, "is_rate_limited", lambda: False)
     monkeypatch.setattr(anilist_resolve, "next_turn_in", lambda: 0.0)
     monkeypatch.setattr(anilist_resolve, "rate_limited_remaining", lambda: 0.0)
@@ -185,3 +187,68 @@ def test_cache_ttl():
         == 6 * 3600
     )
     assert details.cache_ttl({"nextAiring": {"episode": 2, "airingAt": now - 600}}, now) == 60
+
+
+def test_episode_length_is_in_seconds_and_shares_the_cache(anilist):
+    client, calls, answers = anilist
+    answers.append(_page(FULL_MEDIA))
+
+    assert details.episode_length(166531) == 24 * 60
+    assert details.episode_length(166531) == 24 * 60
+    assert client.get("/api/anilist/media/166531").get_json()["ok"] is True
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("duration", [None, 0, -1])
+def test_episode_length_is_none_without_a_length_on_anilist(anilist, duration):
+    _, calls, answers = anilist
+    answers.append(_page({"id": 5, "duration": duration}))
+
+    assert details.episode_length(5) is None
+    assert len(calls) == 1
+
+
+def test_episode_length_is_none_for_unknown_media(anilist):
+    _, calls, answers = anilist
+    answers.append(_page())
+
+    assert details.episode_length(5) is None
+    assert len(calls) == 1
+
+
+def _length_or_unavailable(media_id: int) -> float | str | None:
+    try:
+        return details.episode_length(media_id)
+    except details.DetailsUnavailable:
+        return "unavailable"
+
+
+def test_a_failed_episode_length_is_not_asked_for_again_within_a_minute(anilist, monkeypatch):
+    _, calls, answers = anilist
+    clock = SimpleNamespace(now=1000.0)
+    monkeypatch.setattr(
+        details, "time", SimpleNamespace(monotonic=lambda: clock.now, time=time.time)
+    )
+
+    assert _length_or_unavailable(166531) == "unavailable"
+    answers.append(_page(FULL_MEDIA))
+    clock.now += 59.0
+    assert _length_or_unavailable(166531) == "unavailable"
+    assert len(calls) == 1
+
+    # Other media are not held back by it.
+    answers.insert(0, _page({"id": 5, "duration": 10}))
+    assert _length_or_unavailable(5) == 600
+
+    clock.now += 1.0
+    assert _length_or_unavailable(166531) == 24 * 60
+
+
+def test_details_fetched_for_the_panel_end_a_remembered_failure(anilist):
+    client, _, answers = anilist
+    assert _length_or_unavailable(166531) == "unavailable"
+
+    answers.append(_page(FULL_MEDIA))
+    client.get("/api/anilist/media/166531")
+
+    assert _length_or_unavailable(166531) == 24 * 60

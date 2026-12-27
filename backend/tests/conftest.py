@@ -16,6 +16,7 @@ from keyring.backend import KeyringBackend
 from keyring.errors import PasswordDeleteError
 
 from konkikai.anilist import catalog as anilist_catalog
+from konkikai.anilist import details as anilist_details
 from konkikai.anilist import overrides as anilist_overrides
 from konkikai.anilist import relations as anime_relations
 from konkikai.anilist import sessions as anilist_sessions
@@ -92,6 +93,13 @@ def _isolated_anilist_user_lists(monkeypatch):
     monkeypatch.setattr(anilist_user_lists, "_fetching", set())
     monkeypatch.setattr(anilist_user_lists, "_pending", {})
     monkeypatch.setattr(anilist_user_lists, "_rev", 0)
+
+
+@pytest.fixture(autouse=True)
+def _isolated_anilist_details(monkeypatch):
+    """Start every test with no cached AniList media details and no remembered failures."""
+    monkeypatch.setattr(anilist_details, "_cache", {})
+    monkeypatch.setattr(anilist_details, "_failed_until", {})
 
 
 @pytest.fixture(autouse=True)

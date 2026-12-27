@@ -14,12 +14,15 @@ import pytest
 
 import konkikai
 from konkikai import config
+from konkikai.anilist import details as anilist_details
 from konkikai.anilist import overrides as anilist_overrides
 from konkikai.anilist import resolve as anilist_resolve
 from konkikai.anilist import sessions, targets, user_lists
 from konkikai.anilist import sync as anilist_sync
 from konkikai.anilist.sync import WatchSettings
+from konkikai.media import resolve_title
 from konkikai.media.parse import ANIPARSE_AVAILABLE
+from konkikai.mpv import client as mpv_client
 from konkikai.playback_progress import PlayedTime
 from konkikai.web import events, notifications, server
 from konkikai.web.dual_server import ENV_KEY
@@ -121,14 +124,46 @@ def test_playback_snapshot_never_runs_playerctl(monkeypatch):
     assert runs == []
 
 
+def _x_link(status: int, title: str) -> str:
+    """A link to a post with a video of one X account, with a looked-up title."""
+    url = f"https://x.com/kumo/status/{status}/video/1"
+    info = resolve_title.LinkInfo(title, "link:x:channel:7", "Kumo")
+    resolve_title._store[url] = resolve_title._Lookup(info, time.time())
+    return url
+
+
+def _map_link(link: str) -> None:
+    """Match a link by hand, as `POST /api/anilist/mapping` does."""
+    key = targets.mapping_key(link)
+    anilist_overrides.set_override(key.query, {"id": 42, "title": "Frieren"}, scope=key.scope)
+
+
 @pytest.fixture
 def watch(monkeypatch):
-    """Drive ``_watch_tick`` with a fake clock, playback snapshot and AniList."""
-    state = SimpleNamespace(now=0.0, position=0.0, snapshots=0, calls=[], settings=DEFAULTS)
+    """Drive ``_watch_tick`` with a fake clock, playback snapshot, mpv and AniList.
+
+    mpv plays ``source`` unless ``mpv_path`` is set.
+    """
+    state = SimpleNamespace(
+        now=0.0,
+        position=0.0,
+        source="/media/[Grp] Show - 03.mkv",
+        mpv_path=None,
+        mpv_duration=8.0,
+        snapshots=0,
+        calls=[],
+        settings=DEFAULTS,
+    )
 
     def snapshot():
         state.snapshots += 1
-        return "/media/[Grp] Show - 03.mkv", True, 8.0, state.position
+        return state.source, True, 8.0, state.position
+
+    def get_fresh(name):
+        return {"path": state.mpv_path or state.source, "duration": state.mpv_duration}[name]
+
+    mpv = SimpleNamespace(connected=True, get_fresh=get_fresh)
+    monkeypatch.setattr(mpv_client, "get_mpv_client", lambda: mpv)
 
     def record(**kwargs):
         state.calls.append(kwargs)
@@ -174,8 +209,58 @@ def test_watch_tick_updates_after_thresholds(watch):
     _tick(watch, 3.0, 4.0)
 
     assert watch.calls == [
-        {"client_key": "k", "source": "/media/[Grp] Show - 03.mkv", "episode": 3}
+        {
+            "client_key": "k",
+            "source": "/media/[Grp] Show - 03.mkv",
+            "episode": 3,
+            "video_length": 8.0,
+        }
     ]
+
+
+def test_watch_tick_times_links_with_the_same_last_segment_apart(watch):
+    links = [_x_link(1, "Frieren Episode 3"), _x_link(2, "Frieren Episode 4")]
+    _map_link(links[0])
+
+    watch.source = links[0]
+    _tick(watch, 0.0, 4.0)
+    _tick(watch, 3.0, 4.0)
+    watch.source = links[1]
+    _tick(watch, 4.0, 4.0)
+    _tick(watch, 5.0, 4.0)
+    assert [call["source"] for call in watch.calls] == links[:1]
+
+    _tick(watch, 6.0, 4.0)
+    assert [(call["source"], call["episode"]) for call in watch.calls] == [
+        (links[0], 3),
+        (links[1], 4),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("mpv_path", "mpv_duration", "video_length"),
+    [(None, 1440.0, 1440.0), (None, None, None), ("https://x.com/other", 1440.0, None)],
+    ids=["known", "unknown", "of-another-file"],
+)
+def test_watch_tick_passes_the_length_mpv_reports_for_the_source(
+    watch, mpv_path, mpv_duration, video_length
+):
+    watch.source = _x_link(1, "Frieren Episode 3")
+    _map_link(watch.source)
+    watch.mpv_path, watch.mpv_duration = mpv_path, mpv_duration
+
+    _tick(watch, 0.0, 4.0)
+    _tick(watch, 3.0, 4.0)
+
+    assert [call["video_length"] for call in watch.calls] == [video_length]
+
+
+def test_watch_tick_times_a_file_by_its_name_in_any_directory(watch):
+    _tick(watch, 0.0, 4.0)
+    watch.source = "[Grp] Show - 03.mkv"
+    _tick(watch, 2.0, 4.0)
+
+    assert [call["source"] for call in watch.calls] == ["[Grp] Show - 03.mkv"]
 
 
 def test_disabled_sync_never_updates(watch):
@@ -574,6 +659,137 @@ def test_total_learned_from_the_saved_media_completes_the_show(progress):
         {"mediaId": 42, "progress": 12, "status": "CURRENT"},
         {"mediaId": 42, "progress": 12, "status": "COMPLETED", "completedAt": TODAY_FUZZY},
     ]
+
+
+@pytest.fixture
+def media_details(monkeypatch):
+    """Script AniList's answer to the details query of media 42; `calls` logs the asked ids."""
+    state = SimpleNamespace(now=1000.0, media={"id": 42, "duration": 24}, calls=[])
+
+    def graphql(query, variables):
+        assert query is anilist_details.DETAILS_QUERY
+        state.calls.append(variables["id"])
+        return state.media and {"data": {"Page": {"media": [state.media]}}}
+
+    monkeypatch.setattr(anilist_resolve, "_graphql", graphql)
+    monkeypatch.setattr(
+        anilist_details, "time", SimpleNamespace(monotonic=lambda: state.now, time=time.time)
+    )
+    return state
+
+
+HALF_LENGTH = 12 * 60.0
+# The real one, for tests that use the `watch` fixture, which replaces it.
+_try_update_progress = anilist_sync.try_update_progress
+
+
+def _update_link(link: str, episode: int, video_length: float | None) -> dict:
+    return anilist_sync.try_update_progress(
+        client_key="k", source=link, episode=episode, video_length=video_length
+    )
+
+
+def test_a_link_shorter_than_half_an_episode_writes_nothing(progress, media_details, caplog):
+    link = _x_link(1, "Frieren Episode 3")
+    _map_link(link)
+    progress.media_list = _list_entry(progress=2, status="CURRENT")
+
+    with caplog.at_level("INFO", logger="konkikai.anilist.sync"):
+        result = _update_link(link, 3, HALF_LENGTH - 1)
+        again = _update_link(link, 3, HALF_LENGTH - 1)
+
+    assert progress.saves == []
+    assert result == {
+        "ok": True,
+        "skipped": "too_short",
+        "episode": 3,
+        "mediaId": 42,
+        "title": "Frieren",
+    }
+    assert again["skipped"] == "already_reported"
+    assert len([r for r in caplog.records if "too_short" in r.getMessage()]) == 1
+
+
+def test_a_short_link_offers_no_rewatch(progress, media_details):
+    link = _x_link(1, "Frieren Episode 1")
+    _map_link(link)
+    progress.media_list = _list_entry(progress=12, status="COMPLETED")
+
+    assert _update_link(link, 1, HALF_LENGTH - 1)["skipped"] == "too_short"
+    assert notifications.read("k", 1, 0)["entries"] == []
+
+
+@pytest.mark.parametrize(
+    ("duration", "video_length"),
+    [(24, HALF_LENGTH), (None, 1.0), (24, None)],
+    ids=["half", "no-length-on-anilist", "no-video-length"],
+)
+def test_a_link_not_known_to_be_too_short_writes(progress, media_details, duration, video_length):
+    link = _x_link(1, "Frieren Episode 3")
+    _map_link(link)
+    media_details.media["duration"] = duration
+    progress.media_list = _list_entry(progress=2, status="CURRENT")
+
+    assert _update_link(link, 3, video_length).get("updated") is True
+    assert [save["mediaId"] for save in progress.saves] == [42]
+
+
+def test_a_link_waits_for_the_length_of_an_episode(progress, media_details):
+    link = _x_link(1, "Frieren Episode 3")
+    _map_link(link)
+    progress.media_list = _list_entry(progress=2, status="CURRENT")
+    media, media_details.media = media_details.media, None
+
+    for _ in range(2):
+        result = _update_link(link, 3, HALF_LENGTH)
+        assert (result.get("skipped"), result.get("mode")) == ("list_unavailable", "unavailable")
+    assert progress.saves == []
+    assert anilist_sync._reported == {}
+    assert media_details.calls == [42]
+
+    media_details.media = media
+    media_details.now += 60.0
+    assert _update_link(link, 3, HALF_LENGTH).get("updated") is True
+
+
+@pytest.mark.parametrize(
+    ("mpv_duration", "saved"), [(None, [3]), (8.0, [])], ids=["unknown", "short"]
+)
+def test_watch_tick_judges_a_link_by_the_length_of_mpv_only(
+    watch, progress, media_details, monkeypatch, mpv_duration, saved
+):
+    # The snapshot says 8 s in both cases, as Syncplay's estimate would.
+    monkeypatch.setattr(anilist_sync, "try_update_progress", _try_update_progress)
+    watch.source = _x_link(1, "Frieren Episode 3")
+    _map_link(watch.source)
+    watch.mpv_duration = mpv_duration
+    progress.media_list = _list_entry(progress=2, status="CURRENT")
+
+    _tick(watch, 0.0, 4.0)
+    _tick(watch, 3.0, 4.0)
+
+    assert [save["progress"] for save in progress.saves] == saved
+
+
+def test_a_short_file_writes_without_asking_for_the_length(progress, media_details):
+    progress.media_list = _list_entry(progress=2, status="CURRENT")
+
+    result = anilist_sync.try_update_progress(
+        client_key="k", source="show-ep.mkv", episode=3, video_length=1.0
+    )
+
+    assert result.get("updated") is True
+    assert media_details.calls == []
+
+
+def test_links_with_the_same_last_segment_are_reported_apart(progress):
+    links = [_x_link(1, "Frieren Episode 3"), _x_link(2, "Frieren Episode 3")]
+    _map_link(links[0])
+    progress.media_list = {"MediaList": None}
+
+    for link in links:
+        assert _update_link(link, 3, None)["skipped"] == "not_next_episode"
+    assert anilist_sync._reported == {(1, link): 3 for link in links}
 
 
 def test_missing_list_entry_is_not_next_episode(progress):

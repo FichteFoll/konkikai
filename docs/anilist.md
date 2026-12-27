@@ -165,7 +165,10 @@ konkikai writes nothing, and only logs why, when
 
 - the list is already at or past the episode,
 - the episode skips ahead (watching episode 5 at progress 3),
-- the episode is beyond the number of episodes AniList knows for the show, or
+- the episode is beyond the number of episodes AniList knows for the show,
+- the video of a [link](#links-to-videos) is shorter than half an episode of the show,
+  as a clip or a preview is
+  (the link is not checked when mpv or AniList knows no length), or
 - no AniList show matches the file.
 
 Use "Mark ep N watched" to set such an episode by hand.
@@ -296,7 +299,8 @@ does not tell a reaction from an episode.
 - Matches of links and of files are separate, also for the same series.
 - A matched link with an episode number in its title behaves like a file of that episode:
   it shows the series title and the episode, "Mark ep N watched" works,
-  and playing it [updates your progress](#when-progress-is-written).
+  and playing it [updates your progress](#when-progress-is-written)
+  unless it is much shorter than an episode.
   Without an episode number, a trailer for example, it keeps the video's own title,
   and nothing is written to AniList.
 - While the title is not available,

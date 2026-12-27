@@ -53,6 +53,7 @@ from konkikai.anilist import list_update, sessions, targets, user_lists
 from konkikai.anilist import relations as anime_relations
 from konkikai.anilist import resolve as anilist_resolve
 from konkikai.anilist.scores import known_format, normalize_format, validate_score
+from konkikai.mpv import client as mpv_client
 from konkikai.playback_progress import PlayedTime, threshold_met
 from konkikai.playback_progress import playback_snapshot as _playback_snapshot
 from konkikai.web import client_identity, notifications
@@ -74,7 +75,10 @@ MATCH_BATCH_MAX = 1000
 # playlist costs no more AniList requests than a small one.
 LIST_STATUS_MAX_IDS = 500
 
-# (anilist_user_id, source) → last reported episode (shared across devices)
+# A matched link shorter than this share of an episode is taken for a clip.
+MIN_LINK_LENGTH_RATIO = 0.5
+
+# (anilist_user_id, `_source_identity`) → last reported episode (shared across devices)
 _reported: dict[tuple[int, str], int] = {}
 _reported_lock = threading.Lock()
 # Bumped whenever entries are forgotten, see `_mark_reported`.
@@ -761,7 +765,12 @@ def _list_unavailable_skip(media_id: int, episode: int) -> dict[str, Any]:
     }
 
 
-def try_update_progress(*, client_key: str, source: str, episode: int) -> dict[str, Any]:
+def try_update_progress(
+    *, client_key: str, source: str, episode: int, video_length: float | None = None
+) -> dict[str, Any]:
+    # Imported here, as `details` imports `mapping`, which imports this module.
+    from konkikai.anilist import details
+
     auth = _get_session(client_key)
     if not auth:
         return {"ok": False, "error": "not_logged_in"}
@@ -774,7 +783,7 @@ def try_update_progress(*, client_key: str, source: str, episode: int) -> dict[s
     except KeyError, TypeError, ValueError:
         return {"ok": False, "error": "bad_session"}
 
-    reported_as = _basename(source) or source
+    reported_as = _source_identity(source)
     # `episode` becomes the redirected target episode below,
     # but handled episodes are remembered by the file's own number.
     source_episode = episode
@@ -802,6 +811,29 @@ def try_update_progress(*, client_key: str, source: str, episode: int) -> dict[s
 
     media_id, episode = target.media_id, target.episode
     token = str(auth["access_token"])
+
+    if video_length and targets.is_video_link(source):
+        try:
+            episode_length = details.episode_length(media_id)
+        except details.DetailsUnavailable:
+            return _list_unavailable_skip(media_id, episode)
+        if episode_length and video_length < episode_length * MIN_LINK_LENGTH_RATIO:
+            _mark_reported(user_id, reported_as, source_episode, generation)
+            logger.info(
+                "AniList progress skip too_short media=%s ep=%s length=%.0fs of %.0fs title=%r",
+                media_id,
+                episode,
+                video_length,
+                episode_length,
+                title,
+            )
+            return {
+                "ok": True,
+                "skipped": "too_short",
+                "episode": episode,
+                "mediaId": media_id,
+                "title": title,
+            }
 
     # Prefer cache — only force-refresh when we are about to mutate
     try:
@@ -1063,6 +1095,35 @@ def _basename(path: str) -> str:
     return path.split("/")[-1] if path else ""
 
 
+def _source_identity(source: str) -> str:
+    """What the tracker tells sources apart by.
+
+    The base name, so that mpv's full path and Syncplay's relative item are the same file,
+    but the whole URL of a video link: many of them end alike, such as in `/video/1`.
+    """
+    if targets.is_video_link(source):
+        return source
+    return _basename(source) or source
+
+
+def _mpv_video_length(source: str) -> float | None:
+    """The length mpv reports for `source`; None when it reports none or plays something else.
+
+    The duration of the playback snapshot does not do:
+    without one from mpv it is Syncplay's estimate, a minute past the position.
+    """
+    client = mpv_client.get_mpv_client()
+    if not client.connected:
+        return None
+    # Asked for afresh, as the cached properties of two files can mix during a switch.
+    # The path comes second: if mpv still plays `source` then, the length is its own.
+    length = client.get_fresh("duration")
+    path = client.get_fresh("path")
+    if length is None or not isinstance(path, str) or path.strip() != source:
+        return None
+    return float(length)
+
+
 def _sync_session_keys() -> list[str]:
     """One browser per account with enabled updates, whose token writes progress."""
     keys = (sessions.pick_browser(uid) for uid in sessions.enabled_accounts())
@@ -1090,10 +1151,7 @@ def _watch_tick() -> None:
 
     source_raw, is_playing, duration, position = _playback_snapshot()
     now = time.monotonic()
-    # Identity by basename so mpv full path vs Syncplay relative item don't reset timer
-    source = _basename(source_raw) if source_raw else None
-    if source_raw and not source:
-        source = source_raw
+    source = _source_identity(source_raw) if source_raw else None
 
     with _watch_lock:
         accum = _watch_time.observe(source, is_playing, now)
@@ -1143,6 +1201,7 @@ def _watch_tick() -> None:
     if not keys:
         return
 
+    video_length = _mpv_video_length(source_raw)
     seen_users: set[int] = set()
     for key in keys:
         sess = _get_session(key)
@@ -1158,7 +1217,9 @@ def _watch_tick() -> None:
             seen_users.add(uid)
         user = sess.get("username") or uid
         try:
-            result = try_update_progress(client_key=key, source=source_raw, episode=episode)
+            result = try_update_progress(
+                client_key=key, source=source_raw, episode=episode, video_length=video_length
+            )
             # One line per account for the meaningful outcome, once per threshold.
             # try_update_progress logs successful updates itself.
             if result.get("updated"):
