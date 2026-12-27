@@ -237,6 +237,50 @@ def test_watch_tick_times_links_with_the_same_last_segment_apart(watch):
     ]
 
 
+def test_watch_tick_times_direct_links_with_the_same_last_segment_apart(watch):
+    links = [f"https://files.example.org/{d}/Show%20-%2003.mkv" for d in ("a", "b")]
+
+    watch.source = links[0]
+    _tick(watch, 0.0, 4.0)
+    _tick(watch, 3.0, 4.0)
+    watch.source = links[1]
+    _tick(watch, 4.0, 4.0)
+    _tick(watch, 5.0, 4.0)
+    assert [call["source"] for call in watch.calls] == links[:1]
+
+    _tick(watch, 6.0, 4.0)
+    assert [(call["source"], call["episode"]) for call in watch.calls] == [
+        (links[0], 3),
+        (links[1], 3),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("source", "label"),
+    [
+        ("/media/[Grp] Show - 03.mkv", "'[Grp] Show - 03.mkv'"),
+        (
+            "https://me:p%40ss@files.example.org:81/dl/Show%20-%2003.mkv?token=x@y",
+            "'https://files.example.org:81/dl/Show%20-%2003.mkv?token=x@y'",
+        ),
+        ("HTTPS://me@files.example.org/a@b", "'HTTPS://files.example.org/a@b'"),
+        ("https://files.example.org/a@b", "'https://files.example.org/a@b'"),
+    ],
+)
+def test_watch_tick_logs_links_in_full_but_without_credentials(watch, caplog, source, label):
+    watch.source = source
+
+    with caplog.at_level("INFO", logger="konkikai.anilist.sync"):
+        _tick(watch, 0.0, 4.0)
+        _tick(watch, 3.0, 4.0)
+
+    assert f"timer started for {label}" in caplog.text
+    # The outcome of the reading: an episode or none
+    assert caplog.messages[-1].endswith(label)
+    assert "me@" not in caplog.text
+    assert "p%40ss" not in caplog.text
+
+
 @pytest.mark.parametrize(
     ("mpv_path", "mpv_duration", "video_length"),
     [(None, 1440.0, 1440.0), (None, None, None), ("https://x.com/other", 1440.0, None)],
