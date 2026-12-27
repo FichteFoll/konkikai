@@ -1,65 +1,75 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
+import {
+  TRACK_BUTTON_CLASS,
+  TRACK_BUTTON_SELECTED_CLASS,
+  TrackChoiceLabel,
+  TrackPicker,
+} from "@/components/player/track-picker";
 import { konkikaiApi, type MpvTrack } from "@/lib/player/api";
 import {
   shouldPollTopic,
   subscribePollState,
   subscribeTopic,
 } from "@/lib/player/event-stream";
-import { languageFlag } from "@/lib/player/language-flag";
+import { usesPicker, type TrackChoice } from "@/lib/player/track-choices";
 import { cn } from "@/lib/utils";
 
-function TrackButtons({
+function TrackGroup({
   label,
-  tracks,
+  choices,
   value,
   disabled,
   onChange,
 }: {
   label: string;
-  tracks: MpvTrack[];
+  choices: readonly TrackChoice[];
   value: number | null;
   disabled?: boolean;
   onChange: (id: number | null) => void;
 }) {
-  const button = "h-8 rounded-md border border-border bg-card px-3 text-sm disabled:opacity-50";
-  const selectedClass = "border-foreground bg-foreground font-bold text-background";
+  const picker = usesPicker(choices);
   return (
     <div role="group" aria-label={label} className="min-w-0">
       <div className="mb-1.5 text-[13px] font-medium text-muted-foreground">{label}</div>
-      <div className="flex flex-wrap gap-1.5">
+      {/* The picker shrinks to stay next to "Off", the buttons wrap. */}
+      <div className={cn("flex gap-1.5", !picker && "flex-wrap")}>
         <button
           type="button"
           aria-pressed={value == null}
           disabled={disabled}
           onClick={() => onChange(null)}
           className={cn(
-            button,
+            TRACK_BUTTON_CLASS,
             "mr-1.5",
-            value == null ? selectedClass : "border-dashed bg-transparent text-muted-foreground",
+            value == null
+              ? TRACK_BUTTON_SELECTED_CLASS
+              : "border-dashed bg-transparent text-muted-foreground",
           )}
         >
           Off
         </button>
-        {tracks.map((t) => {
-          const flag = languageFlag(t.lang);
-          return (
+        {picker ? (
+          <TrackPicker
+            label={label}
+            choices={choices}
+            value={value}
+            disabled={disabled}
+            onChange={onChange}
+          />
+        ) : (
+          choices.map((choice) => (
             <button
-              key={t.id}
+              key={choice.id}
               type="button"
-              aria-pressed={value === t.id}
+              aria-pressed={value === choice.id}
               disabled={disabled}
-              onClick={() => onChange(t.id)}
-              className={cn(button, value === t.id && selectedClass)}
+              onClick={() => onChange(choice.id)}
+              className={cn(TRACK_BUTTON_CLASS, value === choice.id && TRACK_BUTTON_SELECTED_CLASS)}
             >
-              {flag && (
-                <>
-                  <span aria-hidden>{flag}</span>{" "}
-                </>
-              )}
-              {t.label}
+              <TrackChoiceLabel choice={choice} />
             </button>
-          );
-        })}
+          ))
+        )}
       </div>
     </div>
   );
@@ -164,16 +174,16 @@ export function TrackSelects({
 
   return (
     <div className="flex min-w-0 flex-col gap-3.5">
-      <TrackButtons
+      <TrackGroup
         label="Audio"
-        tracks={audio}
+        choices={audio}
         value={aid}
         disabled={busy}
         onChange={(id) => void setTrack("audio", id)}
       />
-      <TrackButtons
+      <TrackGroup
         label="Subtitles"
-        tracks={sub}
+        choices={sub}
         value={sid}
         disabled={busy}
         onChange={(id) => void setTrack("sub", id)}

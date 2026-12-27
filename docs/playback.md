@@ -125,6 +125,10 @@ Tabs that have nothing to show are dimmed.
 - **Tracks**: the audio and subtitle tracks of the current file as buttons,
   "Off" and one per track,
   with a flag for the track's language where konkikai knows one.
+  A group with more than six tracks shows a field with the current track
+  next to "Off" instead,
+  which opens a list of all tracks with a filter.
+  The up and down arrow keys move through the list and Enter picks the highlighted entry.
 - **Log** (host UI only, the default there):
   the room log,
   see [Rooms](rooms.md).
