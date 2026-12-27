@@ -44,6 +44,10 @@ See [The interface](docs/interface.md) for all views.
   Split it into named sections, queue episodes
   and collect backlogs in sub-playlists.
   [The playlist](docs/playlist.md)
+- **Links work like files.**
+  Add videos from YouTube and similar sites, with title, thumbnail and a choice of quality,
+  or direct links to episodes, which count for AniList like local files.
+  [Adding media](docs/adding-media.md)
 - **Missing an episode? Download it.**
   Search your SFTP server and download from the UI,
   with a queue you can pause and resume.
@@ -63,6 +67,7 @@ See [Windows](docs/windows.md) for the details and known gaps.
 > mpv is not included:
 > set its location under Settings, Playback, "mpv binary",
 > or put `mpv.exe` next to `konkikai.exe` or on `PATH`.
+> Links to video sites also need [yt-dlp](docs/windows.md#yt-dlp).
 
 ### Linux
 
@@ -76,7 +81,7 @@ Requirements:
   - `ffmpeg` for video thumbnails
   - `pactl` (PulseAudio or PipeWire) to choose the audio output
   - `curl` with SFTP support for SFTP downloads
-  - `yt-dlp` for the titles and thumbnails of video URLs
+  - `yt-dlp` to play links to video sites and show their titles and thumbnails
 
 mise installs Python, Node and the dependencies:
 

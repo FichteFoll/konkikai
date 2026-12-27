@@ -18,7 +18,7 @@ The pages below go into the details.
 
 - [Configuration](configuration.md): `config.toml`, command-line flags, environment variables, file locations and the Syncplay import
 - [File names](file-names.md): how file names are read, series titles and file name rules
-- [Windows](windows.md): the portable package, mpv, known gaps and troubleshooting
+- [Windows](windows.md): the portable package, mpv, yt-dlp, known gaps and troubleshooting
 
 ## Internals
 

@@ -34,6 +34,13 @@ See [Configuration](configuration.md#mpv) for the exact lookup order,
 what happens when a set path is wrong,
 mpv arguments and how they combine with your own `mpv.conf`.
 
+## yt-dlp
+
+Links to video sites such as YouTube need [yt-dlp](https://github.com/yt-dlp/yt-dlp),
+which is not bundled either.
+Put `yt-dlp.exe` next to `mpv.exe` or on `PATH`.
+See [Configuration](configuration.md#mpv) for the other places where it is looked up.
+
 ## SFTP downloads
 
 The package includes [curl](https://curl.se/windows/) for [downloads](downloads.md) over SFTP,
@@ -66,7 +73,7 @@ replace the files in its folder and restart konkikai.
 - konkikai cannot list or switch audio devices on Windows,
   so the "Audio output" settings tab is hidden.
   Choose the device in mpv or in Windows instead.
-- There is no installer, no Start menu entry and no bundled mpv.
+- There is no installer, no Start menu entry and no bundled mpv or yt-dlp.
 
 ## Troubleshooting
 
