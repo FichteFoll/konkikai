@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import pytest
 import rezero_media
 
+from konkikai.anilist import catalog as anilist_catalog
 from konkikai.anilist import overrides as anilist_overrides
 from konkikai.anilist import relations as anime_relations
 from konkikai.anilist import resolve as anilist_resolve
@@ -19,6 +20,8 @@ from konkikai.media.parse import ANIPARSE_AVAILABLE
 POCKET_MONSTERS = "[Tsuki-Subs] Pocket Monsters (2023) 099 (1080p HEVC 10-bit) v2 [1A2B3C4D].mkv"
 OSHI_SRC = "[Kumo] Oshi no Ko S2 - 03 (1080p).mkv"
 YOUTUBE_SRC = "https://www.youtube.com/watch?v=x"
+FRIEREN = {"id": 154587, "title": "Sousou no Frieren"}
+FRIEREN_FILE = "[Kumo] Frieren - 05 (1080p).mkv"
 
 
 @pytest.mark.parametrize(
@@ -185,6 +188,150 @@ def test_manual_mapping_wins_for_one_and_many_sources(monkeypatch):
     assert results[OSHI_SRC]["mode"] == "manual"
     assert results[other]["id"] == 42
     assert asked == [targets.series_query(other)]
+
+
+def _know(url: str, title: str, channel: str | None = "Kumo") -> str:
+    """Make `title` the looked-up title of a link and return the link."""
+    scope = f"link:youtube:channel:{channel}" if channel else f"link:youtube:video:{url[-1]}"
+    info = resolve_title.LinkInfo(title, scope, channel)
+    resolve_title._store[url] = resolve_title._Lookup(info, time.time())
+    return url
+
+
+def _link(video: str) -> str:
+    return f"https://www.youtube.com/watch?v={video}"
+
+
+def _map(source: str, media: dict) -> None:
+    """Match a source by hand, as `POST /api/anilist/mapping` does."""
+    key = targets.mapping_key(source)
+    anilist_overrides.set_override(key.query, media, scope=key.scope)
+
+
+@pytest.fixture
+def resolver(monkeypatch):
+    """The automatic resolution matches everything to id 42; the queries it was asked are logged."""
+    asked: list[str] = []
+
+    def resolve(title):
+        asked.append(title)
+        return {"id": 42, "title": title}
+
+    monkeypatch.setattr(anilist_resolve, "_resolve", resolve)
+    monkeypatch.setattr(
+        anilist_resolve, "resolve_many", lambda titles: {title: resolve(title) for title in titles}
+    )
+    return asked
+
+
+def test_a_link_with_a_known_title_is_not_matched_on_its_own(resolver):
+    link = _know(_link("a"), "Frieren Episode 5")
+    _map(FRIEREN_FILE, FRIEREN)
+
+    assert targets.is_video_link(link)
+    assert targets.is_unmatchable(link)
+    assert targets.match_source(link) == targets.unmatched()
+    assert targets.match_sources([link]) == {link: targets.unmatched()}
+    assert targets.episode_of(link) is None
+    assert resolver == []
+
+
+def test_a_mapped_link_has_the_media_and_the_episode_of_its_title(resolver):
+    link = _know(_link("a"), "Frieren Episode 5")
+    assert targets.series_query(link) == "Frieren"
+
+    _map(link, FRIEREN)
+
+    assert not targets.is_unmatchable(link)
+    assert targets.match_source(link)["id"] == FRIEREN["id"]
+    assert targets.episode_of(link) == 5
+    assert resolver == []
+
+
+def test_a_link_mapping_applies_to_the_series_on_that_channel_only(resolver):
+    _map(_know(_link("a"), "Frieren Episode 5"), FRIEREN)
+    same_channel = _know(_link("b"), "Frieren Episode 6")
+    other_channel = _know(_link("c"), "Frieren Episode 6 Reaction", channel="Reactions")
+    other_series = _know(_link("d"), "Oshi no Ko Episode 6")
+
+    assert targets.match_source(same_channel)["id"] == FRIEREN["id"]
+    assert targets.episode_of(same_channel) == 6
+    for link in (other_channel, other_series):
+        assert targets.match_source(link) == targets.unmatched()
+        assert targets.episode_of(link) is None
+
+
+def test_a_link_mapping_without_a_channel_applies_to_that_video_only():
+    mapped = _know(_link("a"), "Frieren Episode 5", channel=None)
+    other = _know(_link("b"), "Frieren Episode 5", channel=None)
+    _map(mapped, FRIEREN)
+
+    assert targets.match_source(mapped)["id"] == FRIEREN["id"]
+    assert targets.match_source(other) == targets.unmatched()
+
+
+def test_a_link_mapping_does_not_change_the_match_of_files(resolver):
+    link = _know(_link("a"), "Frieren Episode 5")
+    _map(link, FRIEREN)
+
+    assert targets.match_source(FRIEREN_FILE)["id"] == 42
+    results = targets.match_sources([link, FRIEREN_FILE])
+
+    assert results[link]["id"] == FRIEREN["id"]
+    assert results[FRIEREN_FILE]["id"] == 42
+
+
+def test_a_link_unmatched_by_hand_has_no_episode():
+    link = _know(_link("a"), "Frieren Episode 5")
+    _map(link, FRIEREN)
+    assert targets.episode_of(link) == 5
+
+    _map(link, {"unmatched": True, "id": None})
+
+    assert targets.is_unmatchable(link)
+    assert targets.match_source(link)["id"] is None
+    assert targets.episode_of(link) is None
+
+
+@pytest.mark.parametrize("aniparse", [True, False])
+@pytest.mark.parametrize(
+    ("title", "series", "episode"),
+    [
+        ("Fate/stay night - 05", "Fate/stay night", 5),
+        ("Dr. Stone Episode 5", "Dr. Stone", 5),
+        ("Frieren 100%25 Episode 5", "Frieren 100%25", 5),
+        ("Frieren Episode 1...", "Frieren Episode", None),
+        ("Frieren Episode 1\u2026", "Frieren Episode", None),
+        ("Frieren Episodes 5-1...", "Frieren Episodes", None),
+    ],
+)
+def test_a_video_title_is_read_as_a_name_and_not_as_a_path(
+    monkeypatch, title, series, episode, aniparse
+):
+    if aniparse and not ANIPARSE_AVAILABLE:
+        pytest.skip("aniparse not installed")
+    monkeypatch.setattr(parse, "ANIPARSE_AVAILABLE", aniparse)
+    parse._parse_name.cache_clear()
+    link = _know(_link("a"), title)
+    _map(link, FRIEREN)
+
+    # The key is folded, as the regex reading drops the dots of a title.
+    assert anilist_catalog._fold(targets.series_query(link)) == anilist_catalog._fold(series)
+    assert targets.episode_of(link) == episode
+    parse._parse_name.cache_clear()
+
+
+def test_a_mapped_link_is_unmatched_while_its_title_is_not_available():
+    link = _know(_link("a"), "Frieren Episode 5")
+    _map(link, FRIEREN)
+    assert targets.episode_of(link) == 5
+
+    resolve_title.save(enabled=False)
+
+    assert targets.is_unmatchable(link)
+    assert targets.series_query(link) == ""
+    assert targets.match_source(link) == targets.unmatched()
+    assert targets.episode_of(link) is None
 
 
 @pytest.fixture

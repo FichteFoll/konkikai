@@ -6,7 +6,9 @@ from pathlib import Path
 
 import pytest
 
+from konkikai.anilist import overrides as anilist_overrides
 from konkikai.anilist import sync as anilist_sync
+from konkikai.anilist import targets
 from konkikai.media import name_rules, parse, resolve_title
 from konkikai.web import events, server
 from konkikai.web.dual_server import ENV_KEY
@@ -76,6 +78,21 @@ def test_aniparse_receives_the_rewritten_name(aniparse):
     assert aniparse.received == ["Example Show - 05.mkv"]
 
 
+def link_display(
+    title: str, *, resolved: bool = True, channel: str | None = "Cat", episode: int | None = None
+) -> dict:
+    return {
+        "title": title,
+        "episode": episode,
+        "episodeTitle": None,
+        "year": None,
+        "kind": None,
+        "videoLink": True,
+        "titleResolved": resolved,
+        "channel": channel,
+    }
+
+
 def test_playlist_displays_of_links_carry_their_looked_up_title(aniparse, monkeypatch):
     known = "https://www.youtube.com/watch?v=known"
     without_channel = "https://vimeo.com/1"
@@ -104,18 +121,6 @@ def test_playlist_displays_of_links_carry_their_looked_up_title(aniparse, monkey
         ]
     )
 
-    def link_display(title: str, *, resolved: bool, channel: str | None) -> dict:
-        return {
-            "title": title,
-            "episode": None,
-            "episodeTitle": None,
-            "year": None,
-            "kind": None,
-            "videoLink": True,
-            "titleResolved": resolved,
-            "channel": channel,
-        }
-
     assert displays == {
         "/x/Example Show 05.mkv": file_display,
         known: link_display("Example Show Episode 7", resolved=True, channel="Cat"),
@@ -123,7 +128,45 @@ def test_playlist_displays_of_links_carry_their_looked_up_title(aniparse, monkey
         unknown: link_display("YouTube video", resolved=False, channel=None),
         "/y/Example Show 05.mkv": file_display,
     }
-    assert set(aniparse.received) == {"Example Show 05.mkv"}
+    # The titles are read for a match by hand, but never the URLs.
+    assert set(aniparse.received) == {"Example Show 05.mkv", "Example Show Episode 7", "A Video"}
+
+
+@pytest.mark.skipif(not parse.ANIPARSE_AVAILABLE, reason="aniparse not installed")
+@pytest.mark.parametrize(
+    ("title", "shown", "episode"),
+    [
+        ("Frieren (2023) Season 2 Episode 5 Reaction", "Frieren (2023) S2", 5),
+        ("Frieren Trailer [1080p]", "Frieren Trailer [1080p]", None),
+        ("Frieren - Episode 1...", "Frieren - Episode 1...", None),
+        ("Episode 5", "Episode 5", 5),
+    ],
+)
+def test_playlist_displays_of_a_link_matched_by_hand(monkeypatch, title, shown, episode):
+    link = "https://www.youtube.com/watch?v=known"
+    info = resolve_title.LinkInfo(title, "link:youtube:channel:a", "Cat")
+    monkeypatch.setattr(resolve_title, "link_info", {link: info}.get)
+    assert parse.playlist_displays([link]) == {link: link_display(title)}
+
+    key = targets.mapping_key(link)
+    anilist_overrides.set_override(key.query, {"id": 154587}, scope=key.scope)
+
+    assert parse.playlist_displays([link]) == {link: link_display(shown, episode=episode)}
+
+
+def test_a_matched_link_keeps_its_title_without_aniparse(monkeypatch):
+    monkeypatch.setattr(parse, "ANIPARSE_AVAILABLE", False)
+    parse._parse_name.cache_clear()
+    link = "https://www.youtube.com/watch?v=known"
+    info = resolve_title.LinkInfo("Frieren Episode 5", "link:youtube:channel:a", "Cat")
+    monkeypatch.setattr(resolve_title, "link_info", {link: info}.get)
+    key = targets.mapping_key(link)
+    anilist_overrides.set_override(key.query, {"id": 154587}, scope=key.scope)
+
+    displays = parse.playlist_displays([link])
+    parse._parse_name.cache_clear()
+
+    assert displays == {link: link_display("Frieren Episode 5", episode=5)}
 
 
 def test_playlist_displays_are_null_without_aniparse(monkeypatch):

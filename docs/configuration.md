@@ -177,6 +177,8 @@ so hand edits take effect at once as well, with these exceptions:
   Links on a listed host are not matched to AniList automatically.
   The same goes for links on the default hosts,
   also when they are not in the list or the lookup is off.
+  A link whose title is known can be matched by hand,
+  see [Links to videos](anilist.md#links-to-videos).
 
 When `resolve_link_titles` or `link_title_hosts` has the wrong type,
 the lookup is off, and konkikai logs a warning.

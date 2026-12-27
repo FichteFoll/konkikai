@@ -1478,6 +1478,9 @@ def register_anilist_sync(app: Flask) -> None:
                 "episode": episode,
                 "target": _target_result(resolved, targets.progress_target(resolved, episode)),
             }
+            if episode is None and targets.is_video_link(source):
+                # The row then keeps the title of the video, which says what it is.
+                out[source]["names"] = {}
             if out[source]["rateLimited"]:
                 wait = max(1.0, float(resolved.get("rateLimitedFor") or 0))
                 retry_after = max(retry_after or 0.0, wait)

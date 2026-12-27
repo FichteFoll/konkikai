@@ -159,9 +159,12 @@ The `playlist` event and `GET /api/syncplay_playlist` carry `display`
 for every playlist entry as `displays` (`parse.playlist_displays`),
 keyed by the entry as it stands in `playlist`.
 Section markers get no key.
-Links to video sites are not parsed.
+The URLs of links to video sites are not parsed.
 Their display has the video's title or, until that is known, a placeholder such as "YouTube video",
-`null` for the other fields above, and three more:
+and `null` for the other fields above.
+Only a link matched to AniList by hand can have an `episode`, read from its title,
+and its `title` is then the series title, if aniparse finds one.
+The display of every such link has three more fields:
 `videoLink` (always `true`),
 `titleResolved` (`false` for a placeholder)
 and `channel` (the name of the channel, `null` when unknown);
@@ -436,8 +439,10 @@ Which links count as video sites is a separate question (`is_platform_host`):
 the default hosts (`config.DEFAULT_LINK_TITLE_HOSTS`) always do,
 and the listed hosts do as well, whether or not the lookup is on.
 Links to video sites are never parsed as file names
-and never matched to AniList (`anilist/targets.py` `is_unmatchable`),
+and never matched to AniList automatically (`anilist/targets.py` `is_video_link`),
 so turning the lookup off does not turn YouTube links into episodes.
+Their titles are parsed for a match by hand, which applies to one `scope`,
+see [Manual mappings and unmatching](anilist.md#manual-mappings-and-unmatching).
 
 ## Audio devices
 

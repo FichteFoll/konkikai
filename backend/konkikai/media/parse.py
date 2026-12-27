@@ -12,7 +12,8 @@ as `episode_number`, so the UI shows what everything else reads.
 `display` carries the kind of a special episode (NCOP, SP 1, Episode 12.5),
 and a special never gets an episode (`is_special`).
 The playlist payload carries `display_of` per entry (`playlist_displays`),
-and the looked-up title (`resolve_title`) for links to video sites, which are never parsed.
+and the looked-up title (`resolve_title`) for links to video sites.
+Their URLs are never parsed, and their titles (`link_name`) only for a match by hand.
 """
 
 from __future__ import annotations
@@ -53,6 +54,24 @@ def file_name(raw: str) -> str:
             raw = urlsplit(raw).path
     # Separators are replaced before decoding, so an encoded `\` stays part of the name.
     return PurePosixPath(unquote(raw.replace("\\", "/"))).name
+
+
+def file_stem(raw: str) -> str:
+    """The `file_name` without its extension."""
+    return re.sub(r"\.[^.]+$", "", file_name(raw))
+
+
+_CUT_NUMBER = re.compile(r"(?:\d+-)?\d+(?=(?:\.{3}|\u2026)$)")
+
+
+def link_name(title: str) -> str:
+    """The name to parse for the title of a video link, which is no path like a file's.
+
+    yt-dlp cuts long titles, possibly inside the episode number,
+    so digits right before a final ellipsis are dropped: `Episode 1...` may be episode 12.
+    The start of a range goes with them, as `Episodes 5-1...` is not episode 5.
+    """
+    return _CUT_NUMBER.sub("", title)
 
 
 def revision() -> int:
@@ -327,13 +346,21 @@ def playlist_displays(entries: list[str]) -> dict[str, dict[str, Any] | None]:
 def _link_display(link: str) -> dict[str, Any]:
     """The display fields of a link to a video site, which is never parsed as a file name.
 
+    The title is the video's own, but the series title for an episode of a link
+    that is matched to AniList by hand; no other link has an episode.
     `titleResolved` is false while `title` is a placeholder;
     asking for the title queues its lookup and never waits for it.
     """
+    from konkikai.anilist import targets
+
     info = resolve_title.link_info(link)
+    episode = targets.link_episode(info) if info else None
+    title = info.title if info else resolve_title.placeholder_title(link)
+    if info and episode is not None:
+        title = full_series_title(_parse_cached(link_name(info.title))) or title
     return {
-        "title": info.title if info else resolve_title.placeholder_title(link),
-        "episode": None,
+        "title": title,
+        "episode": episode,
         "episodeTitle": None,
         "year": None,
         "kind": None,

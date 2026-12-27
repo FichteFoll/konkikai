@@ -198,16 +198,25 @@ goes through `targets.py`:
    episode markers such as `E05`, `05v2` or a bare `05`,
    and a fixed list of codec, resolution and language tags
    (such as `1080p`, `x265`, `web-dl`, `engsub` and the German `gersub` or `gerjapdub`).
-   Links to video sites (`resolve_title.is_platform_host`) never get a key
-   and stay unmatched.
-   These are the default hosts and those of `media.link_title_hosts`,
-   whether or not titles are looked up,
+   For a link to a video site (`targets.is_video_link`),
+   the key is read from its looked-up title, and there is none while the title is not known.
+   A title is a name and no path (`is_name`),
+   so a slash, a `%` or a dot in it separates nothing.
+   Digits or a range right before a final ellipsis are dropped (`parse.link_name`),
+   as yt-dlp may have cut the title inside the episode number.
+   Which links are video links does not depend on whether titles are looked up,
    see [URL titles](media.md#url-titles).
 2. The manual mapping of that key, if any (`overrides.get_override`).
+   `targets.mapping_key` answers the key together with the scope of a link,
+   the channel or video that its mapping applies to,
+   so that a link never reads the mapping of a file.
 3. Otherwise the automatic resolution, `resolve._resolve`.
+   Links to video sites skip it and stay unmatched without a mapping.
 4. The episode, from `targets.episode_of`:
    the episode the playlist shows (`parse.episode_number`),
    and only without aniparse installed a rough regex reading of the file name.
+   A video link has the episode of its title (`targets.link_episode`),
+   but none unless it is mapped to a media id.
    So a name aniparse reads no episode from, such as a range like `05-06`,
    writes no progress.
 5. The progress target: the series match and episode passed through the
@@ -306,11 +315,20 @@ in `anilist_overrides.json` in the data directory, apart from the catalog,
 since they are user data and the catalog is a cache.
 A mapping binds a folded series key to one media id (mode `manual`),
 or to nothing, which marks the key as explicitly unmatched (mode `unmatched`).
-Setting or clearing a mapping notifies the `anilist` event topic
+The mapping of a link to a video site is stored under `<scope>/<folded key>`,
+with the scope of its [`LinkInfo`](media.md#url-titles).
+A folded key has neither a colon nor a slash, so it never equals the key of a link.
+Setting or clearing a mapping notifies the `anilist` event topic,
+for a link also `playlist` and `subplaylists`, whose display fields depend on it,
 and forgets the handled episodes (`sync.forget_reported`),
 so the playing episode can sync to the new match.
 
 The routes are in `mapping.py`.
+`GET /api/anilist/mapping` answers `link` next to the mapping:
+`null` for a file and `{"channel": <name or null>}` for a video link,
+where a `null` channel means that the mapping applies to this video only.
+`POST /api/anilist/match_batch` answers no `names` for a matched link without an episode,
+so that its row keeps the title of the video.
 `GET /api/anilist/search` searches AniList by text or id
 (`PER_PAGE` 24 results, at most `MAX_PAGE` 50 pages,
 queries up to `MAX_QUERY_LENGTH` 200 characters),
