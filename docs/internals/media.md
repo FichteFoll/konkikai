@@ -158,7 +158,17 @@ as the `EPnn` label and "?" for an episode without a title.
 The `playlist` event and `GET /api/syncplay_playlist` carry `display`
 for every playlist entry as `displays` (`parse.playlist_displays`),
 keyed by the entry as it stands in `playlist`.
-Video platform URLs and section markers get no key.
+Section markers get no key.
+The URLs of links to video sites are not parsed.
+Their display has the video's title or, until that is known, a placeholder such as "YouTube video",
+and `null` for the other fields above.
+Only a link matched to AniList by hand can have an `episode`, read from its title,
+and its `title` is then the series title, if aniparse finds one.
+The display of every such link has three more fields:
+`videoLink` (always `true`),
+`titleResolved` (`false` for a placeholder)
+and `channel` (the name of the channel, `null` when unknown);
+see [URL titles](#url-titles).
 
 Caches:
 
@@ -175,13 +185,15 @@ and replaced when they are saved from the app or a series title is added.
 Each change gets a new revision, which starts at the clock in milliseconds,
 so a restart is a change as well.
 The catalog has a names revision that grows whenever its titles or synonyms change.
+The link title settings have a revision too,
+because their hosts decide which entries are matched to AniList (see [URL titles](#url-titles)).
 `parse.revision()` sums them up;
 it is the value of the `parsing` event topic (`web/server.py`),
 which the catalog notifies when its names changed
-and the settings routes when the rules or titles changed.
-The same changes also mark the `playlist` topic,
-which then carries the new display fields.
-A change of the rules or titles also forgets the AniList episodes already handled,
+and the settings routes when the rules, titles or link title settings changed.
+The same changes also mark the `playlist` and `subplaylists` topics,
+which then carry the new display fields.
+A change of the rules, titles or link title settings also forgets the AniList episodes already handled,
 as the playing file may now belong to another show.
 
 Other consumers of `parse._parse_cached` are the AniList series key
@@ -347,20 +359,90 @@ at most `_CACHE_MAX` (1024) titles.
 
 ## URL titles
 
-`resolve_title.py` answers `GET /api/resolve_title?url=` with the title `yt-dlp`
-(or `youtube-dl`) reports for a URL,
+`resolve_title.py` looks up the titles of links to video sites with `yt-dlp` (or `youtube-dl`),
 using `yt-dlp -J --no-download --no-warnings --skip-download --no-playlist`
 with a 45 s timeout.
-Only `http` and `https` URLs on the hosts of `ALLOWED_HOST_SUFFIXES`
-and their subdomains are accepted,
+Only URLs that `is_resolvable` accepts are looked up,
+that is, `http` and `https` URLs on the hosts of `media.link_title_hosts`
+and their subdomains, while `media.resolve_link_titles` is on,
 so local paths and arbitrary URLs never reach yt-dlp;
 credentials are dropped from the URL.
-Titles are cached for up to 512 URLs;
-timeouts and failed runs are not cached, so they are retried.
-Without yt-dlp the route answers 501.
-URLs on these hosts are never matched to AniList (`anilist/targets.py` `is_unmatchable`).
-The frontend keeps its own host list, `RESOLVABLE_HOST_RULES` in
-`frontend/src/lib/player/format.ts`, to decide which URLs to ask about.
+
+`yt_dlp.find` finds the program the way mpv's `player/lua/ytdl_hook.lua` does,
+so that both use the same one;
+[Configuration](../configuration.md#mpv) lists the places.
+It asks the running mpv for its `script-opts` and, through `expand-path`, for its config directory,
+and searches only `PATH` for the default names when mpv does not answer.
+A lookup thread calls it before each run,
+so a yt-dlp installed or moved later is found without a restart.
+It waits for mpv, so it is never called by `link_info` or while a lock is held.
+
+`link_info` is called for every video link while `displays` is built,
+so it never waits:
+it answers the known `LinkInfo` (title, scope and channel name),
+or queues a lookup and answers `None`.
+A title older than `REFRESH_S` (30 days), or dated in the future, is answered and looked up again.
+Up to `_LOOKUP_THREADS` (5) daemon threads work through the queue,
+with one yt-dlp process per link.
+They start on demand and end when the queue is empty.
+Right before a run, after yt-dlp was found, they check `is_resolvable` again,
+so nothing queued earlier is run once the lookup is off.
+Each new or changed title marks the `playlist` and `subplaylists` topics,
+which then carry it to every client.
+
+The outcomes are kept in memory for up to `_STORE_MAX` (4096) URLs.
+A failed run, such as a timeout or a missing yt-dlp, is retried after `RETRY_S` (600 s) at the earliest,
+when the display fields are built again,
+or after the link title settings were saved.
+A page without a title is not looked up again.
+When looking up an old title again fails or finds none, the old one stays,
+as the video may have been deleted,
+and the next attempt follows the rules of a failed run.
+
+The titles found are also kept in `link_titles.json` in the cache directory,
+as `{"version": 1, "links": {<URL>: {"title", "scope", "channel", "fetchedAt"}}}`,
+oldest first and with `fetchedAt` in epoch seconds.
+The file is loaded on the first `link_info`,
+so a link in it is shown without running yt-dlp,
+and written after every successful lookup, through a temporary file.
+Failed lookups, pages without a title and running or upcoming live streams are left out.
+Turning the lookup off or removing a host deletes nothing from the file,
+but its titles are not shown until the link may be looked up again.
+
+`LinkInfo.scope` identifies the channel of a link:
+`link:<site>:channel:<id>`,
+or `link:<site>:video:<id>` (`link:url:<url>` when yt-dlp reports no id)
+when the channel is not known for sure,
+in which case the channel name is `None` as well.
+The host of the link decides which field of yt-dlp's output holds the channel (`_channel_id`),
+not its `extractor_key`,
+as a YouTube video in a Reddit post is reported as `Youtube`
+with the subreddit as its channel:
+
+- YouTube: `channel_id`, when it has the form of one.
+- X: `channel_id`, when it is numeric, as the screen name can change hands.
+- Vimeo: `uploader_id`, as `channel_id` can be a curated channel.
+- Reddit: `uploader`, unless it is `[deleted]`.
+- Any other host is a site of its own, with `uploader_id` or else `channel_id`.
+
+Two titles are not taken as they are:
+a Reddit post's is read from `alt_title`, as yt-dlp cuts `title` to 72 characters,
+and the date and time that yt-dlp appends to a running live stream's are dropped.
+
+The two settings are loaded from `config.toml` on first use
+and replaced by `POST /api/link_titles`, which stores only the keys it is given.
+`GET /api/link_titles` answers the settings in use and whether yt-dlp is found.
+When a setting in the file has the wrong type, the lookup is off,
+as falling back to the default "on" could ignore a wish to turn it off.
+
+Which links count as video sites is a separate question (`is_platform_host`):
+the default hosts (`config.DEFAULT_LINK_TITLE_HOSTS`) always do,
+and the listed hosts do as well, whether or not the lookup is on.
+Links to video sites are never parsed as file names
+and never matched to AniList automatically (`anilist/targets.py` `is_video_link`),
+so turning the lookup off does not turn YouTube links into episodes.
+Their titles are parsed for a match by hand, which applies to one `scope`,
+see [Manual mappings and unmatching](anilist.md#manual-mappings-and-unmatching).
 
 ## Audio devices
 

@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { rowTextLayout, rowTitleState } from "./playlist-row-style.ts";
+import { rowTextLayout, rowTitleState, urlHost } from "./playlist-row-style.ts";
 
 describe("rowTitleState", () => {
   it("is null without any flag", () => {
@@ -43,5 +43,25 @@ describe("rowTextLayout", () => {
 
   it("leaves no gap for a missing episode", () => {
     assert.equal(rowTextLayout({ ...row, title: 200, episode: 0 }), "inline");
+  });
+});
+
+describe("urlHost", () => {
+  it("is the host of a URL without a leading www.", () => {
+    assert.equal(urlHost("https://www.youtube.com/watch?v=abc"), "youtube.com");
+    assert.equal(urlHost("http://m.example.com/a/show.mkv"), "m.example.com");
+  });
+
+  it("shows neither credentials nor a port", () => {
+    assert.equal(urlHost("https://user:secret@example.com:8443/show.mkv"), "example.com");
+  });
+
+  it("is null for anything but an http or https URL", () => {
+    assert.equal(urlHost("/x/Berserk 01.mkv"), null);
+    assert.equal(urlHost("sftp://user@example.com/show.mkv"), null);
+  });
+
+  it("is null for an invalid URL", () => {
+    assert.equal(urlHost("https://[Kumo] x.mkv"), null);
   });
 });

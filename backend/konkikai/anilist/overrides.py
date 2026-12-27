@@ -2,6 +2,9 @@
 
 A mapping binds a series title, as derived from a playlist entry's source by
 ``series_key``, to one AniList media and wins over every automatic match.
+A mapping of a link to a video site only applies within its scope,
+the channel or the single video (`resolve_title.LinkInfo.scope`),
+and is kept apart from the mappings of files.
 Mappings are user data, so they live in the data directory,
 apart from the AniList catalog, which is a cache
 that flushes and miss resets prune.
@@ -26,7 +29,7 @@ _STORE_VERSION = 1
 _QUERY_MAX = 200
 
 _lock = threading.RLock()
-_mappings: dict[str, dict[str, Any]] = {}  # folded query -> stored mapping
+_mappings: dict[str, dict[str, Any]] = {}  # `_store_key` -> stored mapping
 _loaded = False
 _rev = 0
 
@@ -116,15 +119,34 @@ def _optional(value: Any, kind: type) -> Any:
     return value if isinstance(value, kind) else None
 
 
-def series_key(source: str) -> str:
-    """Series title of a playlist entry's source, season and year suffix included."""
+def series_key(source: str, *, is_name: bool = False) -> str:
+    """Series title of a playlist entry's source, season and year suffix included.
+
+    With ``is_name``, ``source`` is the title of a video, which is no path.
+    """
     if not source:
         return ""
-    return anilist_catalog._aniparse_title(source)[0].strip()
+    return anilist_catalog._aniparse_title(source, is_name=is_name)[0].strip()
 
 
-def get_override(query: str) -> dict[str, Any] | None:
-    key = anilist_catalog._fold(query)
+def _store_key(query: str, scope: str) -> str:
+    """The key a mapping is stored under, '' for a query that names no series.
+
+    A folded query has neither a colon nor a slash,
+    so the key of a link never equals the one of a file.
+    """
+    folded = anilist_catalog._fold(query)
+    return f"{scope}/{folded}" if scope and folded else folded
+
+
+def _notify(scope: str) -> None:
+    """Announce a changed mapping; the display fields of links depend on theirs."""
+    topics = ("anilist", "playlist", "subplaylists") if scope else ("anilist",)
+    events.get_hub().notify(*topics)
+
+
+def get_override(query: str, *, scope: str = "") -> dict[str, Any] | None:
+    key = _store_key(query, scope)
     if not key:
         return None
     _load()
@@ -133,8 +155,8 @@ def get_override(query: str) -> dict[str, Any] | None:
         return _as_result(entry) if entry is not None else None
 
 
-def set_override(query: str, result: dict[str, Any]) -> dict[str, Any]:
-    key = anilist_catalog._fold(query)
+def set_override(query: str, result: dict[str, Any], *, scope: str = "") -> dict[str, Any]:
+    key = _store_key(query, scope)
     if not key:
         raise ValueError(f"empty mapping key for {query!r}")
     media_id = result.get("id")
@@ -166,13 +188,13 @@ def set_override(query: str, result: dict[str, Any]) -> dict[str, Any]:
     with _lock:
         _replace({**_mappings, key: entry})
         stored = _as_result(entry)
-    events.get_hub().notify("anilist")
+    _notify(scope)
     return stored
 
 
-def clear_override(query: str) -> bool:
+def clear_override(query: str, *, scope: str = "") -> bool:
     """Remove the mapping of ``query``; True when there was one."""
-    key = anilist_catalog._fold(query)
+    key = _store_key(query, scope)
     if not key:
         return False
     _load()
@@ -180,7 +202,7 @@ def clear_override(query: str) -> bool:
         if key not in _mappings:
             return False
         _replace({k: v for k, v in _mappings.items() if k != key})
-    events.get_hub().notify("anilist")
+    _notify(scope)
     return True
 
 

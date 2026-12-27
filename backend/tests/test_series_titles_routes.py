@@ -72,7 +72,7 @@ def test_saved_titles_are_cleaned_and_read_back(client, forgotten):
         "titles": ["Beyblade X", "Mob Psycho 100"],
     }
     assert _stored_titles(toml) == ["Beyblade X", "Mob Psycho 100"]
-    assert hub.notified == ["parsing", "playlist"]
+    assert hub.notified == ["parsing", "playlist", "subplaylists"]
     assert forgotten, "the playing episode must sync again under the new titles"
     assert series_titles.revision() > rev
 
@@ -138,7 +138,7 @@ def test_lan_can_add_a_title(client, forgotten):
         "added": True,
     }
     assert _stored_titles(toml) == ["Mob Psycho 100", "Beyblade X"]
-    assert hub.notified == ["parsing", "playlist"]
+    assert hub.notified == ["parsing", "playlist", "subplaylists"]
     assert forgotten, "the playing episode must sync again under the new titles"
     assert series_titles.revision() > rev
 
@@ -175,7 +175,7 @@ def test_a_duplicate_add_after_a_hand_edit_installs_the_file_and_notifies(client
         "added": False,
     }
     assert series_titles.revision() > rev
-    assert hub.notified == ["parsing", "playlist"]
+    assert hub.notified == ["parsing", "playlist", "subplaylists"]
     assert forgotten, "the playing episode must sync again under the installed titles"
 
 

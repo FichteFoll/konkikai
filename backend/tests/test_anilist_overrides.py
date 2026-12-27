@@ -112,6 +112,41 @@ def test_mapping_survives_a_restart():
     assert isinstance(entry["at"], float)
 
 
+def test_mappings_of_files_and_of_link_channels_are_apart(hub):
+    channel = "link:youtube:channel:UC1"
+    video = "link:url:https://example.org/v/1"
+    overrides.set_override("Frieren", {**OSHI_S2, "id": 1})
+    assert overrides.get_override("Frieren", scope=channel) is None
+    assert hub.notified == ["anilist"]
+
+    overrides.set_override("Frieren", {**OSHI_S2, "id": 2}, scope=channel)
+    overrides.set_override("Frieren", {**OSHI_S2, "id": 3}, scope=video)
+    assert hub.notified[1:] == ["anilist", "playlist", "subplaylists"] * 2
+
+    def ids():
+        found = [overrides.get_override("frieren", scope=scope) for scope in ("", channel, video)]
+        return [mapping and mapping["id"] for mapping in found]
+
+    assert ids() == [1, 2, 3]
+    _restart()
+    assert ids() == [1, 2, 3]
+
+    hub.notified.clear()
+    assert overrides.clear_override("Frieren", scope=channel) is True
+    assert overrides.clear_override("Frieren", scope=channel) is False
+    assert hub.notified == ["anilist", "playlist", "subplaylists"]
+    assert ids() == [1, None, 3]
+
+
+@pytest.mark.parametrize("scope", ["", "link:youtube:channel:UC1"])
+def test_a_mapping_needs_a_series_in_every_scope(scope):
+    with pytest.raises(ValueError):
+        overrides.set_override("!!", OSHI_S2, scope=scope)
+
+    assert overrides.get_override("!!", scope=scope) is None
+    assert overrides.clear_override("!!", scope=scope) is False
+
+
 def test_cleared_mapping_is_gone_also_after_a_restart(hub):
     overrides.set_override("Oshi no Ko S2", OSHI_S2)
 

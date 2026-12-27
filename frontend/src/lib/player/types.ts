@@ -15,6 +15,12 @@ export interface MediaItem {
   episodeLabel?: string;
   /** Second line: domain for URLs, etc. */
   subtitle?: string;
+  /** Whether the source is a link to a video site. */
+  videoLink?: boolean;
+  /** False while the title of a video link is a placeholder. */
+  titleResolved?: boolean;
+  /** Channel name of a video link, when known. */
+  channel?: string;
   /** Absolute or same-origin URL from the konkikai backend /thumb/... */
   thumbnail?: string;
 }

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { konkikaiApi } from "@/lib/player/api";
-import { isNetworkMediaPath, isResolvableVideoUrl } from "@/lib/player/format";
+import { isNetworkMediaPath } from "@/lib/player/format";
 import { isPageHidden } from "@/lib/player/event-stream";
 import { keepIfEqual } from "@/lib/player/key-sets";
 import { isPlaylistSeparator } from "@/lib/player/playlist-markers";
@@ -34,9 +34,7 @@ export function useMissingLocalSources(items: MediaItem[], currentId: string | n
     let cancelled = false;
     const paths = items
       .map((it) => it.source)
-      .filter(
-        (s) => s && !isPlaylistSeparator(s) && !isResolvableVideoUrl(s) && !isNetworkMediaPath(s),
-      );
+      .filter((s) => s && !isPlaylistSeparator(s) && !isNetworkMediaPath(s));
     if (paths.length === 0) {
       setMissingLocalSources(new Set());
       setPartialLocalSources(new Set());

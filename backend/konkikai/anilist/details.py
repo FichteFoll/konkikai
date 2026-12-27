@@ -1,4 +1,4 @@
-"""Cached AniList media details for the now-playing panel.
+"""Cached AniList media details for the now-playing panel and the watch tracker.
 
 Every client asks for the details of the item it is showing, so one fetch per
 media id is shared by all of them. Tags are never requested: they can carry
@@ -20,6 +20,7 @@ from konkikai.anilist import mapping
 CACHE_TTL_S = 6 * 3600.0
 CACHE_MIN_TTL_S = 60.0
 CACHE_MAX_ENTRIES = 256
+LENGTH_RETRY_S = 60.0
 
 DETAILS_QUERY = """
 query ($id: Int) {
@@ -44,6 +45,12 @@ _cache: dict[int, tuple[float, dict[str, Any]]] = {}
 _cache_lock = threading.Lock()
 _fetch_locks: dict[int, threading.Lock] = {}
 _fetch_locks_lock = threading.Lock()
+# media id -> when `episode_length` may ask AniList again after a failure
+_failed_until: dict[int, float] = {}
+
+
+class DetailsUnavailable(Exception):
+    """AniList could not be asked for the details of a media."""
 
 
 def clean_synopsis(description: Any) -> str:
@@ -165,6 +172,34 @@ def _fetch(media_id: int) -> dict[str, Any]:
     return payload
 
 
+def _cached_or_fetched(media_id: int) -> dict[str, Any]:
+    cached = _cache_get(media_id)
+    if cached is not None:
+        return cached
+    with _fetch_lock(media_id):
+        # A concurrent request for the same id may have filled the cache meanwhile.
+        return _cache_get(media_id) or _fetch(media_id)
+
+
+def episode_length(media_id: int) -> float | None:
+    """The length of an episode in seconds; None when AniList has none or does not know the media.
+
+    Raises `DetailsUnavailable` when AniList could not be asked,
+    and keeps raising it for `LENGTH_RETRY_S` without asking again:
+    the watch tracker calls this on every tick.
+    """
+    if _cache_get(media_id) is None and time.monotonic() < _failed_until.get(media_id, 0.0):
+        raise DetailsUnavailable(media_id)
+    payload = _cached_or_fetched(media_id)
+    if payload.get("error") == "unknown_media":
+        return None
+    if not payload["ok"]:
+        _failed_until[media_id] = time.monotonic() + LENGTH_RETRY_S
+        raise DetailsUnavailable(media_id)
+    minutes = payload["media"]["duration"]
+    return minutes * 60.0 if minutes and minutes > 0 else None
+
+
 def register_anilist_details(app: Flask) -> None:
     @app.get("/api/anilist/media/<media_id>")
     def anilist_media_details(media_id: str):
@@ -172,11 +207,6 @@ def register_anilist_details(app: Flask) -> None:
         if parsed is None:
             return mapping._bad_request(f"id must be an integer from 1 to {mapping.MAX_MEDIA_ID}")
 
-        cached = _cache_get(parsed)
-        if cached is not None:
-            return jsonify(cached)
         # Failures are answered with 200 so that the frontend keeps
         # `rateLimitedFor`; its `getJson` throws on other statuses.
-        with _fetch_lock(parsed):
-            # A concurrent request for the same id may have filled the cache meanwhile.
-            return jsonify(_cache_get(parsed) or _fetch(parsed))
+        return jsonify(_cached_or_fetched(parsed))

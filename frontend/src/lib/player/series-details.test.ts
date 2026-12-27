@@ -36,6 +36,19 @@ describe("seriesState", () => {
   it("is unmatched for an unmatched file", () => {
     assert.equal(seriesState("/a/show.mkv", { matched: false }), "unmatched");
   });
+
+  it("is unmatchable for a video link without a known title, also without info", () => {
+    const item = { videoLink: true, titleResolved: false };
+    assert.equal(seriesState("https://youtu.be/x", undefined, item), "unmatchable");
+    assert.equal(seriesState("https://youtu.be/x", { matched: false }, item), "unmatchable");
+  });
+
+  it("is unmatched or matched for a video link with a known title", () => {
+    const item = { videoLink: true, titleResolved: true };
+    assert.equal(seriesState("https://youtu.be/x", undefined, item), "pending");
+    assert.equal(seriesState("https://youtu.be/x", { matched: false }, item), "unmatched");
+    assert.equal(seriesState("https://youtu.be/x", { matched: true }, item), "matched");
+  });
 });
 
 describe("seasonLabel", () => {

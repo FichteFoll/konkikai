@@ -21,7 +21,6 @@ function editorOf(
     ops: [] as PlaylistOp[][],
     full: [] as string[][],
     indexChanges: [] as number[],
-    added: 0,
   };
   const editor = createListEditor({
     get: () => io.state,
@@ -31,9 +30,6 @@ function editorOf(
     sendOps: (ops) => io.ops.push(ops),
     sendFull: (paths) => io.full.push(paths),
     onIndexChanged: (index) => io.indexChanges.push(index),
-    onAdded: () => {
-      io.added += 1;
-    },
     rowPlayed,
   });
   return { editor, io };
@@ -96,15 +92,13 @@ describe("createListEditor", () => {
       ],
     ]);
     assert.deepEqual(io.indexChanges, [3]);
-    assert.equal(io.added, 1);
   });
 
-  it("add sends an add op and calls onAdded", () => {
+  it("add sends an add op", () => {
     const { editor, io } = editorOf(["a"]);
     assert.equal(editor.add(" b ")?.source, "b");
     assert.deepEqual(io.state.playlistPaths, ["a", "b"]);
     assert.deepEqual(io.ops, [[{ op: "add", paths: ["b"] }]]);
-    assert.equal(io.added, 1);
     assert.equal(editor.add("a"), null);
   });
 
@@ -113,7 +107,6 @@ describe("createListEditor", () => {
     assert.equal(editor.insertAt(1, "b")?.source, "b");
     assert.deepEqual(io.full, [["a", "b", "c"]]);
     assert.deepEqual(io.ops, []);
-    assert.equal(io.added, 1);
   });
 
   it("placeAt moves an already listed path with move_paths", () => {
@@ -147,7 +140,6 @@ describe("createListEditor", () => {
     editor.updateItem(idOf(io.state, "a"), " x ");
     assert.deepEqual(io.state.playlistPaths, ["x", "b"]);
     assert.deepEqual(io.ops, [[{ op: "replace", old: "a", new: "x" }]]);
-    assert.equal(io.added, 1);
     editor.updateItem(idOf(io.state, "b"), "  ");
     assert.deepEqual(io.state.playlistPaths, ["x"]);
     assert.deepEqual(io.ops[1], [{ op: "remove", paths: ["b"] }]);

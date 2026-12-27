@@ -115,7 +115,7 @@ function HostNowPlaying({
     anilistInfo,
     anilistLoggedIn,
   );
-  // A URL's subtitle is its host, which the detail line already shows.
+  // A URL's subtitle is its host, with the channel of a video link, which the detail line already shows.
   const episodeTitle = track && !isNetworkMediaPath(track.source) ? subtitle : undefined;
   const own = ownFileFacts(users);
   const facts = own ? formatFileFacts(own) : "";

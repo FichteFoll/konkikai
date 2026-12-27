@@ -183,6 +183,7 @@ export function refreshClientDeviceHint(): void {
  * ready to show (`displays` of the playlist payload); `null` when the parse has nothing to show.
  * `kind` names a special episode, the OVA, OAD or ONA type,
  * or the tag of a regular episode.
+ * A link to a video site is not parsed: its title is the looked-up one or a placeholder.
  */
 export type ParseDisplay = {
   title: string | null;
@@ -190,6 +191,12 @@ export type ParseDisplay = {
   episodeTitle: string | null;
   year: number | null;
   kind: string | null;
+  /** Set for links to video sites only. */
+  videoLink?: boolean;
+  /** False while the title of a video link is a placeholder. */
+  titleResolved?: boolean;
+  /** Channel name of a video link, null when unknown. */
+  channel?: string | null;
 };
 
 type ClientIdentity = {
@@ -465,6 +472,9 @@ async function postJsonResult<T>(path: string, body: unknown): Promise<T> {
 /** Syncplay's `onlySwitchToTrustedDomains` and `trustedDomains`. */
 export type TrustedDomains = { only_trusted: boolean; domains: string[] };
 
+/** The lookup of link titles; `available` says whether the host has yt-dlp. */
+export type LinkTitles = { enabled: boolean; hosts: string[]; available: boolean };
+
 export type SaveResult<T> = ({ ok: true } & T) | { ok: false; error: string };
 
 /** Like `postJson`, but every failure is returned as `{ ok: false, error }`, never thrown. */
@@ -623,6 +633,9 @@ export const konkikaiApi = {
   /** Open to LAN clients; `added` is false when the title is already in the list. */
   addSeriesTitle: (title: string) =>
     postSave<{ titles: string[]; added: boolean }>("/api/series_titles/add", { title }),
+  linkTitles: () => getJson<{ ok: boolean } & LinkTitles>("/api/link_titles"),
+  setLinkTitles: (body: Partial<Pick<LinkTitles, "enabled" | "hosts">>) =>
+    postSave<LinkTitles>("/api/link_titles", body),
   mediaDirectories: () =>
     getJson<{ ok: boolean; directories: string[]; path?: string }>("/api/media_directories"),
 
@@ -1064,6 +1077,11 @@ export const konkikaiApi = {
       ok: boolean;
       key: string;
       mapping: AnilistMappingEntry | null;
+      /**
+       * Set for a link to a video site, whose mapping applies to the series on this channel,
+       * or to this video only when `channel` is null.
+       */
+      link: { channel: string | null } | null;
       current: {
         matched: boolean;
         id?: number | null;
@@ -1130,10 +1148,6 @@ export const konkikaiApi = {
       catalogTitleMap?: number;
       error?: string;
     }>("/api/anilist/cache/flush", {}),
-
-  /** Server-side yt-dlp -J title lookup (avoids browser CORS on oEmbed). */
-  resolveTitle: (url: string) =>
-    getJson<{ title: string | null; url: string }>("/api/resolve_title", { url }),
 
   /** Local and remote files matching the episode of a playlist entry's file name. */
   episodeCandidates: (name: string) =>

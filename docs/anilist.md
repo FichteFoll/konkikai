@@ -165,7 +165,10 @@ konkikai writes nothing, and only logs why, when
 
 - the list is already at or past the episode,
 - the episode skips ahead (watching episode 5 at progress 3),
-- the episode is beyond the number of episodes AniList knows for the show, or
+- the episode is beyond the number of episodes AniList knows for the show,
+- the video of a [link](#links-to-videos) is shorter than half an episode of the show,
+  as a clip or a preview is
+  (the link is not checked when mpv or AniList knows no length), or
 - no AniList show matches the file.
 
 Use "Mark ep N watched" to set such an episode by hand.
@@ -177,6 +180,7 @@ until the backend restarts,
 a match is changed in "Fix AniList match",
 the series titles or file name rules change,
 for example through "Correct series title",
+the settings for looking up link titles change,
 or the account reloads its lists.
 While AniList is unreachable or rate limiting,
 the episode stays pending and is retried.
@@ -247,6 +251,9 @@ and looks for the AniList show in this order:
    filled from the lists of the logged-in accounts and from earlier searches,
 3. a search on AniList.
 
+Links to video sites are only matched by hand,
+see [Links to videos](#links-to-videos).
+
 The thresholds and caches behind this are described in
 [the AniList internals](internals/anilist.md).
 
@@ -276,6 +283,34 @@ which changes how all such files are parsed.
 The dialog then shows the series again under its new title,
 or says that the parser still reads the file differently.
 See [file names](file-names.md) for how series titles work.
+
+#### Links to videos
+
+konkikai never matches a link to a video site on its own,
+because a title such as "Frieren Episode 5 Reaction"
+does not tell a reaction from an episode.
+"Fix AniList match" matches one by hand once its title has been looked up
+(see [`[media]`](configuration.md#media)).
+
+- The series and the episode are read from the title of the video,
+  with the same file name rules and series titles as for files.
+- The match applies to all links of the same channel whose title names the same series.
+  When the channel is not known, it applies to this video only.
+  "Remove match" in the dialog removes it again;
+  there is no automatic match to go back to, and so no "Unmatch" either.
+- Matches of links and of files are separate, also for the same series.
+- A matched link with an episode number in its title behaves like a file of that episode:
+  it shows the series title and the episode, "Mark ep N watched" works,
+  and playing it [updates your progress](#when-progress-is-written)
+  unless it is much shorter than an episode.
+  Without an episode number, a trailer for example, it keeps the video's own title,
+  and nothing is written to AniList.
+- While the title is not available,
+  for example because the lookup of titles is off, the link is not matched.
+
+> [!NOTE]
+> Match a channel only when it shows the episodes themselves.
+> Every video of it that names the series and an episode counts as that episode.
 
 ### Continuous episode numbering
 

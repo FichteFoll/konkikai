@@ -3,7 +3,7 @@
  * Each returns the next fields, or null when nothing changes; the store
  * applies them optimistically and sends the matching Syncplay write.
  */
-import { clamp, isNetworkMediaPath, isResolvableVideoUrl, mediaBasename } from "./format.ts";
+import { clamp, isNetworkMediaPath, mediaBasename } from "./format.ts";
 import {
   isPlaylistSeparator,
   isQueueAction,
@@ -217,12 +217,12 @@ export function restoreRows(
  * match by basename.
  */
 export function listedPathIndex(paths: string[], input: string): number {
-  const incomingIsUrl = isResolvableVideoUrl(input) || isNetworkMediaPath(input);
+  const incomingIsUrl = isNetworkMediaPath(input);
   const base = mediaBasename(input) || input;
   return paths.findIndex((p) => {
     if (p === input) return true;
     if (incomingIsUrl) return false;
-    if (isResolvableVideoUrl(p) || isNetworkMediaPath(p)) return false;
+    if (isNetworkMediaPath(p)) return false;
     return (mediaBasename(p) || p) === base;
   });
 }

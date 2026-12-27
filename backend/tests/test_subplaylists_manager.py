@@ -581,7 +581,8 @@ def test_a_metadata_write_on_a_dropped_connection_changes_nothing(
     manager, _ = make_manager(fake_syncplay)
     _ready(manager)
     cozy = manager.create("Cozy")
-    _wait_until(lambda: fake_syncplay.playlist(META) == [FORMAT_LINE, f"{cozy} Cozy"])
+    lines = [FORMAT_LINE, f"{cozy} Cozy"]
+    _wait_until(lambda: fake_syncplay.playlist(META) == lines and not manager._meta_pending)
     before = manager.snapshot()
     monkeypatch.setattr(manager._meta_conn, "set_playlist", _refuse)
 

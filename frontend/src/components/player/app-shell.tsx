@@ -35,7 +35,6 @@ import {
   type PlaylistState,
 } from "@/lib/player/playlist-edits";
 import { isQueueAction, isQueueActionForAppended } from "@/lib/player/playlist-markers";
-import { enrichPlaylistTitles } from "@/lib/player/playlist-titles";
 import { startPlayerBackendSync } from "@/lib/player/backend-sync";
 import { usePlayerStore } from "@/lib/player/store";
 import { useShownList, useSubplaylistStore } from "@/lib/player/subplaylist-store";
@@ -716,12 +715,11 @@ function transferRows(state: PlaylistState, ids: readonly string[]) {
 }
 
 /** Shows the main playlist as `next` until the server's answer, like the main editor does. */
-function setMainOptimistic(next: PlaylistState, added: boolean): void {
+function setMainOptimistic(next: PlaylistState): void {
   if (next.currentIndex !== usePlayerStore.getState().currentIndex) {
     grantPlaylistIndexTrust(next.currentIndex);
   }
   usePlayerStore.setState(next);
-  if (added) enrichPlaylistTitles(usePlayerStore);
 }
 
 /** Op kinds that write sub-playlists besides the list they are sent for. */
@@ -773,7 +771,7 @@ function pullIntoMain(paths: readonly string[], action: PullAction, quiet = fals
     if (!quiet) toast(paths.length === 1 ? "Already playing" : "Nothing to add");
     return;
   }
-  setMainOptimistic(reorderRows(state, pullOrder(state.playlistPaths, plan)), plan.add.length > 0);
+  setMainOptimistic(reorderRows(state, pullOrder(state.playlistPaths, plan)));
   const sent = sendListOps(ops);
   vibrate(10);
   if (action === "now") {
@@ -801,7 +799,7 @@ function appendToMain(paths: readonly string[]): void {
     toast("Already in the room's playlist");
     return;
   }
-  setMainOptimistic(reorderRows(state, [...state.playlistPaths.keys(), ...add]), true);
+  setMainOptimistic(reorderRows(state, [...state.playlistPaths.keys(), ...add]));
   void sendListOps([{ op: "add", paths: add }]);
   toast(
     add.length === 1
@@ -822,7 +820,7 @@ function moveToList(from: string, ids: readonly string[], to: string): void {
   const removal = removeRows(state, rows.ids);
   if (!removal) return;
   if (from === "main") {
-    setMainOptimistic(removal.next, false);
+    setMainOptimistic(removal.next);
   } else {
     useSubplaylistStore.setState((s) => ({ items: { ...s.items, [from]: removal.next.playlist } }));
   }
@@ -853,7 +851,7 @@ function copyToList(from: string, ids: readonly string[], to: string): void {
 function removeEverywhere(ids: readonly string[]): void {
   const removal = removeRows(usePlayerStore.getState(), [...ids]);
   if (!removal) return;
-  setMainOptimistic(removal.next, false);
+  setMainOptimistic(removal.next);
   void sendListOps([{ op: "remove_everywhere", paths: removal.removed }]).then((res) => {
     if (!res) return;
     const removed = res.removed ?? [];
@@ -866,7 +864,7 @@ function removeEverywhere(ids: readonly string[]): void {
 function restoreEverywhere(removed: readonly RemovedEntry[]): void {
   const mainRows = removed.filter((entry) => entry.list === "main");
   const restore = restoreRows(usePlayerStore.getState(), mainRows);
-  if (restore) setMainOptimistic(restore.next, true);
+  if (restore) setMainOptimistic(restore.next);
   void sendListOps(restoreRemovedOps(removed));
 }
 

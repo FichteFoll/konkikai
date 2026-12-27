@@ -3,6 +3,17 @@ import assert from "node:assert/strict";
 import { pathToMediaItem, playlistFromPayload, rowsForPaths } from "./playlist-items.ts";
 
 const PATH = "/x/1997 - Serien - 55 - Berserk 01.mkv";
+const YOUTUBE = "https://www.youtube.com/watch?v=abc";
+const VIDEO = {
+  title: "A Video",
+  episode: null,
+  episodeTitle: null,
+  year: null,
+  kind: null,
+  videoLink: true,
+  titleResolved: true,
+  channel: "Cat",
+};
 
 describe("pathToMediaItem", () => {
   it("shows the bare file name without reading an episode or year from it", () => {
@@ -13,9 +24,10 @@ describe("pathToMediaItem", () => {
     assert.equal(item.subtitle, undefined);
   });
 
-  it("keeps the placeholder title of a video platform URL", () => {
+  it("shows the host of a link to a video site", () => {
     const item = pathToMediaItem("https://www.youtube.com/watch?v=abc");
-    assert.equal(item.title, "YouTube video");
+    assert.equal(item.title, "youtube.com");
+    assert.equal(item.subtitle, "youtube.com");
     assert.equal(item.episodeLabel, undefined);
   });
 });
@@ -33,6 +45,16 @@ describe("rowsForPaths", () => {
     assert.equal(row?.episodeLabel, "EP01");
     assert.equal(row?.year, "1997");
   });
+
+  it("keeps the title and channel of a video link", () => {
+    const [previous] = playlistFromPayload([YOUTUBE], { [YOUTUBE]: VIDEO }, []);
+    const [row] = rowsForPaths([YOUTUBE], [previous!]);
+    assert.equal(row?.title, "A Video");
+    assert.equal(row?.subtitle, "youtube.com · Cat");
+    assert.equal(row?.videoLink, true);
+    assert.equal(row?.titleResolved, true);
+    assert.equal(row?.channel, "Cat");
+  });
 });
 
 describe("playlistFromPayload", () => {
@@ -43,7 +65,6 @@ describe("playlistFromPayload", () => {
     year: 1997,
     kind: null,
   };
-  const YOUTUBE = "https://www.youtube.com/watch?v=abc";
   const READ_BEFORE = {
     ...pathToMediaItem(PATH),
     title: "Berserk",
@@ -96,6 +117,69 @@ describe("playlistFromPayload", () => {
     const resolved = { ...pathToMediaItem(YOUTUBE), title: "A resolved title" };
     const [row] = playlistFromPayload([YOUTUBE], {}, [resolved]);
     assert.equal(row, resolved);
+  });
+
+  it("shows the host and channel of a video link below its title", () => {
+    const [row] = playlistFromPayload([YOUTUBE], { [YOUTUBE]: VIDEO }, []);
+    assert.equal(row?.title, "A Video");
+    assert.equal(row?.subtitle, "youtube.com · Cat");
+    assert.equal(row?.artist, "youtube.com · Cat");
+    assert.equal(row?.videoLink, true);
+    assert.equal(row?.titleResolved, true);
+    assert.equal(row?.channel, "Cat");
+  });
+
+  it("shows the episode of a matched video link and keeps its host and channel", () => {
+    const matched = { ...VIDEO, title: "Berserk", episode: 1 };
+    const [row] = playlistFromPayload([YOUTUBE], { [YOUTUBE]: matched }, []);
+    assert.equal(row?.title, "Berserk");
+    assert.equal(row?.episodeLabel, "EP01");
+    assert.equal(row?.subtitle, "youtube.com · Cat");
+  });
+
+  it("shows only the host of a video link without a channel", () => {
+    const placeholder = { ...VIDEO, title: "YouTube video", titleResolved: false, channel: null };
+    const [row] = playlistFromPayload([YOUTUBE], { [YOUTUBE]: placeholder }, []);
+    assert.equal(row?.title, "YouTube video");
+    assert.equal(row?.subtitle, "youtube.com");
+    assert.equal(row?.artist, "youtube.com");
+    assert.equal(row?.videoLink, true);
+    assert.equal(row?.titleResolved, false);
+    assert.equal(row?.channel, undefined);
+  });
+
+  it("replaces the placeholder of a video link once its title is known", () => {
+    const placeholder = { ...VIDEO, title: "YouTube video", titleResolved: false, channel: null };
+    const before = playlistFromPayload([YOUTUBE], { [YOUTUBE]: placeholder }, []);
+    const [row] = playlistFromPayload([YOUTUBE], { [YOUTUBE]: VIDEO }, before);
+    assert.equal(row?.title, "A Video");
+    assert.equal(row?.titleResolved, true);
+    assert.equal(row?.channel, "Cat");
+  });
+
+  it("notices when only titleResolved of a video link changes", () => {
+    const before = playlistFromPayload(
+      [YOUTUBE],
+      { [YOUTUBE]: { ...VIDEO, titleResolved: false } },
+      [],
+    );
+    const [row] = playlistFromPayload([YOUTUBE], { [YOUTUBE]: VIDEO }, before);
+    assert.equal(row?.titleResolved, true);
+  });
+
+  it("clears the link fields when the entry is no longer a video link", () => {
+    const before = playlistFromPayload([YOUTUBE], { [YOUTUBE]: VIDEO }, []);
+    const [row] = playlistFromPayload([YOUTUBE], { [YOUTUBE]: null }, before);
+    assert.equal(row?.title, "youtube.com");
+    assert.equal(row?.subtitle, "youtube.com");
+    assert.equal(row?.videoLink, undefined);
+    assert.equal(row?.titleResolved, undefined);
+    assert.equal(row?.channel, undefined);
+  });
+
+  it("returns the previous rows when the display of a video link is unchanged", () => {
+    const prev = playlistFromPayload([YOUTUBE], { [YOUTUBE]: VIDEO }, []);
+    assert.equal(playlistFromPayload([YOUTUBE], { [YOUTUBE]: { ...VIDEO } }, prev), prev);
   });
 
   it("returns the previous rows when the payload changes nothing", () => {

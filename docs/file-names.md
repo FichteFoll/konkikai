@@ -22,6 +22,9 @@ series titles, and file name rules.
 
 konkikai reads the file name only, not the directories above it;
 for a URL, the last segment of its path.
+Links to video sites are the exception:
+their looked-up title is read instead, and only for a match by hand
+(see [Links to videos](anilist.md#links-to-videos)).
 The name goes through these steps:
 
 1. The [file name rules](#file-name-rules) rewrite it, in order.

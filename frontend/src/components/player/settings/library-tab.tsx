@@ -4,9 +4,10 @@ import {
   CommitInput,
   CommitTextarea,
   SettingRow,
+  ToggleRow,
 } from "@/components/player/settings/setting-controls";
 import { Button } from "@/components/ui/button";
-import { konkikaiApi, type AppSettings } from "@/lib/player/api";
+import { konkikaiApi, type AppSettings, type LinkTitles } from "@/lib/player/api";
 import { subscribeTopic } from "@/lib/player/event-stream";
 import { refreshFtpConfigured } from "@/lib/player/use-ftp-configured";
 
@@ -164,6 +165,7 @@ export function LibraryTab() {
           }}
         />
       </SettingRow>
+      <LinkTitlesGroup />
       <SettingRow
         label="Search script"
         hint="Optional. Program that prints one path per line for a search. Without it, konkikai reads the SFTP server itself, starting at the search folder below."
@@ -246,6 +248,57 @@ export function LibraryTab() {
             save={(v) => saveSetting("downloadSpeedLimit", v)}
           />
         </div>
+      </SettingRow>
+    </>
+  );
+}
+
+/** Whether links in the playlist get their real titles, and on which hosts. */
+function LinkTitlesGroup() {
+  const [settings, setSettings] = useState<LinkTitles>();
+
+  useEffect(() => {
+    void konkikaiApi.linkTitles().then(
+      (r) => setSettings(r),
+      () => {},
+    );
+  }, []);
+
+  const toggle = (enabled: boolean) => {
+    if (!settings) return;
+    setSettings({ ...settings, enabled });
+    void konkikaiApi.setLinkTitles({ enabled }).then((r) => {
+      if (r.ok) return;
+      setSettings(settings);
+      toast.error(r.error);
+    });
+  };
+
+  const hint =
+    "Shows the real titles of links in the playlist. yt-dlp on this computer contacts the site of each link.";
+
+  return (
+    <>
+      <ToggleRow
+        label="Look up link titles"
+        hint={settings?.available === false ? `${hint} yt-dlp was not found.` : hint}
+        checked={settings?.enabled ?? true}
+        disabled={!settings}
+        onChange={toggle}
+      />
+      <SettingRow
+        label="Link title hosts"
+        hint="One host per line, subdomains included. Links on these hosts are matched to AniList only by hand."
+        stacked
+      >
+        <CommitTextarea
+          value={settings?.hosts}
+          placeholder="youtube.com"
+          save={async (hosts) => {
+            const r = await konkikaiApi.setLinkTitles({ hosts });
+            return r.ok ? { ok: true, value: r.hosts } : r;
+          }}
+        />
       </SettingRow>
     </>
   );

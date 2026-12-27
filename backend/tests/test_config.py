@@ -23,6 +23,7 @@ from konkikai.config import (
     normalize_server,
     parse_server_address,
     read_app_settings,
+    read_link_titles,
     read_max_concurrent_downloads,
     read_media_directories,
     read_name_rules,
@@ -34,6 +35,7 @@ from konkikai.config import (
     record_recent_room,
     room_is_set,
     write_app_settings,
+    write_link_titles,
     write_media_directories,
     write_name,
     write_name_rules,
@@ -607,6 +609,52 @@ def test_empty_series_titles_remove_the_key(toml: Path):
     write_series_titles(["Beyblade X"], toml)
     assert write_series_titles([" "], toml) == []
     assert tomlkit.parse(toml.read_text(encoding="utf-8"))["media"] == {"directories": ["/m"]}
+
+
+def test_link_titles_defaults(toml: Path):
+    assert read_link_titles(toml) == {
+        "enabled": True,
+        "hosts": [
+            "youtube.com",
+            "youtube-nocookie.com",
+            "youtu.be",
+            "vimeo.com",
+            "x.com",
+            "twitter.com",
+            "reddit.com",
+            "redd.it",
+        ],
+    }
+
+
+def test_link_titles_round_trip_under_media(toml: Path):
+    write_link_titles(enabled=False, hosts=["example.org"], path=toml)
+
+    assert read_link_titles(toml) == {"enabled": False, "hosts": ["example.org"]}
+    assert tomlkit.parse(toml.read_text(encoding="utf-8"))["media"] == {
+        "resolve_link_titles": False,
+        "link_title_hosts": ["example.org"],
+    }
+
+
+def test_an_empty_link_title_host_list_is_kept(toml: Path):
+    write_link_titles(hosts=[], path=toml)
+
+    assert tomlkit.parse(toml.read_text(encoding="utf-8"))["media"] == {"link_title_hosts": []}
+    assert read_link_titles(toml)["hosts"] == []
+
+
+@pytest.mark.parametrize(
+    ("changes", "stored"),
+    [
+        ({"enabled": False}, {"resolve_link_titles": False}),
+        ({"hosts": ["example.org"]}, {"link_title_hosts": ["example.org"]}),
+    ],
+)
+def test_writing_one_link_title_key_leaves_the_other_unset(toml: Path, changes, stored):
+    write_link_titles(**changes, path=toml)
+
+    assert tomllib.loads(toml.read_text(encoding="utf-8")) == {"media": stored}
 
 
 # --- app settings ---

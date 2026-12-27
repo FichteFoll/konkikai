@@ -14,7 +14,6 @@ import {
   type PlayerRuntime,
 } from "./player-runtime";
 import { playlistFromPayload } from "./playlist-items";
-import { enrichPlaylistTitles } from "./playlist-titles";
 import type { PlayerStoreApi } from "./store";
 
 /** Reject server samples this many seconds behind the local playing clock. */
@@ -259,7 +258,7 @@ export function applyStatusPayload(store: PlayerStoreApi, snap: PlayerStatus): v
 
 export type PlaylistPayload = {
   playlist?: unknown[];
-  /** The backend's display fields of each entry; platform URLs and markers have no key. */
+  /** The backend's display fields of each entry; markers have no key. */
   displays?: Record<string, ParseDisplay | null>;
   current_item?: string | null;
 };
@@ -296,7 +295,6 @@ export function applyPlaylistPayload(store: PlayerStoreApi, data: PlaylistPayloa
       currentIndex,
       backendOnline: true,
     });
-    if (!pathsEqual) enrichPlaylistTitles(store);
   }
   notePollSuccess();
 }

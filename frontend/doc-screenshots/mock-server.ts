@@ -103,6 +103,7 @@ function getRoutes(local: boolean): Record<string, () => unknown> {
     "/api/notifications": () => fixtures.NOTIFICATIONS,
     "/api/ftp/downloads": () => fixtures.DOWNLOADS,
     "/api/trusted_domains": () => ({ ok: true, only_trusted: true, domains: ["youtube.com"] }),
+    "/api/link_titles": () => ({ ok: true, enabled: true, hosts: ["youtube.com"], available: true }),
     "/api/anilist/auth/status": () => fixtures.ANILIST_AUTH,
     "/api/anilist/accounts": () => fixtures.ANILIST_ACCOUNTS,
     // Empty shapes of requests the captured views do not show.

@@ -37,6 +37,16 @@ DEFAULT_NAME = "Anonymous"
 DEFAULT_ROOM = "default"
 DEFAULT_DOWNLOAD_DIR = "~/Downloads/konkikai"
 DEFAULT_MAX_CONCURRENT_DOWNLOADS = 2
+DEFAULT_LINK_TITLE_HOSTS: tuple[str, ...] = (
+    "youtube.com",
+    "youtube-nocookie.com",
+    "youtu.be",
+    "vimeo.com",
+    "x.com",
+    "twitter.com",
+    "reddit.com",
+    "redd.it",
+)
 _RECENT_ROOMS = "syncplay.recent_rooms"
 
 # The JSON keys of `/api/settings` and where they live in the file.
@@ -579,6 +589,31 @@ def write_series_titles(titles: list[str], path: Path | None = None) -> list[str
     cleaned = list(unique.values())
     _edit(path, lambda doc, p: _set(doc, p, "media", "series_titles", cleaned or None))
     return read_series_titles(path)
+
+
+def read_link_titles(path: Path | None = None) -> dict[str, Any]:
+    """`{enabled, hosts}` of the link title lookup, with the defaults for missing keys."""
+    values = _Values(path)
+    enabled = values.boolean("media", "resolve_link_titles")
+    hosts = values.strings("media", "link_title_hosts")
+    return {
+        "enabled": True if enabled is None else enabled,
+        "hosts": list(DEFAULT_LINK_TITLE_HOSTS) if hosts is None else hosts,
+    }
+
+
+def write_link_titles(
+    *, enabled: bool | None = None, hosts: list[str] | None = None, path: Path | None = None
+) -> None:
+    """Store the given keys; an empty host list is kept, as it stands for no host."""
+
+    def change(doc: tomlkit.TOMLDocument, p: Path) -> None:
+        if enabled is not None:
+            _set(doc, p, "media", "resolve_link_titles", enabled)
+        if hosts is not None:
+            _set(doc, p, "media", "link_title_hosts", _clean(hosts, "media.link_title_hosts"))
+
+    _edit(path, change)
 
 
 # --- app settings ([downloads] and [anilist] as the strings of `/api/settings`) ---

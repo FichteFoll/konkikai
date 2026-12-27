@@ -147,8 +147,9 @@ each tab names that scope at its top.
   and says "Applies to room `<room>` and every konkikai in it".
   See [Rooms](rooms.md) and [Sub-playlists](playlist.md#the-played-section).
 - **Library** (host UI only), settings of the host computer:
-  media directories, series titles, file name rules, the search script
-  and SFTP downloads.
+  media directories, series titles, file name rules,
+  the lookup of link titles and the hosts it applies to,
+  the search script and SFTP downloads.
   See [Configuration](configuration.md), [File names](file-names.md)
   and [Downloads](downloads.md).
 - **Playback** (host UI only), settings of the host computer:

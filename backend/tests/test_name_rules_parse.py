@@ -6,8 +6,10 @@ from pathlib import Path
 
 import pytest
 
+from konkikai.anilist import overrides as anilist_overrides
 from konkikai.anilist import sync as anilist_sync
-from konkikai.media import name_rules, parse
+from konkikai.anilist import targets
+from konkikai.media import name_rules, parse, resolve_title
 from konkikai.web import events, server
 from konkikai.web.dual_server import ENV_KEY
 
@@ -76,25 +78,95 @@ def test_aniparse_receives_the_rewritten_name(aniparse):
     assert aniparse.received == ["Example Show - 05.mkv"]
 
 
-def test_playlist_displays_skip_platform_urls_and_markers(aniparse):
-    display = {
+def link_display(
+    title: str, *, resolved: bool = True, channel: str | None = "Cat", episode: int | None = None
+) -> dict:
+    return {
+        "title": title,
+        "episode": episode,
+        "episodeTitle": None,
+        "year": None,
+        "kind": None,
+        "videoLink": True,
+        "titleResolved": resolved,
+        "channel": channel,
+    }
+
+
+def test_playlist_displays_of_links_carry_their_looked_up_title(aniparse, monkeypatch):
+    known = "https://www.youtube.com/watch?v=known"
+    without_channel = "https://vimeo.com/1"
+    unknown = "https://www.youtube.com/watch?v=unknown"
+    file_display = {
         "title": "Example Show",
         "episode": 5,
         "episodeTitle": None,
         "year": None,
         "kind": None,
     }
+    infos = {
+        known: resolve_title.LinkInfo("Example Show Episode 7", "link:youtube:channel:a", "Cat"),
+        without_channel: resolve_title.LinkInfo("A Video", "link:vimeo:video:1", None),
+    }
+    monkeypatch.setattr(resolve_title, "link_info", infos.get)
 
     displays = parse.playlist_displays(
         [
             "/x/Example Show 05.mkv",
-            "https://www.youtube.com/watch?v=abc",
+            known,
+            without_channel,
+            unknown,
             "-------------------------[Friday]-------------------------",
             "/y/Example Show 05.mkv",
         ]
     )
 
-    assert displays == {"/x/Example Show 05.mkv": display, "/y/Example Show 05.mkv": display}
+    assert displays == {
+        "/x/Example Show 05.mkv": file_display,
+        known: link_display("Example Show Episode 7", resolved=True, channel="Cat"),
+        without_channel: link_display("A Video", resolved=True, channel=None),
+        unknown: link_display("YouTube video", resolved=False, channel=None),
+        "/y/Example Show 05.mkv": file_display,
+    }
+    # The titles are read for a match by hand, but never the URLs.
+    assert set(aniparse.received) == {"Example Show 05.mkv", "Example Show Episode 7", "A Video"}
+
+
+@pytest.mark.skipif(not parse.ANIPARSE_AVAILABLE, reason="aniparse not installed")
+@pytest.mark.parametrize(
+    ("title", "shown", "episode"),
+    [
+        ("Frieren (2023) Season 2 Episode 5 Reaction", "Frieren (2023) S2", 5),
+        ("Frieren Trailer [1080p]", "Frieren Trailer [1080p]", None),
+        ("Frieren - Episode 1...", "Frieren - Episode 1...", None),
+        ("Episode 5", "Episode 5", 5),
+    ],
+)
+def test_playlist_displays_of_a_link_matched_by_hand(monkeypatch, title, shown, episode):
+    link = "https://www.youtube.com/watch?v=known"
+    info = resolve_title.LinkInfo(title, "link:youtube:channel:a", "Cat")
+    monkeypatch.setattr(resolve_title, "link_info", {link: info}.get)
+    assert parse.playlist_displays([link]) == {link: link_display(title)}
+
+    key = targets.mapping_key(link)
+    anilist_overrides.set_override(key.query, {"id": 154587}, scope=key.scope)
+
+    assert parse.playlist_displays([link]) == {link: link_display(shown, episode=episode)}
+
+
+def test_a_matched_link_keeps_its_title_without_aniparse(monkeypatch):
+    monkeypatch.setattr(parse, "ANIPARSE_AVAILABLE", False)
+    parse._parse_name.cache_clear()
+    link = "https://www.youtube.com/watch?v=known"
+    info = resolve_title.LinkInfo("Frieren Episode 5", "link:youtube:channel:a", "Cat")
+    monkeypatch.setattr(resolve_title, "link_info", {link: info}.get)
+    key = targets.mapping_key(link)
+    anilist_overrides.set_override(key.query, {"id": 154587}, scope=key.scope)
+
+    displays = parse.playlist_displays([link])
+    parse._parse_name.cache_clear()
+
+    assert displays == {link: link_display("Frieren Episode 5", episode=5)}
 
 
 def test_playlist_displays_are_null_without_aniparse(monkeypatch):
@@ -119,6 +191,7 @@ def test_saved_rules_apply_to_the_playlist_displays(aniparse, client, forgotten)
     }
     assert "parsing" in hub.notified
     assert "playlist" in hub.notified
+    assert "subplaylists" in hub.notified
     assert forgotten, "the playing episode must sync again under the new rules"
     assert name_rules.revision() > rev
 

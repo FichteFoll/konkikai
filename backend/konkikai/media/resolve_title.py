@@ -1,42 +1,175 @@
 """
-Uses `yt-dlp -J --no-download`. Only allowlisted hosts are accepted so local
-paths and arbitrary URLs never reach yt-dlp.
+Titles of links to video sites, looked up with `yt-dlp -J --no-download`.
+
+Only `http` and `https` links on the listed hosts reach yt-dlp,
+never local paths or other URLs, and none while the lookup is off.
+
+`link_info` never waits: it answers what is known and queues a lookup of an unknown link.
+A few daemon threads work through the queue,
+and each title they find marks the event topics whose `displays` carry it.
+What they find is also kept in `link_titles.json` in the cache directory,
+so a link seen before needs no lookup after a restart.
+
+The settings are `media.resolve_link_titles` and `media.link_title_hosts` in `config.toml`.
+They are loaded from the file on first use and replaced by `save`,
+so hand edits of the file take effect on the next start.
 """
 
 from __future__ import annotations
 
+import contextlib
 import json
-import shutil
+import logging
+import math
+import os
+import re
 import subprocess
-from functools import lru_cache
+import sys
+import tempfile
+import threading
+import time
+from collections import deque
+from dataclasses import dataclass, replace
+from pathlib import Path
+from typing import Any
 from urllib.parse import urlparse
 
-from flask import Flask, jsonify, request
+from konkikai import config, paths, winproc
+from konkikai.media import yt_dlp
+from konkikai.web import events
 
-from konkikai import winproc
+logger = logging.getLogger(__name__)
 
-YT_DLP = shutil.which("yt-dlp") or shutil.which("youtube-dl")
+_HOST_NAME = re.compile(r"[\w-]+(\.[\w-]+)+")
 
-# Keep in sync with RESOLVABLE_HOST_RULES in format.ts
-# A host matches if it equals a suffix or endswith "." + suffix.
-ALLOWED_HOST_SUFFIXES = (
-    "youtube.com",
-    "youtube-nocookie.com",
-    "youtu.be",
-    "vimeo.com",
-    "x.com",
-    "twitter.com",
-    "reddit.com",
-    "redd.it",  # v.redd.it
+
+@dataclass(frozen=True)
+class Settings:
+    enabled: bool
+    hosts: tuple[str, ...]
+
+
+def _validated_host(host: str) -> str:
+    """The host in lower case without `www.`; raises `ValueError` for anything but a host name."""
+    name = host.lower().removeprefix("www.")
+    if not _HOST_NAME.fullmatch(name):
+        raise ValueError(f'"{host}" is not a host name such as youtube.com')
+    return name
+
+
+def _cleaned(hosts: list[str]) -> list[str]:
+    return [host.strip() for host in hosts if host.strip()]
+
+
+def _validated(hosts: list[str]) -> list[str]:
+    """The valid hosts without duplicates; an invalid one raises with its position."""
+    valid = []
+    for n, host in enumerate(_cleaned(hosts), start=1):
+        try:
+            valid.append(_validated_host(host))
+        except ValueError as exc:
+            raise ValueError(f"link title host {n}: {exc}") from None
+    return list(dict.fromkeys(valid))
+
+
+def _usable(hosts: list[str]) -> list[str]:
+    """The valid hosts of the file without duplicates, skipping the others."""
+    valid = []
+    for host in _cleaned(hosts):
+        try:
+            valid.append(_validated_host(host))
+        except ValueError as exc:
+            logger.warning("skipping link title host: %s", exc)
+    return list(dict.fromkeys(valid))
+
+
+# The revision and the settings are one immutable value, swapped under `_lock`.
+# The revision starts at the clock in milliseconds, as in `name_rules`.
+_lock = threading.Lock()
+_loaded = False
+_state: tuple[int, Settings] = (
+    time.time_ns() // 1_000_000,
+    Settings(enabled=False, hosts=config.DEFAULT_LINK_TITLE_HOSTS),
 )
 
 
-def _host_allowed(hostname: str) -> bool:
-    host = hostname.lower().removeprefix("www.")
-    if not host:
-        return False
-    # mobile.twitter.com etc. are covered by the suffix .twitter.com
-    return any(host == suffix or host.endswith("." + suffix) for suffix in ALLOWED_HOST_SUFFIXES)
+def _swap(new: Settings) -> None:
+    """Install `new` with the next revision; the caller holds `_lock`."""
+    global _state, _loaded
+    _state = (_state[0] + 1, new)
+    _loaded = True
+
+
+def _settings_from_config() -> Settings:
+    try:
+        stored = config.read_link_titles()
+    except (config.ConfigError, OSError) as exc:
+        # Off rather than the default "on": the unreadable value may have been meant as "off".
+        logger.warning("link title settings not loaded, titles are not looked up: %s", exc)
+        return Settings(enabled=False, hosts=config.DEFAULT_LINK_TITLE_HOSTS)
+    return Settings(enabled=stored["enabled"], hosts=tuple(_usable(stored["hosts"])))
+
+
+def _load() -> None:
+    with _lock:
+        if _loaded:
+            return
+        _swap(_settings_from_config())
+
+
+def _current() -> tuple[int, Settings]:
+    if not _loaded:
+        _load()
+    return _state
+
+
+def settings() -> Settings:
+    """The installed settings; loads them first."""
+    return _current()[1]
+
+
+def revision() -> int:
+    """Changes with the installed settings; loads them first, so it never changes unannounced."""
+    return _current()[0]
+
+
+def save(*, enabled: bool | None = None, hosts: list[str] | None = None) -> Settings:
+    """Validate, store and install the given settings, keeping the others as the file has them.
+
+    An invalid host or an unreadable file raises and writes nothing.
+    Failures are forgotten, so that the new settings retry the lookups.
+    """
+    with _lock:
+        valid = None if hosts is None else _validated(hosts)
+        stored = config.read_link_titles()
+        config.write_link_titles(enabled=enabled, hosts=valid)
+        new = Settings(
+            enabled=stored["enabled"] if enabled is None else enabled,
+            hosts=tuple(_usable(stored["hosts"]) if valid is None else valid),
+        )
+        _swap(new)
+    with _store_lock:
+        for url, lookup in [item for item in _store.items() if item[1].failed]:
+            if lookup.info is None:
+                del _store[url]
+            else:
+                _store[url] = replace(lookup, retry_at=-math.inf)
+    return new
+
+
+def _matches(hostname: str, hosts: tuple[str, ...]) -> bool:
+    """Whether `hostname` is one of `hosts` or a subdomain of one."""
+    name = hostname.lower()
+    return any(name == host or name.endswith("." + host) for host in hosts)
+
+
+def is_platform_host(hostname: str) -> bool:
+    """Whether a host is a video site: a default or a listed host, or a subdomain of one.
+
+    This does not depend on whether titles are looked up, and the default hosts always count,
+    so changing the settings never makes a YouTube link look like an episode to AniList.
+    """
+    return _matches(hostname, config.DEFAULT_LINK_TITLE_HOSTS + settings().hosts)
 
 
 def _normalize_url(raw: str) -> str | None:
@@ -50,7 +183,7 @@ def _normalize_url(raw: str) -> str | None:
         return None
     if u.scheme not in {"http", "https"}:
         return None
-    if not u.hostname or not _host_allowed(u.hostname):
+    if not u.hostname or not is_platform_host(u.hostname):
         return None
     # Drop credentials if present
     netloc = u.hostname
@@ -60,31 +193,164 @@ def _normalize_url(raw: str) -> str | None:
 
 
 def is_platform_url(raw: str) -> bool:
-    """A URL of a video platform that yt-dlp resolves, as the frontend's `isResolvableVideoUrl`."""
-    return _normalize_url(raw) is not None
+    """Whether an entry is a link to a video site, see `is_platform_host`.
+
+    Only the host counts: a malformed link that yt-dlp never gets is no file name either.
+    """
+    try:
+        url = urlparse((raw or "").strip())
+    except ValueError:
+        # A file name such as `https://[Kumo] x.mkv` reads as a bad IPv6 netloc.
+        return False
+    return url.scheme in {"http", "https"} and is_platform_host(url.hostname or "")
+
+
+def is_resolvable(raw: str) -> bool:
+    """Whether the title of an entry may be looked up: a link on a listed host, while that is on."""
+    return _resolvable_url(raw) is not None
+
+
+def _resolvable_url(raw: str) -> str | None:
+    """The normalized URL of an entry whose title may be looked up, else `None`."""
+    current = settings()
+    if not current.enabled:
+        return None
+    url = _normalize_url(raw)
+    if url is None or not _matches(_hostname(url), current.hosts):
+        return None
+    return url
+
+
+def _hostname(url: str) -> str:
+    return urlparse(url).hostname or ""
+
+
+@dataclass(frozen=True)
+class _Site:
+    label: str
+    key: str
+    hosts: tuple[str, ...]
+
+
+_YOUTUBE = _Site("YouTube", "youtube", ("youtube.com", "youtube-nocookie.com", "youtu.be"))
+_VIMEO = _Site("Vimeo", "vimeo", ("vimeo.com",))
+_X = _Site("X", "x", ("x.com", "twitter.com"))
+_REDDIT = _Site("Reddit", "reddit", ("reddit.com", "redd.it"))
+
+
+def _site_of(hostname: str) -> _Site:
+    """The site a host belongs to; a host without special rules is a site of its own."""
+    for site in (_YOUTUBE, _VIMEO, _X, _REDDIT):
+        if _matches(hostname, site.hosts):
+            return site
+    name = hostname.removeprefix("www.")
+    return _Site(name, name, (name,))
+
+
+def placeholder_title(raw: str) -> str:
+    """What to show for a link to a video site until its title is known."""
+    return f"{_site_of(_hostname(raw.strip())).label} video"
+
+
+@dataclass(frozen=True)
+class LinkInfo:
+    """What yt-dlp says about a link.
+
+    `scope` identifies the channel, or the single video when the channel is not known for sure:
+    `link:<site>:channel:<id>`, `link:<site>:video:<id>` or `link:url:<url>`.
+    `channel` is the name to show, `None` exactly when the scope is a single video.
+    """
+
+    title: str
+    scope: str
+    channel: str | None
+
+
+_YOUTUBE_CHANNEL_ID = re.compile(r"UC[\w-]{22}", re.ASCII)
+_X_USER_ID = re.compile(r"[0-9]+")
+_LIVE_DATE = re.compile(r" \d{4}-\d{2}-\d{2} \d{2}:\d{2}$")
+
+
+def _text(data: dict[str, Any], key: str) -> str | None:
+    value = data.get(key)
+    if not isinstance(value, str):
+        return None
+    return value.strip() or None
+
+
+def _title(data: dict[str, Any], site: _Site) -> str | None:
+    # yt-dlp cuts the `title` of a Reddit post to 72 characters.
+    title = (_text(data, "alt_title") if site is _REDDIT else None) or _text(data, "title")
+    if title and data.get("is_live"):
+        # yt-dlp appends the time of the lookup to the title of a running stream.
+        return _LIVE_DATE.sub("", title)
+    return title
+
+
+def _channel_id(data: dict[str, Any], site: _Site) -> str | None:
+    """The id of the channel a video belongs to, `None` unless it is known for sure.
+
+    The host of the link decides which field that is, not yt-dlp's `extractor_key`:
+    a YouTube video in a Reddit post is reported as `Youtube` with the subreddit as `channel_id`,
+    and anyone can post to a subreddit.
+    """
+    if site is _YOUTUBE:
+        channel_id = _text(data, "channel_id")
+        return channel_id if _YOUTUBE_CHANNEL_ID.fullmatch(channel_id or "") else None
+    if site is _X:
+        # `uploader_id` is the screen name, which can change hands.
+        channel_id = _text(data, "channel_id")
+        return channel_id if _X_USER_ID.fullmatch(channel_id or "") else None
+    if site is _VIMEO:
+        # `channel_id` can be a curated channel such as `staffpicks`.
+        return _text(data, "uploader_id")
+    if site is _REDDIT:
+        uploader = _text(data, "uploader")
+        return None if uploader == "[deleted]" else uploader
+    return _text(data, "uploader_id") or _text(data, "channel_id")
+
+
+def _lookup_from(data: dict[str, Any], url: str) -> _Lookup | None:
+    """The fields of yt-dlp's output, or of its first entry when the output has no title."""
+    site = _site_of(_hostname(url))
+    title = _title(data, site)
+    if title is None:
+        entries = data.get("entries")
+        if not isinstance(entries, list) or not entries or not isinstance(entries[0], dict):
+            return None
+        data = entries[0]
+        title = _title(data, site)
+        if title is None:
+            return None
+    live = data.get("live_status") in {"is_live", "is_upcoming"}
+    return _Lookup(_info_from(data, title, site, url), time.time(), live=live)
+
+
+def _info_from(data: dict[str, Any], title: str, site: _Site, url: str) -> LinkInfo:
+    channel_id = _channel_id(data, site)
+    if channel_id is None:
+        video_id = _text(data, "id")
+        scope = f"link:{site.key}:video:{video_id}" if video_id else f"link:url:{url}"
+        return LinkInfo(title, scope, None)
+    # The id of a Reddit author is the name; `channel` is the subreddit there.
+    name = None if site is _REDDIT else _text(data, "channel") or _text(data, "uploader")
+    return LinkInfo(title, f"link:{site.key}:channel:{channel_id}", name or channel_id)
 
 
 class _TransientFailure(Exception):
     """yt-dlp failed in a way a later attempt may not (timeout, network)."""
 
 
-def _yt_dlp_title(url: str) -> str | None:
-    try:
-        return _cached_yt_dlp_title(url)
-    except _TransientFailure:
-        return None
-
-
-# `lru_cache` does not store exceptions, so transient failures are retried
-# on the next request while real titles (and pages without one) stay cached.
-@lru_cache(maxsize=512)
-def _cached_yt_dlp_title(url: str) -> str | None:
-    if not YT_DLP:
-        return None
+def _run_yt_dlp(url: str) -> _Lookup | None:
+    """Run yt-dlp for a normalized URL; `None` when it finds no title."""
+    program = yt_dlp.find()
+    # The search asks mpv and can take a while, in which the lookup may have been switched off.
+    if program is None or not is_resolvable(url):
+        raise _TransientFailure
     try:
         proc = winproc.run(
             [
-                YT_DLP,
+                program,
                 "-J",
                 "--no-download",
                 "--no-warnings",
@@ -105,36 +371,241 @@ def _cached_yt_dlp_title(url: str) -> str | None:
         data = json.loads(proc.stdout)
     except json.JSONDecodeError:
         return None
-    title = data.get("title")
-    if isinstance(title, str) and title.strip():
-        return title.strip()
-    entries = data.get("entries")
-    if isinstance(entries, list) and entries:
-        first = entries[0]
-        if isinstance(first, dict):
-            t = first.get("title")
-            if isinstance(t, str) and t.strip():
-                return t.strip()
-    return None
+    return _lookup_from(data, url)
 
 
-def register_title_resolver(app: Flask) -> None:
-    @app.get("/api/resolve_title")
-    def resolve_title():
-        raw = (request.args.get("url") or "").strip()
-        url = _normalize_url(raw)
-        if not url:
-            return (
-                jsonify(
-                    {
-                        "error": "url not allowed",
-                        "hint": "only allowlisted http(s) hosts (youtube, vimeo, x, reddit)",
-                    }
-                ),
-                400,
-            )
-        if not YT_DLP:
-            return jsonify({"error": "yt-dlp not installed on server"}), 501
+# A failed run is not repeated before this many seconds have passed.
+RETRY_S = 600
 
-        title = _yt_dlp_title(url)
-        return jsonify({"title": title, "url": url})
+# A title older than this is still used, but looked up again.
+REFRESH_S = 30 * 24 * 3600
+
+_LOOKUP_THREADS = 5
+
+# The limit must stay above the number of links in all lists of a room together.
+# With a smaller one, building one payload would drop titles that the next one asks for again,
+# and each title found makes a new payload, so yt-dlp would run in a loop.
+_STORE_MAX = 4096
+
+
+@dataclass(frozen=True)
+class _Lookup:
+    """What the runs for a link have found; `info` is `None` until one finds a title."""
+
+    info: LinkInfo | None
+    # When `info` was found, in epoch seconds
+    fetched_at: float
+    # On the monotonic clock: finite after a failed run, infinite for a page without a title.
+    retry_at: float = -math.inf
+    # Whether the video is a running or upcoming live stream, whose title may soon be another
+    live: bool = False
+
+    @property
+    def failed(self) -> bool:
+        return math.isfinite(self.retry_at)
+
+    @property
+    def due(self) -> bool:
+        """Whether the link is to be looked up again."""
+        if time.monotonic() < self.retry_at:
+            return False
+        # A negative age is from a clock that was wrong when the title was found.
+        return self.info is None or not 0 <= time.time() - self.fetched_at < REFRESH_S
+
+
+# Guards everything below but `_write_lock`.
+# No search for yt-dlp or run of it, no `notify` and no write of the cache file
+# happens while it is held.
+# `_lock` may be taken while holding it, never the other way round.
+_store_lock = threading.Lock()
+# By normalized URL, oldest first
+_store: dict[str, _Lookup] = {}
+_queue: deque[str] = deque()
+# The URLs that are queued or running
+_pending: set[str] = set()
+_threads = 0
+# The tests bump it, which makes the running threads end without changing anything.
+_generation = 0
+_cache_loaded = False
+
+# Held while the store is copied and written to the cache file; taken before `_store_lock`.
+_write_lock = threading.Lock()
+
+_CACHE_VERSION = 1
+
+
+def link_info(raw: str) -> LinkInfo | None:
+    """What is known about a link, without waiting; an unknown or old one is queued for a lookup.
+
+    `None` for anything that is not `is_resolvable`, also when its title was looked up before.
+    """
+    url = _resolvable_url(raw)
+    if url is None:
+        return None
+    with _store_lock:
+        _load_cache()
+        lookup = _store.get(url)
+        if lookup is None or lookup.due:
+            _enqueue(url)
+    return lookup.info if lookup else None
+
+
+def _enqueue(url: str) -> None:
+    """Queue a lookup unless one is pending; the caller holds `_store_lock`."""
+    global _threads
+    if url in _pending:
+        return
+    _pending.add(url)
+    _queue.append(url)
+    if _threads < _LOOKUP_THREADS:
+        # Not a `ThreadPoolExecutor`, which joins its threads at exit:
+        # a slow yt-dlp would delay the shutdown.
+        threading.Thread(
+            target=_work_through_queue, args=(_generation,), name="link-titles", daemon=True
+        ).start()
+        _threads += 1
+
+
+def _work_through_queue(generation: int) -> None:
+    while (url := _next_url(generation)) is not None:
+        _look_up(url, generation)
+
+
+def _next_url(generation: int) -> str | None:
+    """Take the next URL that may still be looked up, or count the calling thread as ended.
+
+    Both happen under the lock that `link_info` queues under,
+    so a URL is never left to a thread that has already seen the queue empty.
+    """
+    global _threads
+    with _store_lock:
+        if generation != _generation:
+            return None
+        while _queue:
+            url = _queue.popleft()
+            if is_resolvable(url):
+                return url
+            _pending.discard(url)
+        _threads -= 1
+        return None
+
+
+def _look_up(url: str, generation: int) -> None:
+    """Run yt-dlp for a URL, store the outcome, announce a new title and save what was found."""
+    try:
+        lookup = _run_yt_dlp(url) or _Lookup(None, time.time(), retry_at=math.inf)
+    except Exception as exc:
+        if not isinstance(exc, _TransientFailure):
+            logger.exception("looking up the title of %s failed", url)
+        lookup = _Lookup(None, time.time(), retry_at=time.monotonic() + RETRY_S)
+    with _store_lock:
+        if generation != _generation:
+            return
+        _pending.discard(url)
+        known = _store.get(url)
+        if lookup.info is None and known is not None and known.info is not None:
+            # The video may be gone, but its title still says what the link was.
+            _store[url] = replace(known, retry_at=time.monotonic() + RETRY_S)
+            return
+        _store.pop(url, None)
+        _store[url] = lookup
+        _drop_oldest()
+    if lookup.info is None:
+        return
+    if known is None or known.info != lookup.info:
+        events.get_hub().notify("playlist", "subplaylists")
+    _save_cache(generation)
+
+
+def _drop_oldest() -> None:
+    """Keep the store within its limit; the caller holds `_store_lock`."""
+    while len(_store) > _STORE_MAX:
+        del _store[next(iter(_store))]
+
+
+def _cache_path() -> Path:
+    return paths.cache_dir() / "link_titles.json"
+
+
+def _load_cache() -> None:
+    """Fill the store from the cache file on first use; the caller holds `_store_lock`."""
+    global _cache_loaded
+    if _cache_loaded:
+        return
+    _cache_loaded = True
+    _store.update(_read_cache_file(_cache_path()))
+    _drop_oldest()
+
+
+def _read_cache_file(path: Path) -> dict[str, _Lookup]:
+    """The usable entries of the file; a missing or unusable file has none."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError, RecursionError) as exc:
+        logger.warning("link titles not loaded from %s: %s", path, exc)
+        return {}
+    links = data.get("links") if isinstance(data, dict) else None
+    if not isinstance(links, dict) or data.get("version") != _CACHE_VERSION:
+        logger.warning("link titles not loaded from %s: unknown format", path)
+        return {}
+    lookups = {url: _lookup_from_entry(entry) for url, entry in links.items()}
+    return {url: lookup for url, lookup in lookups.items() if lookup is not None}
+
+
+def _lookup_from_entry(entry: Any) -> _Lookup | None:
+    """An entry of the cache file, `None` when it is malformed."""
+    if not isinstance(entry, dict):
+        return None
+    title, scope = _text(entry, "title"), _text(entry, "scope")
+    # A missing channel is malformed, while `None` stands for a single video.
+    channel = entry.get("channel", False)
+    fetched_at = entry.get("fetchedAt")
+    if title is None or scope is None or not isinstance(channel, str | None):
+        return None
+    if isinstance(fetched_at, bool) or not isinstance(fetched_at, int | float):
+        return None
+    # Not `math.isfinite`, which raises for an integer beyond the range of a float.
+    if not abs(fetched_at) <= sys.float_info.max:
+        return None
+    return _Lookup(LinkInfo(title, scope, channel), fetched_at)
+
+
+def _save_cache(generation: int) -> None:
+    """Write the titles in the store to the cache file; a failure only costs a later lookup."""
+    # The copy is taken under the write lock as well,
+    # so that a slower thread cannot replace a newer file with an older copy.
+    with _write_lock:
+        with _store_lock:
+            if generation != _generation:
+                return
+            path = _cache_path()
+            lookups = list(_store.items())
+        links = {
+            url: {
+                "title": lookup.info.title,
+                "scope": lookup.info.scope,
+                "channel": lookup.info.channel,
+                "fetchedAt": lookup.fetched_at,
+            }
+            for url, lookup in lookups
+            if lookup.info is not None and not lookup.live
+        }
+        try:
+            _write_cache_file(path, links)
+        except OSError as exc:
+            logger.warning("link titles not saved to %s: %s", path, exc)
+
+
+def _write_cache_file(path: Path, links: dict[str, dict[str, Any]]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump({"version": _CACHE_VERSION, "links": links}, fh)
+        Path(tmp).replace(path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            Path(tmp).unlink()
+        raise

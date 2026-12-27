@@ -168,10 +168,12 @@ def _season_from_media_titles(titles: list[str]) -> int | None:
     return 1
 
 
-def _strip_release_noise(name: str) -> tuple[str, int | None]:
-    """Drop fansub tags, resolution, hashes — keep series words + season markers."""
-    s = _parse_media.file_name(name)
-    s = re.sub(r"\.[^.]+$", "", s)  # extension
+def _strip_release_noise(name: str, *, is_name: bool = False) -> tuple[str, int | None]:
+    """Drop fansub tags, resolution, hashes — keep series words + season markers.
+
+    With `is_name`, `name` has neither a path nor an extension, as in `_aniparse_title`.
+    """
+    s = name if is_name else _parse_media.file_stem(name)
     s = s.translate(_COLON_MAP)
     # [Group] tags
     s = re.sub(r"\[[^\]]*\]", " ", s)
@@ -204,14 +206,17 @@ def _strip_release_noise(name: str) -> tuple[str, int | None]:
     return s, season
 
 
-def _aniparse_title(raw: str) -> tuple[str, int | None]:
+def _aniparse_title(raw: str, *, is_name: bool = False) -> tuple[str, int | None]:
     """The series title and season of a playlist source.
+
+    With `is_name`, `raw` is read as it is, for the title of a video:
+    a slash, a `%` or a dot in it separates no folder, encoding or extension.
 
     That is aniparse's title as the playlist shows it (`parse.full_series_title`),
     or a regex reading of the name when aniparse finds no title or is not installed.
     """
-    cleaned, season_from_name = _strip_release_noise(raw)
-    parsed = _parse_media._parse_cached(_parse_media.file_name(raw))
+    cleaned, season_from_name = _strip_release_noise(raw, is_name=is_name)
+    parsed = _parse_media._parse_cached(raw if is_name else _parse_media.file_name(raw))
     season = _parse_media.season_of(parsed) or season_from_name
     if title := _parse_media.full_series_title(parsed, season):
         return title, season
@@ -259,14 +264,14 @@ def _load() -> None:
 def _save() -> None:
     """Write the catalog; the caller holds `_lock`.
 
-    Notifies the `parsing` and `playlist` topics when the names changed since the last notification,
-    as they are derived series titles of the parser,
-    and the playlist carries the display fields of the new reading.
+    Notifies the `parsing`, `playlist` and `subplaylists` topics
+    when the names changed since the last notification, as they are derived series titles
+    of the parser, and both kinds of playlists carry the display fields of the new reading.
     """
     global _notified_rev
     if _catalog_rev != _notified_rev:
         _notified_rev = _catalog_rev
-        events.get_hub().notify("parsing", "playlist")
+        events.get_hub().notify("parsing", "playlist", "subplaylists")
     path = _catalog_path()
     tmp = path.with_suffix(".tmp")
     now = time.time()

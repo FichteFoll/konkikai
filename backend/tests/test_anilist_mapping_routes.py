@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from typing import Any
 
 import pytest
@@ -11,6 +12,7 @@ from konkikai.anilist import mapping as anilist_mapping
 from konkikai.anilist import overrides as anilist_overrides
 from konkikai.anilist import resolve as anilist_resolve
 from konkikai.anilist import sync as anilist_sync
+from konkikai.media import resolve_title
 from konkikai.web import events, server
 from konkikai.web.dual_server import ENV_KEY
 
@@ -198,6 +200,91 @@ def test_mapping_of_a_low_confidence_file_name_covers_the_whole_show(anilist, cl
         "/api/anilist/match_batch", json={"sources": ["Frieren - 06.mkv"]}, environ_base=LAN
     ).json["results"]["Frieren - 06.mkv"]
     assert (batch["id"], batch["mode"]) == (154587, "manual")
+
+
+LINK = "https://www.youtube.com/watch?v=a"
+OTHER_LINK = "https://www.youtube.com/watch?v=b"
+
+
+def _know(url: str, title: str, channel: str | None = "Kumo") -> str:
+    """Make `title` the looked-up title of a link and return the link."""
+    scope = f"link:youtube:channel:{channel}" if channel else f"link:youtube:video:{url[-1]}"
+    info = resolve_title.LinkInfo(title, scope, channel)
+    resolve_title._store[url] = resolve_title._Lookup(info, time.time())
+    return url
+
+
+def _get_mapping(client, source: str) -> dict:
+    response = client.get("/api/anilist/mapping", query_string={"source": source}, environ_base=LAN)
+    assert response.status_code == 200
+    return response.json
+
+
+def test_a_link_is_matched_by_hand_through_its_title(anilist, client):
+    _know(LINK, "Oshi no Ko Episode 3")
+    _know(OTHER_LINK, "Oshi no Ko Episode 4 Reaction", channel="Reactions")
+    hub = anilist["hub"]
+    before = _get_mapping(client, LINK)
+    assert (before["key"], before["mapping"]) == ("Oshi no Ko", None)
+    assert before["current"]["matched"] is False
+    assert before["link"] == {"channel": "Kumo"}
+
+    hub.notified.clear()
+    response = client.post(
+        "/api/anilist/mapping", json={"source": LINK, "mediaId": 166531}, environ_base=LAN
+    )
+
+    assert response.status_code == 200
+    assert (response.json["key"], response.json["mapping"]["id"]) == ("Oshi no Ko", 166531)
+    assert hub.notified == ["anilist", "playlist", "subplaylists"]
+    after = _get_mapping(client, LINK)
+    assert (after["mapping"]["id"], after["current"]["id"]) == (166531, 166531)
+    match = _match(client, LINK)
+    assert (match["id"], match["mode"], match["episode"]) == (166531, "manual", 3)
+    assert match["target"]["episode"] == 3
+    assert _match(client, OTHER_LINK)["matched"] is False
+    assert _match(client, "Oshi no Ko - 03.mkv")["id"] == 1
+
+    hub.notified.clear()
+    cleared = client.post("/api/anilist/mapping/clear", json={"source": LINK}, environ_base=LAN)
+
+    assert cleared.json == {"ok": True, "key": "Oshi no Ko", "cleared": True}
+    assert hub.notified == ["anilist", "playlist", "subplaylists"]
+    assert _match(client, LINK)["matched"] is False
+
+
+def test_unmatching_a_link_leaves_the_files_of_the_series_alone(anilist, client):
+    _know(LINK, "Oshi no Ko Episode 3")
+
+    client.post("/api/anilist/mapping", json={"source": LINK, "mediaId": None}, environ_base=LAN)
+
+    assert _get_mapping(client, LINK)["mapping"]["mode"] == "unmatched"
+    assert _match(client, "Oshi no Ko - 03.mkv")["id"] == 1
+
+
+def test_the_mapping_of_a_file_or_a_link_without_channel_says_so(anilist, client):
+    _know(LINK, "Oshi no Ko Episode 3", channel=None)
+
+    assert _get_mapping(client, LINK)["link"] == {"channel": None}
+    file_mapping = _get_mapping(client, SRC)
+    assert "link" in file_mapping
+    assert file_mapping["link"] is None
+
+
+def test_a_matched_link_without_an_episode_has_no_names(anilist, client, monkeypatch):
+    names = {"romaji": "Oshi no Ko 2nd Season"}
+    monkeypatch.setattr(anilist_catalog, "names_of", lambda media_id: names)
+    _know(LINK, "Oshi no Ko Episode 3")
+    _know(OTHER_LINK, "Oshi no Ko")
+    client.post("/api/anilist/mapping", json={"source": LINK, "mediaId": 166531}, environ_base=LAN)
+
+    with_episode, without_episode = _match(client, LINK), _match(client, OTHER_LINK)
+
+    assert (with_episode["episode"], with_episode["names"]) == (3, names)
+    assert (without_episode["id"], without_episode["episode"]) == (166531, None)
+    assert without_episode["names"] == {}
+    movie = _match(client, "Oshi no Ko.mkv")
+    assert (movie["id"], movie["episode"], movie["names"]) == (1, None, names)
 
 
 def test_unknown_media_id_is_rejected_and_stores_nothing(anilist, client):

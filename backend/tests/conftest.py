@@ -16,12 +16,13 @@ from keyring.backend import KeyringBackend
 from keyring.errors import PasswordDeleteError
 
 from konkikai.anilist import catalog as anilist_catalog
+from konkikai.anilist import details as anilist_details
 from konkikai.anilist import overrides as anilist_overrides
 from konkikai.anilist import relations as anime_relations
 from konkikai.anilist import sessions as anilist_sessions
 from konkikai.anilist import sync as anilist_sync
 from konkikai.anilist import user_lists as anilist_user_lists
-from konkikai.media import library, name_rules, series_titles
+from konkikai.media import library, name_rules, resolve_title, series_titles, yt_dlp
 from konkikai.media.sftp import index as sftp_index
 from konkikai.mpv import client as mpv_client
 from konkikai.mpv.client import MpvClient, MpvEvent
@@ -95,6 +96,13 @@ def _isolated_anilist_user_lists(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _isolated_anilist_details(monkeypatch):
+    """Start every test with no cached AniList media details and no remembered failures."""
+    monkeypatch.setattr(anilist_details, "_cache", {})
+    monkeypatch.setattr(anilist_details, "_failed_until", {})
+
+
+@pytest.fixture(autouse=True)
 def _isolated_anilist_overrides(monkeypatch):
     """Start every test with no manual AniList mappings loaded."""
     monkeypatch.setattr(anilist_overrides, "_loaded", False)
@@ -149,6 +157,36 @@ def _isolated_series_titles(monkeypatch):
     """
     monkeypatch.setattr(series_titles, "_loaded", False)
     series_titles._state = (series_titles._state[0] + 1, ())
+
+
+@pytest.fixture(autouse=True)
+def _isolated_link_titles(monkeypatch):
+    """Start every test with the link title settings of its own config and without yt-dlp.
+
+    The revision is bumped, never reset, as in `_isolated_name_rules`.
+    The lookups are forgotten after the test as well, before monkeypatch restores yt-dlp,
+    so that a thread left over from a failed test never runs the real one.
+    """
+    monkeypatch.setattr(yt_dlp, "find", lambda: None)
+    monkeypatch.setattr(resolve_title, "_loaded", False)
+    resolve_title._state = (resolve_title._state[0] + 1, resolve_title._state[1])
+    _forget_link_lookups()
+    yield
+    _forget_link_lookups()
+
+
+def _forget_link_lookups() -> None:
+    """Empty the store and the queue, and load the cache file again on the next use.
+
+    A running thread belongs to an older generation then.
+    """
+    with resolve_title._store_lock:
+        resolve_title._store.clear()
+        resolve_title._queue.clear()
+        resolve_title._pending.clear()
+        resolve_title._threads = 0
+        resolve_title._generation += 1
+        resolve_title._cache_loaded = False
 
 
 @pytest.fixture(autouse=True)

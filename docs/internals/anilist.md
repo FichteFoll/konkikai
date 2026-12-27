@@ -97,6 +97,8 @@ Each tick:
    overridden by mpv's `pause`, `path`, `duration` and position when mpv is connected.
 3. Identifies the source by its base name,
    so mpv's full path and Syncplay's relative item count as the same file.
+   A video link is identified by its whole URL (`_source_identity`),
+   as all links to X posts with a video end in `/video/1`.
    A new source resets the accumulated played time.
    While paused or stopped no time accumulates.
    Each tick adds the monotonic wall-clock time since the previous tick,
@@ -109,21 +111,36 @@ Each tick:
 5. Reads the episode with `targets.episode_of`,
    which is `None` for special episodes (`parse.is_special`),
    and calls `try_update_progress` once per enabled account,
-   with the browser `pick_browser` chose (`_sync_session_keys`).
+   with the browser `pick_browser` chose (`_sync_session_keys`)
+   and the length mpv itself reports for the source as `video_length` (`_mpv_video_length`).
+   Without one, as for some live streams, it is `None`:
+   the duration of the snapshot is then Syncplay's estimate, a minute past the position.
 
 The snapshot, the played time (`PlayedTime`) and the rule (`threshold_met`)
 live in `playback_progress.py`,
 shared with the played rule of the sub-playlists;
 `sync.py` keeps the AniList settings, the episode lookup and the reporting.
 
-`_reported` remembers, per AniList user and file base name,
+For a video link, `try_update_progress` compares that length
+with the episode length of the target media (`details.episode_length`)
+before it looks at the list, so before the rewatch prompt as well.
+Below `MIN_LINK_LENGTH_RATIO` (0.5) of it, the episode is skipped as `too_short`
+and remembered as handled.
+Without a length from mpv or on AniList the update goes ahead.
+When the details cannot be fetched the episode stays pending,
+and `episode_length` asks AniList again after `LENGTH_RETRY_S` (60 s) at the earliest.
+Files and "Mark ep N watched" are not checked.
+
+`_reported` remembers, per AniList user and source (the base name of a file, the URL of a video link),
 the highest episode already handled,
 so each episode is handled once per backend run.
-It is cleared when a mapping, the file name rules or the series titles change
+It is cleared when a mapping, the file name rules, the series titles
+or the link title settings change
 (`forget_reported`),
 and per user by the cache flush.
 Outcomes that may change later
-(AniList rate limited or unreachable, an unknown match because AniList could not be asked)
+(AniList rate limited or unreachable,
+an unknown match or episode length because AniList could not be asked)
 are not remembered, so a later tick retries them.
 
 ## Write rules
@@ -132,6 +149,7 @@ are not remembered, so a later tick retries them.
 
 - The source resolves to a progress target (see "Title resolution" below).
   An unmatched source is remembered as handled.
+- The video of a link is not much shorter than an episode (`too_short`, see above).
 - If the target episode is 1 and the list entry is `COMPLETED`,
   no progress is written:
   the account's browsers get an `anilist_rewatch_prompt` notification instead.
@@ -197,13 +215,25 @@ goes through `targets.py`:
    episode markers such as `E05`, `05v2` or a bare `05`,
    and a fixed list of codec, resolution and language tags
    (such as `1080p`, `x265`, `web-dl`, `engsub` and the German `gersub` or `gerjapdub`).
-   URLs on the yt-dlp hosts of `media/resolve_title.py` never get a key
-   and stay unmatched.
+   For a link to a video site (`targets.is_video_link`),
+   the key is read from its looked-up title, and there is none while the title is not known.
+   A title is a name and no path (`is_name`),
+   so a slash, a `%` or a dot in it separates nothing.
+   Digits or a range right before a final ellipsis are dropped (`parse.link_name`),
+   as yt-dlp may have cut the title inside the episode number.
+   Which links are video links does not depend on whether titles are looked up,
+   see [URL titles](media.md#url-titles).
 2. The manual mapping of that key, if any (`overrides.get_override`).
+   `targets.mapping_key` answers the key together with the scope of a link,
+   the channel or video that its mapping applies to,
+   so that a link never reads the mapping of a file.
 3. Otherwise the automatic resolution, `resolve._resolve`.
+   Links to video sites skip it and stay unmatched without a mapping.
 4. The episode, from `targets.episode_of`:
    the episode the playlist shows (`parse.episode_number`),
    and only without aniparse installed a rough regex reading of the file name.
+   A video link has the episode of its title (`targets.link_episode`),
+   but none unless it is mapped to a media id.
    So a name aniparse reads no episode from, such as a range like `05-06`,
    writes no progress.
 5. The progress target: the series match and episode passed through the
@@ -302,11 +332,20 @@ in `anilist_overrides.json` in the data directory, apart from the catalog,
 since they are user data and the catalog is a cache.
 A mapping binds a folded series key to one media id (mode `manual`),
 or to nothing, which marks the key as explicitly unmatched (mode `unmatched`).
-Setting or clearing a mapping notifies the `anilist` event topic
+The mapping of a link to a video site is stored under `<scope>/<folded key>`,
+with the scope of its [`LinkInfo`](media.md#url-titles).
+A folded key has neither a colon nor a slash, so it never equals the key of a link.
+Setting or clearing a mapping notifies the `anilist` event topic,
+for a link also `playlist` and `subplaylists`, whose display fields depend on it,
 and forgets the handled episodes (`sync.forget_reported`),
 so the playing episode can sync to the new match.
 
 The routes are in `mapping.py`.
+`GET /api/anilist/mapping` answers `link` next to the mapping:
+`null` for a file and `{"channel": <name or null>}` for a video link,
+where a `null` channel means that the mapping applies to this video only.
+`POST /api/anilist/match_batch` answers no `names` for a matched link without an episode,
+so that its row keeps the title of the video.
 `GET /api/anilist/search` searches AniList by text or id
 (`PER_PAGE` 24 results, at most `MAX_PAGE` 50 pages,
 queries up to `MAX_QUERY_LENGTH` 200 characters),
@@ -369,7 +408,8 @@ the third is dropped after every progress write:
 | Single list entries (`sync.py`) | `_LIST_TTL` | 6 hours |
 | List collections (`user_lists.py`) | `MAX_AGE_S` | 300 s |
 | `CURRENT` lists (`resolve.py`) | `_WATCHING_LIST_TTL` | 60 s |
-| Media details for the info panel (`details.py`) | `CACHE_TTL_S` | 6 hours, at most until the next episode airs, at least `CACHE_MIN_TTL_S` (60 s) |
+| Media details for the info panel and the length check of links (`details.py`) | `CACHE_TTL_S` | 6 hours, at most until the next episode airs, at least `CACHE_MIN_TTL_S` (60 s) |
+| Failed fetches of an episode length (`details.py`) | `LENGTH_RETRY_S` | 60 s |
 | "Fix AniList match" search results (`mapping.py`) | `CACHE_TTL_S` | 10 minutes |
 
 The in-memory resolve cache holds at most `_CACHE_MAX` (1024) titles,

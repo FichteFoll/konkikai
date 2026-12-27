@@ -3,16 +3,25 @@
  * Kept free of `@/` imports so that it runs under `node --experimental-strip-types`.
  */
 
+import { canMatch } from "./link-match.ts";
+import type { MediaItem } from "./types.ts";
+
 export type SeriesState = "none" | "pending" | "unmatchable" | "unmatched" | "matched";
 
-/** `source` null: nothing playing. URL sources ("://") are unmatchable unless matched. */
+/**
+ * `source` null: nothing playing. URL sources ("://") are unmatchable unless matched,
+ * except for a video link in `item`, which can be matched by hand once its title is known.
+ */
 export function seriesState(
   source: string | null,
   info: { matched?: boolean; deferred?: boolean } | undefined,
+  item?: Pick<MediaItem, "videoLink" | "titleResolved">,
 ): SeriesState {
   if (source === null) return "none";
+  if (item && !canMatch(item)) return "unmatchable";
   if (!info || info.deferred) return "pending";
   if (info.matched) return "matched";
+  if (item?.videoLink) return "unmatched";
   return source.includes("://") ? "unmatchable" : "unmatched";
 }
 

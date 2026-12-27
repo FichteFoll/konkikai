@@ -170,12 +170,12 @@ def _bad_request(message: str):
     return jsonify({"ok": False, "error": "bad_request", "message": message}), 400
 
 
-def _source_key(source: Any) -> str | None:
+def _source_key(source: Any) -> targets.MappingKey | None:
     """Mapping key of a playlist entry's source, or None when there is none."""
     if not isinstance(source, str) or not source or len(source) > targets.MAX_SOURCE_LENGTH:
         return None
-    key = targets.series_query(source)
-    return key if anilist_catalog._fold(key) else None
+    key = targets.mapping_key(source)
+    return key if anilist_catalog._fold(key.query) else None
 
 
 def _save_failed(error: OSError):
@@ -290,8 +290,10 @@ def register_anilist_mapping(app: Flask) -> None:
         return jsonify(
             {
                 "ok": True,
-                "key": key,
-                "mapping": anilist_overrides.get_override(key),
+                "key": key.query,
+                "mapping": anilist_overrides.get_override(key.query, scope=key.scope),
+                # Without a channel the mapping applies to this video only.
+                "link": {"channel": key.link.channel} if key.link else None,
                 "current": anilist_sync.match_result(targets.match_source(source)),
             }
         )
@@ -306,13 +308,15 @@ def register_anilist_mapping(app: Flask) -> None:
         # null / omitted mediaId → permanent unmatched (not anime / no AniList entry)
         if media_id is None:
             try:
-                mapping = anilist_overrides.set_override(key, {"unmatched": True, "id": None})
+                mapping = anilist_overrides.set_override(
+                    key.query, {"unmatched": True, "id": None}, scope=key.scope
+                )
             except ValueError as e:
                 return _bad_request(str(e))
             except OSError as e:
                 return _save_failed(e)
             anilist_sync.forget_reported()
-            return jsonify({"ok": True, "key": key, "mapping": mapping})
+            return jsonify({"ok": True, "key": key.query, "mapping": mapping})
 
         if (
             not isinstance(media_id, int)
@@ -335,13 +339,13 @@ def register_anilist_mapping(app: Flask) -> None:
             "episodes": media.get("episodes"),
         }
         try:
-            mapping = anilist_overrides.set_override(key, result)
+            mapping = anilist_overrides.set_override(key.query, result, scope=key.scope)
         except ValueError as e:
             return _bad_request(str(e))
         except OSError as e:
             return _save_failed(e)
         anilist_sync.forget_reported()
-        return jsonify({"ok": True, "key": key, "mapping": mapping})
+        return jsonify({"ok": True, "key": key.query, "mapping": mapping})
 
     @app.post("/api/anilist/mapping/clear")
     def anilist_clear_mapping():
@@ -349,9 +353,9 @@ def register_anilist_mapping(app: Flask) -> None:
         if key is None:
             return _bad_source()
         try:
-            cleared = anilist_overrides.clear_override(key)
+            cleared = anilist_overrides.clear_override(key.query, scope=key.scope)
         except OSError as e:
             return _save_failed(e)
         if cleared:
             anilist_sync.forget_reported()
-        return jsonify({"ok": True, "key": key, "cleared": cleared})
+        return jsonify({"ok": True, "key": key.query, "cleared": cleared})
