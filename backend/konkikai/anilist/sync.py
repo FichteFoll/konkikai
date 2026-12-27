@@ -796,6 +796,11 @@ def try_update_progress(
             return {"ok": True, "skipped": "already_reported", "episode": episode}
 
     resolved = targets.match_source(source)
+    # The file name of a link, a rule or a series title may have changed since the caller's reading.
+    # Its episode must not be combined with the series of the new one; the next tick reads both anew.
+    if targets.episode_of(source) != source_episode:
+        return {"ok": True, "skipped": "reading_changed", "episode": source_episode}
+
     title = resolved.get("title") or targets.series_query(source)
     target = targets.progress_target(resolved, episode)
     if target is None:

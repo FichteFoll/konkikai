@@ -535,7 +535,9 @@ TODAY_FUZZY = {"year": 2026, "month": 11, "day": 8}
 
 
 def _update(episode: int) -> dict:
-    return anilist_sync.try_update_progress(client_key="k", source="show-ep.mkv", episode=episode)
+    return anilist_sync.try_update_progress(
+        client_key="k", source=f"Show - {episode:02}.mkv", episode=episode
+    )
 
 
 def _list_entry(**fields) -> dict:
@@ -591,6 +593,25 @@ def test_tracker_resolves_the_season_and_year_key(progress, monkeypatch):
         anilist_sync.try_update_progress(client_key="k", source=source, episode=5)
 
     assert asked == ["Mushoku Tensei S2", "Pocket Monsters (2023)"]
+
+
+@pytest.mark.skipif(not ANIPARSE_AVAILABLE, reason="aniparse not installed")
+def test_an_episode_read_before_the_file_name_arrived_is_not_written(progress):
+    """The episode of the URL must not be written to the series of the file name."""
+    config.write_trusted_domains(True, ["files.example.org"])
+    link = "https://files.example.org/download/8f3a"
+    progress.media_list = {"MediaList": {"progress": 7, "status": "CURRENT", "media": {}}}
+    episode = targets.episode_of(link)
+    assert episode == 8
+    resolve_title._store[link] = resolve_title._Lookup(
+        resolve_title.HeaderName("[Kumo] Frieren - 05.mkv"), time.time(), direct=True
+    )
+
+    result = anilist_sync.try_update_progress(client_key="k", source=link, episode=episode)
+
+    assert result == {"ok": True, "skipped": "reading_changed", "episode": 8}
+    assert progress.saves == []
+    assert anilist_sync._reported == {}
 
 
 def test_mapping_change_during_a_tick_is_not_undone_by_it(progress, monkeypatch):
@@ -704,7 +725,7 @@ def test_first_episode_of_a_completed_show_offers_rewatching(progress):
     assert (entry["kind"], entry["audience"]) == ("anilist_rewatch_prompt", "account")
     toast = entry["payload"]
     assert (toast["mediaId"], toast["episode"], toast["status"]) == (42, 1, "COMPLETED")
-    assert anilist_sync._reported == {(1, "show-ep.mkv"): 1}
+    assert anilist_sync._reported == {(1, "Show - 01.mkv"): 1}
     assert notifications.read("unbound", None, 0)["entries"] == []
     stored = json.loads(notifications._log_path().read_text(encoding="utf-8"))
     assert [e["kind"] for e in stored["entries"]] == ["anilist_rewatch_prompt"]
@@ -837,7 +858,7 @@ def test_a_short_file_writes_without_asking_for_the_length(progress, media_detai
     progress.media_list = _list_entry(progress=2, status="CURRENT")
 
     result = anilist_sync.try_update_progress(
-        client_key="k", source="show-ep.mkv", episode=3, video_length=1.0
+        client_key="k", source="Show - 03.mkv", episode=3, video_length=1.0
     )
 
     assert result.get("updated") is True
@@ -860,7 +881,7 @@ def test_missing_list_entry_is_not_next_episode(progress):
     result = _update(3)
 
     assert result["skipped"] == "not_next_episode"
-    assert anilist_sync._reported == {(1, "show-ep.mkv"): 3}
+    assert anilist_sync._reported == {(1, "Show - 03.mkv"): 3}
 
 
 def _forget_user_lists():

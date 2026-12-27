@@ -118,6 +118,11 @@ Each tick:
    Without one, as for some live streams, it is `None`:
    the duration of the snapshot is then Syncplay's estimate, a minute past the position.
 
+`try_update_progress` reads the episode again after it has matched the series.
+When it differs, the reading changed in between, for example as the file name of a link arrived,
+and the update is skipped as `reading_changed` without being remembered,
+so the next tick starts from the new reading.
+
 The snapshot, the played time (`PlayedTime`) and the rule (`threshold_met`)
 live in `playback_progress.py`,
 shared with the played rule of the sub-playlists;
