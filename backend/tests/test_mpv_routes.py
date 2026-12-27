@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from konkikai.media import resolve_title
 from konkikai.mpv import client as mpv_client
 from konkikai.mpv import ipc as mpv_ipc
 from konkikai.mpv import thumbnail
@@ -122,3 +123,55 @@ def test_thumbnail_route_reads_the_cached_path_and_allows_browser_caching(monkey
     assert response.data == b"webp:/media/ep01.mkv"
     assert response.headers["Cache-Control"] == "private, max-age=86400"
     assert commands == []
+
+
+LINK = "https://www.youtube.com/watch?v=x"
+IMAGE_URL = "https://i.example.org/x.jpg"
+
+
+@pytest.fixture
+def playing_link(monkeypatch):
+    """A link to a video site plays; the value holds the URL of its thumbnail."""
+    known = {LINK: None}
+    state = {"available": True, "path": LINK}
+    monkeypatch.setattr(mpv_client, "get_mpv_client", lambda: state)
+    monkeypatch.setattr(mpv_ipc, "get_playback_state", lambda: state)
+    monkeypatch.setattr(resolve_title, "thumbnail_url", known.get)
+
+    def forbidden_generate(path):
+        raise AssertionError("ffprobe cannot read a web page")
+
+    monkeypatch.setattr(thumbnail, "generate", forbidden_generate)
+    return known
+
+
+def _thumbnail_address(http) -> str:
+    return http.get("/api/status").get_json()["thumbnail"]
+
+
+def test_a_link_gets_another_thumbnail_address_once_its_image_is_known(playing_link, monkeypatch):
+    monkeypatch.setattr(thumbnail, "generate_from_image", lambda url: b"webp:" + url.encode())
+    http = server.app.test_client()
+
+    before = _thumbnail_address(http)
+    assert http.get(before).status_code == 204
+
+    playing_link[LINK] = IMAGE_URL
+    after = _thumbnail_address(http)
+    assert after != before
+    assert http.get(before).headers["Location"] == after
+    assert http.get(after).data == b"webp:" + IMAGE_URL.encode()
+
+
+def test_an_image_that_cannot_be_fetched_is_reported(playing_link, monkeypatch):
+    def failing_generate(url):
+        raise RuntimeError("404")
+
+    failed: list = []
+    monkeypatch.setattr(thumbnail, "generate_from_image", failing_generate)
+    monkeypatch.setattr(resolve_title, "thumbnail_failed", lambda *args: failed.append(args))
+    playing_link[LINK] = IMAGE_URL
+    http = server.app.test_client()
+
+    assert http.get(_thumbnail_address(http)).status_code == 204
+    assert failed == [(LINK, IMAGE_URL)]

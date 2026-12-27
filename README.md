@@ -76,7 +76,7 @@ Requirements:
   - `ffmpeg` for video thumbnails
   - `pactl` (PulseAudio or PipeWire) to choose the audio output
   - `curl` with SFTP support for SFTP downloads
-  - `yt-dlp` for the titles of video URLs
+  - `yt-dlp` for the titles and thumbnails of video URLs
 
 mise installs Python, Node and the dependencies:
 

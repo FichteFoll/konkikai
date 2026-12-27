@@ -96,7 +96,8 @@ def _mpv_thumbnail_route(path: str | None) -> str | None:
     if not path:
         return None
     # Built from the URL map instead of url_for: the SSE status producer runs outside a request
-    return app.url_map.bind("").build("get_thumbnail", {"hash_": generate_thumbnail_hash(path)})
+    hash_ = generate_thumbnail_hash(path, resolve_title.thumbnail_url(path))
+    return app.url_map.bind("").build("get_thumbnail", {"hash_": hash_})
 
 
 # Static frontend files, served from the directory `_www_root` finds.
@@ -1161,11 +1162,13 @@ def get_thumbnail_url():
     return mpv_client.get_mpv_client().get("path")
 
 
-def generate_thumbnail_hash(url):
-    if not url:
+def generate_thumbnail_hash(path, image_url=None):
+    """Identifies a thumbnail; it changes once the image of a link to a video site is known."""
+    if not path:
         return None
+    source = f"{path}\n{image_url}" if image_url else path
     return base64.urlsafe_b64encode(
-        hashlib.md5(url.encode("utf8"), usedforsecurity=False).digest()
+        hashlib.md5(source.encode("utf8"), usedforsecurity=False).digest()
     ).decode("utf8")
 
 
@@ -1286,11 +1289,15 @@ def get_thumbnail(hash_):
     url = get_thumbnail_url()
     if not url:
         return ("", 204)
-    urlhash = generate_thumbnail_hash(url)
+    image_url = resolve_title.thumbnail_url(url)
+    urlhash = generate_thumbnail_hash(url, image_url)
     if urlhash and hash_ != urlhash:
         return redirect(url_for("get_thumbnail", hash_=urlhash))
+    if image_url is None and resolve_title.is_platform_url(url):
+        # The link leads to a web page, which ffprobe cannot read.
+        return ("", 204)
     try:
-        blob = thumbnail.generate(url)
+        blob = thumbnail.generate_from_image(image_url) if image_url else thumbnail.generate(url)
         if not blob:
             return ("", 204)
         response = make_response(blob)
@@ -1300,6 +1307,8 @@ def get_thumbnail(hash_):
         return response
     except Exception as e:
         logutil.rate_limit.warning("thumbnail", "thumbnail error: %s", e, logger=logger)
+        if image_url:
+            resolve_title.thumbnail_failed(url, image_url)
         return ("", 204)
 
 

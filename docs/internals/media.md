@@ -335,13 +335,20 @@ A download stopped by an abort or a shutdown announces no failure.
 
 `backend/konkikai/mpv/thumbnail.py` renders the now-playing thumbnail
 served as `/thumb/<hash>.webp` (`web/server.py`),
-where the hash is the URL-safe base64 MD5 of mpv's current `path`;
+where the hash is the URL-safe base64 MD5 of mpv's current `path`,
+and of the image URL below once it is known;
 a request for an older hash is redirected to the current one.
 It needs `ffprobe` and `ffmpeg` on `PATH`.
 The first usable source wins:
 an image attachment (cover art), then an attached picture stream,
 then a video stream, using ffmpeg's `thumbnail` filter over the first 180 s
 on key frames only, retried on all frames when that fails.
+For a link to a video site (`resolve_title.is_platform_url`), `path` leads to a web page,
+so ffprobe is skipped and the image that yt-dlp names is used instead
+(`resolve_title.thumbnail_url`, see [URL titles](#url-titles)).
+The route answers 204 until that is known;
+the `status` topic then carries the new hash, which makes the clients load the image.
+When the image cannot be fetched, the route reports it to `resolve_title.thumbnail_failed`.
 The result is a WebP of `THUMBSIZE` (512) pixels on the longer side.
 Each ffmpeg step times out after `TIMEOUT` (60 s),
 one generation runs at a time,
