@@ -3,6 +3,7 @@ import { isPageHidden, subscribeTopic } from "@/lib/player/event-stream";
 import { konkikaiApi } from "@/lib/player/api";
 import { normalizeScoreFormat, type ScoreFormat } from "@/lib/player/anilist-score";
 import type { AnilistTitleNames } from "@/lib/player/anilist-title-language";
+import { canMatch, linkTitleChanged, rowsBySource, shownLinkTitle } from "@/lib/player/link-match";
 import type { MediaItem } from "@/lib/player/types";
 
 /** Upper bound of the doubling delay between lookups of deferred AniList sources. */
@@ -55,6 +56,8 @@ export type AnilistRowInfo = {
   episode?: number;
   /** The backend's target episode: `episode` after anime-relations, on `mediaId`. */
   effectiveEpisode?: number;
+  /** The `shownLinkTitle` a video link was matched with; another one is matched again. */
+  linkTitle?: string;
 };
 
 /** The fields of a row that the list status pass sets. */
@@ -113,9 +116,10 @@ function sameRunInputs(a: RunInputs, b: RunInputs): boolean {
  * list progress and status for color hints when logged in.
  *
  * Match results are kept across playlist reshuffles and for rows that left,
- * so a tab switched back shows them at once; only new sources are looked up. List progress is refreshed on a timer, when the backend's list
- * revision changes, after a progress toast, and when the user flushes the
- * cache - not wiped on every items change.
+ * so a tab switched back shows them at once; only new sources are looked up,
+ * and links to video sites whose title arrived or changed.
+ * List progress is refreshed on a timer, when the backend's list revision changes,
+ * after a progress toast, and when the user flushes the cache - not wiped on every items change.
  */
 export function useAnilistRowInfo(items: MediaItem[], anilistLoggedIn: boolean) {
   const [anilistInfo, setAnilistInfo] = useState<Record<string, AnilistRowInfo>>({});
@@ -292,9 +296,25 @@ export function useAnilistRowInfo(items: MediaItem[], anilistLoggedIn: boolean) 
       );
       lastRunSourcesRef.current = new Set(pending.map((it) => it.source));
 
+      const rows = rowsBySource(pending);
+      // A link whose title is no longer known, as after the lookup was switched off, has no match.
+      const untitled = [...rows.values()]
+        .filter((it) => !canMatch(it) && cached[it.source])
+        .map((it) => it.source);
+      if (untitled.length) {
+        // Always a new map: `cached` may be `prev` itself, which has lost the sources by then.
+        setAnilistInfo((prev) => {
+          const next = { ...prev };
+          for (const source of untitled) delete next[source];
+          return next;
+        });
+        for (const source of untitled) delete cached[source];
+      }
+
       // --- Match pass: only sources we do not already know (unless retry/force) ---
       const toMatch = new Set<string>();
-      for (const it of pending) {
+      for (const it of rows.values()) {
+        if (!canMatch(it)) continue;
         if (retryOnly && !anilistDeferredRef.current.has(it.source)) continue;
         const prior = cached[it.source];
         if (
@@ -303,7 +323,8 @@ export function useAnilistRowInfo(items: MediaItem[], anilistLoggedIn: boolean) 
           !retryOnly &&
           prior &&
           typeof prior.matched === "boolean" &&
-          !prior.deferred
+          !prior.deferred &&
+          !linkTitleChanged(it, prior)
         ) {
           continue;
         }
@@ -330,6 +351,7 @@ export function useAnilistRowInfo(items: MediaItem[], anilistLoggedIn: boolean) 
               deferred.add(source);
               continue;
             }
+            const row = rows.get(source);
             const seriesId = typeof res.id === "number" ? res.id : undefined;
             nextMatches[source] = {
               matched: Boolean(res.matched),
@@ -339,6 +361,7 @@ export function useAnilistRowInfo(items: MediaItem[], anilistLoggedIn: boolean) 
               effectiveEpisode: res.target?.episode,
               coverImage: res.target?.coverImage || res.coverImage || undefined,
               names: res.names,
+              linkTitle: row && shownLinkTitle(row),
             };
           }
           anilistDeferredRef.current = deferred;

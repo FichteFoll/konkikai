@@ -24,8 +24,9 @@ import {
   type AnilistListTone,
 } from "@/lib/player/anilist-tones";
 import { formatTime, isNetworkMediaPath } from "@/lib/player/format";
+import { canMatch } from "@/lib/player/link-match";
 import { parsePlaylistMarker } from "@/lib/player/playlist-markers";
-import { rowTitleState, type RowTitleState } from "@/lib/player/playlist-row-style";
+import { rowTitleState, urlHost, type RowTitleState } from "@/lib/player/playlist-row-style";
 import { domainOf } from "@/lib/player/trusted-domains";
 import {
   rowMenuStartsWithPlayback,
@@ -493,7 +494,10 @@ export const PlaylistRow = memo(function PlaylistRow({
     transition: animating ? "transform 160ms ease" : undefined,
   };
 
-  const meta = item.subtitle || item.artist || "";
+  const host = urlHost(item.source);
+  // `RowText` shows the host itself, which the subtitle of a URL holds as well.
+  const details = item.videoLink ? item.channel : item.subtitle || item.artist;
+  const meta = details && details !== host ? details : "";
   const dur = item.duration > 0 ? formatTime(item.duration) : "";
   const sub = [meta, dur].filter(Boolean).join(" · ");
   const listBadges = subplaylistBadges(subplaylists ?? []);
@@ -516,7 +520,7 @@ export const PlaylistRow = memo(function PlaylistRow({
       anilistNextFollows={anilistNextFollows}
       anilistNextEpisode={anilistNextEpisode}
       onEdit={handleEdit}
-      onFixMatch={marker ? undefined : handleFixMatch}
+      onFixMatch={marker || !canMatch(item) ? undefined : handleFixMatch}
       markWatchedEpisode={markWatchedEpisode}
       onMarkWatched={marker || markWatchedEpisode == null ? undefined : handleMarkWatched}
       onScore={marker || scoreMediaId == null ? undefined : handleScore}
@@ -761,6 +765,7 @@ export const PlaylistRow = memo(function PlaylistRow({
                   </>
                 ) : null
               }
+              host={host}
               subtitle={sub}
               subtitleTooltip={item.source}
             />

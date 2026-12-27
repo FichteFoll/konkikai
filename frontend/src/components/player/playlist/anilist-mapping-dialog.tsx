@@ -65,6 +65,13 @@ function keyHasTitle(key: string, title: string): boolean {
   return withYear.toLowerCase() === wanted || seriesTitleOfKey(key).toLowerCase() === wanted;
 }
 
+/** What a match chosen in the dialog applies to. */
+function mappingScope({ key, link }: MappingInfo): string {
+  if (!link) return `All episodes of ${key}`;
+  if (link.channel === null) return "This video only";
+  return `All episodes of ${key} from ${link.channel}`;
+}
+
 function cardMeta(card: AnilistSearchCard): string {
   return [
     anilistFormatLabel(card.format),
@@ -77,6 +84,8 @@ function cardMeta(card: AnilistSearchCard): string {
 
 export function AnilistMappingDialog({ source, onClose }: { source: string; onClose: () => void }) {
   const [info, setInfo] = useState<MappingInfo | null>(null);
+  const current = info?.current;
+  const isLink = info?.link != null;
   const [loadFailed, setLoadFailed] = useState(false);
   const [value, setValue] = useState("");
   const [results, setResults] = useState<Results | null>(null);
@@ -200,7 +209,7 @@ export function AnilistMappingDialog({ source, onClose }: { source: string; onCl
         toast.error("Could not reset the mapping");
         return;
       }
-      toast("Reset to the automatic match");
+      toast(isLink ? "Removed the match" : "Reset to the automatic match");
       onClose();
     } catch {
       toast.error("Could not reset the mapping");
@@ -263,7 +272,7 @@ export function AnilistMappingDialog({ source, onClose }: { source: string; onCl
     }
   };
 
-  const current = info?.current;
+  const scope = info ? mappingScope(info) : undefined;
   const isManual = current?.mode === "manual";
   const isUnmatched = current?.mode === "unmatched";
   const busy = (!info && !loadFailed) || searching;
@@ -324,8 +333,8 @@ export function AnilistMappingDialog({ source, onClose }: { source: string; onCl
           </form>
         ) : (
           <div className="mt-1 flex min-w-0 items-baseline gap-2">
-            <p className="min-w-0 truncate text-xs text-muted-foreground" title={info?.key}>
-              {info ? `All episodes of ${info.key}` : loadFailed ? "" : "Loading…"}
+            <p className="min-w-0 truncate text-xs text-muted-foreground" title={scope}>
+              {info ? scope : loadFailed ? "" : "Loading…"}
             </p>
             {info ? (
               <button
@@ -340,7 +349,7 @@ export function AnilistMappingDialog({ source, onClose }: { source: string; onCl
         )}
         {stillParsedAs ? (
           <p className="mt-1 text-xs text-destructive">
-            The parser still reads this file as {stillParsedAs}.
+            The parser still reads this {isLink ? "link" : "file"} as {stillParsedAs}.
           </p>
         ) : null}
         {current ? (
@@ -442,17 +451,19 @@ export function AnilistMappingDialog({ source, onClose }: { source: string; onCl
         ) : null}
 
         <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
-          {isManual || isUnmatched ? (
+          {info?.mapping != null ? (
             <button
               type="button"
               disabled={saving}
               className="mr-auto rounded-lg px-3 py-2 text-sm text-muted-foreground hover:bg-secondary disabled:opacity-60"
               onClick={() => void resetToAutomatic()}
             >
-              Reset to automatic
+              {/* Links are never matched automatically. */}
+              {isLink ? "Remove match" : "Reset to automatic"}
             </button>
           ) : null}
-          {!isUnmatched ? (
+          {/* For a link, "Remove match" already does what this would. */}
+          {!isUnmatched && !isLink ? (
             <button
               type="button"
               disabled={saving || !info}

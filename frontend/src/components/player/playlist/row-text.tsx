@@ -6,6 +6,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { Link } from "lucide-react";
 import { rowTextLayout, type RowTextLayout } from "@/lib/player/playlist-row-style";
 import { cn } from "@/lib/utils";
 
@@ -70,6 +71,9 @@ function useRowTextLayout() {
  * The text of a playlist row, at most two lines so that all rows keep the same height.
  * Everything stays on one line while it fits (see `RowTextLayout`);
  * a wrapped title replaces the subtitle, which then moves into the tooltip.
+ * The host of a URL shows in every layout, so that the row is recognizable as a link:
+ * it starts the second line, or the slot at the end of it when the title wraps.
+ * It takes its room from the subtitle and the badges.
  */
 export function RowText({
   className,
@@ -78,6 +82,7 @@ export function RowText({
   titleTooltip,
   episode,
   badges,
+  host,
   subtitle,
   subtitleTooltip,
 }: {
@@ -87,6 +92,8 @@ export function RowText({
   titleTooltip: string;
   episode: ReactNode;
   badges: ReactNode;
+  /** Host of a URL entry, else `null`. */
+  host: string | null;
   subtitle: string;
   subtitleTooltip: string;
 }) {
@@ -102,10 +109,22 @@ export function RowText({
       ref={badgesRef}
       className={cn(
         "flex items-center gap-1.5 self-center",
-        layout === "wrapped" ? "min-w-0 overflow-hidden" : "max-w-full shrink-0",
+        layout === "wrapped" ? "min-w-0 overflow-hidden" : "shrink-0",
+        // Next to a host, `max-w-full` would be less than the row and shrink the badges' measured
+        // width, which could switch the layout back and forth. They are clipped there instead.
+        layout !== "wrapped" && !host && "max-w-full",
       )}
     >
       {badges}
+    </span>
+  ) : null;
+  const hostSlot = host ? (
+    <span
+      className="flex max-w-full shrink-0 items-center gap-1 text-xs leading-4 text-muted-foreground"
+      title={subtitleTooltip}
+    >
+      <Link className="size-3 shrink-0" aria-hidden />
+      <span className="min-w-0 truncate">{host}</span>
     </span>
   ) : null;
 
@@ -113,16 +132,17 @@ export function RowText({
     return (
       <div ref={rootRef} className={cn("min-w-0 text-left", className)}>
         <div
-          // Two lines high even when the title fills only one: the badges sit on the second.
+          // Two lines high even when the title fills only one: host and badges sit on the second.
           className="line-clamp-2 min-h-9 text-[15px] leading-[18px] wrap-anywhere"
           title={[titleTooltip, subtitle].filter(Boolean).join("\n")}
         >
-          {/* One line high even without an episode, to push the badges to the second line. */}
+          {/* One line high even without an episode, to push host and badges to the second line. */}
           <span className={cn("float-right flex h-[18px] items-center", episodeSlot && "ml-1.5")}>
             {episodeSlot}
           </span>
-          {badgeSlot ? (
-            <span className="float-right clear-right ml-1.5 flex h-[18px] max-w-[65%] items-center">
+          {hostSlot || badgeSlot ? (
+            <span className="float-right clear-right ml-1.5 flex h-[18px] max-w-[65%] items-center gap-1.5">
+              {hostSlot}
               {badgeSlot}
             </span>
           ) : null}
@@ -148,16 +168,21 @@ export function RowText({
         {episodeSlot}
         {badgesBelow ? null : badgeSlot}
       </div>
-      {badgesBelow || subtitle ? (
+      {hostSlot || badgesBelow || subtitle ? (
         <div className="flex min-w-0 items-center gap-1.5">
-          {badgesBelow}
-          {subtitle ? (
-            <p
-              className="min-w-0 truncate text-xs leading-4 text-muted-foreground"
-              title={subtitleTooltip}
-            >
-              {subtitle}
-            </p>
+          {hostSlot}
+          {badgesBelow || subtitle ? (
+            <div className="flex min-w-0 items-center gap-1.5 overflow-hidden">
+              {badgesBelow}
+              {subtitle ? (
+                <p
+                  className="min-w-0 truncate text-xs leading-4 text-muted-foreground"
+                  title={subtitleTooltip}
+                >
+                  {hostSlot && !badgesBelow ? `· ${subtitle}` : subtitle}
+                </p>
+              ) : null}
+            </div>
           ) : null}
         </div>
       ) : null}

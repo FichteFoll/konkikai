@@ -129,6 +129,14 @@ describe("playlistFromPayload", () => {
     assert.equal(row?.channel, "Cat");
   });
 
+  it("shows the episode of a matched video link and keeps its host and channel", () => {
+    const matched = { ...VIDEO, title: "Berserk", episode: 1 };
+    const [row] = playlistFromPayload([YOUTUBE], { [YOUTUBE]: matched }, []);
+    assert.equal(row?.title, "Berserk");
+    assert.equal(row?.episodeLabel, "EP01");
+    assert.equal(row?.subtitle, "youtube.com · Cat");
+  });
+
   it("shows only the host of a video link without a channel", () => {
     const placeholder = { ...VIDEO, title: "YouTube video", titleResolved: false, channel: null };
     const [row] = playlistFromPayload([YOUTUBE], { [YOUTUBE]: placeholder }, []);

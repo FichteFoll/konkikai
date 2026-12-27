@@ -35,7 +35,7 @@ export function SeriesTab({
 }) {
   const item = usePlayerStore((s) => s.playlist[s.currentIndex]);
   const info = item ? anilistInfo[item.source] : undefined;
-  const state = seriesState(item?.source ?? null, info);
+  const state = seriesState(item?.source ?? null, info, item);
   const { details, failure } = useAnilistMediaDetails(
     state === "matched" ? info?.mediaId : undefined,
   );
@@ -77,7 +77,9 @@ function SeriesEmptyState({ state, onMatch }: { state: SeriesState; onMatch: () 
     case "pending":
       return <p className="p-3 text-sm text-muted-foreground">Looking up on AniList…</p>;
     case "unmatchable":
-      return <p className="p-3 text-sm text-muted-foreground">URLs are not matched on AniList</p>;
+      return (
+        <p className="p-3 text-sm text-muted-foreground">This link cannot be matched on AniList</p>
+      );
     case "unmatched":
       return (
         <div className="flex flex-col items-start gap-3 p-3">

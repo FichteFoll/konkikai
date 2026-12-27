@@ -1077,6 +1077,11 @@ export const konkikaiApi = {
       ok: boolean;
       key: string;
       mapping: AnilistMappingEntry | null;
+      /**
+       * Set for a link to a video site, whose mapping applies to the series on this channel,
+       * or to this video only when `channel` is null.
+       */
+      link: { channel: string | null } | null;
       current: {
         matched: boolean;
         id?: number | null;

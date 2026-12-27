@@ -58,6 +58,7 @@ import {
 } from "@/lib/player/anilist-tones";
 import { displayTitle } from "@/lib/player/anilist-title-language";
 import { konkikaiApi, type AnilistMarkWatchedResult } from "@/lib/player/api";
+import { canMatch } from "@/lib/player/link-match";
 import { playlistView } from "@/lib/player/playlist-filter";
 import {
   formatPlaylistMarker,
@@ -1093,7 +1094,7 @@ function CurrentItemMenu({
       anilistNextFollows={anilistLoggedIn && anilistNextFollowsRow(info)}
       anilistNextEpisode={anilistLoggedIn ? anilistNextEpisode(info) : null}
       onAddPath={onAddAfterRow ? (path) => onAddAfterRow(item.id, path) : undefined}
-      onFixMatch={() => onFixMatch(item)}
+      onFixMatch={canMatch(item) ? () => onFixMatch(item) : undefined}
       markWatchedEpisode={markWatchedEpisode ?? undefined}
       onMarkWatched={markWatchedEpisode == null ? undefined : () => onMarkWatched(item)}
       onScore={

@@ -16,6 +16,16 @@ export function rowTitleState(row: {
   return null;
 }
 
+/** The host of an `http` or `https` URL without a leading `www.`, else `null`. */
+export function urlHost(source: string): string | null {
+  if (!/^https?:\/\//i.test(source)) return null;
+  try {
+    return new URL(source).hostname.replace(/^www\./i, "");
+  } catch {
+    return null;
+  }
+}
+
 /**
  * How a playlist row uses its two text lines:
  * - `inline`: title, episode and badges on the first line, the subtitle on the second.

@@ -296,6 +296,8 @@ does not tell a reaction from an episode.
   with the same file name rules and series titles as for files.
 - The match applies to all links of the same channel whose title names the same series.
   When the channel is not known, it applies to this video only.
+  "Remove match" in the dialog removes it again;
+  there is no automatic match to go back to, and so no "Unmatch" either.
 - Matches of links and of files are separate, also for the same series.
 - A matched link with an episode number in its title behaves like a file of that episode:
   it shows the series title and the episode, "Mark ep N watched" works,
