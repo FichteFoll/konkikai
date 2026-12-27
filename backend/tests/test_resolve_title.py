@@ -695,6 +695,7 @@ def _entry(title: str = "Cached", fetched_at: float = EPOCH) -> dict[str, Any]:
         "scope": f"link:youtube:channel:{CHANNEL_ID}",
         "channel": "Cat",
         "fetchedAt": fetched_at,
+        "thumbnail": "",
     }
 
 
@@ -913,6 +914,102 @@ def test_a_cached_title_is_not_returned_while_the_lookup_is_off(yt_dlp, clock):
 
     resolve_title.save(hosts=DEFAULT_HOSTS)
     assert resolve_title.link_info(YOUTUBE_URL) == CACHED_INFO
+
+
+THUMBNAIL_URL = "https://i.example.org/x.jpg?sig=1"
+OTHER_THUMBNAIL_URL = "https://i.example.org/x.jpg?sig=2"
+
+
+def _asked_thumbnail(url: str) -> str | None:
+    """What is known about a link's thumbnail once its lookup has ended."""
+    resolve_title.thumbnail_url(url)
+    _finish_lookups()
+    return resolve_title.thumbnail_url(url)
+
+
+def test_the_title_lookup_finds_the_thumbnail_and_announces_it(yt_dlp, hub):
+    yt_dlp.answers[YOUTUBE_URL] = {**CACHED_OUTPUT, "thumbnail": THUMBNAIL_URL}
+
+    assert _looked_up(YOUTUBE_URL) == CACHED_INFO
+
+    assert resolve_title.thumbnail_url(YOUTUBE_URL) == THUMBNAIL_URL
+    assert yt_dlp.urls == [YOUTUBE_URL]
+    assert hub.notified == ["playlist", "subplaylists", "status"]
+
+
+def test_a_thumbnail_survives_a_restart(yt_dlp):
+    yt_dlp.answers[YOUTUBE_URL] = {**CACHED_OUTPUT, "thumbnail": THUMBNAIL_URL}
+    assert _asked_thumbnail(YOUTUBE_URL) == THUMBNAIL_URL
+
+    _restart()
+
+    assert resolve_title.thumbnail_url(YOUTUBE_URL) == THUMBNAIL_URL
+    _finish_lookups()
+    assert yt_dlp.urls == [YOUTUBE_URL]
+
+
+@pytest.mark.parametrize(
+    ("output", "expected"),
+    [
+        ({}, None),
+        ({"thumbnail": "file:///etc/passwd"}, None),
+        ({"thumbnail": 5}, None),
+        ({"entries": [{"thumbnail": THUMBNAIL_URL}]}, THUMBNAIL_URL),
+        ({"entries": [None]}, None),
+    ],
+)
+def test_only_web_addresses_are_thumbnails(yt_dlp, output, expected):
+    yt_dlp.answers[YOUTUBE_URL] = {**CACHED_OUTPUT, **output}
+
+    assert _asked_thumbnail(YOUTUBE_URL) == expected
+    _finish_lookups()
+    assert yt_dlp.urls == [YOUTUBE_URL]
+
+
+def test_a_title_cached_without_a_thumbnail_is_looked_up_for_it(yt_dlp, hub, clock):
+    entry = _entry(fetched_at=EPOCH + clock.now)
+    del entry["thumbnail"]
+    _write_cache({YOUTUBE_URL: entry})
+    assert _looked_up(YOUTUBE_URL) == CACHED_INFO
+    assert yt_dlp.urls == []
+
+    yt_dlp.answers[YOUTUBE_URL] = None
+    assert _asked_thumbnail(YOUTUBE_URL) is None
+    assert _asked_thumbnail(YOUTUBE_URL) is None
+    assert yt_dlp.urls == [YOUTUBE_URL]
+
+    clock.now += resolve_title.RETRY_S
+    yt_dlp.answers[YOUTUBE_URL] = {**CACHED_OUTPUT, "thumbnail": THUMBNAIL_URL}
+    assert _asked_thumbnail(YOUTUBE_URL) == THUMBNAIL_URL
+    assert yt_dlp.urls == [YOUTUBE_URL] * 2
+    assert hub.notified == ["status"]
+
+
+def test_a_thumbnail_that_cannot_be_fetched_is_looked_up_again(yt_dlp, hub, clock):
+    _write_cache({YOUTUBE_URL: {**_entry(), "thumbnail": THUMBNAIL_URL}})
+    yt_dlp.answers[YOUTUBE_URL] = {**CACHED_OUTPUT, "thumbnail": OTHER_THUMBNAIL_URL}
+    assert resolve_title.thumbnail_url(YOUTUBE_URL) == THUMBNAIL_URL
+
+    resolve_title.thumbnail_failed(YOUTUBE_URL, THUMBNAIL_URL)
+    _finish_lookups()
+    assert resolve_title.thumbnail_url(YOUTUBE_URL) == OTHER_THUMBNAIL_URL
+    assert hub.notified == ["status"]
+
+    # An outdated report, and one right after the lookup
+    resolve_title.thumbnail_failed(YOUTUBE_URL, THUMBNAIL_URL)
+    resolve_title.thumbnail_failed(YOUTUBE_URL, OTHER_THUMBNAIL_URL)
+    _finish_lookups()
+    assert yt_dlp.urls == [YOUTUBE_URL]
+
+
+def test_no_thumbnail_is_looked_up_or_answered_while_the_lookup_is_off(yt_dlp):
+    _write_cache({YOUTUBE_URL: {**_entry(), "thumbnail": THUMBNAIL_URL}})
+    resolve_title.save(enabled=False)
+
+    assert _asked_thumbnail(YOUTUBE_URL) is None
+    resolve_title.thumbnail_failed(YOUTUBE_URL, THUMBNAIL_URL)
+    _finish_lookups()
+    assert yt_dlp.urls == []
 
 
 def test_the_store_is_copied_under_the_write_lock_and_written_outside_its_own(yt_dlp, monkeypatch):

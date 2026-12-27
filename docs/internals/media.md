@@ -409,7 +409,7 @@ as the video may have been deleted,
 and the next attempt follows the rules of a failed run.
 
 The titles found are also kept in `link_titles.json` in the cache directory,
-as `{"version": 1, "links": {<URL>: {"title", "scope", "channel", "fetchedAt"}}}`,
+as `{"version": 1, "links": {<URL>: {"title", "scope", "channel", "fetchedAt", "thumbnail"}}}`,
 oldest first and with `fetchedAt` in epoch seconds.
 The file is loaded on the first `link_info` or `header_name`,
 so a link in it is shown without running yt-dlp,
@@ -417,6 +417,17 @@ and written after every successful lookup, through a temporary file.
 Failed lookups, pages without a title and running or upcoming live streams are left out.
 Turning the lookup off or removing a host deletes nothing from the file,
 but its titles are not shown until the link may be looked up again.
+
+The same run finds the URL of the video's thumbnail,
+which `thumbnail_url` answers without waiting, like `link_info`.
+Only `http` and `https` URLs are taken.
+`thumbnail` in the file is `""` when yt-dlp names none.
+It is missing in entries of older versions,
+and such a link is looked up again once its thumbnail is asked for, that is, when it plays.
+A new or changed thumbnail URL marks the `status` topic.
+Such URLs can expire,
+so `thumbnail_failed` queues a new lookup for one that could not be fetched,
+unless it was found less than `RETRY_S` ago.
 
 `LinkInfo.scope` identifies the channel of a link:
 `link:<site>:channel:<id>`,

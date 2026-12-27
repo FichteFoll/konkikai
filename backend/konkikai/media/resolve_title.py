@@ -1,5 +1,5 @@
 """
-Titles of links to video sites, looked up with `yt-dlp -J --no-download`,
+Titles and thumbnail URLs of links to video sites, looked up with `yt-dlp -J --no-download`,
 and file names of direct links, asked from their servers (`content_disposition`).
 
 Only `http` and `https` links on the listed hosts reach yt-dlp,
@@ -7,10 +7,10 @@ and only servers on the domains of `syncplay.trusted_domains` are asked for a fi
 A link to a video site is never a direct link.
 Local paths and other URLs are never looked up, and nothing is while the lookup is off.
 
-`link_info` and `header_name` never wait:
+`link_info`, `thumbnail_url` and `header_name` never wait:
 they answer what is known and queue a lookup of an unknown link.
 A few daemon threads work through the queue,
-and each title or name they find marks the event topics that depend on it.
+and each title, thumbnail or name they find marks the event topics that depend on it.
 What they find is also kept in `link_titles.json` in the cache directory,
 so a link seen before needs no lookup after a restart.
 
@@ -379,7 +379,20 @@ def _lookup_from(data: dict[str, Any], url: str) -> _Lookup | None:
         if title is None:
             return None
     live = data.get("live_status") in {"is_live", "is_upcoming"}
-    return _Lookup(_info_from(data, title, site, url), time.time(), live=live)
+    info = _info_from(data, title, site, url)
+    return _Lookup(info, time.time(), thumbnail=_thumbnail(data), live=live)
+
+
+def _thumbnail(data: dict[str, Any]) -> str:
+    """The URL of the thumbnail, of the first entry for a post with several videos, or `""`."""
+    entries = data.get("entries")
+    first = entries[0] if isinstance(entries, list) and entries else None
+    for source in (data, first):
+        url = _text(source, "thumbnail") if isinstance(source, dict) else None
+        # ffmpeg opens it, and would read a local file as well.
+        if url and url.lower().startswith(("http://", "https://")):
+            return url
+    return ""
 
 
 def _info_from(data: dict[str, Any], title: str, site: _Site, url: str) -> LinkInfo:
@@ -469,6 +482,9 @@ class _Lookup:
     fetched_at: float
     # On the monotonic clock: finite after a failed run, infinite without a title or name.
     retry_at: float = -math.inf
+    # The URL of the thumbnail, `""` when yt-dlp names none.
+    # `None` when that is not known, as for titles cached before thumbnails were.
+    thumbnail: str | None = None
     # Whether the video is a running or upcoming live stream, whose title may soon be another
     live: bool = False
     # Whether the link was looked up as a direct link.
@@ -481,9 +497,13 @@ class _Lookup:
         return math.isfinite(self.retry_at)
 
     @property
+    def must_wait(self) -> bool:
+        return time.monotonic() < self.retry_at
+
+    @property
     def due(self) -> bool:
         """Whether the link is to be looked up again."""
-        if time.monotonic() < self.retry_at:
+        if self.must_wait:
             return False
         # A negative age is from a clock that was wrong when the title was found.
         return self.info is None or not 0 <= time.time() - self.fetched_at < REFRESH_S
@@ -520,6 +540,39 @@ def link_info(raw: str) -> LinkInfo | None:
     url = _resolvable_url(raw)
     info = None if url is None else _known(url, direct=False)
     return info if isinstance(info, LinkInfo) else None
+
+
+def thumbnail_url(raw: str) -> str | None:
+    """The URL of a link's thumbnail as far as it is known, without waiting, like `link_info`.
+
+    A link whose title was cached without a thumbnail is queued for a lookup as well.
+    """
+    url = _resolvable_url(raw)
+    if url is None or _known(url, direct=False) is None:
+        return None
+    with _store_lock:
+        lookup = _store.get(url)
+        if lookup is None:
+            return None
+        if lookup.thumbnail is None and not lookup.must_wait:
+            _enqueue(url)
+        return lookup.thumbnail or None
+
+
+def thumbnail_failed(raw: str, failed_url: str) -> None:
+    """Queue a new lookup of a link whose thumbnail could not be fetched, as its URL may expire.
+
+    A URL that was found less than `RETRY_S` ago is not looked up again.
+    """
+    url = _resolvable_url(raw)
+    if url is None:
+        return
+    with _store_lock:
+        lookup = _store.get(url)
+        if lookup is None or lookup.thumbnail != failed_url or lookup.must_wait:
+            return
+        if not 0 <= time.time() - lookup.fetched_at < RETRY_S:
+            _enqueue(url)
 
 
 def header_name(raw: str) -> str | None:
@@ -618,10 +671,16 @@ def _look_up(url: str, generation: int) -> None:
         changed = lookup.info is not None and (known is None or known.info != lookup.info)
         if changed and direct:
             _names_revision += 1
+        new_thumbnail = bool(lookup.thumbnail) and (
+            known is None or known.thumbnail != lookup.thumbnail
+        )
     if lookup.info is None:
         return
     if changed:
         _announce(direct=direct)
+    if new_thumbnail:
+        # The link may be playing, and the status holds the address of its thumbnail.
+        events.get_hub().notify("status")
     _save_cache(generation)
 
 
@@ -688,7 +747,13 @@ def _lookup_from_entry(entry: Any) -> _Lookup | None:
     # Not `math.isfinite`, which raises for an integer beyond the range of a float.
     if not abs(fetched_at) <= sys.float_info.max:
         return None
-    return _Lookup(info, fetched_at, direct=isinstance(info, HeaderName))
+    thumbnail = entry.get("thumbnail")
+    return _Lookup(
+        info,
+        fetched_at,
+        thumbnail=thumbnail if isinstance(thumbnail, str) else None,
+        direct=isinstance(info, HeaderName),
+    )
 
 
 def _info_from_entry(entry: dict[str, Any]) -> LinkInfo | HeaderName | None:
@@ -703,16 +768,19 @@ def _info_from_entry(entry: dict[str, Any]) -> LinkInfo | HeaderName | None:
     return LinkInfo(title, scope, channel)
 
 
-def _entry_from(info: LinkInfo | HeaderName, fetched_at: float) -> dict[str, Any]:
+def _entry_from(info: LinkInfo | HeaderName, lookup: _Lookup) -> dict[str, Any]:
     """The entry of the cache file that `_lookup_from_entry` reads."""
     if isinstance(info, HeaderName):
-        return {"fileName": info.name, "fetchedAt": fetched_at}
-    return {
+        return {"fileName": info.name, "fetchedAt": lookup.fetched_at}
+    entry = {
         "title": info.title,
         "scope": info.scope,
         "channel": info.channel,
-        "fetchedAt": fetched_at,
+        "fetchedAt": lookup.fetched_at,
     }
+    if lookup.thumbnail is not None:
+        entry["thumbnail"] = lookup.thumbnail
+    return entry
 
 
 def _save_cache(generation: int) -> None:
@@ -726,7 +794,7 @@ def _save_cache(generation: int) -> None:
             path = _cache_path()
             lookups = list(_store.items())
         links = {
-            url: _entry_from(lookup.info, lookup.fetched_at)
+            url: _entry_from(lookup.info, lookup)
             for url, lookup in lookups
             if lookup.info is not None and not lookup.live
         }
