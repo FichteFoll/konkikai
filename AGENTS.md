@@ -52,7 +52,7 @@ and `player/` stands for `frontend/src/components/player/`.
 | process model, SSE topics, frontend state flow (`backend.py`, `web/events.py`, `lib/player/store.ts`, `lib/player/event-stream.ts`, `lib/player/backend-sync.ts`, `lib/player/subplaylist-store.ts`, `lib/player/open-external.ts`, `lib/player/external-links.ts`) | `docs/internals/architecture.md` |
 | mpv process, IPC and lifecycle (`mpv/manager.py`, `mpv/client.py`, `mpv/ipc.py`, `mpv/winpipe.py`) | `docs/internals/architecture.md`, and `docs/playback.md` or `docs/configuration.md` where users notice it |
 | thumbnails and audio devices (`mpv/thumbnail.py`, `mpv/audio_devices.py`) | `docs/internals/media.md`, `docs/playback.md`, `docs/interface.md` |
-| titles of links (`media/resolve_title.py`, `media/yt_dlp.py`) | `docs/configuration.md`, `docs/anilist.md`, `docs/playlist.md`, `docs/internals/media.md` |
+| titles of links (`media/resolve_title.py`, `media/content_disposition.py`, `media/yt_dlp.py`) | `docs/configuration.md`, `docs/file-names.md`, `docs/anilist.md`, `docs/playlist.md`, `docs/internals/media.md` |
 | AniList login, progress sync, matching, scores, notifications (`anilist/`, `web/notifications.py`, `player/anilist/`, `player/anilist-menu.tsx`, `player/anilist-accounts.tsx`, `player/anilist-token-field.tsx`, `player/anilist-icon.tsx`, `player/score-dialog.tsx`) | `docs/anilist.md`, `docs/internals/anilist.md` |
 | played-time evaluation shared by AniList and the sub-playlists' played rule (`playback_progress.py`) | `docs/internals/anilist.md`, `docs/internals/syncplay.md` |
 | SFTP, search script, downloads, candidates, media index (`media/`, `player/download-queue.tsx`, `player/downloads-button.tsx`) | `docs/downloads.md`, `docs/internals/media.md` |

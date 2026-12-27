@@ -237,6 +237,68 @@ def test_watch_tick_times_links_with_the_same_last_segment_apart(watch):
     ]
 
 
+def test_watch_tick_times_direct_links_with_the_same_last_segment_apart(watch):
+    links = [f"https://files.example.org/{d}/Show%20-%2003.mkv" for d in ("a", "b")]
+
+    watch.source = links[0]
+    _tick(watch, 0.0, 4.0)
+    _tick(watch, 3.0, 4.0)
+    watch.source = links[1]
+    _tick(watch, 4.0, 4.0)
+    _tick(watch, 5.0, 4.0)
+    assert [call["source"] for call in watch.calls] == links[:1]
+
+    _tick(watch, 6.0, 4.0)
+    assert [(call["source"], call["episode"]) for call in watch.calls] == [
+        (links[0], 3),
+        (links[1], 3),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("source", "label"),
+    [
+        ("/media/[Grp] Show - 03.mkv", "'[Grp] Show - 03.mkv'"),
+        (
+            "https://me:p%40ss@files.example.org:81/dl/Show%20-%2003.mkv?token=x@y",
+            "'https://files.example.org:81/dl/Show%20-%2003.mkv?token=x@y'",
+        ),
+        ("HTTPS://me@files.example.org/a@b", "'HTTPS://files.example.org/a@b'"),
+        ("https://files.example.org/a@b", "'https://files.example.org/a@b'"),
+    ],
+)
+def test_watch_tick_logs_links_in_full_but_without_credentials(watch, caplog, source, label):
+    watch.source = source
+
+    with caplog.at_level("INFO", logger="konkikai.anilist.sync"):
+        _tick(watch, 0.0, 4.0)
+        _tick(watch, 3.0, 4.0)
+
+    assert f"timer started for {label}" in caplog.text
+    # The outcome of the reading: an episode or none
+    assert caplog.messages[-1].endswith(label)
+    assert "me@" not in caplog.text
+    assert "p%40ss" not in caplog.text
+
+
+def test_watch_tick_logs_the_file_name_the_server_of_a_link_sends(watch, caplog):
+    config.write_trusted_domains(True, ["files.example.org"])
+    link = "https://files.example.org/download/8f3a"
+    name = "[Kumo] Frieren - 05.mkv"
+    watch.source = link.replace("://", "://me:secret@")
+
+    with caplog.at_level("INFO", logger="konkikai.anilist.sync"):
+        _tick(watch, 0.0, 4.0)
+        resolve_title._store[link] = resolve_title._Lookup(
+            resolve_title.HeaderName(name), time.time(), direct=True
+        )
+        _tick(watch, 3.0, 4.0)
+
+    started, met = [m for m in caplog.messages if link in m]
+    assert started.endswith(f"timer started for '{link}'")
+    assert met.endswith(f"source='{link}' ('{name}')")
+
+
 @pytest.mark.parametrize(
     ("mpv_path", "mpv_duration", "video_length"),
     [(None, 1440.0, 1440.0), (None, None, None), ("https://x.com/other", 1440.0, None)],
@@ -473,7 +535,9 @@ TODAY_FUZZY = {"year": 2026, "month": 11, "day": 8}
 
 
 def _update(episode: int) -> dict:
-    return anilist_sync.try_update_progress(client_key="k", source="show-ep.mkv", episode=episode)
+    return anilist_sync.try_update_progress(
+        client_key="k", source=f"Show - {episode:02}.mkv", episode=episode
+    )
 
 
 def _list_entry(**fields) -> dict:
@@ -529,6 +593,25 @@ def test_tracker_resolves_the_season_and_year_key(progress, monkeypatch):
         anilist_sync.try_update_progress(client_key="k", source=source, episode=5)
 
     assert asked == ["Mushoku Tensei S2", "Pocket Monsters (2023)"]
+
+
+@pytest.mark.skipif(not ANIPARSE_AVAILABLE, reason="aniparse not installed")
+def test_an_episode_read_before_the_file_name_arrived_is_not_written(progress):
+    """The episode of the URL must not be written to the series of the file name."""
+    config.write_trusted_domains(True, ["files.example.org"])
+    link = "https://files.example.org/download/8f3a"
+    progress.media_list = {"MediaList": {"progress": 7, "status": "CURRENT", "media": {}}}
+    episode = targets.episode_of(link)
+    assert episode == 8
+    resolve_title._store[link] = resolve_title._Lookup(
+        resolve_title.HeaderName("[Kumo] Frieren - 05.mkv"), time.time(), direct=True
+    )
+
+    result = anilist_sync.try_update_progress(client_key="k", source=link, episode=episode)
+
+    assert result == {"ok": True, "skipped": "reading_changed", "episode": 8}
+    assert progress.saves == []
+    assert anilist_sync._reported == {}
 
 
 def test_mapping_change_during_a_tick_is_not_undone_by_it(progress, monkeypatch):
@@ -642,7 +725,7 @@ def test_first_episode_of_a_completed_show_offers_rewatching(progress):
     assert (entry["kind"], entry["audience"]) == ("anilist_rewatch_prompt", "account")
     toast = entry["payload"]
     assert (toast["mediaId"], toast["episode"], toast["status"]) == (42, 1, "COMPLETED")
-    assert anilist_sync._reported == {(1, "show-ep.mkv"): 1}
+    assert anilist_sync._reported == {(1, "Show - 01.mkv"): 1}
     assert notifications.read("unbound", None, 0)["entries"] == []
     stored = json.loads(notifications._log_path().read_text(encoding="utf-8"))
     assert [e["kind"] for e in stored["entries"]] == ["anilist_rewatch_prompt"]
@@ -775,7 +858,7 @@ def test_a_short_file_writes_without_asking_for_the_length(progress, media_detai
     progress.media_list = _list_entry(progress=2, status="CURRENT")
 
     result = anilist_sync.try_update_progress(
-        client_key="k", source="show-ep.mkv", episode=3, video_length=1.0
+        client_key="k", source="Show - 03.mkv", episode=3, video_length=1.0
     )
 
     assert result.get("updated") is True
@@ -798,7 +881,7 @@ def test_missing_list_entry_is_not_next_episode(progress):
     result = _update(3)
 
     assert result["skipped"] == "not_next_episode"
-    assert anilist_sync._reported == {(1, "show-ep.mkv"): 3}
+    assert anilist_sync._reported == {(1, "Show - 03.mkv"): 3}
 
 
 def _forget_user_lists():

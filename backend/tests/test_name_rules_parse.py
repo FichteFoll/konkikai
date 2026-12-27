@@ -175,6 +175,22 @@ def test_playlist_displays_are_null_without_aniparse(monkeypatch):
     assert parse.playlist_displays(["/x/a.mkv"]) == {"/x/a.mkv": None}
 
 
+def test_the_file_name_of_a_direct_link_is_sent_without_aniparse(monkeypatch):
+    monkeypatch.setattr(parse, "ANIPARSE_AVAILABLE", False)
+    link = "https://files.example.org/dl/Show%20-%2005.mkv"
+
+    assert parse.playlist_displays([link]) == {
+        link: {
+            "title": None,
+            "episode": None,
+            "episodeTitle": None,
+            "year": None,
+            "kind": None,
+            "fileName": "Show - 05.mkv",
+        }
+    }
+
+
 def test_saved_rules_apply_to_the_playlist_displays(aniparse, client, forgotten):
     http, _, hub = client
     rev = name_rules.revision()

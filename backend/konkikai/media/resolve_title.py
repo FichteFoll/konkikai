@@ -1,18 +1,23 @@
 """
-Titles of links to video sites, looked up with `yt-dlp -J --no-download`.
+Titles of links to video sites, looked up with `yt-dlp -J --no-download`,
+and file names of direct links, asked from their servers (`content_disposition`).
 
 Only `http` and `https` links on the listed hosts reach yt-dlp,
-never local paths or other URLs, and none while the lookup is off.
+and only servers on the domains of `syncplay.trusted_domains` are asked for a file name.
+A link to a video site is never a direct link.
+Local paths and other URLs are never looked up, and nothing is while the lookup is off.
 
-`link_info` never waits: it answers what is known and queues a lookup of an unknown link.
+`link_info` and `header_name` never wait:
+they answer what is known and queue a lookup of an unknown link.
 A few daemon threads work through the queue,
-and each title they find marks the event topics whose `displays` carry it.
+and each title or name they find marks the event topics that depend on it.
 What they find is also kept in `link_titles.json` in the cache directory,
 so a link seen before needs no lookup after a restart.
 
 The settings are `media.resolve_link_titles` and `media.link_title_hosts` in `config.toml`.
 They are loaded from the file on first use and replaced by `save`,
 so hand edits of the file take effect on the next start.
+The trusted domains are read from the file on every use.
 """
 
 from __future__ import annotations
@@ -32,10 +37,11 @@ from collections import deque
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlsplit
 
 from konkikai import config, paths, winproc
-from konkikai.media import yt_dlp
+from konkikai.media import content_disposition, yt_dlp
+from konkikai.syncplay import trusted_domains
 from konkikai.web import events
 
 logger = logging.getLogger(__name__)
@@ -129,8 +135,12 @@ def settings() -> Settings:
 
 
 def revision() -> int:
-    """Changes with the installed settings; loads them first, so it never changes unannounced."""
-    return _current()[0]
+    """Changes with the installed settings and with the file names of direct links.
+
+    It loads the settings first, so it never changes unannounced.
+    Both parts only grow, so their sum changes whenever one of them does.
+    """
+    return _current()[0] + _names_revision
 
 
 def save(*, enabled: bool | None = None, hosts: list[str] | None = None) -> Settings:
@@ -149,12 +159,28 @@ def save(*, enabled: bool | None = None, hosts: list[str] | None = None) -> Sett
         )
         _swap(new)
     with _store_lock:
-        for url, lookup in [item for item in _store.items() if item[1].failed]:
-            if lookup.info is None:
-                del _store[url]
-            else:
-                _store[url] = replace(lookup, retry_at=-math.inf)
+        _forget_failures()
     return new
+
+
+def trusted_domains_changed() -> None:
+    """Read direct links anew after `syncplay.trusted_domains` changed in the file.
+
+    Failures are forgotten, as a refused redirect may lead to a trusted domain now.
+    """
+    global _names_revision
+    with _store_lock:
+        _names_revision += 1
+        _forget_failures()
+
+
+def _forget_failures() -> None:
+    """Make failed lookups due again; the caller holds `_store_lock`."""
+    for url, lookup in [item for item in _store.items() if item[1].failed]:
+        if lookup.info is None:
+            del _store[url]
+        else:
+            _store[url] = replace(lookup, retry_at=-math.inf)
 
 
 def _matches(hostname: str, hosts: tuple[str, ...]) -> bool:
@@ -221,6 +247,29 @@ def _resolvable_url(raw: str) -> str | None:
     return url
 
 
+def _direct_url(raw: str) -> str | None:
+    """The URL to ask for the file name of a direct link, `None` for any other entry.
+
+    A direct link is on a trusted domain and not on a video site, while the lookup is on.
+    The list of domains counts also while "Only switch to trusted domains" is off.
+    """
+    if not settings().enabled or is_platform_url(raw):
+        return None
+    try:
+        # Not `urlparse`, which splits a file name such as `Steins;Gate - 01.mkv` at the `;`.
+        parts = urlsplit(raw.strip())
+        # Reading the port raises when it is invalid.
+        if parts.scheme not in {"http", "https"} or parts.port == 0:
+            return None
+        domains = config.read_trusted_domains()["domains"]
+    except ValueError, OSError:
+        # `config.ConfigError` is a `ValueError`.
+        return None
+    # Drop credentials if present
+    url = parts._replace(netloc=parts.netloc.rpartition("@")[2], fragment="").geturl()
+    return url if trusted_domains.is_trusted(url, only_trusted=True, domains=domains) else None
+
+
 def _hostname(url: str) -> str:
     return urlparse(url).hostname or ""
 
@@ -264,6 +313,13 @@ class LinkInfo:
     title: str
     scope: str
     channel: str | None
+
+
+@dataclass(frozen=True)
+class HeaderName:
+    """The file name the server of a direct link sends."""
+
+    name: str
 
 
 _YOUTUBE_CHANNEL_ID = re.compile(r"UC[\w-]{22}", re.ASCII)
@@ -338,7 +394,7 @@ def _info_from(data: dict[str, Any], title: str, site: _Site, url: str) -> LinkI
 
 
 class _TransientFailure(Exception):
-    """yt-dlp failed in a way a later attempt may not (timeout, network)."""
+    """A lookup failed in a way a later attempt may not (timeout, network)."""
 
 
 def _run_yt_dlp(url: str) -> _Lookup | None:
@@ -374,6 +430,22 @@ def _run_yt_dlp(url: str) -> _Lookup | None:
     return _lookup_from(data, url)
 
 
+def _fetch_header_name(url: str) -> str | None:
+    """Ask the server of a direct link for the file name; `None` when it names none."""
+    try:
+        return content_disposition.fetch_file_name(
+            url, allows=lambda target: _direct_url(target) is not None
+        )
+    except content_disposition.LookupFailed as exc:
+        logger.debug("no file name: %s", exc)
+        raise _TransientFailure from exc
+
+
+def _look_up_name(url: str) -> _Lookup | None:
+    name = _fetch_header_name(url)
+    return None if name is None else _Lookup(HeaderName(name), time.time(), direct=True)
+
+
 # A failed run is not repeated before this many seconds have passed.
 RETRY_S = 600
 
@@ -390,15 +462,19 @@ _STORE_MAX = 4096
 
 @dataclass(frozen=True)
 class _Lookup:
-    """What the runs for a link have found; `info` is `None` until one finds a title."""
+    """What the runs for a link have found; `info` is `None` until one finds a title or name."""
 
-    info: LinkInfo | None
+    info: LinkInfo | HeaderName | None
     # When `info` was found, in epoch seconds
     fetched_at: float
-    # On the monotonic clock: finite after a failed run, infinite for a page without a title.
+    # On the monotonic clock: finite after a failed run, infinite without a title or name.
     retry_at: float = -math.inf
     # Whether the video is a running or upcoming live stream, whose title may soon be another
     live: bool = False
+    # Whether the link was looked up as a direct link.
+    # The settings can change that, and then the entry says nothing about the link,
+    # also when nothing was found.
+    direct: bool = False
 
     @property
     def failed(self) -> bool:
@@ -414,9 +490,9 @@ class _Lookup:
 
 
 # Guards everything below but `_write_lock`.
-# No search for yt-dlp or run of it, no `notify` and no write of the cache file
+# No search for yt-dlp or run of it, no request, no `notify` and no write of the cache file
 # happens while it is held.
-# `_lock` may be taken while holding it, never the other way round.
+# `_lock` may be taken and the config file read while holding it, never the other way round.
 _store_lock = threading.Lock()
 # By normalized URL, oldest first
 _store: dict[str, _Lookup] = {}
@@ -427,6 +503,8 @@ _threads = 0
 # The tests bump it, which makes the running threads end without changing anything.
 _generation = 0
 _cache_loaded = False
+# Grows when a name was found or the trusted domains changed; a part of `revision`.
+_names_revision = 0
 
 # Held while the store is copied and written to the cache file; taken before `_store_lock`.
 _write_lock = threading.Lock()
@@ -440,14 +518,34 @@ def link_info(raw: str) -> LinkInfo | None:
     `None` for anything that is not `is_resolvable`, also when its title was looked up before.
     """
     url = _resolvable_url(raw)
-    if url is None:
+    info = None if url is None else _known(url, direct=False)
+    return info if isinstance(info, LinkInfo) else None
+
+
+def header_name(raw: str) -> str | None:
+    """The file name the server of a direct link sends, as far as it is known.
+
+    It does not wait; an unknown or old name is queued for a lookup.
+    """
+    # Called for every file of the media index, so other names must cost nothing.
+    if "://" not in raw:
         return None
+    url = _direct_url(raw)
+    info = None if url is None else _known(url, direct=True)
+    return info.name if isinstance(info, HeaderName) else None
+
+
+def _known(url: str, *, direct: bool) -> LinkInfo | HeaderName | None:
+    """What was found for a link of this kind; an unknown or old one is queued for a lookup."""
     with _store_lock:
         _load_cache()
         lookup = _store.get(url)
-        if lookup is None or lookup.due:
+        if lookup is None or lookup.direct != direct:
             _enqueue(url)
-    return lookup.info if lookup else None
+            return None
+        if lookup.due:
+            _enqueue(url)
+        return lookup.info
 
 
 def _enqueue(url: str) -> None:
@@ -474,7 +572,7 @@ def _work_through_queue(generation: int) -> None:
 def _next_url(generation: int) -> str | None:
     """Take the next URL that may still be looked up, or count the calling thread as ended.
 
-    Both happen under the lock that `link_info` queues under,
+    Both happen under the lock that `_known` queues under,
     so a URL is never left to a thread that has already seen the queue empty.
     """
     global _threads
@@ -483,7 +581,7 @@ def _next_url(generation: int) -> str | None:
             return None
         while _queue:
             url = _queue.popleft()
-            if is_resolvable(url):
+            if is_resolvable(url) or _direct_url(url) is not None:
                 return url
             _pending.discard(url)
         _threads -= 1
@@ -491,30 +589,53 @@ def _next_url(generation: int) -> str | None:
 
 
 def _look_up(url: str, generation: int) -> None:
-    """Run yt-dlp for a URL, store the outcome, announce a new title and save what was found."""
+    """Look up a URL as what it is now, store the outcome, announce and save what was found."""
+    global _names_revision
+    # Checked right before the run, as `fetch_file_name` does not check its first URL.
+    direct = _direct_url(url) is not None
     try:
-        lookup = _run_yt_dlp(url) or _Lookup(None, time.time(), retry_at=math.inf)
+        lookup = _look_up_name(url) if direct else _run_yt_dlp(url)
+        if lookup is None:
+            lookup = _Lookup(None, time.time(), retry_at=math.inf, direct=direct)
     except Exception as exc:
         if not isinstance(exc, _TransientFailure):
-            logger.exception("looking up the title of %s failed", url)
-        lookup = _Lookup(None, time.time(), retry_at=time.monotonic() + RETRY_S)
+            logger.exception("looking up %s failed", url)
+        lookup = _Lookup(None, time.time(), retry_at=time.monotonic() + RETRY_S, direct=direct)
     with _store_lock:
         if generation != _generation:
             return
         _pending.discard(url)
         known = _store.get(url)
+        if known is not None and known.direct != direct:
+            known = None
         if lookup.info is None and known is not None and known.info is not None:
-            # The video may be gone, but its title still says what the link was.
+            # The video or file may be gone, but its title or name still says what the link was.
             _store[url] = replace(known, retry_at=time.monotonic() + RETRY_S)
             return
         _store.pop(url, None)
         _store[url] = lookup
         _drop_oldest()
+        changed = lookup.info is not None and (known is None or known.info != lookup.info)
+        if changed and direct:
+            _names_revision += 1
     if lookup.info is None:
         return
-    if known is None or known.info != lookup.info:
-        events.get_hub().notify("playlist", "subplaylists")
+    if changed:
+        _announce(direct=direct)
     _save_cache(generation)
+
+
+def _announce(*, direct: bool) -> None:
+    """Notify the topics that a new title, or the new name of a direct link, changes."""
+    if not direct:
+        events.get_hub().notify("playlist", "subplaylists")
+        return
+    # Imported here, as `sync` imports this module through `parse`.
+    from konkikai.anilist import sync as anilist_sync
+
+    # The playing link may have been handled under the reading of its URL.
+    anilist_sync.forget_reported()
+    events.get_hub().notify("parsing", "playlist", "subplaylists")
 
 
 def _drop_oldest() -> None:
@@ -558,22 +679,44 @@ def _lookup_from_entry(entry: Any) -> _Lookup | None:
     """An entry of the cache file, `None` when it is malformed."""
     if not isinstance(entry, dict):
         return None
-    title, scope = _text(entry, "title"), _text(entry, "scope")
-    # A missing channel is malformed, while `None` stands for a single video.
-    channel = entry.get("channel", False)
+    info = _info_from_entry(entry)
     fetched_at = entry.get("fetchedAt")
-    if title is None or scope is None or not isinstance(channel, str | None):
+    if info is None:
         return None
     if isinstance(fetched_at, bool) or not isinstance(fetched_at, int | float):
         return None
     # Not `math.isfinite`, which raises for an integer beyond the range of a float.
     if not abs(fetched_at) <= sys.float_info.max:
         return None
-    return _Lookup(LinkInfo(title, scope, channel), fetched_at)
+    return _Lookup(info, fetched_at, direct=isinstance(info, HeaderName))
+
+
+def _info_from_entry(entry: dict[str, Any]) -> LinkInfo | HeaderName | None:
+    if "fileName" in entry:
+        name = _text(entry, "fileName")
+        return None if name is None else HeaderName(name)
+    title, scope = _text(entry, "title"), _text(entry, "scope")
+    # A missing channel is malformed, while `None` stands for a single video.
+    channel = entry.get("channel", False)
+    if title is None or scope is None or not isinstance(channel, str | None):
+        return None
+    return LinkInfo(title, scope, channel)
+
+
+def _entry_from(info: LinkInfo | HeaderName, fetched_at: float) -> dict[str, Any]:
+    """The entry of the cache file that `_lookup_from_entry` reads."""
+    if isinstance(info, HeaderName):
+        return {"fileName": info.name, "fetchedAt": fetched_at}
+    return {
+        "title": info.title,
+        "scope": info.scope,
+        "channel": info.channel,
+        "fetchedAt": fetched_at,
+    }
 
 
 def _save_cache(generation: int) -> None:
-    """Write the titles in the store to the cache file; a failure only costs a later lookup."""
+    """Write the titles and names in the store to the cache file; a failure only costs a later lookup."""
     # The copy is taken under the write lock as well,
     # so that a slower thread cannot replace a newer file with an older copy.
     with _write_lock:
@@ -583,12 +726,7 @@ def _save_cache(generation: int) -> None:
             path = _cache_path()
             lookups = list(_store.items())
         links = {
-            url: {
-                "title": lookup.info.title,
-                "scope": lookup.info.scope,
-                "channel": lookup.info.channel,
-                "fetchedAt": lookup.fetched_at,
-            }
+            url: _entry_from(lookup.info, lookup.fetched_at)
             for url, lookup in lookups
             if lookup.info is not None and not lookup.live
         }

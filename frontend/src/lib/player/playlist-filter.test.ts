@@ -51,6 +51,16 @@ describe("matchesPlaylistFilter", () => {
     assert.equal(matchesPlaylistFilter(it1, "shows"), false);
   });
 
+  it("matches the file name the backend read instead of the end of the URL", () => {
+    const it1 = item("https://files.example.org/download/8f3a", {
+      title: "Frieren",
+      fileName: "[Kumo] Frieren - 05 (1080p).mkv",
+    });
+    assert.equal(matchesPlaylistFilter(it1, "kumo"), true);
+    assert.equal(matchesPlaylistFilter(it1, "1080P"), true);
+    assert.equal(matchesPlaylistFilter(it1, "8f3a"), false);
+  });
+
   it("matches everything for an empty or whitespace-only query", () => {
     const it1 = item("/x/a.mkv");
     assert.equal(matchesPlaylistFilter(it1, ""), true);

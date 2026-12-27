@@ -14,6 +14,7 @@ and a special never gets an episode (`is_special`).
 The playlist payload carries `display_of` per entry (`playlist_displays`),
 and the looked-up title (`resolve_title`) for links to video sites.
 Their URLs are never parsed, and their titles (`link_name`) only for a match by hand.
+A direct link on a trusted domain is read by the file name its server sends, once that is known.
 """
 
 from __future__ import annotations
@@ -45,9 +46,14 @@ except ImportError:  # pragma: no cover
 def file_name(raw: str) -> str:
     """The decoded file name of a path or URL; never feed a full URL to aniparse.
 
+    For a direct link that is the name its server sends (`resolve_title.header_name`), once known,
+    and the last segment of the URL's path until then. Asking for it queues its lookup.
     Every reading of a playlist entry goes through this, so they all see the same name.
     """
     raw = (raw or "").strip()
+    if (name := resolve_title.header_name(raw)) is not None:
+        # Neither a path nor encoded any more
+        return name
     # `urlsplit` rejects a name such as `https://[Group] Show - 05.mkv`, which is kept whole.
     if "://" in raw:
         with contextlib.suppress(ValueError):
@@ -78,7 +84,8 @@ def revision() -> int:
     """Changes whenever a parse result can change: with the rules, the configured or derived titles.
 
     The link title settings count as well,
-    since their hosts decide which entries are parsed and matched to AniList.
+    since their hosts decide which entries are parsed and matched to AniList,
+    and so do the file names of direct links, which are read instead of their URLs.
     Each part only grows, so their sum changes whenever one of them does.
     """
     return name_rules.revision() + series_titles.revision() + resolve_title.revision()
@@ -332,15 +339,32 @@ def full_series_title(parsed: dict[str, Any] | None, season: int | None = None) 
 def playlist_displays(entries: list[str]) -> dict[str, dict[str, Any] | None]:
     """The display fields of the playlist entries, keyed by entry.
 
-    Markers have no key, and links to video sites have the fields of `_link_display`.
+    Markers have no key, links to video sites have the fields of `_link_display`,
+    and other links those of `_direct_link_display`.
     """
     return {
-        entry: _link_display(entry)
-        if resolve_title.is_platform_url(entry)
-        else display_of(_parse_cached(file_name(entry)))
-        for entry in entries
-        if not playlist_markers.is_marker(entry)
+        entry: _entry_display(entry) for entry in entries if not playlist_markers.is_marker(entry)
     }
+
+
+def _entry_display(entry: str) -> dict[str, Any] | None:
+    if resolve_title.is_platform_url(entry):
+        return _link_display(entry)
+    if "://" in entry:
+        return _direct_link_display(entry)
+    return display_of(_parse_cached(file_name(entry)))
+
+
+_NO_DISPLAY = dict.fromkeys(("title", "episode", "episodeTitle", "year", "kind"))
+
+
+def _direct_link_display(link: str) -> dict[str, Any]:
+    """The display fields of a link that is read by a file name, together with that name.
+
+    The UI cannot tell the name from the link, as its server may have sent another one.
+    """
+    name = file_name(link)
+    return {**(display_of(_parse_cached(name)) or _NO_DISPLAY), "fileName": name}
 
 
 def _link_display(link: str) -> dict[str, Any]:

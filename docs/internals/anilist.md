@@ -97,8 +97,10 @@ Each tick:
    overridden by mpv's `pause`, `path`, `duration` and position when mpv is connected.
 3. Identifies the source by its base name,
    so mpv's full path and Syncplay's relative item count as the same file.
-   A video link is identified by its whole URL (`_source_identity`),
-   as all links to X posts with a video end in `/video/1`.
+   An `http` or `https` link is identified by its whole URL (`_source_identity`),
+   as many links end alike:
+   all links to X posts with a video end in `/video/1`,
+   and many direct links in `/download`.
    A new source resets the accumulated played time.
    While paused or stopped no time accumulates.
    Each tick adds the monotonic wall-clock time since the previous tick,
@@ -116,6 +118,11 @@ Each tick:
    Without one, as for some live streams, it is `None`:
    the duration of the snapshot is then Syncplay's estimate, a minute past the position.
 
+`try_update_progress` reads the episode again after it has matched the series.
+When it differs, the reading changed in between, for example as the file name of a link arrived,
+and the update is skipped as `reading_changed` without being remembered,
+so the next tick starts from the new reading.
+
 The snapshot, the played time (`PlayedTime`) and the rule (`threshold_met`)
 live in `playback_progress.py`,
 shared with the played rule of the sub-playlists;
@@ -131,11 +138,13 @@ When the details cannot be fetched the episode stays pending,
 and `episode_length` asks AniList again after `LENGTH_RETRY_S` (60 s) at the earliest.
 Files and "Mark ep N watched" are not checked.
 
-`_reported` remembers, per AniList user and source (the base name of a file, the URL of a video link),
+`_reported` remembers, per AniList user and source (the base name of a file, the URL of a link),
 the highest episode already handled,
 so each episode is handled once per backend run.
-It is cleared when a mapping, the file name rules, the series titles
-or the link title settings change
+It is cleared when a mapping, the file name rules, the series titles,
+the link title settings or the trusted domains change,
+and when the [file name of a direct link](media.md#file-names-of-direct-links)
+is found or changes
 (`forget_reported`),
 and per user by the cache flush.
 Outcomes that may change later

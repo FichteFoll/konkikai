@@ -21,10 +21,14 @@ series titles, and file name rules.
 ## How a name is read
 
 konkikai reads the file name only, not the directories above it;
-for a URL, the last segment of its path.
-Links to video sites are the exception:
-their looked-up title is read instead, and only for a match by hand
-(see [Links to videos](anilist.md#links-to-videos)).
+for a URL, the last segment of its path,
+unless it is one of these links:
+
+- A direct link on a [trusted domain](rooms.md#urls-and-trusted-domains)
+  is read by the [file name its server sends](#direct-links).
+- A link to a video site is read by its looked-up title, and only for a match by hand
+  (see [Links to videos](anilist.md#links-to-videos)).
+
 The name goes through these steps:
 
 1. The [file name rules](#file-name-rules) rewrite it, in order.
@@ -42,6 +46,34 @@ the file itself and its name in the playlist stay as they are.
 The playlist and the rest of the UI show what this reading finds,
 so the file name rules and series titles apply there too.
 See [Playlist](playlist.md#rows) for what a row shows.
+
+## Direct links
+
+The URL of a download often does not name the file,
+as in `https://files.example.org/download/8f3a`.
+Its server usually does, in the `Content-Disposition` header of its answer:
+that is the name a browser saves the file under.
+konkikai asks the server for this name
+and reads the link like a file of that name,
+so the playlist shows its series and episode
+and AniList matches it like a file.
+
+- Only servers on your [trusted domains](rooms.md#urls-and-trusted-domains) are asked,
+  and links to video sites never are.
+  When a server redirects to another domain, such as that of a CDN,
+  that domain has to be trusted as well.
+- The file itself is not downloaded for this.
+- User names and passwords in a URL are not sent,
+  so a link that needs them keeps the name of its URL.
+- Until the server has answered, and when it names no file,
+  the link is read by the last segment of its URL.
+  The playlist updates on its own once the name is known.
+- A name is kept across restarts and asked for again after 30 days.
+  When a server cannot be reached, it is asked again after 10 minutes at the earliest.
+
+"Look up link titles" in the Library tab of the settings turns this off
+(see [`[media]`](configuration.md#media)).
+Links are then read by their URL again.
 
 ## Special episodes
 
@@ -168,8 +200,9 @@ and the settings field shows the error of the first one until it is fixed.
 Series titles and rules saved in the settings take effect at once:
 the playlist is read again,
 and the file that is playing may move to another show.
+The same goes for changed trusted domains.
 
-Hand edits of `config.toml` take effect on the next start.
+Hand edits of series titles and rules in `config.toml` take effect on the next start.
 Hand-edited series titles are also picked up
 the next time "Correct series title" adds a title,
 since it reads the file first.

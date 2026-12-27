@@ -8,13 +8,14 @@ from types import SimpleNamespace
 import pytest
 import rezero_media
 
+from konkikai import config
 from konkikai.anilist import catalog as anilist_catalog
 from konkikai.anilist import overrides as anilist_overrides
 from konkikai.anilist import relations as anime_relations
 from konkikai.anilist import resolve as anilist_resolve
 from konkikai.anilist import targets
 from konkikai.anilist.targets import ProgressTarget
-from konkikai.media import parse, resolve_title
+from konkikai.media import name_rules, parse, resolve_title
 from konkikai.media.parse import ANIPARSE_AVAILABLE
 
 POCKET_MONSTERS = "[Tsuki-Subs] Pocket Monsters (2023) 099 (1080p HEVC 10-bit) v2 [1A2B3C4D].mkv"
@@ -90,6 +91,40 @@ def test_file_name_decodes_the_last_path_segment(source, name):
 def test_the_playlist_and_anilist_read_the_same_file_name(source):
     assert (targets.episode_of(source), parse.episode_number(source)) == (5, 5)
     assert targets.series_query(source) == "Frieren"
+
+
+def _know_file_name(name: str) -> str:
+    """Make `name` the known file name of a direct link and return the link."""
+    link = "https://files.example.org/download/8f3a"
+    config.write_trusted_domains(True, ["files.example.org"])
+    resolve_title._store[link] = resolve_title._Lookup(
+        resolve_title.HeaderName(name), time.time(), direct=True
+    )
+    return link
+
+
+@pytest.mark.skipif(not ANIPARSE_AVAILABLE, reason="aniparse not installed")
+def test_a_direct_link_is_read_by_the_file_name_of_its_server():
+    link = _know_file_name(FRIEREN_FILE)
+
+    assert (targets.series_query(link), targets.episode_of(link)) == ("Frieren", 5)
+
+
+@pytest.mark.skipif(not ANIPARSE_AVAILABLE, reason="aniparse not installed")
+def test_a_name_rule_applies_to_the_file_name_of_a_direct_link():
+    name_rules.install([r"s/^Folge (\d+) von (.+)\.mkv$/$2 - $1.mkv/"])
+    link = _know_file_name("Folge 05 von Frieren.mkv")
+
+    assert (targets.series_query(link), targets.episode_of(link)) == ("Frieren", 5)
+
+
+@pytest.mark.skipif(not ANIPARSE_AVAILABLE, reason="aniparse not installed")
+def test_the_file_name_of_a_direct_link_is_not_decoded_or_cut():
+    name = "[Kumo] Frieren%20Off#Love - 05.mkv"
+    link = _know_file_name(name)
+
+    assert parse.file_name(link) == name
+    assert (targets.series_query(link), targets.episode_of(link)) == ("Frieren%20Off#Love", 5)
 
 
 @pytest.mark.skipif(not ANIPARSE_AVAILABLE, reason="aniparse not installed")

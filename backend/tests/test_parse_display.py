@@ -2,9 +2,21 @@
 
 from __future__ import annotations
 
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from types import SimpleNamespace
+from typing import override
+
 import pytest
 
-from konkikai.media import name_rules, parse
+from konkikai import config
+from konkikai.media import name_rules, parse, resolve_title
+from konkikai.web import server
+
+# Taken before the fixture of `conftest.py` replaces it in every test.
+FETCH_HEADER_NAME = resolve_title._fetch_header_name
+# Only a broken test waits this long.
+TIMEOUT_S = 20
 
 
 def _series(**fields) -> dict:
@@ -223,3 +235,79 @@ def test_a_name_rule_makes_an_extra_a_special():
     display = parse.display_of(parse._parse_cached("[Grp] Show - Extra 01.mkv"))
 
     assert (display["kind"], display["episode"]) == ("SP 1", None)
+
+
+class _DownloadHandler(BaseHTTPRequestHandler):
+    """Names a file for every path, but only once the test has released the answers."""
+
+    def do_HEAD(self):
+        self.server.requests.append((self.command, self.headers["Host"], self.path))
+        self.server.asked.set()
+        assert self.server.released.wait(TIMEOUT_S)
+        self.send_response(200)
+        self.send_header(
+            "Content-Disposition", 'attachment; filename="[Kumo] Example Show - 05.mkv"'
+        )
+        self.end_headers()
+
+    @override
+    def log_message(self, format, *args):
+        pass
+
+
+@pytest.fixture
+def download_server():
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), _DownloadHandler)
+    srv.requests = []
+    srv.asked = threading.Event()
+    srv.released = threading.Event()
+    # The default interval would delay the shutdown by up to half a second.
+    thread = threading.Thread(target=srv.serve_forever, args=(0.005,), daemon=True)
+    thread.start()
+    yield srv
+    srv.released.set()
+    _finish_lookups()
+    srv.shutdown()
+    srv.server_close()
+    thread.join(timeout=5)
+
+
+def _finish_lookups() -> None:
+    for thread in [t for t in threading.enumerate() if t.name == "link-titles"]:
+        thread.join(TIMEOUT_S)
+        assert not thread.is_alive(), "a lookup thread is stuck"
+
+
+@pytest.mark.skipif(not parse.ANIPARSE_AVAILABLE, reason="aniparse not installed")
+def test_the_playlist_shows_a_direct_link_by_the_file_name_of_its_server(
+    download_server, monkeypatch
+):
+    monkeypatch.setattr(resolve_title, "_fetch_header_name", FETCH_HEADER_NAME)
+    # The environment may name a proxy, which urllib would ask instead.
+    monkeypatch.setenv("no_proxy", "*")
+    config.write_trusted_domains(True, ["127.0.0.1"])
+    port = download_server.server_address[1]
+    link = f"http://127.0.0.1:{port}/1/download"
+    untrusted = f"http://localhost:{port}/2/download"
+    monkeypatch.setattr(
+        server, "_sp", lambda: SimpleNamespace(get_playlist=lambda: [link, untrusted])
+    )
+    http = server.app.test_client()
+
+    def shown() -> dict[str, tuple]:
+        displays = http.get("/api/syncplay_playlist").get_json()["displays"]
+        return {entry: (d["title"], d["episode"], d["fileName"]) for entry, d in displays.items()}
+
+    by_url = {link: ("download", None, "download"), untrusted: ("download", None, "download")}
+    assert shown() == by_url
+    assert download_server.asked.wait(TIMEOUT_S), "the server was not asked"
+    assert shown() == by_url
+
+    download_server.released.set()
+    _finish_lookups()
+
+    assert shown() == {
+        link: ("Example Show", 5, "[Kumo] Example Show - 05.mkv"),
+        untrusted: ("download", None, "download"),
+    }
+    assert download_server.requests == [("HEAD", f"127.0.0.1:{port}", "/1/download")]

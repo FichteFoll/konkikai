@@ -182,6 +182,17 @@ describe("playlistFromPayload", () => {
     assert.equal(playlistFromPayload([YOUTUBE], { [YOUTUBE]: { ...VIDEO } }, prev), prev);
   });
 
+  it("takes over the file name of a direct link, also when nothing else changes", () => {
+    const link = "https://files.example.org/download/8f3a";
+    const fields = { title: null, episode: null, episodeTitle: null, year: null, kind: null };
+    const before = playlistFromPayload([link], { [link]: { ...fields, fileName: "8f3a" } }, []);
+    const named = { [link]: { ...fields, fileName: "[Kumo] Frieren - 05.mkv" } };
+    const [row] = playlistFromPayload([link], named, before);
+    assert.equal(row?.title, before[0]?.title);
+    assert.equal(row?.fileName, "[Kumo] Frieren - 05.mkv");
+    assert.equal(rowsForPaths([link], [row!])[0]?.fileName, "[Kumo] Frieren - 05.mkv");
+  });
+
   it("returns the previous rows when the payload changes nothing", () => {
     const displays = { [PATH]: BERSERK };
     const prev = playlistFromPayload([PATH, YOUTUBE], displays, []);

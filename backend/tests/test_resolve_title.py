@@ -16,8 +16,9 @@ import pytest
 
 from konkikai import config, paths, winproc
 from konkikai.anilist import sync as anilist_sync
-from konkikai.media import parse, resolve_title
+from konkikai.media import content_disposition, parse, resolve_title
 from konkikai.media.resolve_title import LinkInfo
+from konkikai.syncplay import ini
 from konkikai.web import events, server
 from konkikai.web.dual_server import ENV_KEY
 
@@ -26,6 +27,11 @@ LAN = {ENV_KEY: "lan"}
 YOUTUBE_URL = "https://www.youtube.com/watch?v=x"
 OTHER_URL = "https://youtu.be/other"
 CHANNEL_ID = "UC" + "a-_4" * 5 + "zz"
+DIRECT_URL = "https://files.example.org/download/8f3a?token=x"
+OTHER_DIRECT_URL = "https://files.example.org/download/9c1b"
+FILE_NAME = "[Kumo] Example Show - 05.mkv"
+# Taken before the fixture of `conftest.py` replaces it in every test.
+FETCH_HEADER_NAME = resolve_title._fetch_header_name
 # Only a broken test waits this long.
 TIMEOUT_S = 20
 # The time of day when the monotonic clock of the `clock` fixture is at 0
@@ -1090,3 +1096,503 @@ def test_reddit_posts_have_their_full_title(yt_dlp):
 
     assert _looked_up(REDDIT_URL) == LinkInfo("A long title", "link:reddit:video:1", None)
     assert _looked_up(YOUTUBE_URL) == LinkInfo("A title", "link:youtube:video:1", None)
+
+
+# --- the file names of direct links ---
+
+
+class _FakeServer:
+    """Stands in for `_fetch_header_name`, answering with `answers`, or with `FILE_NAME`.
+
+    An answer is a file name, an exception to raise, or `None` for a server that names none.
+    """
+
+    def __init__(self) -> None:
+        self.urls: list[str] = []
+        self.locks_held: list[bool] = []
+        self.answers: dict[str, Any] = {}
+        self.started = threading.Semaphore(0)
+        self.released = threading.Event()
+        self.released.set()
+
+    def fetch(self, url: str) -> str | None:
+        self.urls.append(url)
+        self.locks_held.append(_locks_held())
+        self.started.release()
+        assert self.released.wait(TIMEOUT_S)
+        answer = self.answers.get(url, FILE_NAME)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    def wait_for_start(self) -> None:
+        assert self.started.acquire(timeout=TIMEOUT_S), "the server was not asked"
+
+
+def _locks_held() -> bool:
+    return resolve_title._store_lock.locked() or resolve_title._lock.locked()
+
+
+def _trust(*domains: str, only_trusted: bool = True) -> None:
+    config.write_trusted_domains(only_trusted, list(domains))
+
+
+@pytest.fixture
+def files(toml, monkeypatch):
+    """The server of the direct links, with `example.org` and its subdomains trusted."""
+    fake = _FakeServer()
+    monkeypatch.setattr(resolve_title, "_fetch_header_name", fake.fetch)
+    _trust("example.org", "*.example.org")
+    yield fake
+    fake.released.set()
+    _finish_lookups()
+
+
+def _asked_name(raw: str) -> str | None:
+    """The known file name of a link once its lookup has ended."""
+    resolve_title.header_name(raw)
+    _finish_lookups()
+    return resolve_title.header_name(raw)
+
+
+def _file_entry(name: Any = FILE_NAME, fetched_at: float = EPOCH) -> dict[str, Any]:
+    return {"fileName": name, "fetchedAt": fetched_at}
+
+
+def test_a_file_name_is_answered_once_the_server_was_asked(files):
+    files.released.clear()
+    assert resolve_title.header_name(DIRECT_URL) is None
+    files.wait_for_start()
+    assert resolve_title.header_name(DIRECT_URL) is None
+
+    files.released.set()
+    _finish_lookups()
+
+    assert resolve_title.header_name(DIRECT_URL) == FILE_NAME
+    assert resolve_title.link_info(DIRECT_URL) is None
+    _finish_lookups()
+    assert files.urls == [DIRECT_URL]
+    assert files.locks_held == [False]
+
+
+@pytest.mark.parametrize(
+    ("domains", "url"),
+    [
+        (["example.org"], "http://www.example.org:8080/a"),
+        (["*.example.org"], "HTTPS://files.example.org/a"),
+        (["example.org/shows"], "https://example.org/shows/a"),
+        (["::1"], "http://[::1]:8080/a.mkv"),
+    ],
+)
+def test_links_on_trusted_domains_are_asked(files, domains, url):
+    _trust(*domains)
+
+    assert _asked_name(url) == FILE_NAME
+    assert files.urls == [url.replace("HTTPS", "https")]
+
+
+@pytest.mark.parametrize("only_trusted", [True, False])
+@pytest.mark.parametrize(
+    ("domains", "raw"),
+    [
+        ([], DIRECT_URL),
+        (["example.org"], DIRECT_URL),
+        (["*.example.org"], "https://a.files.example.org/a"),
+        (["files.example.org/shows"], DIRECT_URL),
+        (["files.example.org"], "https://files.example.org@evil.example/a"),
+        (["files.example.org"], "ftp://files.example.org/a"),
+        (["files.example.org"], "https://files.example.org:99999/a"),
+        (["files.example.org"], "https://[Kumo] Example Show - 05.mkv"),
+        (["files.example.org"], "/media/files.example.org/a.mkv"),
+        (["files.example.org"], FILE_NAME),
+        (["youtube.com"], YOUTUBE_URL),
+        (["youtube.com"], "https://youtube.com:99999/a"),
+    ],
+)
+def test_other_entries_are_not_asked(files, only_trusted, domains, raw):
+    _trust(*domains, only_trusted=only_trusted)
+
+    assert _asked_name(raw) is None
+    assert files.urls == []
+
+
+def test_video_sites_are_not_asked_also_when_their_titles_are_not_looked_up(files):
+    _trust("youtube.com")
+    resolve_title.save(hosts=[])
+
+    assert _asked_name(YOUTUBE_URL) is None
+    assert files.urls == []
+
+
+def test_plain_names_take_no_lock(files, monkeypatch):
+    """The media index has thousands of them."""
+    with monkeypatch.context() as patched:
+        patched.setattr(resolve_title, "_store_lock", None)
+        patched.setattr(resolve_title, "settings", None)
+
+        assert resolve_title.header_name(FILE_NAME) is None
+
+
+def test_links_that_differ_after_a_semicolon_are_asked_apart(files):
+    urls = [f"https://files.example.org/Steins;Gate - 0{n}.mkv" for n in (1, 2)]
+    files.answers = {url: f"{n}.mkv" for n, url in enumerate(urls, start=1)}
+
+    assert [_asked_name(url) for url in urls] == ["1.mkv", "2.mkv"]
+    assert files.urls == urls
+
+
+def test_the_server_gets_the_url_without_credentials_and_fragment(files):
+    assert _asked_name("https://me:s@cret@files.example.org:8080/a?b=c#d") == FILE_NAME
+
+    url = "https://files.example.org:8080/a?b=c"
+    assert files.urls == [url]
+    assert list(_cached_links()) == [url]
+
+
+def test_a_wrong_type_of_the_trusted_domains_asks_no_server(files, toml):
+    toml.write_text('[syncplay]\ntrusted_domains = "files.example.org"\n', encoding="utf-8")
+
+    assert _asked_name(DIRECT_URL) is None
+    assert files.urls == []
+
+
+def test_names_are_neither_asked_nor_answered_while_the_lookup_is_off(files):
+    assert _asked_name(DIRECT_URL) == FILE_NAME
+
+    resolve_title.save(enabled=False)
+
+    assert _asked_name(DIRECT_URL) is None
+    assert _asked_name(OTHER_DIRECT_URL) is None
+    assert files.urls == [DIRECT_URL]
+
+    resolve_title.save(enabled=True)
+    assert resolve_title.header_name(DIRECT_URL) == FILE_NAME
+
+
+def test_a_new_name_is_announced_after_the_handled_episodes_are_forgotten(files, monkeypatch):
+    calls: list[Any] = []
+
+    def notify(*topics: str) -> None:
+        # What the producers of the topics read when they are notified
+        name = resolve_title.header_name(DIRECT_URL)
+        calls.append((topics, name, parse.revision() > before, _locks_held()))
+
+    monkeypatch.setattr(events, "get_hub", lambda: SimpleNamespace(notify=notify))
+    monkeypatch.setattr(anilist_sync, "forget_reported", lambda: calls.append("forgotten"))
+    before = parse.revision()
+
+    assert _asked_name(DIRECT_URL) == FILE_NAME
+
+    assert calls == ["forgotten", (("parsing", "playlist", "subplaylists"), FILE_NAME, True, False)]
+
+
+def test_an_episode_handled_under_the_reading_of_the_url_is_forgotten(files, hub, monkeypatch):
+    monkeypatch.setattr(anilist_sync, "_reported", {(1, DIRECT_URL): 8})
+
+    assert _asked_name(DIRECT_URL) == FILE_NAME
+
+    assert not anilist_sync._reported
+
+
+def test_a_title_changes_no_reading(yt_dlp, hub, forgotten):
+    before = parse.revision()
+
+    assert _looked_up(YOUTUBE_URL) is not None
+
+    assert hub.notified == ["playlist", "subplaylists"]
+    assert parse.revision() == before
+    assert forgotten == []
+
+
+def test_a_name_survives_a_restart_without_a_request(files, clock):
+    assert _asked_name(DIRECT_URL) == FILE_NAME
+    assert _cached_links() == {DIRECT_URL: _file_entry(fetched_at=EPOCH + clock.now)}
+
+    _restart()
+
+    assert resolve_title.header_name(DIRECT_URL) == FILE_NAME
+    _finish_lookups()
+    assert files.urls == [DIRECT_URL]
+
+
+def test_the_file_holds_titles_and_names(files, yt_dlp, clock):
+    _write_cache({YOUTUBE_URL: _entry(), DIRECT_URL: _file_entry()})
+
+    assert resolve_title.link_info(YOUTUBE_URL) == CACHED_INFO
+    assert resolve_title.header_name(DIRECT_URL) == FILE_NAME
+    assert _asked_name(OTHER_DIRECT_URL) == FILE_NAME
+
+    assert _cached_links() == {
+        YOUTUBE_URL: _entry(),
+        DIRECT_URL: _file_entry(),
+        OTHER_DIRECT_URL: _file_entry(fetched_at=EPOCH + clock.now),
+    }
+    assert yt_dlp.urls == []
+
+
+@pytest.mark.parametrize(
+    "malformed",
+    [
+        _file_entry(None),
+        _file_entry(""),
+        _file_entry(5),
+        _file_entry(fetched_at="today"),
+        {"fileName": FILE_NAME},
+    ],
+)
+def test_a_malformed_name_in_the_file_is_skipped(files, clock, malformed):
+    _write_cache({DIRECT_URL: malformed, OTHER_DIRECT_URL: _file_entry("Other.mkv")})
+
+    assert resolve_title.header_name(OTHER_DIRECT_URL) == "Other.mkv"
+    assert resolve_title.header_name(DIRECT_URL) is None
+    _finish_lookups()
+    assert files.urls == [DIRECT_URL]
+
+
+def test_an_old_name_is_answered_while_it_is_asked_again(files, hub, forgotten, clock):
+    _write_cache({DIRECT_URL: _file_entry()})
+    clock.now = resolve_title.REFRESH_S - 1
+    assert _asked_name(DIRECT_URL) == FILE_NAME
+    assert files.urls == []
+
+    clock.now += 1
+    before = parse.revision()
+    files.released.clear()
+    assert resolve_title.header_name(DIRECT_URL) == FILE_NAME
+    files.wait_for_start()
+    assert resolve_title.header_name(DIRECT_URL) == FILE_NAME
+    files.released.set()
+    _finish_lookups()
+
+    assert files.urls == [DIRECT_URL]
+    assert hub.notified == [], "an unchanged name is not announced"
+    assert parse.revision() == before
+    assert forgotten == []
+    assert _cached_links() == {DIRECT_URL: _file_entry(fetched_at=EPOCH + clock.now)}
+
+    clock.now += resolve_title.REFRESH_S
+    files.answers[DIRECT_URL] = "Renamed.mkv"
+    assert _asked_name(DIRECT_URL) == "Renamed.mkv"
+
+    assert hub.notified == ["parsing", "playlist", "subplaylists"]
+    assert parse.revision() > before
+    assert forgotten == [None]
+
+
+def test_a_server_that_could_not_be_asked_is_asked_again_after_a_while(files, hub, clock):
+    files.answers[DIRECT_URL] = resolve_title._TransientFailure()
+    assert _asked_name(DIRECT_URL) is None
+    clock.now += resolve_title.RETRY_S - 1
+    assert _asked_name(DIRECT_URL) is None
+    assert files.urls == [DIRECT_URL]
+    assert hub.notified == []
+
+    del files.answers[DIRECT_URL]
+    clock.now += 1
+
+    assert _asked_name(DIRECT_URL) == FILE_NAME
+    assert files.urls == [DIRECT_URL] * 2
+
+
+def test_a_server_that_names_no_file_is_not_asked_again(files, hub, clock):
+    files.answers[DIRECT_URL] = None
+    assert _asked_name(DIRECT_URL) is None
+
+    clock.now += 10 * resolve_title.RETRY_S
+    resolve_title.trusted_domains_changed()
+
+    assert _asked_name(DIRECT_URL) is None
+    assert files.urls == [DIRECT_URL]
+    assert hub.notified == []
+
+
+@pytest.mark.parametrize("title", [{"id": "x", "title": "A Video"}, None, {"id": "x"}])
+def test_a_link_that_becomes_a_video_link_loses_its_file_name(files, yt_dlp, title):
+    assert _asked_name(DIRECT_URL) == FILE_NAME
+    yt_dlp.answers[DIRECT_URL] = title
+
+    resolve_title.save(hosts=["example.org"])
+
+    assert resolve_title.header_name(DIRECT_URL) is None
+    assert resolve_title.link_info(DIRECT_URL) is None
+    _finish_lookups()
+    assert _title_of(DIRECT_URL) == (title or {}).get("title")
+    assert yt_dlp.urls == [DIRECT_URL]
+    stored = resolve_title._store[DIRECT_URL].info
+    assert stored is None or isinstance(stored, LinkInfo)
+
+
+@pytest.mark.parametrize("title", [{"id": "x", "title": "A Video"}, None, {"id": "x"}])
+def test_a_video_link_that_becomes_a_direct_link_is_asked_for_its_file_name(files, yt_dlp, title):
+    """Also when yt-dlp found no title, which is final for a video link."""
+    resolve_title.save(hosts=["example.org"])
+    yt_dlp.answers[DIRECT_URL] = title
+    _looked_up(DIRECT_URL)
+
+    resolve_title.save(hosts=[])
+
+    assert resolve_title.link_info(DIRECT_URL) is None
+    assert resolve_title.header_name(DIRECT_URL) is None
+    _finish_lookups()
+    assert resolve_title.header_name(DIRECT_URL) == FILE_NAME
+    assert files.urls == [DIRECT_URL]
+
+
+def test_a_failed_request_drops_the_title_of_a_former_video_link(files, yt_dlp):
+    resolve_title.save(hosts=["example.org"])
+    assert _looked_up(DIRECT_URL) is not None
+    files.answers[DIRECT_URL] = resolve_title._TransientFailure()
+
+    resolve_title.save(hosts=[])
+
+    assert _asked_name(DIRECT_URL) is None
+    assert files.urls == [DIRECT_URL], "a failure counts for the new kind"
+    assert resolve_title._store[DIRECT_URL].info is None
+
+
+def test_a_queued_link_is_not_asked_once_its_domain_is_untrusted(files, monkeypatch):
+    monkeypatch.setattr(resolve_title, "_LOOKUP_THREADS", 1)
+    files.released.clear()
+    resolve_title.header_name(DIRECT_URL)
+    files.wait_for_start()
+    resolve_title.header_name(OTHER_DIRECT_URL)
+
+    _trust("example.com")
+    files.released.set()
+    _finish_lookups()
+    assert files.urls == [DIRECT_URL]
+    assert resolve_title.header_name(DIRECT_URL) is None
+
+    _trust("files.example.org")
+    assert resolve_title.header_name(DIRECT_URL) == FILE_NAME
+    assert _asked_name(OTHER_DIRECT_URL) == FILE_NAME
+
+
+def test_redirects_are_checked_against_the_current_domains(toml, monkeypatch):
+    """Also with "Only switch to trusted domains" off, which otherwise trusts every domain."""
+    allowed: list[bool] = []
+
+    def fetch_file_name(url: str, *, allows: Callable[[str], bool]) -> str:
+        assert url == DIRECT_URL
+        allowed.append(allows("https://cdn.example.com/a"))
+        _trust("cdn.example.com", only_trusted=False)
+        allowed.extend([allows("https://cdn.example.com/a"), allows(DIRECT_URL)])
+        return FILE_NAME
+
+    monkeypatch.setattr(content_disposition, "fetch_file_name", fetch_file_name)
+    _trust("files.example.org", only_trusted=False)
+
+    assert FETCH_HEADER_NAME(DIRECT_URL) == FILE_NAME
+    assert allowed == [False, True, False]
+
+
+def test_a_failed_request_is_a_transient_failure(toml, monkeypatch):
+    def fetch_file_name(url: str, *, allows: Callable[[str], bool]) -> str:
+        raise content_disposition.LookupFailed
+
+    monkeypatch.setattr(content_disposition, "fetch_file_name", fetch_file_name)
+
+    with pytest.raises(resolve_title._TransientFailure):
+        FETCH_HEADER_NAME(DIRECT_URL)
+
+
+# --- changed trusted domains ---
+
+
+def _post_domains(http, *domains: str, only_trusted: bool = True):
+    body = {"only_trusted": only_trusted, "domains": list(domains)}
+    return http.post("/api/trusted_domains", json=body, environ_base=LOCAL)
+
+
+def _import_domains(http, *domains: str):
+    text = f"[client_settings]\nroom = Room\n[gui]\ntrusteddomains = {list(domains)}\n"
+    ini.DEFAULT_SYNCPLAY_INI.write_text(text, encoding="utf-8")
+    return http.post("/api/import_syncplay", environ_base=LOCAL)
+
+
+@pytest.fixture
+def syncplay_ini(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(ini, "DEFAULT_SYNCPLAY_INI", tmp_path / "syncplay.ini")
+
+
+@pytest.mark.parametrize("post", [_post_domains, _import_domains])
+def test_changed_domains_apply_at_once(files, client, forgotten, syncplay_ini, post):
+    http, _, hub = client
+    cdn_url = "https://cdn.example.com/a"
+    files.answers[OTHER_DIRECT_URL] = resolve_title._TransientFailure()
+    assert _asked_name(DIRECT_URL) == FILE_NAME
+    assert _asked_name(OTHER_DIRECT_URL) is None
+    assert _asked_name(cdn_url) is None
+    del files.answers[OTHER_DIRECT_URL]
+    files.urls.clear()
+    hub.notified.clear()
+    forgotten.clear()
+    before = parse.revision()
+
+    assert post(http, "files.example.org", "cdn.example.com").status_code == 200
+
+    assert {"parsing", "playlist", "subplaylists"} <= set(hub.notified)
+    assert forgotten == [None]
+    assert parse.revision() > before
+    assert _asked_name(cdn_url) == FILE_NAME
+    assert _asked_name(OTHER_DIRECT_URL) == FILE_NAME, "a refused redirect may work now"
+    assert files.urls == [cdn_url, OTHER_DIRECT_URL]
+
+    before = parse.revision()
+    assert post(http, "cdn.example.com").status_code == 200
+
+    assert parse.revision() > before
+    assert resolve_title.header_name(DIRECT_URL) is None
+
+
+@pytest.mark.parametrize(
+    ("post", "notified"), [(_post_domains, ["playlist"]), (_import_domains, [])]
+)
+def test_unchanged_domains_change_no_reading(client, forgotten, syncplay_ini, post, notified):
+    http, _, hub = client
+    _trust("files.example.org")
+    before = parse.revision()
+
+    assert post(http, "files.example.org").status_code == 200
+
+    assert hub.notified == notified
+    assert forgotten == []
+    assert parse.revision() == before
+
+
+def test_changed_domains_before_the_first_use_keep_the_settings(client):
+    http, _, _ = client
+    initial = resolve_title.Settings(enabled=False, hosts=())
+    resolve_title._state = (resolve_title._state[0] + 1, initial)
+
+    assert _post_domains(http, "files.example.org").status_code == 200
+
+    assert resolve_title.settings().enabled
+
+
+def test_a_wrong_type_of_the_trusted_domains_can_be_repaired(client, forgotten):
+    http, toml, hub = client
+    toml.write_text('[syncplay]\ntrusted_domains = "files.example.org"\n', encoding="utf-8")
+
+    response = _post_domains(http, "files.example.org")
+
+    assert response.status_code == 200
+    assert config.read_trusted_domains()["domains"] == ["files.example.org"]
+    assert "parsing" in hub.notified
+    assert forgotten == [None]
+
+
+def test_an_import_that_fails_after_the_domains_were_stored_announces_them(
+    client, forgotten, syncplay_ini, monkeypatch
+):
+    http, _, hub = client
+
+    def record_recent_room(*args: Any) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(config, "record_recent_room", record_recent_room)
+
+    assert _import_domains(http, "files.example.org").status_code == 500
+
+    assert "parsing" in hub.notified
+    assert forgotten == [None]

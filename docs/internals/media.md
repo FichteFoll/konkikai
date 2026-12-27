@@ -123,6 +123,8 @@ and only reports whether one is saved.
 Every name is reduced to its base name first (`parse.file_name`),
 for URLs the last segment of the URL path,
 and percent-decoded.
+For a direct link it answers the file name its server sends, as it is, once that is known
+(see [File names of direct links](#file-names-of-direct-links)).
 The playlist displays, `targets.episode_of`, `overrides.series_key`
 and the download candidates all read that name.
 Then:
@@ -141,7 +143,7 @@ the fields the UI shows:
 and `kind`,
 each `null` when unknown,
 or the whole display `null` when the parse has nothing to show,
-which is every display without aniparse installed.
+which is every display of a file without aniparse installed.
 `kind` names a special episode (`episode_kind`, such as `NCED 2`, `SP 1` or `Episode 12.5`),
 the type of an OVA, OAD or ONA file,
 or the content type a regular episode is tagged with, such as `NCOP` of `03 (NCOP)`.
@@ -169,6 +171,10 @@ The display of every such link has three more fields:
 `titleResolved` (`false` for a placeholder)
 and `channel` (the name of the channel, `null` when unknown);
 see [URL titles](#url-titles).
+The display of any other link is never `null`
+and has the name that was read (`parse.file_name`) as `fileName`,
+which the playlist filter searches,
+as the frontend cannot tell the file name its server sends from the URL.
 
 Caches:
 
@@ -186,14 +192,17 @@ Each change gets a new revision, which starts at the clock in milliseconds,
 so a restart is a change as well.
 The catalog has a names revision that grows whenever its titles or synonyms change.
 The link title settings have a revision too,
-because their hosts decide which entries are matched to AniList (see [URL titles](#url-titles)).
+because their hosts decide which entries are matched to AniList (see [URL titles](#url-titles)),
+and it also grows with the file names of [direct links](#file-names-of-direct-links)
+and when the trusted domains change.
 `parse.revision()` sums them up;
 it is the value of the `parsing` event topic (`web/server.py`),
-which the catalog notifies when its names changed
-and the settings routes when the rules, titles or link title settings changed.
+which the catalog notifies when its names changed,
+`resolve_title.py` when the file name of a direct link was found or changed,
+and the settings routes when the rules, titles, link title settings or trusted domains changed.
 The same changes also mark the `playlist` and `subplaylists` topics,
 which then carry the new display fields.
-A change of the rules, titles or link title settings also forgets the AniList episodes already handled,
+All of them but a change of the catalog also forget the AniList episodes already handled,
 as the playing file may now belong to another show.
 
 Other consumers of `parse._parse_cached` are the AniList series key
@@ -387,7 +396,7 @@ with one yt-dlp process per link.
 They start on demand and end when the queue is empty.
 Right before a run, after yt-dlp was found, they check `is_resolvable` again,
 so nothing queued earlier is run once the lookup is off.
-Each new or changed title marks the `playlist` and `subplaylists` topics,
+Each new or changed title of a video link marks the `playlist` and `subplaylists` topics,
 which then carry it to every client.
 
 The outcomes are kept in memory for up to `_STORE_MAX` (4096) URLs.
@@ -402,7 +411,7 @@ and the next attempt follows the rules of a failed run.
 The titles found are also kept in `link_titles.json` in the cache directory,
 as `{"version": 1, "links": {<URL>: {"title", "scope", "channel", "fetchedAt"}}}`,
 oldest first and with `fetchedAt` in epoch seconds.
-The file is loaded on the first `link_info`,
+The file is loaded on the first `link_info` or `header_name`,
 so a link in it is shown without running yt-dlp,
 and written after every successful lookup, through a temporary file.
 Failed lookups, pages without a title and running or upcoming live streams are left out.
@@ -443,6 +452,53 @@ and never matched to AniList automatically (`anilist/targets.py` `is_video_link`
 so turning the lookup off does not turn YouTube links into episodes.
 Their titles are parsed for a match by hand, which applies to one `scope`,
 see [Manual mappings and unmatching](anilist.md#manual-mappings-and-unmatching).
+
+### File names of direct links
+
+`resolve_title.header_name` answers the file name that the server of a direct link sends
+in the `Content-Disposition` header.
+It never waits either,
+and shares the store, the queue, the threads and the cache file with the titles,
+with the same rules for refreshing and retrying.
+A server that names no file counts as a page without a title.
+Names without `://` are answered at once, without a lock.
+`parse.file_name` is its only caller, so that all readings of an entry see the same name.
+
+A direct link is an `http` or `https` URL (`_direct_url`)
+
+- that is no link to a video site (`is_platform_url`), which is checked first,
+- on a domain of `syncplay.trusted_domains`,
+  whether or not `syncplay.only_switch_to_trusted_domains` is on,
+- while `media.resolve_link_titles` is on.
+
+The domains are read from `config.toml` on every check:
+when the name is asked for, when the link is taken from the queue, right before the request,
+and for the target of every redirect.
+When they cannot be read, no link is a direct link.
+Credentials and the fragment are dropped from the URL.
+
+`content_disposition.fetch_file_name` sends a `HEAD` request,
+and only when that is answered with an error status a `GET` for the first byte,
+whose body it does not read.
+It follows a redirect only to a URL that is a direct link itself;
+a refused redirect is a failed lookup.
+
+A name is kept in `link_titles.json` as `<URL>: {"fileName", "fetchedAt"}`, next to the titles.
+The version of the file is the same,
+as an older konkikai skips such entries as malformed.
+
+A change of `media.link_title_hosts` can turn a direct link into a video link or back.
+What was found for the other kind then counts as unknown,
+so the link is looked up again and the outcome replaces the entry, also when it is a failure.
+
+A new or changed name raises `resolve_title.revision()`,
+forgets the AniList episodes already handled (`anilist_sync.forget_reported`),
+as they were read from the URL,
+and then marks the `parsing`, `playlist` and `subplaylists` topics.
+`POST /api/trusted_domains` and `POST /api/import_syncplay` do the same
+when they changed the list of domains,
+and `resolve_title.trusted_domains_changed` makes failed lookups due again,
+as a refused redirect may be allowed now.
 
 ## Audio devices
 

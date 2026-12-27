@@ -919,10 +919,27 @@ def set_link_titles():
 
 
 def _parsing_changed() -> None:
-    # As after a mapping change: rules, titles and link hosts can move the playing file to another show.
+    # As after a mapping change: rules, titles, link hosts and trusted domains
+    # can move the playing file to another show.
     # The playlist and the sub-playlists carry the display fields of the new reading.
     anilist_sync.forget_reported()
     events.get_hub().notify("parsing", "playlist", "subplaylists")
+
+
+def _stored_trusted_domains() -> list[str] | None:
+    """The trusted domains in the file, `None` when they cannot be read."""
+    try:
+        return config.read_trusted_domains()["domains"]
+    except ValueError, OSError:
+        return None
+
+
+def _apply_trusted_domains(before: list[str] | None) -> None:
+    """Read direct links anew unless the stored domains are still `before`."""
+    if before is not None and _stored_trusted_domains() == before:
+        return
+    resolve_title.trusted_domains_changed()
+    _parsing_changed()
 
 
 def _configured_server() -> str:
@@ -1091,8 +1108,11 @@ def api_import_syncplay():
     except (configparser.Error, UnicodeDecodeError, ValueError, TypeError, OSError) as e:
         # OSError here is a failed ini read, not a config.toml write.
         return jsonify({"ok": False, "error": f"could not read Syncplay settings: {e}"}), 400
+    domains = _stored_trusted_domains()
     try:
         config.merge_tables(tables)
+        # Not at the end, as the merged settings stay when a later step fails.
+        _apply_trusted_domains(domains)
         settings = config.read_syncplay()
         if "room" in tables.get("syncplay", {}):
             # A second write: if it fails, the merged settings are already saved
@@ -1349,12 +1369,14 @@ def api_trusted_domains_set():
         return jsonify(
             {"ok": False, "error": "only_trusted boolean and domains list required"}
         ), 400
+    before = _stored_trusted_domains()
     try:
         result = config.write_trusted_domains(only_trusted, [str(d) for d in domains])
     except ValueError as e:
         return _invalid_value(e)
     except OSError as e:
         return _save_failed(e)
+    _apply_trusted_domains(before)
     if _sp():
         _sp().retry_untrusted_load()
     events.get_hub().notify("playlist")

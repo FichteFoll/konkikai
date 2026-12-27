@@ -180,7 +180,8 @@ until the backend restarts,
 a match is changed in "Fix AniList match",
 the series titles or file name rules change,
 for example through "Correct series title",
-the settings for looking up link titles change,
+the settings for looking up link titles or the trusted domains change,
+the server of a [direct link](file-names.md#direct-links) names its file,
 or the account reloads its lists.
 While AniList is unreachable or rate limiting,
 the episode stays pending and is retried.
@@ -251,6 +252,9 @@ and looks for the AniList show in this order:
    filled from the lists of the logged-in accounts and from earlier searches,
 3. a search on AniList.
 
+A direct link on a trusted domain is matched the same way,
+by the file name its server sends
+(see [Direct links](file-names.md#direct-links)).
 Links to video sites are only matched by hand,
 see [Links to videos](#links-to-videos).
 
@@ -276,6 +280,10 @@ LAN clients can use the dialog as well.
 
 Changing a match lets the playing episode be written again
 (see [When progress is written](#when-progress-is-written)).
+
+A correction belongs to the series title that was read when it was made.
+When the server of a [direct link](file-names.md#direct-links) names another series
+than the URL did, a correction made before that no longer applies to the link.
 
 When the series title itself is read wrongly from the file name,
 "Correct series title" adds the right title to the series titles,

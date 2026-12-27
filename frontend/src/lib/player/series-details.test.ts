@@ -29,12 +29,9 @@ describe("seriesState", () => {
     assert.equal(seriesState("https://example.com/v", { matched: true }), "matched");
   });
 
-  it("is unmatchable for an unmatched URL", () => {
-    assert.equal(seriesState("https://youtu.be/x", { matched: false }), "unmatchable");
-  });
-
-  it("is unmatched for an unmatched file", () => {
+  it("is unmatched for an unmatched file or direct link", () => {
     assert.equal(seriesState("/a/show.mkv", { matched: false }), "unmatched");
+    assert.equal(seriesState("https://example.com/v", { matched: false }, {}), "unmatched");
   });
 
   it("is unmatchable for a video link without a known title, also without info", () => {

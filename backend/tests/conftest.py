@@ -161,18 +161,23 @@ def _isolated_series_titles(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _isolated_link_titles(monkeypatch):
-    """Start every test with the link title settings of its own config and without yt-dlp.
+    """Start every test with the link settings of its own config, without yt-dlp and requests.
 
     The revision is bumped, never reset, as in `_isolated_name_rules`.
-    The lookups are forgotten after the test as well, before monkeypatch restores yt-dlp,
-    so that a thread left over from a failed test never runs the real one.
+    The lookups are forgotten after the test as well, before monkeypatch restores both,
+    so that a thread left over from a failed test never runs the real ones.
     """
     monkeypatch.setattr(yt_dlp, "find", lambda: None)
+    monkeypatch.setattr(resolve_title, "_fetch_header_name", _fail_to_fetch_header_name)
     monkeypatch.setattr(resolve_title, "_loaded", False)
     resolve_title._state = (resolve_title._state[0] + 1, resolve_title._state[1])
     _forget_link_lookups()
     yield
     _forget_link_lookups()
+
+
+def _fail_to_fetch_header_name(url: str) -> str | None:
+    raise resolve_title._TransientFailure
 
 
 def _forget_link_lookups() -> None:

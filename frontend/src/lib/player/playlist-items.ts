@@ -66,6 +66,7 @@ type DisplayedFields = Pick<
   | "subtitle"
   | "artist"
   | "year"
+  | "fileName"
   | "videoLink"
   | "titleResolved"
   | "channel"
@@ -97,6 +98,7 @@ function displayedFields(base: MediaItem, display: ParseDisplay | null): Display
     subtitle: subtitle || undefined,
     artist: subtitle || base.artist,
     year: d?.year,
+    fileName: display?.fileName,
     videoLink: display?.videoLink,
     titleResolved: display?.titleResolved,
     channel,
@@ -120,6 +122,7 @@ export function mergeResolvedTitles(next: MediaItem[], prev: MediaItem[]): Media
     let year = item.year;
     let subtitle = item.subtitle;
     let artist = item.artist;
+    const fileName = was.fileName ?? item.fileName;
     let { videoLink, titleResolved, channel } = item;
     if (was.title && was.title !== basename) title = was.title;
     if (was.episodeLabel) episodeLabel = was.episodeLabel;
@@ -135,6 +138,7 @@ export function mergeResolvedTitles(next: MediaItem[], prev: MediaItem[]): Media
       year === item.year &&
       subtitle === item.subtitle &&
       artist === item.artist &&
+      fileName === item.fileName &&
       videoLink === item.videoLink &&
       titleResolved === item.titleResolved &&
       channel === item.channel
@@ -150,6 +154,7 @@ export function mergeResolvedTitles(next: MediaItem[], prev: MediaItem[]): Media
       year,
       subtitle,
       artist,
+      fileName,
       videoLink,
       titleResolved,
       channel,

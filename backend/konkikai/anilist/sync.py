@@ -44,6 +44,7 @@ import urllib.request
 from dataclasses import dataclass
 from datetime import date
 from typing import Any
+from urllib.parse import unquote
 
 from flask import Flask, jsonify, request
 
@@ -53,6 +54,7 @@ from konkikai.anilist import list_update, sessions, targets, user_lists
 from konkikai.anilist import relations as anime_relations
 from konkikai.anilist import resolve as anilist_resolve
 from konkikai.anilist.scores import known_format, normalize_format, validate_score
+from konkikai.media import parse
 from konkikai.mpv import client as mpv_client
 from konkikai.playback_progress import PlayedTime, threshold_met
 from konkikai.playback_progress import playback_snapshot as _playback_snapshot
@@ -794,6 +796,11 @@ def try_update_progress(
             return {"ok": True, "skipped": "already_reported", "episode": episode}
 
     resolved = targets.match_source(source)
+    # The file name of a link, a rule or a series title may have changed since the caller's reading.
+    # Its episode must not be combined with the series of the new one; the next tick reads both anew.
+    if targets.episode_of(source) != source_episode:
+        return {"ok": True, "skipped": "reading_changed", "episode": source_episode}
+
     title = resolved.get("title") or targets.series_query(source)
     target = targets.progress_target(resolved, episode)
     if target is None:
@@ -1095,15 +1102,33 @@ def _basename(path: str) -> str:
     return path.split("/")[-1] if path else ""
 
 
+# Room for a long URL, while anyone in the room can add an endless one.
+_LOG_LABEL_MAX = 500
+
+
 def _source_identity(source: str) -> str:
     """What the tracker tells sources apart by.
 
     The base name, so that mpv's full path and Syncplay's relative item are the same file,
-    but the whole URL of a video link: many of them end alike, such as in `/video/1`.
+    but the whole URL of a link: many of them end alike,
+    such as in `/video/1` or `/download`.
     """
-    if targets.is_video_link(source):
+    if source.lower().startswith(("http://", "https://")):
         return source
     return _basename(source) or source
+
+
+def _log_label(source: str) -> str:
+    """How log lines name a source: a file by its base name, a link by its URL without credentials.
+
+    The file name that the server of a direct link sends follows once it is known.
+    """
+    identity = _source_identity(source)
+    url = re.sub(r"^(https?://)[^/?#]*@", r"\1", identity, flags=re.IGNORECASE)
+    label = repr(url[:_LOG_LABEL_MAX])
+    name = parse.file_name(source)
+    # Without such a name, `file_name` answers a part of the source itself.
+    return label if name in unquote(url) else f"{label} ({name!r})"
 
 
 def _mpv_video_length(source: str) -> float | None:
@@ -1162,10 +1187,7 @@ def _watch_tick() -> None:
             for k in list(_watch_logged_threshold):
                 if k.startswith(source + "::"):
                     _watch_logged_threshold.discard(k)
-            logger.info(
-                "AniList watch: timer started for %r",
-                source[:120],
-            )
+            logger.info("AniList watch: timer started for %s", _log_label(source_raw))
             return
 
     if not progress_threshold_met(position, accum, duration, settings):
@@ -1175,7 +1197,7 @@ def _watch_tick() -> None:
     if episode is None:
         if source not in _watch_logged_no_ep:
             _watch_logged_no_ep.add(source)
-            logger.info("AniList watch: no episode in %r", source[:120])
+            logger.info("AniList watch: no episode in %s", _log_label(source_raw))
         return
     query = targets.series_query(source_raw)
 
@@ -1186,16 +1208,18 @@ def _watch_tick() -> None:
         _watch_logged_threshold.add(th_key)
         if not keys:
             logger.info(
-                "AniList watch: threshold met ep=%s title=%r but no enabled sessions",
+                "AniList watch: threshold met ep=%s title=%r but no enabled sessions source=%s",
                 episode,
                 query,
+                _log_label(source_raw),
             )
         else:
             logger.info(
-                "AniList watch: threshold met ep=%s title=%r sessions=%s",
+                "AniList watch: threshold met ep=%s title=%r sessions=%s source=%s",
                 episode,
                 query,
                 len(keys),
+                _log_label(source_raw),
             )
 
     if not keys:
