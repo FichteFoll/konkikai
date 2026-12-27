@@ -1207,6 +1207,39 @@ def test_a_peer_switch_opens_at_zero_despite_the_previous_files_head(conn, loads
     assert conn._room_pos == 0.0
 
 
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("https://www.youtube.com/watch?v=one", "https://www.youtube.com/watch?v=two"),
+        ("https://host/1/download", "https://host/2/download"),
+    ],
+)
+def test_a_peer_switch_between_links_that_end_alike_loads_the_new_one(
+    conn, loads, monkeypatch, old, new
+):
+    monkeypatch.setattr(conn, "_is_untrusted_url", lambda item: False)
+    conn.playlist = [old, new]
+    conn._process_message({"Set": {"playlistIndex": {"user": "bob", "index": 0}}})
+    conn._ingest_room_playstate({"position": 50.0, "paused": True, "setBy": "bob", "doSeek": False})
+    conn._mpv_load_current()
+
+    conn._process_message({"Set": {"playlistIndex": {"user": "bob", "index": 1}}})
+    conn._mpv_load_current()
+
+    assert loads["loaded"] == [(f"/media/{old}", 50.0, True), (f"/media/{new}", 0.0, True)]
+    assert "bob changed the playlist selection to" in conn.get_log()[-1]
+
+
+def test_reselecting_the_same_link_does_not_reload_it(conn, loads):
+    conn.playlist = ["https://www.youtube.com/watch?v=one"]
+    conn.playlist_index, conn.current_item = 0, conn.playlist[0]
+    conn._process_message({"Set": {"playlistIndex": {"user": "bob", "index": 0}}})
+
+    conn._mpv_load_current()
+
+    assert loads["loaded"] == []
+
+
 def test_a_peer_seek_after_a_switch_is_adopted(conn, loads):
     conn.playlist_index, conn.current_item = 0, "a.mkv"
     conn._process_message({"Set": {"playlistIndex": {"user": "bob", "index": 1}}})

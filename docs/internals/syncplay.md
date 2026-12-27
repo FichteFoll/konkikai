@@ -349,6 +349,9 @@ so konkikai checks nothing ahead of time.
 When the room's `playlistIndex` brings a new file (`_set_current_from_playlist`),
 konkikai also starts preparing it in the background
 (`media/warmup.py` `prepare_playlist_item` with reason `select`).
+Two links are the same file only when their whole URLs are equal,
+because many links end alike, such as YouTube's `watch?v=...`;
+anything else compares by base name (`_same_item`).
 
 ## File matching
 

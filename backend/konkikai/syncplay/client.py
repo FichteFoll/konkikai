@@ -832,14 +832,14 @@ class SyncplayConnection:
         """Log the room's selection when the selected item, not just its index, changed.
 
         Must run with self.lock held."""
-        base = self._basename(item)
-        if base == self._room_selection:
+        if self._same_item(item, self._room_selection or ""):
             return
+        base = self._basename(item)
         if self._room_selection is None or not who:
             self._log_line(f"playlist → {base!r}")
         else:
             self._log_line(f"{who} changed the playlist selection to {base!r}")
-        self._room_selection = base
+        self._room_selection = item
 
     def _set_current_from_playlist(self, idx: int, user: str | None = None) -> None:
         """Update current_item from playlist index; reset file meta on change.
@@ -849,10 +849,11 @@ class SyncplayConnection:
         if not (0 <= idx < len(self.playlist)):
             return
         new_item = self.playlist[idx]
-        old_base = self._basename(self.current_item or "")
+        old_item = self.current_item or ""
+        old_base = self._basename(old_item)
         new_base = self._basename(new_item or "")
         self.current_item = new_item
-        if new_base and new_base != old_base:
+        if new_base and not self._same_item(new_item, old_item):
             # New episode — drop duration/size learned for the previous file.
             self._clear_local_file_meta()
             self._meta_dirty = True
@@ -956,6 +957,16 @@ class SyncplayConnection:
         if self._is_separator_line(entry):
             return entry.strip()
         return repr(self._basename(entry))
+
+    def _same_item(self, a: str, b: str) -> bool:
+        """True when two playlist entries name the same file.
+
+        Two links compare by their whole URL: many end alike, such as
+        ``watch?v=...`` or ``/1/download``. Anything else compares by basename.
+        """
+        if trusted_domains.is_url(a) and trusted_domains.is_url(b):
+            return a == b
+        return self._basename(a) == self._basename(b)
 
     def _same_media_path(self, a: str, b: str) -> bool:
         """True when two paths refer to the same local file.
@@ -2464,7 +2475,7 @@ class SyncplayConnection:
                 # Only advertise if still on the same item
                 with self.lock:
                     still = self.current_item
-                if still and self._basename(still) == self._basename(item):
+                if still and self._same_item(still, item):
                     self._advertise_file_and_ready(item, force=True)
                     logger.debug(
                         "post-load advertise duration=%s size=%s src=%s",
