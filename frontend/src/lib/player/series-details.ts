@@ -9,8 +9,8 @@ import type { MediaItem } from "./types.ts";
 export type SeriesState = "none" | "pending" | "unmatchable" | "unmatched" | "matched";
 
 /**
- * `source` null: nothing playing. URL sources ("://") are unmatchable unless matched,
- * except for a video link in `item`, which can be matched by hand once its title is known.
+ * `source` null: nothing playing.
+ * Only a video link in `item` is unmatchable, until its title is known.
  */
 export function seriesState(
   source: string | null,
@@ -20,9 +20,7 @@ export function seriesState(
   if (source === null) return "none";
   if (item && !canMatch(item)) return "unmatchable";
   if (!info || info.deferred) return "pending";
-  if (info.matched) return "matched";
-  if (item?.videoLink) return "unmatched";
-  return source.includes("://") ? "unmatchable" : "unmatched";
+  return info.matched ? "matched" : "unmatched";
 }
 
 function capitalize(word: string): string {

@@ -112,8 +112,7 @@ Tabs that have nothing to show are dimmed.
   and a link to the entry on AniList.
   Click your score to change it.
   Without a match it offers "Match manually",
-  for a link to a video site only once its title is known,
-  and not for other URLs.
+  for a link to a video site only once its title is known.
   See [AniList](anilist.md) for matching and scores.
 - **Chapters**: the chapters of the current file with their start times;
   the current one is highlighted, and clicking one seeks there.
