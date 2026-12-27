@@ -169,7 +169,7 @@ describe("subplaylistBadges", () => {
 
   it("names the one sub-playlist holding the entry", () => {
     assert.deepEqual(subplaylistBadges([cozy]), [
-      { label: "Cozy", title: "Also in the sub-playlist Cozy", played: false },
+      { label: "Cozy", title: 'Also in the sub-playlist "Cozy"', played: false },
     ]);
   });
 
@@ -177,7 +177,7 @@ describe("subplaylistBadges", () => {
     assert.deepEqual(subplaylistBadges([cozy, backlog, later]), [
       {
         label: "Cozy +2",
-        title: "Also in the sub-playlists Cozy, Isekai backlog, Later",
+        title: 'Also in the sub-playlists "Cozy", "Isekai backlog", "Later"',
         played: false,
       },
     ]);
@@ -185,14 +185,14 @@ describe("subplaylistBadges", () => {
 
   it("puts the played sub-playlists into a second badge after the unplayed one", () => {
     assert.deepEqual(subplaylistBadges([{ ...cozy, played: true }, backlog]), [
-      { label: "Isekai backlog", title: "Also in the sub-playlist Isekai backlog", played: false },
-      { label: "Cozy", title: "Played in the sub-playlist Cozy", played: true },
+      { label: "Isekai backlog", title: 'Also in the sub-playlist "Isekai backlog"', played: false },
+      { label: "Cozy", title: 'Played in the sub-playlist "Cozy"', played: true },
     ]);
   });
 
   it("names every played sub-playlist in the played badge's title", () => {
     assert.deepEqual(subplaylistBadges([{ ...cozy, played: true }, { ...later, played: true }]), [
-      { label: "Cozy +1", title: "Played in the sub-playlists Cozy, Later", played: true },
+      { label: "Cozy +1", title: 'Played in the sub-playlists "Cozy", "Later"', played: true },
     ]);
   });
 });

@@ -236,9 +236,10 @@ export type SubplaylistBadge = { label: string; title: string; played: boolean }
 function membershipBadge(names: readonly string[], played: boolean): SubplaylistBadge {
   const more = names.length > 1 ? ` +${names.length - 1}` : "";
   const lists = names.length > 1 ? "sub-playlists" : "sub-playlist";
+  const quotedNames = names.map((name) => `"${name}"`).join(", ");
   return {
     label: `${names[0]}${more}`,
-    title: `${played ? "Played" : "Also"} in the ${lists} ${names.join(", ")}`,
+    title: `${played ? "Played" : "Also"} in the ${lists} ${quotedNames}`,
     played,
   };
 }
