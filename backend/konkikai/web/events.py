@@ -73,6 +73,7 @@ _STATUS_PROPERTIES = frozenset(
     }
 )
 _STATUS_EVENTS = frozenset({"playback-restart", "file-loaded"})
+_TRACK_PROPERTIES = frozenset({"track-list", "edition-list", "current-edition", "file-format"})
 _CHAPTER_PROPERTIES = frozenset({"chapter-list", "chapter", "path"})
 
 
@@ -278,7 +279,7 @@ def mpv_event_topics(ev: MpvEvent) -> set[str]:
     topics = set()
     if ev.name in _STATUS_PROPERTIES:
         topics.add("status")
-    if ev.name == "track-list":
+    if ev.name in _TRACK_PROPERTIES:
         topics.add("tracks")
     if ev.name in _CHAPTER_PROPERTIES:
         topics.add("chapters")

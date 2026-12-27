@@ -154,6 +154,9 @@ def test_producer_may_notify_without_deadlock(hub):
     [
         (events.MpvEvent("property", "pause", True), {"status"}),
         (events.MpvEvent("property", "track-list", []), {"tracks"}),
+        (events.MpvEvent("property", "edition-list", []), {"tracks"}),
+        (events.MpvEvent("property", "current-edition", 0), {"tracks"}),
+        (events.MpvEvent("property", "file-format", "hls"), {"tracks"}),
         (events.MpvEvent("property", "path", "/a.mkv"), {"status", "chapters"}),
         (events.MpvEvent("property", "chapter", 2), {"chapters"}),
         (events.MpvEvent("property", "idle-active", True), {"status"}),

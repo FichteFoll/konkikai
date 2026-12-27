@@ -19,6 +19,10 @@ TRACKS = [
     {"id": 1, "type": "sub", "title": "Signs", "selected": False},
     {"id": 1, "type": "video", "selected": True},
 ]
+EDITIONS = [
+    {"id": 0, "title": "399 - 1920x1080 (1080p60) (av1 60 fps 1713 kbps)", "default": False},
+    {"id": 1, "title": " ", "default": False},
+]
 CHAPTERS = [
     {"time": 0.0, "title": "Intro"},
     {"time": 90.5, "title": " "},
@@ -101,8 +105,21 @@ def test_list_tracks_and_chapters_shapes(fake, monkeypatch):
                 "label": "Signs",
             },
         ],
+        "video": [
+            {
+                "id": 1,
+                "type": "video",
+                "lang": None,
+                "title": None,
+                "selected": True,
+                "label": "Track 1",
+            },
+        ],
         "aid": 1,
         "sid": None,
+        "vid": 1,
+        "editions": [],
+        "edition": None,
     }
     assert mpv_ipc.list_chapters() == {
         "available": True,
@@ -133,6 +150,57 @@ def test_list_tracks_and_chapters_shapes(fake, monkeypatch):
     mpv_ipc.set_track("audio", 2)
 
     assert mpv_ipc.list_tracks(fresh=True)["aid"] == 2
+
+
+@pytest.mark.parametrize("file_format", ["multi/edl", "hls"])
+def test_list_tracks_reports_the_qualities_of_links(fake, file_format):
+    fake.set_prop(
+        "track-list",
+        [
+            {"id": 1, "type": "video", "selected": False, "image": True, "albumart": True},
+            {"id": 2, "type": "video", "selected": True, "demux-w": 1920, "demux-h": 1080},
+        ],
+    )
+    fake.set_prop("edition-list", EDITIONS)
+    fake.set_prop("current-edition", 0)
+    fake.set_prop("file-format", file_format)
+
+    tracks = mpv_ipc.list_tracks(fresh=True)
+
+    assert [(t["id"], t["label"]) for t in tracks["video"]] == [(2, "1920x1080")]
+    assert tracks["vid"] == 2
+    assert tracks["editions"] == [
+        {"id": 0, "title": "399 - 1920x1080 (1080p60) (av1 60 fps 1713 kbps)"},
+        {"id": 1, "title": "Edition 2"},
+    ]
+    assert tracks["edition"] == 0
+    # The replies to the fresh reads came after the property changes, so the cache has them too.
+    assert mpv_ipc.list_tracks() == tracks
+
+
+@pytest.mark.parametrize("file_format", ["mkv", "mpegts"])
+def test_list_tracks_leaves_out_the_editions_of_other_files(fake, file_format):
+    fake.set_prop("edition-list", EDITIONS)
+    fake.set_prop("current-edition", 0)
+    fake.set_prop("file-format", file_format)
+
+    tracks = mpv_ipc.list_tracks(fresh=True)
+
+    assert tracks["editions"] == []
+    assert tracks["edition"] is None
+
+
+@pytest.mark.parametrize(
+    ("kind", "track_id", "command"),
+    [
+        ("edition", 0, ["set_property", "file-local-options/edition", 0]),
+        ("video", None, ["set_property", "vid", "no"]),
+    ],
+)
+def test_set_track_sets_the_property_of_the_kind(fake, kind, track_id, command):
+    mpv_ipc.set_track(kind, track_id)
+
+    assert fake.commands[-1] == command
 
 
 def test_setters_use_the_persistent_connection(fake):

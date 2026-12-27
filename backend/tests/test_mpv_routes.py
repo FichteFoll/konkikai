@@ -45,6 +45,36 @@ def test_failing_mpv_command_answers_503(monkeypatch, route, error, body):
     assert response.get_json() == body
 
 
+@pytest.mark.parametrize("edition", [None, "off", -1])
+def test_edition_cannot_be_turned_off(monkeypatch, edition):
+    commands: list = []
+    monkeypatch.setattr(mpv_ipc, "_command", lambda command, **kwargs: commands.append(command))
+
+    response = server.app.test_client().post(
+        "/api/mpv/track", json={"type": "edition", "id": edition}
+    )
+
+    assert response.status_code == 400
+    assert response.get_json() == {"error": "edition id must be an int >= 0"}
+    assert commands == []
+
+
+def test_first_edition_can_be_selected(monkeypatch):
+    calls: list = []
+
+    def set_track(kind, track_id):
+        calls.append((kind, track_id))
+        return {"ok": True}
+
+    monkeypatch.setattr(mpv_ipc, "set_track", set_track)
+    monkeypatch.setattr(mpv_ipc, "list_tracks", lambda fresh=False: {})
+
+    response = server.app.test_client().post("/api/mpv/track", json={"type": "edition", "id": 0})
+
+    assert response.status_code == 200
+    assert calls == [("edition", 0)]
+
+
 def test_player_routes_serve_only_the_owned_mpv(monkeypatch):
     monkeypatch.setattr(
         mpv_ipc,

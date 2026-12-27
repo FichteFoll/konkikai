@@ -201,7 +201,7 @@ Each topic is registered with a producer that returns the topic's current JSON v
 | Topic | Value |
 |-------|-------|
 | `status` | the playback status of mpv, as `GET /api/status` |
-| `tracks` | audio and subtitle tracks, as `GET /api/mpv/tracks` |
+| `tracks` | video, audio and subtitle tracks and the qualities of links, as `GET /api/mpv/tracks` |
 | `chapters` | chapters, as `GET /api/mpv/chapters` |
 | `playlist` | the shared playlist, its current item and the display fields of its entries (`displays`), with the looked-up titles of links |
 | `room` | `_room_payload(80)`: room, server, users, MOTD, last pause and the last 80 log lines |
