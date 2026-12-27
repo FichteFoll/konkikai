@@ -7,6 +7,8 @@ import subprocess
 import threading
 from types import SimpleNamespace
 
+import pytest
+
 from konkikai.mpv import thumbnail
 
 _PROBE = {
@@ -66,3 +68,26 @@ def test_cache_evicts_the_least_recently_used_thumbnail(monkeypatch):
     thumbnail.generate("0")
     thumbnail.generate("1")
     assert calls == [str(i) for i in range(thumbnail.CACHE_SIZE)] + ["new", "1"]
+
+
+def test_an_image_is_scaled_without_probing_it(monkeypatch):
+    commands = []
+
+    def fake_run(cmd, *, timeout=thumbnail.TIMEOUT):
+        commands.append(cmd)
+        return SimpleNamespace(returncode=0, stdout=b"webp", stderr=b"")
+
+    monkeypatch.setattr(thumbnail, "_run", fake_run)
+    monkeypatch.setattr(thumbnail, "_cache", thumbnail.OrderedDict())
+
+    assert thumbnail.generate_from_image("https://i.example.org/x.jpg") == b"webp"
+    assert thumbnail.generate_from_image("https://i.example.org/x.jpg") == b"webp"
+    assert [cmd[0] for cmd in commands] == ["ffmpeg"]
+
+
+def test_an_unreadable_image_is_an_error(monkeypatch):
+    failed = SimpleNamespace(returncode=1, stdout=b"", stderr=b"404")
+    monkeypatch.setattr(thumbnail, "_run", lambda cmd, **_: failed)
+
+    with pytest.raises(RuntimeError, match=r"x\.jpg"):
+        thumbnail.generate_from_image("https://i.example.org/x.jpg")

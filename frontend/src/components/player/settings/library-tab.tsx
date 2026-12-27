@@ -275,7 +275,7 @@ function LinkTitlesGroup() {
   };
 
   const hint =
-    "Shows the real titles of links in the playlist, and reads direct links on trusted domains by their file name. This computer contacts the site of each link, for titles through yt-dlp.";
+    "Shows the real titles of links in the playlist, and reads direct links on trusted domains by their file name. This computer contacts the site of each link, for titles and thumbnails through yt-dlp.";
 
   return (
     <>

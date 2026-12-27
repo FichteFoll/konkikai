@@ -172,7 +172,7 @@ so hand edits take effect at once as well, with these exceptions:
 - `name_rules`: rules that rewrite file names before they are parsed.
   See [File names](file-names.md#file-name-rules).
 - `resolve_link_titles`: default `true`.
-  konkikai looks up the titles of links on the hosts of `link_title_hosts`
+  konkikai looks up the titles and thumbnails of links on the hosts of `link_title_hosts`
   with yt-dlp, which must be installed and contacts the site of each link.
   It uses the same yt-dlp as mpv, see [`[mpv]`](#mpv).
   It also asks the servers of other links for their file names,
@@ -369,7 +369,7 @@ default to `~/.config`, `~/.cache`, `~/.local/share` and `~/.local/state`):
 | `config.toml` | configuration | `$XDG_CONFIG_HOME/konkikai` |
 | `anime-relations.txt` | download of erengy/anime-relations, refetched weekly | `$XDG_CACHE_HOME/konkikai` |
 | `anilist_catalog.json` | AniList catalog and title map | `$XDG_CACHE_HOME/konkikai` |
-| `link_titles.json` | looked-up titles, channels and file names of links | `$XDG_CACHE_HOME/konkikai` |
+| `link_titles.json` | looked-up titles, channels, thumbnail URLs and file names of links | `$XDG_CACHE_HOME/konkikai` |
 | `anilist_sessions.json` | AniList tokens per browser | `$XDG_DATA_HOME/konkikai` |
 | `anilist_overrides.json` | manual title mappings | `$XDG_DATA_HOME/konkikai` |
 | `certs/` | LAN listener certificate | `$XDG_DATA_HOME/konkikai` |

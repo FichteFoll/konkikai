@@ -17,6 +17,8 @@ See [Rooms](rooms.md) for how the room follows.
 From top to bottom:
 
 - **Thumbnail**: a frame of the current video, extracted on the host,
+  the site's own thumbnail for links whose titles are looked up
+  (see [`media.resolve_link_titles`](configuration.md#media)),
   or a placeholder with the title's first letter when there is none.
   It has a coloured ring while playing.
 - **Title**: the series title in your AniList title language, as in the playlist,

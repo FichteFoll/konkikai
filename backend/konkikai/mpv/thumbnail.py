@@ -177,6 +177,13 @@ def _generate_thumbnail(url):
     )
 
 
+def _generate_from_image(url):
+    blob = thumbnail_from_videostream(url, "v:0", skip_nonkey=False, first_frame_only=True)
+    if blob is None:
+        raise RuntimeError(f"thumbnail image could not be read: {url}")
+    return blob
+
+
 def _cached(url):
     with _cache_lock:
         blob = _cache.get(url)
@@ -194,13 +201,23 @@ def _store(url, blob):
 
 
 def generate(url):
+    """The thumbnail of a media file."""
+    return _generate_once(url, _generate_thumbnail)
+
+
+def generate_from_image(url):
+    """The thumbnail made from an image, such as the one a video site has for a video."""
+    return _generate_once(url, _generate_from_image)
+
+
+def _generate_once(url, render):
     if (blob := _cached(url)) is not None:
         return blob
     with lock:
         # Another request may have generated it while this one waited
         if (blob := _cached(url)) is not None:
             return blob
-        blob = _generate_thumbnail(url)
+        blob = render(url)
         if blob:
             _store(url, blob)
         return blob

@@ -335,13 +335,20 @@ A download stopped by an abort or a shutdown announces no failure.
 
 `backend/konkikai/mpv/thumbnail.py` renders the now-playing thumbnail
 served as `/thumb/<hash>.webp` (`web/server.py`),
-where the hash is the URL-safe base64 MD5 of mpv's current `path`;
+where the hash is the URL-safe base64 MD5 of mpv's current `path`,
+and of the image URL below once it is known;
 a request for an older hash is redirected to the current one.
 It needs `ffprobe` and `ffmpeg` on `PATH`.
 The first usable source wins:
 an image attachment (cover art), then an attached picture stream,
 then a video stream, using ffmpeg's `thumbnail` filter over the first 180 s
 on key frames only, retried on all frames when that fails.
+For a link to a video site (`resolve_title.is_platform_url`), `path` leads to a web page,
+so ffprobe is skipped and the image that yt-dlp names is used instead
+(`resolve_title.thumbnail_url`, see [URL titles](#url-titles)).
+The route answers 204 until that is known;
+the `status` topic then carries the new hash, which makes the clients load the image.
+When the image cannot be fetched, the route reports it to `resolve_title.thumbnail_failed`.
 The result is a WebP of `THUMBSIZE` (512) pixels on the longer side.
 Each ffmpeg step times out after `TIMEOUT` (60 s),
 one generation runs at a time,
@@ -409,7 +416,7 @@ as the video may have been deleted,
 and the next attempt follows the rules of a failed run.
 
 The titles found are also kept in `link_titles.json` in the cache directory,
-as `{"version": 1, "links": {<URL>: {"title", "scope", "channel", "fetchedAt"}}}`,
+as `{"version": 1, "links": {<URL>: {"title", "scope", "channel", "fetchedAt", "thumbnail"}}}`,
 oldest first and with `fetchedAt` in epoch seconds.
 The file is loaded on the first `link_info` or `header_name`,
 so a link in it is shown without running yt-dlp,
@@ -417,6 +424,17 @@ and written after every successful lookup, through a temporary file.
 Failed lookups, pages without a title and running or upcoming live streams are left out.
 Turning the lookup off or removing a host deletes nothing from the file,
 but its titles are not shown until the link may be looked up again.
+
+The same run finds the URL of the video's thumbnail,
+which `thumbnail_url` answers without waiting, like `link_info`.
+Only `http` and `https` URLs are taken.
+`thumbnail` in the file is `""` when yt-dlp names none.
+It is missing in entries of older versions,
+and such a link is looked up again once its thumbnail is asked for, that is, when it plays.
+A new or changed thumbnail URL marks the `status` topic.
+Such URLs can expire,
+so `thumbnail_failed` queues a new lookup for one that could not be fetched,
+unless it was found less than `RETRY_S` ago.
 
 `LinkInfo.scope` identifies the channel of a link:
 `link:<site>:channel:<id>`,
