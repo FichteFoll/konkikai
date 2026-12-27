@@ -152,6 +152,15 @@ so hand edits take effect at once as well, with these exceptions:
   the same defaults as the official Syncplay client.
   See [Rooms](rooms.md) for the syntax and how untrusted URLs are handled.
 
+  While `media.resolve_link_titles` is on,
+  konkikai also asks the servers on these domains for the file names of links,
+  whether or not `only_switch_to_trusted_domains` is on
+  (see [Direct links](file-names.md#direct-links)).
+  It follows redirects only within these domains
+  and does not send user names and passwords from the URLs.
+  After a hand edit of the list,
+  the playlist reads its links anew with its next change.
+
 ## `[media]`
 
 - `directories`: where konkikai looks up playlist files by name
@@ -166,7 +175,10 @@ so hand edits take effect at once as well, with these exceptions:
   konkikai looks up the titles of links on the hosts of `link_title_hosts`
   with yt-dlp, which must be installed and contacts the site of each link.
   It uses the same yt-dlp as mpv, see [`[mpv]`](#mpv).
-  `false` turns the lookup off.
+  It also asks the servers of other links for their file names,
+  without yt-dlp and only on `syncplay.trusted_domains`
+  (see [Direct links](file-names.md#direct-links)).
+  `false` turns both off.
 - `link_title_hosts`: the hosts whose links are looked up, as host names such as `youtube.com`.
   Subdomains are included, and a leading `www.` is ignored.
   The default is `youtube.com`, `youtube-nocookie.com`, `youtu.be`, `vimeo.com`,
@@ -357,7 +369,7 @@ default to `~/.config`, `~/.cache`, `~/.local/share` and `~/.local/state`):
 | `config.toml` | configuration | `$XDG_CONFIG_HOME/konkikai` |
 | `anime-relations.txt` | download of erengy/anime-relations, refetched weekly | `$XDG_CACHE_HOME/konkikai` |
 | `anilist_catalog.json` | AniList catalog and title map | `$XDG_CACHE_HOME/konkikai` |
-| `link_titles.json` | looked-up titles and channels of links | `$XDG_CACHE_HOME/konkikai` |
+| `link_titles.json` | looked-up titles, channels and file names of links | `$XDG_CACHE_HOME/konkikai` |
 | `anilist_sessions.json` | AniList tokens per browser | `$XDG_DATA_HOME/konkikai` |
 | `anilist_overrides.json` | manual title mappings | `$XDG_DATA_HOME/konkikai` |
 | `certs/` | LAN listener certificate | `$XDG_DATA_HOME/konkikai` |

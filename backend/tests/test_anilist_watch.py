@@ -281,6 +281,24 @@ def test_watch_tick_logs_links_in_full_but_without_credentials(watch, caplog, so
     assert "p%40ss" not in caplog.text
 
 
+def test_watch_tick_logs_the_file_name_the_server_of_a_link_sends(watch, caplog):
+    config.write_trusted_domains(True, ["files.example.org"])
+    link = "https://files.example.org/download/8f3a"
+    name = "[Kumo] Frieren - 05.mkv"
+    watch.source = link.replace("://", "://me:secret@")
+
+    with caplog.at_level("INFO", logger="konkikai.anilist.sync"):
+        _tick(watch, 0.0, 4.0)
+        resolve_title._store[link] = resolve_title._Lookup(
+            resolve_title.HeaderName(name), time.time(), direct=True
+        )
+        _tick(watch, 3.0, 4.0)
+
+    started, met = [m for m in caplog.messages if link in m]
+    assert started.endswith(f"timer started for '{link}'")
+    assert met.endswith(f"source='{link}' ('{name}')")
+
+
 @pytest.mark.parametrize(
     ("mpv_path", "mpv_duration", "video_length"),
     [(None, 1440.0, 1440.0), (None, None, None), ("https://x.com/other", 1440.0, None)],

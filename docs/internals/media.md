@@ -123,6 +123,8 @@ and only reports whether one is saved.
 Every name is reduced to its base name first (`parse.file_name`),
 for URLs the last segment of the URL path,
 and percent-decoded.
+For a direct link it answers the file name its server sends, as it is, once that is known
+(see [File names of direct links](#file-names-of-direct-links)).
 The playlist displays, `targets.episode_of`, `overrides.series_key`
 and the download candidates all read that name.
 Then:
@@ -456,6 +458,7 @@ and shares the store, the queue, the threads and the cache file with the titles,
 with the same rules for refreshing and retrying.
 A server that names no file counts as a page without a title.
 Names without `://` are answered at once, without a lock.
+`parse.file_name` is its only caller, so that all readings of an entry see the same name.
 
 A direct link is an `http` or `https` URL (`_direct_url`)
 

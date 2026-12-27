@@ -347,6 +347,10 @@ A URL is never trusted unless it is `http` or `https`.
   and so does trusting its domain while it is the current item.
 - At the end of a file, konkikai does not advance to a URL on an untrusted domain.
 
+konkikai also asks the servers on the trusted domains for the file names of links in the playlist,
+regardless of "Only switch to trusted domains"
+(see [Direct links](file-names.md#direct-links)).
+
 ## Importing from Syncplay
 
 konkikai can copy the current server and room, the name and trusted domains,

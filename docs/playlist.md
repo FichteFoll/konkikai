@@ -43,6 +43,9 @@ and always does when aniparse is not installed.
 A link to a video site shows the title of the video once konkikai has looked it up
 (see [`[media]`](configuration.md#media)),
 and until then a placeholder such as "YouTube video".
+A direct link on a trusted domain shows the title and episode of the file its server names,
+and those read from its URL until that name is known
+(see [Direct links](file-names.md#direct-links)).
 Hovering the subtitle line shows the raw entry.
 A special episode shows its kind, such as `NCOP` or `SP 1`,
 in the second line instead of an episode number.
