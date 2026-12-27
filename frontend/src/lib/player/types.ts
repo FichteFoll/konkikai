@@ -15,6 +15,8 @@ export interface MediaItem {
   episodeLabel?: string;
   /** Second line: domain for URLs, etc. */
   subtitle?: string;
+  /** The file name a direct link is read by, which its server may have sent. */
+  fileName?: string;
   /** Whether the source is a link to a video site. */
   videoLink?: boolean;
   /** False while the title of a video link is a placeholder. */

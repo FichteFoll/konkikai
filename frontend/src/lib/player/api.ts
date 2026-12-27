@@ -191,6 +191,8 @@ export type ParseDisplay = {
   episodeTitle: string | null;
   year: number | null;
   kind: string | null;
+  /** The file name that was read; set for links other than to video sites only. */
+  fileName?: string;
   /** Set for links to video sites only. */
   videoLink?: boolean;
   /** False while the title of a video link is a placeholder. */

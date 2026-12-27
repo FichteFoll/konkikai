@@ -29,7 +29,7 @@ export function matchesPlaylistFilter(
   if (!q) return true;
   const texts = [
     `${item.title} ${item.episodeLabel ?? ""}`,
-    mediaBasename(item.source),
+    item.fileName ?? mediaBasename(item.source),
     ...Object.values(names ?? {}),
   ];
   return texts.some((text) => text.toLowerCase().includes(q));

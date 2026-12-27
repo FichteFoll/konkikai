@@ -143,7 +143,7 @@ the fields the UI shows:
 and `kind`,
 each `null` when unknown,
 or the whole display `null` when the parse has nothing to show,
-which is every display without aniparse installed.
+which is every display of a file without aniparse installed.
 `kind` names a special episode (`episode_kind`, such as `NCED 2`, `SP 1` or `Episode 12.5`),
 the type of an OVA, OAD or ONA file,
 or the content type a regular episode is tagged with, such as `NCOP` of `03 (NCOP)`.
@@ -171,6 +171,10 @@ The display of every such link has three more fields:
 `titleResolved` (`false` for a placeholder)
 and `channel` (the name of the channel, `null` when unknown);
 see [URL titles](#url-titles).
+The display of any other link is never `null`
+and has the name that was read (`parse.file_name`) as `fileName`,
+which the playlist filter searches,
+as the frontend cannot tell the file name its server sends from the URL.
 
 Caches:
 

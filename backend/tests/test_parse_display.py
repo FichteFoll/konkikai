@@ -296,9 +296,9 @@ def test_the_playlist_shows_a_direct_link_by_the_file_name_of_its_server(
 
     def shown() -> dict[str, tuple]:
         displays = http.get("/api/syncplay_playlist").get_json()["displays"]
-        return {entry: (d["title"], d["episode"]) for entry, d in displays.items()}
+        return {entry: (d["title"], d["episode"], d["fileName"]) for entry, d in displays.items()}
 
-    by_url = {link: ("download", None), untrusted: ("download", None)}
+    by_url = {link: ("download", None, "download"), untrusted: ("download", None, "download")}
     assert shown() == by_url
     assert download_server.asked.wait(TIMEOUT_S), "the server was not asked"
     assert shown() == by_url
@@ -306,5 +306,8 @@ def test_the_playlist_shows_a_direct_link_by_the_file_name_of_its_server(
     download_server.released.set()
     _finish_lookups()
 
-    assert shown() == {link: ("Example Show", 5), untrusted: ("download", None)}
+    assert shown() == {
+        link: ("Example Show", 5, "[Kumo] Example Show - 05.mkv"),
+        untrusted: ("download", None, "download"),
+    }
     assert download_server.requests == [("HEAD", f"127.0.0.1:{port}", "/1/download")]

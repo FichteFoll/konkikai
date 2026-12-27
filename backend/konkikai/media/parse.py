@@ -339,15 +339,32 @@ def full_series_title(parsed: dict[str, Any] | None, season: int | None = None) 
 def playlist_displays(entries: list[str]) -> dict[str, dict[str, Any] | None]:
     """The display fields of the playlist entries, keyed by entry.
 
-    Markers have no key, and links to video sites have the fields of `_link_display`.
+    Markers have no key, links to video sites have the fields of `_link_display`,
+    and other links those of `_direct_link_display`.
     """
     return {
-        entry: _link_display(entry)
-        if resolve_title.is_platform_url(entry)
-        else display_of(_parse_cached(file_name(entry)))
-        for entry in entries
-        if not playlist_markers.is_marker(entry)
+        entry: _entry_display(entry) for entry in entries if not playlist_markers.is_marker(entry)
     }
+
+
+def _entry_display(entry: str) -> dict[str, Any] | None:
+    if resolve_title.is_platform_url(entry):
+        return _link_display(entry)
+    if "://" in entry:
+        return _direct_link_display(entry)
+    return display_of(_parse_cached(file_name(entry)))
+
+
+_NO_DISPLAY = dict.fromkeys(("title", "episode", "episodeTitle", "year", "kind"))
+
+
+def _direct_link_display(link: str) -> dict[str, Any]:
+    """The display fields of a link that is read by a file name, together with that name.
+
+    The UI cannot tell the name from the link, as its server may have sent another one.
+    """
+    name = file_name(link)
+    return {**(display_of(_parse_cached(name)) or _NO_DISPLAY), "fileName": name}
 
 
 def _link_display(link: str) -> dict[str, Any]:

@@ -574,6 +574,8 @@ It keeps the rows whose title, episode or file name contains the text,
 or any of the AniList names of the row's show
 (English, Romaji and Native, whichever one the row shows),
 and the header count shows the matches out of the total.
+For a direct link on a trusted domain, that is the file name its server sends, once it is known
+(see [Direct links](file-names.md#direct-links)).
 The playing row always stays visible.
 Escape or the X next to the input clears the filter and closes it.
 
