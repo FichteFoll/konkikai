@@ -1,72 +1,100 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { konkikaiApi, type MpvTrack } from "@/lib/player/api";
+import {
+  TRACK_BUTTON_CLASS,
+  TRACK_BUTTON_SELECTED_CLASS,
+  TrackChoiceLabel,
+  TrackPicker,
+} from "@/components/player/track-picker";
+import { konkikaiApi, type MpvTracks } from "@/lib/player/api";
 import {
   shouldPollTopic,
   subscribePollState,
   subscribeTopic,
 } from "@/lib/player/event-stream";
-import { languageFlag } from "@/lib/player/language-flag";
+import {
+  trackGroups,
+  usesPicker,
+  type TrackChoice,
+  type TrackKind,
+} from "@/lib/player/track-choices";
 import { cn } from "@/lib/utils";
 
-function TrackButtons({
+/** The field of the payload with the current id of each kind. */
+const CURRENT_FIELD = {
+  edition: "edition",
+  video: "vid",
+  audio: "aid",
+  sub: "sid",
+} as const satisfies Record<TrackKind, keyof MpvTracks>;
+
+function TrackGroup({
   label,
-  tracks,
+  choices,
   value,
+  canTurnOff,
   disabled,
   onChange,
 }: {
   label: string;
-  tracks: MpvTrack[];
+  choices: readonly TrackChoice[];
   value: number | null;
+  canTurnOff: boolean;
   disabled?: boolean;
   onChange: (id: number | null) => void;
 }) {
-  const button = "h-8 rounded-md border border-border bg-card px-3 text-sm disabled:opacity-50";
-  const selectedClass = "border-foreground bg-foreground font-bold text-background";
+  const picker = usesPicker(choices);
   return (
     <div role="group" aria-label={label} className="min-w-0">
       <div className="mb-1.5 text-[13px] font-medium text-muted-foreground">{label}</div>
-      <div className="flex flex-wrap gap-1.5">
-        <button
-          type="button"
-          aria-pressed={value == null}
-          disabled={disabled}
-          onClick={() => onChange(null)}
-          className={cn(
-            button,
-            "mr-1.5",
-            value == null ? selectedClass : "border-dashed bg-transparent text-muted-foreground",
-          )}
-        >
-          Off
-        </button>
-        {tracks.map((t) => {
-          const flag = languageFlag(t.lang);
-          return (
+      {/* The picker shrinks to stay next to "Off", the buttons wrap. */}
+      <div className={cn("flex gap-1.5", !picker && "flex-wrap")}>
+        {canTurnOff && (
+          <button
+            type="button"
+            aria-pressed={value == null}
+            disabled={disabled}
+            onClick={() => onChange(null)}
+            className={cn(
+              TRACK_BUTTON_CLASS,
+              "mr-1.5",
+              value == null
+                ? TRACK_BUTTON_SELECTED_CLASS
+                : "border-dashed bg-transparent text-muted-foreground",
+            )}
+          >
+            Off
+          </button>
+        )}
+        {picker ? (
+          <TrackPicker
+            label={label}
+            choices={choices}
+            value={value}
+            disabled={disabled}
+            onChange={onChange}
+          />
+        ) : (
+          choices.map((choice) => (
             <button
-              key={t.id}
+              key={choice.id}
               type="button"
-              aria-pressed={value === t.id}
+              aria-pressed={value === choice.id}
+              title={choice.detail}
               disabled={disabled}
-              onClick={() => onChange(t.id)}
-              className={cn(button, value === t.id && selectedClass)}
+              onClick={() => onChange(choice.id)}
+              className={cn(TRACK_BUTTON_CLASS, value === choice.id && TRACK_BUTTON_SELECTED_CLASS)}
             >
-              {flag && (
-                <>
-                  <span aria-hidden>{flag}</span>{" "}
-                </>
-              )}
-              {t.label}
+              <TrackChoiceLabel choice={choice} />
             </button>
-          );
-        })}
+          ))
+        )}
       </div>
     </div>
   );
 }
 
 /**
- * Audio / subtitle track pickers via mpv JSON IPC.
+ * Quality, video, audio and subtitle track pickers via mpv JSON IPC.
  * Hidden, or replaced by `fallback`, when the backend reports no mpv socket.
  */
 export function TrackSelects({
@@ -78,36 +106,29 @@ export function TrackSelects({
   /** Rendered instead while no track list is available. */
   fallback?: ReactNode;
 }) {
-  const [available, setAvailable] = useState(false);
-  const [audio, setAudio] = useState<MpvTrack[]>([]);
-  const [sub, setSub] = useState<MpvTrack[]>([]);
-  const [aid, setAid] = useState<number | null>(null);
-  const [sid, setSid] = useState<number | null>(null);
+  const [tracks, setTracks] = useState<MpvTracks | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const applyPayload = useCallback(
-    (data: {
-      available?: boolean;
-      audio?: MpvTrack[];
-      sub?: MpvTrack[];
-      aid?: number | null;
-      sid?: number | null;
-    }) => {
-      setAvailable(!!data.available);
-      setAudio(data.audio ?? []);
-      setSub(data.sub ?? []);
-      setAid(data.aid ?? null);
-      setSid(data.sid ?? null);
-    },
-    [],
-  );
+  const applyPayload = useCallback((data: Partial<MpvTracks>) => {
+    setTracks({
+      available: !!data.available,
+      video: data.video ?? [],
+      audio: data.audio ?? [],
+      sub: data.sub ?? [],
+      vid: data.vid ?? null,
+      aid: data.aid ?? null,
+      sid: data.sid ?? null,
+      editions: data.editions ?? [],
+      edition: data.edition ?? null,
+    });
+  }, []);
 
   const refresh = useCallback(async () => {
     try {
       const data = await konkikaiApi.mpvTracks();
       applyPayload(data);
     } catch {
-      setAvailable(false);
+      setTracks(null);
     }
   }, [applyPayload]);
 
@@ -134,7 +155,7 @@ export function TrackSelects({
     syncPolling();
     ready = true;
     const unsubscribeTopic = subscribeTopic("tracks", (data) =>
-      applyPayload(data as Parameters<typeof applyPayload>[0]),
+      applyPayload(data as Partial<MpvTracks>),
     );
     const unsubscribeOpen = subscribePollState(syncPolling);
     return () => {
@@ -144,13 +165,12 @@ export function TrackSelects({
     };
   }, [refresh, applyPayload]);
 
-  const setTrack = async (type: "audio" | "sub", id: number | null) => {
+  const setTrack = async (kind: TrackKind, id: number | null) => {
     // Optimistic
-    if (type === "audio") setAid(id);
-    else setSid(id);
+    setTracks((current) => current && { ...current, [CURRENT_FIELD[kind]]: id });
     setBusy(true);
     try {
-      const res = await konkikaiApi.mpvSetTrack(type, id);
+      const res = await konkikaiApi.mpvSetTrack(kind, id);
       if (res.available != null || res.audio) applyPayload(res);
       else void refresh();
     } catch {
@@ -160,24 +180,18 @@ export function TrackSelects({
     }
   };
 
-  if (!available) return fallback;
+  if (!tracks?.available) return fallback;
 
   return (
     <div className="flex min-w-0 flex-col gap-3.5">
-      <TrackButtons
-        label="Audio"
-        tracks={audio}
-        value={aid}
-        disabled={busy}
-        onChange={(id) => void setTrack("audio", id)}
-      />
-      <TrackButtons
-        label="Subtitles"
-        tracks={sub}
-        value={sid}
-        disabled={busy}
-        onChange={(id) => void setTrack("sub", id)}
-      />
+      {trackGroups(tracks).map(({ kind, ...group }) => (
+        <TrackGroup
+          key={kind}
+          {...group}
+          disabled={busy}
+          onChange={(id) => void setTrack(kind, id)}
+        />
+      ))}
     </div>
   );
 }

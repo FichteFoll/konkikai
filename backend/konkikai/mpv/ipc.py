@@ -144,9 +144,26 @@ def _command(command: mpv_client.MpvCommand, *, timeout: float = 1.5) -> dict[st
     return mpv_client.get_mpv_client().command(command, timeout=timeout)
 
 
+# The editions of these formats are qualities of the same video:
+# yt-dlp links are opened as `multi/edl`, HLS playlists as `hls`.
+# Those of MPEG-TS are different programs instead,
+# and for one of Matroska mpv restarts the file at 0:00, for the whole room.
+_QUALITY_FILE_FORMATS = frozenset({"multi/edl", "hls"})
+
+_TRACK_KIND_PROPERTIES = {
+    "audio": "aid",
+    "sub": "sid",
+    "video": "vid",
+    # Plain `edition` would carry the index over to the next file.
+    "edition": "file-local-options/edition",
+}
+
+
 def _normalize_track(raw: dict[str, Any]) -> dict[str, Any] | None:
     t = raw.get("type")
-    if t not in {"audio", "sub"}:
+    if t not in {"audio", "sub", "video"}:
+        return None
+    if t == "video" and (raw.get("image") or raw.get("albumart")):
         return None
     tid = raw.get("id")
     if not isinstance(tid, int):
@@ -160,7 +177,7 @@ def _normalize_track(raw: dict[str, Any]) -> dict[str, Any] | None:
     if isinstance(title, str) and title.strip():
         label_parts.append(title.strip())
     if not label_parts:
-        label_parts.append(f"Track {tid}")
+        label_parts.append((t == "video" and _resolution(raw)) or f"Track {tid}")
     return {
         "id": tid,
         "type": t,
@@ -171,6 +188,24 @@ def _normalize_track(raw: dict[str, Any]) -> dict[str, Any] | None:
     }
 
 
+def _resolution(raw: dict[str, Any]) -> str | None:
+    width, height = raw.get("demux-w"), raw.get("demux-h")
+    return f"{width}x{height}" if width and height else None
+
+
+def _normalize_edition(raw: Any) -> dict[str, Any] | None:
+    if not isinstance(raw, dict) or not isinstance(raw.get("id"), int):
+        return None
+    title = raw.get("title")
+    if not isinstance(title, str) or not title.strip():
+        title = f"Edition {raw['id'] + 1}"
+    return {"id": raw["id"], "title": title.strip()}
+
+
+def _as_list(value: Any) -> list[Any]:
+    return value if isinstance(value, list) else []
+
+
 def _connected_client() -> mpv_client.MpvClient:
     client = mpv_client.get_mpv_client()
     if not client.ensure_connected():
@@ -179,25 +214,29 @@ def _connected_client() -> mpv_client.MpvClient:
 
 
 def list_tracks(fresh: bool = False) -> dict[str, Any]:
-    """Audio and subtitle tracks; ``fresh`` asks mpv instead of the cache (after own writes)."""
+    """Video, audio and subtitle tracks, and the qualities of links as ``editions``.
+
+    ``fresh`` asks mpv instead of the cache (after own writes).
+    """
     client = _connected_client()
     read = client.get_fresh if fresh else client.get
-    data = read("track-list") or []
-    audio: list[dict[str, Any]] = []
-    sub: list[dict[str, Any]] = []
-    for item in data:
+    tracks_by_type: dict[str, list[dict[str, Any]]] = {"video": [], "audio": [], "sub": []}
+    for item in _as_list(read("track-list")):
         if not isinstance(item, dict):
             continue
         norm = _normalize_track(item)
         if not norm:
             continue
-        if norm["type"] == "audio":
-            audio.append(norm)
-        else:
-            sub.append(norm)
+        tracks_by_type[norm["type"]].append(norm)
 
-    def current_id(tracks: list[dict[str, Any]]) -> int | None:
-        for t in tracks:
+    editions: list[dict[str, Any]] = []
+    if read("file-format") in _QUALITY_FILE_FORMATS:
+        normalized = map(_normalize_edition, _as_list(read("edition-list")))
+        editions = [edition for edition in normalized if edition]
+    current_edition = read("current-edition") if editions else None
+
+    def current_id(kind: str) -> int | None:
+        for t in tracks_by_type[kind]:
             if t.get("selected"):
                 return t["id"]
         return None
@@ -205,19 +244,21 @@ def list_tracks(fresh: bool = False) -> dict[str, Any]:
     return {
         "available": True,
         "socket": discover_mpv_socket(),
-        "audio": audio,
-        "sub": sub,
-        "aid": current_id(audio),
-        "sid": current_id(sub),
+        **tracks_by_type,
+        "vid": current_id("video"),
+        "aid": current_id("audio"),
+        "sid": current_id("sub"),
+        "editions": editions,
+        "edition": current_edition if isinstance(current_edition, int) else None,
     }
 
 
 def set_track(kind: str, track_id: int | None) -> dict[str, Any]:
     """
-    kind: 'audio' | 'sub'
-    track_id: int or None for disabled ('no')
+    kind: 'audio' | 'sub' | 'video' | 'edition'
+    track_id: int or None for disabled ('no'), never None for 'edition'
     """
-    prop = "aid" if kind == "audio" else "sid"
+    prop = _TRACK_KIND_PROPERTIES[kind]
     value: Any = "no" if track_id is None else int(track_id)
     reply = _command(["set_property", prop, value])
     err = reply.get("error")
@@ -319,10 +360,14 @@ def step_chapter(delta: int) -> dict[str, Any]:
 # Bodies of the track and chapter routes (and event topics) without a socket.
 TRACKS_UNAVAILABLE = {
     "available": False,
+    "video": [],
     "audio": [],
     "sub": [],
+    "vid": None,
     "aid": None,
     "sid": None,
+    "editions": [],
+    "edition": None,
     "error": "mpv IPC socket not found",
 }
 CHAPTERS_UNAVAILABLE = {
@@ -354,8 +399,10 @@ def register_mpv_ipc(app: Flask) -> None:
             kind = "audio"
         elif kind in {"sub", "subtitle", "sid"}:
             kind = "sub"
-        else:
-            return jsonify({"error": "type must be 'audio' or 'sub'"}), 400
+        elif kind in {"video", "vid"}:
+            kind = "video"
+        elif kind != "edition":
+            return jsonify({"error": "type must be 'audio', 'sub', 'video' or 'edition'"}), 400
 
         raw_id = body.get("id", body.get("track", "__missing__"))
         if raw_id == "__missing__":
@@ -369,8 +416,12 @@ def register_mpv_ipc(app: Flask) -> None:
                 track_id = int(raw_id)
             except TypeError, ValueError:
                 return jsonify({"error": "id must be int or null"}), 400
-            if track_id <= 0:
-                track_id = None
+
+        if kind == "edition":
+            if track_id is None or track_id < 0:
+                return jsonify({"error": "edition id must be an int >= 0"}), 400
+        elif track_id is not None and track_id <= 0:
+            track_id = None
 
         try:
             result = set_track(kind, track_id)

@@ -1289,28 +1289,12 @@ export const konkikaiApi = {
     return data;
   },
 
-  /** mpv IPC: list audio/subtitle tracks (available:false when no socket). */
-  mpvTracks: () =>
-    getJson<{
-      available: boolean;
-      audio: MpvTrack[];
-      sub: MpvTrack[];
-      aid: number | null;
-      sid: number | null;
-      error?: string;
-    }>("/api/mpv/tracks"),
+  /** mpv IPC: list tracks and qualities (available:false when no socket). */
+  mpvTracks: () => getJson<MpvTracks>("/api/mpv/tracks"),
 
-  /** mpv IPC: set audio or sub track; id null disables. */
-  mpvSetTrack: (type: "audio" | "sub", id: number | null) =>
-    postJson<{
-      ok?: boolean;
-      available?: boolean;
-      audio?: MpvTrack[];
-      sub?: MpvTrack[];
-      aid?: number | null;
-      sid?: number | null;
-      error?: string;
-    }>("/api/mpv/track", { type, id }),
+  /** mpv IPC: set a track or the edition; id null disables a track, an edition needs an id. */
+  mpvSetTrack: (type: "edition" | "video" | "audio" | "sub", id: number | null) =>
+    postJson<Partial<MpvTracks> & { ok?: boolean }>("/api/mpv/track", { type, id }),
 
   /** mpv IPC: chapter list + current index (available:false when no socket). */
   mpvChapters: () =>
@@ -1355,11 +1339,27 @@ export const konkikaiApi = {
 
 export type MpvTrack = {
   id: number;
-  type: "audio" | "sub";
+  type: "video" | "audio" | "sub";
   lang?: string | null;
   title?: string | null;
   selected?: boolean;
   label: string;
+};
+
+export type MpvEdition = { id: number; title: string };
+
+export type MpvTracks = {
+  available: boolean;
+  video: MpvTrack[];
+  audio: MpvTrack[];
+  sub: MpvTrack[];
+  vid: number | null;
+  aid: number | null;
+  sid: number | null;
+  /** The qualities of a yt-dlp link or an HLS playlist, empty for any other file. */
+  editions: MpvEdition[];
+  edition: number | null;
+  error?: string;
 };
 
 export type MpvChapter = {

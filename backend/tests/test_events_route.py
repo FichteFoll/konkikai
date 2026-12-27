@@ -267,8 +267,12 @@ def _patch_mpv_available(monkeypatch) -> None:
         "available": True,
         "audio": [{"id": 1, "lang": "jpn"}],
         "sub": [],
+        "video": [{"id": 1, "lang": None}],
         "aid": 1,
         "sid": None,
+        "vid": 1,
+        "editions": [{"id": 0, "title": "18 - 640x360 (360p)"}],
+        "edition": 0,
     }
     chapters = {
         "available": True,

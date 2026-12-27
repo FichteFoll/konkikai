@@ -93,7 +93,7 @@ since browsers treat the loopback address as secure.
 The remote UI on a LAN client can:
 
 - control playback: play and pause, seek, volume and mute,
-  chapters, audio and subtitle tracks (see [Playback](playback.md)),
+  chapters, qualities, video, audio and subtitle tracks (see [Playback](playback.md)),
 - edit the playlist and pick the current item (see [Playlist](playlist.md)),
 - browse and search the media directories and SFTP,
   add media and queue and manage downloads

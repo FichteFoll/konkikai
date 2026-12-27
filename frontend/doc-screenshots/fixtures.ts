@@ -207,6 +207,9 @@ const DOT = " · ";
 
 export const TRACKS: Payload<"mpvTracks"> = {
   available: true,
+  video: [
+    { id: 1, type: "video", lang: null, title: null, selected: true, label: "1920x1080" },
+  ],
   audio: [
     { id: 1, type: "audio", lang: "jpn", title: "Stereo", selected: true, label: `jpn${DOT}Stereo` },
     { id: 2, type: "audio", lang: "eng", title: "Stereo", selected: false, label: `eng${DOT}Stereo` },
@@ -215,8 +218,11 @@ export const TRACKS: Payload<"mpvTracks"> = {
     { id: 1, type: "sub", lang: "eng", title: "Full", selected: true, label: `eng${DOT}Full` },
     { id: 2, type: "sub", lang: "eng", title: "Signs & Songs", selected: false, label: `eng${DOT}Signs & Songs` },
   ],
+  vid: 1,
   aid: 1,
   sid: 1,
+  editions: [],
+  edition: null,
 };
 
 const FILE_SIZE = 1_386_217_472;
