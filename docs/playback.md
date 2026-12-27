@@ -125,10 +125,21 @@ Tabs that have nothing to show are dimmed.
 - **Tracks**: the audio and subtitle tracks of the current file as buttons,
   "Off" and one per track,
   with a flag for the track's language where konkikai knows one.
-  A group with more than six tracks shows a field with the current track
+  A file with at least two video tracks also has a "Video" group.
+  A group with more than six entries shows a field with the current one
   next to "Off" instead,
-  which opens a list of all tracks with a filter.
+  which opens a list of all entries with a filter.
   The up and down arrow keys move through the list and Enter picks the highlighted entry.
+  - Links that mpv opens through yt-dlp, such as YouTube,
+    and HLS playlists (direct `.m3u8` links)
+    also have a "Quality" group without "Off",
+    when there are at least two qualities.
+    The qualities of links need mpv 0.42 or later.
+  - A picked quality applies to the current file only.
+  - Switching the quality of an HLS playlist can jump back a few seconds,
+    for the whole room.
+  - The editions of other files, such as Matroska, are only in mpv's own menu.
+    Switching them there can move the position for the whole room.
 - **Log** (host UI only, the default there):
   the room log,
   see [Rooms](rooms.md).
