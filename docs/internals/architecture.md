@@ -203,13 +203,13 @@ Each topic is registered with a producer that returns the topic's current JSON v
 | `status` | the playback status of mpv, as `GET /api/status` |
 | `tracks` | video, audio and subtitle tracks and the qualities of links, as `GET /api/mpv/tracks` |
 | `chapters` | chapters, as `GET /api/mpv/chapters` |
-| `playlist` | the shared playlist, its current item and the display fields of its entries (`displays`), with the looked-up titles of links |
+| `playlist` | the shared playlist, its current item and the display fields of its entries (`displays`), with the looked-up titles of links and the file names of direct links |
 | `room` | `_room_payload(80)`: room, server, users, MOTD, last pause and the last 80 log lines |
 | `sync` | the latest Syncplay ping exchange (`get_sync_status`) |
 | `anilist` | revision counters of the AniList sessions, user lists and mappings, and whether progress updates are on |
 | `downloads` | `downloads.downloads_snapshot()` |
 | `notifications` | the newest notification `seq`; tabs then read `GET /api/notifications` |
-| `parsing` | the revision of the parse settings (file name rules, series titles, catalog titles, link title hosts) |
+| `parsing` | the revision of the parse settings (file name rules, series titles, catalog titles, link title settings, trusted domains) and of the file names of direct links |
 | `subplaylists` | the sub-playlists of the room and the contents of the connected ones with their `displays`, as `GET /api/subplaylists` |
 
 Code that changes state calls `notify(topic, ...)`,

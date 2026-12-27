@@ -134,8 +134,10 @@ Files and "Mark ep N watched" are not checked.
 `_reported` remembers, per AniList user and source (the base name of a file, the URL of a video link),
 the highest episode already handled,
 so each episode is handled once per backend run.
-It is cleared when a mapping, the file name rules, the series titles
-or the link title settings change
+It is cleared when a mapping, the file name rules, the series titles,
+the link title settings or the trusted domains change,
+and when the [file name of a direct link](media.md#file-names-of-direct-links)
+is found or changes
 (`forget_reported`),
 and per user by the cache flush.
 Outcomes that may change later
