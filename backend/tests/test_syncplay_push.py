@@ -250,6 +250,52 @@ def test_own_state_echo_shows_nothing_on_the_osd(conn, osd):
     assert osd == []
 
 
+OWN_ROOM_STATE = {"position": 100.0, "paused": False, "setBy": "me", "doSeek": False}
+PLAYBACK_RESTART = MpvEvent("event", "playback-restart", {"event": "playback-restart"})
+
+
+def _logged(conn) -> list[str]:
+    return [line.split("] ", 1)[1] for line in conn.get_log()]
+
+
+def test_a_local_pause_noticed_by_a_ping_first_is_logged_once(conn, stub, osd):
+    stub.set("pause", True)
+    conn._handle_ping_owned_player(OWN_ROOM_STATE)
+    conn._on_mpv_event(MpvEvent("property", "pause", True))
+
+    assert _logged(conn) == ["me paused at 01:40"]
+    assert conn.get_last_pause()["by"] == "me"
+
+    stub.set("pause", False)
+    conn._handle_ping_owned_player(OWN_ROOM_STATE | {"paused": True})
+    conn._on_mpv_event(MpvEvent("property", "pause", False))
+
+    assert _logged(conn) == ["me paused at 01:40", "me unpaused"]
+    assert conn.get_last_pause() is None
+    assert osd == []
+
+
+def test_a_local_seek_noticed_by_a_ping_first_is_logged_once(conn, stub, osd):
+    stub.set("time-pos", 3725.0)
+    conn._handle_ping_owned_player(OWN_ROOM_STATE)
+    conn._on_mpv_event(PLAYBACK_RESTART)
+
+    # The pre-seek head is extrapolated with the wall clock, so the distance may be off by 0.1s.
+    assert len(osd) == 1
+    assert re.fullmatch(r"me seeked from 01:40 to 1:02:05 \(\+362\d\.\ds\)", osd[0])
+    assert _logged(conn) == osd
+
+
+def test_a_local_pause_is_logged_before_the_peer_change_of_the_same_ping(conn, stub):
+    stub.set("pause", True)
+    conn._iotf_forced = True
+
+    conn._handle_ping_owned_player(OWN_ROOM_STATE | {"setBy": "bob"})
+
+    assert _logged(conn) == ["me paused at 01:40", "bob unpaused"]
+    assert conn.get_last_pause() is None
+
+
 def test_ping_reply_content(conn, monkeypatch):
     monkeypatch.setattr(syncplay_client.time, "time", lambda: 5000.0)
 

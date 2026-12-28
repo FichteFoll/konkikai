@@ -1705,6 +1705,15 @@ class SyncplayConnection:
                 return
         what = "seek" if local_seek else ("pause" if paused else "unpause")
         logger.debug("local %s pushed pos=%s", what, fmt_duration(pos))
+        self._log_local_change(local_pause, seek_from, pos, paused)
+
+    def _log_local_change(
+        self, local_pause: bool, seek_from: float | None, pos: float, paused: bool
+    ) -> None:
+        """Record and log what ``_detect_local_intent`` found, if anything.
+
+        Never waits for mpv: the ping path calls it under _mpv_state_lock.
+        """
         if local_pause:
             self._record_pause(self.name if paused else None, pos)
         if seek_from is not None:
@@ -1713,7 +1722,7 @@ class SyncplayConnection:
                 f"{self.name} seeked from {fmt_duration(seek_from)} to {fmt_duration(pos)}"
                 f" ({pos - seek_from:+.1f}s)"
             )
-        else:
+        elif local_pause:
             self._log_line(
                 f"{self.name} paused at {fmt_duration(pos)}" if paused else f"{self.name} unpaused"
             )
@@ -1763,10 +1772,12 @@ class SyncplayConnection:
         if can_send and time.monotonic() >= float(
             getattr(self, "_suppress_local_seek_until", 0) or 0
         ):
-            _, seek_from = self._detect_local_intent(
+            local_pause, seek_from = self._detect_local_intent(
                 pos, paused, other_name=other_name, do_seek=do_seek
             )
             local_seek = seek_from is not None
+            # This reply moves the baseline, so the mpv event of the change will find nothing.
+            self._log_local_change(local_pause, seek_from, pos, paused)
 
         # Close position lease only when *room* has caught up (inbound), not local echo
         if aged is not None and self._leases.is_open(POSITION):

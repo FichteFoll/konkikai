@@ -246,8 +246,12 @@ and must not be undone by a room state that was sent before the room saw it.
   on mpv's `pause` property change and `playback-restart` event
   (`_LOCAL_INTENT_TRIGGERS`), as the official client does,
   with `doSeek` for a seek.
-  A local seek is logged and shown on the OSD
-  ("<name> seeked from ... to ... (+x s)").
+- A ping can notice the change before the mpv event is handled.
+  Whichever path runs first moves the last reported state,
+  so the other one finds no change.
+  Both therefore log it (`_log_local_change`), and it is logged once:
+  a pause or unpause in the room log only,
+  a seek also on the OSD ("<name> seeked from ... to ... (+x s)").
 - Each local change opens a lease in `syncplay/local_leases.py` `LocalChangeGate`:
   `PAUSE` with the default TTL from `_DEFAULT_TTL` (2.0 s),
   `POSITION` with 3.0 s for a local seek (`_detect_local_intent`)
