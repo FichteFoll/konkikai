@@ -230,6 +230,25 @@ def _get_session(client_key: str | None = None) -> dict[str, Any] | None:
     return None
 
 
+def request_actor() -> str | None:
+    """Who made the current request, as named in the room log: ``aki (AniList)``.
+
+    The suffix keeps an AniList user apart from a room member of the same name.
+    ``None`` without an AniList login, and for requests without ``X-Client-Id``:
+    looking those up would rebind the host's login to their address.
+    """
+    if not (request.headers.get("X-Client-Id") or "").strip():
+        return None
+    try:
+        sess = _get_session()
+    except OSError as e:
+        # The lookup may write the session store; a name for the log must not fail the edit.
+        logger.warning("could not look up the AniList login of a request: %s", e)
+        return None
+    username = sess.get("username") if sess else None
+    return f"{username} (AniList)" if username else None
+
+
 def _store_login(sess: dict[str, Any]) -> dict[str, Any]:
     """Store a fresh login of this browser; a remote login holds its account on."""
     browser = client_identity.client_key()

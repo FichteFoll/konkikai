@@ -303,6 +303,31 @@ moves are the entries outside a longest common subsequence,
 so a dragged entry is one move.
 Changes by other users also go to the OSD.
 
+### Authors of own writes
+
+Own edits and selections are logged when the server echoes them,
+but the echo names only the connection's user.
+To log the AniList user who made a change
+(see [rooms](../rooms.md#messages-on-the-osd-and-in-the-room-log)),
+the routes pass `request_actor()` (`anilist/sync.py`) as `actor`
+to `apply_playlist_ops`, `update_playlist` and `set_playlist_index`.
+The connection keeps it in an `OwnWrites` (`syncplay/own_writes.py`) until the echo arrives,
+one for the sent playlists and one for the sent indices:
+
+- Every own write is added, with `None` when there is nobody to name,
+  as for the advance at the end of a file and a published normalised list,
+  so that its echo cannot pick up the author of another write.
+- An echo is our own when it names the user of the server's Hello (`_is_own_name`),
+  which differs from the name sent when the server shortened it or it was taken.
+- The server echoes the writes of one connection in order,
+  so an own echo takes the oldest write with its value and drops all older ones.
+  Changes by other users leave the pending writes alone.
+- A rejected playlist drops the oldest pending playlist.
+  The `playlistIndex` naming the room that comes with it drops nothing,
+  since the index sent after the rejected playlist is still echoed under our name.
+- The first playlist after a join clears both,
+  including writes that failed to send.
+
 ### Rejected playlist changes
 
 The server accepts a `playlistChange` only from a user who may control the room

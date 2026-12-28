@@ -7,6 +7,7 @@ import re
 import socket
 import threading
 import time
+from collections.abc import Callable
 from typing import Any, ClassVar
 
 import pytest
@@ -18,6 +19,7 @@ from konkikai.mpv import ipc as mpv_ipc
 from konkikai.mpv.client import MpvEvent
 from konkikai.syncplay import client as syncplay_client
 from konkikai.syncplay.client import SyncplayConnection
+from konkikai.syncplay.own_writes import OwnWrites
 
 
 class StubMpvClient:
@@ -815,6 +817,245 @@ def test_selection_is_logged_only_when_the_item_changes(conn, monkeypatch):
 
     conn.set_playlist_index(1)
     assert step(None, 1, user="me") == ["me changed the playlist selection to 'b.mkv'"]
+
+
+AKI = "aki (AniList)"
+REN = "ren (AniList)"
+
+
+@pytest.fixture
+def room_log(conn, monkeypatch) -> Callable[..., list[str]]:
+    """Feed server messages to a connection that joined a room with three items, item 1 selected.
+
+    Returns the log lines they caused, without their time.
+    """
+    monkeypatch.setattr(syncplay_client.threading, "Thread", IdleThread)
+    monkeypatch.setattr(conn, "_notify_ui", lambda *topics: None)
+    monkeypatch.setattr(conn, "_advertise_file_and_ready", lambda *a, **k: None)
+    monkeypatch.setattr(conn, "_request_mpv_load", lambda: None)
+
+    def feed(*messages: dict[str, Any]) -> list[str]:
+        before = len(conn.get_log())
+        for message in messages:
+            conn._process_message({"Set": message})
+        return [line.split("] ", 1)[1] for line in conn.get_log()[before:]]
+
+    feed(_playlist("bob", "a.mkv", "b.mkv", "c.mkv"), _index("bob", 0))
+    return feed
+
+
+def _playlist(user: str, *files: str) -> dict[str, Any]:
+    return {"playlistChange": {"user": user, "files": list(files)}}
+
+
+def _index(user: str, index: int) -> dict[str, Any]:
+    return {"playlistIndex": {"user": user, "index": index}}
+
+
+def _add(conn, name: str, actor: str | None = None) -> None:
+    conn.apply_playlist_ops([{"op": "add", "paths": [name]}], actor=actor)
+
+
+def test_own_writes_match_an_echo_to_the_oldest_equal_write():
+    writes = OwnWrites()
+    for value, actor in [(1, AKI), (2, REN), (3, None), (2, AKI)]:
+        writes.add(value, actor)
+
+    assert writes.take(9) is None
+    assert writes.take(2) == REN
+    assert writes.take(1) is None  # dropped as older than the match
+    assert writes.take(2) == AKI
+    assert writes.take(2) is None
+
+    writes.drop_oldest()  # nothing to drop
+    writes.add(1, AKI)
+    writes.add(1, REN)
+    writes.drop_oldest()
+    assert writes.take(1) == REN
+
+    writes.add(1, AKI)
+    writes.clear()
+    assert writes.take(1) is None
+
+
+def test_an_edit_and_a_selection_name_their_actor_next_to_a_peer_of_that_name(conn, room_log):
+    _add(conn, "x.mkv", AKI)
+    files = ("a.mkv", "b.mkv", "c.mkv", "x.mkv")
+    assert room_log(_playlist("me", *files), _index("me", 0)) == [
+        f"{AKI} added 'x.mkv' to the playlist"
+    ]
+    assert room_log(_playlist("aki", *files, "y.mkv")) == ["aki added 'y.mkv' to the playlist"]
+
+    conn.set_playlist_index(1, actor=AKI)
+    assert room_log(_index("me", 1)) == [f"{AKI} changed the playlist selection to 'b.mkv'"]
+    assert room_log(_index("aki", 2)) == ["aki changed the playlist selection to 'c.mkv'"]
+
+
+def test_a_replaced_playlist_names_its_actor(conn, room_log):
+    conn.update_playlist(["a.mkv", "c.mkv"], actor=AKI)
+
+    assert room_log(_playlist("me", "a.mkv", "c.mkv"), _index("me", 0)) == [
+        f"{AKI} removed 'b.mkv' from the playlist"
+    ]
+
+
+def test_a_peer_change_before_the_echo_keeps_the_actor(conn, room_log):
+    _add(conn, "x.mkv", AKI)
+    conn.set_playlist_index(1, actor=REN)
+
+    # bob's list equals the written one, so only the user tells it from the echo.
+    files = ("a.mkv", "b.mkv", "c.mkv", "x.mkv")
+    assert room_log(_playlist("bob", *files), _playlist("bob", "a.mkv", "b.mkv")) == [
+        "bob added 'x.mkv' to the playlist",
+        "bob removed 2 items from the playlist",
+    ]
+    assert room_log(_playlist("me", *files)) == [f"{AKI} added 2 items to the playlist"]
+    assert room_log(_index("bob", 1), _index("bob", 2), _index("me", 0), _index("me", 1)) == [
+        "bob changed the playlist selection to 'b.mkv'",
+        "bob changed the playlist selection to 'c.mkv'",
+        f"{AKI} changed the playlist selection to 'a.mkv'",
+        f"{REN} changed the playlist selection to 'b.mkv'",
+    ]
+
+
+def test_pending_writes_of_two_actors_are_logged_under_their_own_names(conn, room_log):
+    _add(conn, "x.mkv", AKI)
+    _add(conn, "y.mkv", REN)
+    _add(conn, "z.mkv")
+
+    files = ("a.mkv", "b.mkv", "c.mkv", "x.mkv", "y.mkv", "z.mkv")
+    assert room_log(*(_playlist("me", *files[:count]) for count in (4, 5, 6))) == [
+        f"{AKI} added 'x.mkv' to the playlist",
+        f"{REN} added 'y.mkv' to the playlist",
+        "me added 'z.mkv' to the playlist",
+    ]
+
+
+def test_a_write_that_was_never_echoed_does_not_name_a_later_one(conn, room_log, monkeypatch):
+    def fail(message: dict[str, Any]) -> None:
+        raise ConnectionError("gone")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(conn, "_send", fail)
+        with pytest.raises(ConnectionError):
+            conn.update_playlist(["a.mkv"], actor=AKI)
+    conn.update_playlist(["a.mkv", "c.mkv"], actor=REN)
+
+    assert room_log(_playlist("me", "a.mkv", "c.mkv")) == [
+        f"{REN} removed 'b.mkv' from the playlist"
+    ]
+
+
+def test_a_rejected_write_does_not_name_a_later_one(conn, room_log):
+    joined = ("a.mkv", "b.mkv", "c.mkv")
+    _add(conn, "x.mkv", AKI)
+    assert room_log(_playlist("room", *joined), _index("room", 0), _index("me", 0)) == [
+        syncplay_client.PLAYLIST_REJECTED_MESSAGE
+    ]
+
+    # The same list again, so that only the dropped entry keeps aki's name off it.
+    _add(conn, "x.mkv")
+
+    assert room_log(_playlist("me", *joined, "x.mkv")) == ["me added 'x.mkv' to the playlist"]
+
+
+def test_a_rejection_leaves_the_authors_of_the_index_writes(conn, room_log):
+    _add(conn, "x.mkv", AKI)
+    conn.set_playlist_index(1, actor=REN)
+
+    # The server took bob's selection between the rejected playlist and the index sent with it.
+    assert room_log(
+        _playlist("room", "a.mkv", "b.mkv", "c.mkv"),
+        _index("room", 0),
+        _index("bob", 2),
+        _index("me", 0),
+        _index("me", 1),
+    ) == [
+        syncplay_client.PLAYLIST_REJECTED_MESSAGE,
+        "bob changed the playlist selection to 'c.mkv'",
+        f"{AKI} changed the playlist selection to 'a.mkv'",
+        f"{REN} changed the playlist selection to 'b.mkv'",
+    ]
+
+
+def test_the_rejection_of_a_normalized_list_leaves_the_author_of_a_later_edit(conn, room_log):
+    room_log(_playlist("bob", "a.mkv", "a.mkv", "b.mkv"))
+    _add(conn, "x.mkv", AKI)
+
+    assert room_log(
+        _playlist("room", "a.mkv", "a.mkv", "b.mkv"), _playlist("me", "a.mkv", "b.mkv", "x.mkv")
+    ) == [
+        syncplay_client.PLAYLIST_REJECTED_MESSAGE,
+        f"{AKI} added 'x.mkv' to the playlist",
+    ]
+
+
+def test_echoes_under_a_name_the_server_changed_are_own_ones(conn, room_log, osd):
+    conn._process_message({"Hello": {"username": "me_", "room": {"name": "room"}}})
+    files = ("a.mkv", "b.mkv", "c.mkv", "x.mkv")
+    _add(conn, "x.mkv", AKI)
+    conn.set_playlist_index(1, actor=AKI)
+
+    # Somebody else holds the configured name.
+    assert room_log(_playlist("me", *files[:3], "y.mkv")) == ["me added 'y.mkv' to the playlist"]
+    assert osd == ["me added 'y.mkv' to the playlist"]
+    osd.clear()
+    assert room_log(_playlist("me_", *files), _index("me_", 1)) == [
+        f"{AKI} removed 'y.mkv' from the playlist",
+        f"{AKI} added 'x.mkv' to the playlist",
+        f"{AKI} changed the playlist selection to 'b.mkv'",
+    ]
+    assert osd == []
+    # The echo of an own selection must not turn it into one of a peer.
+    assert conn._start_at_zero is True
+    assert conn._user_picked_item == "b.mkv"
+
+    conn._teardown_connection()
+    assert conn._is_own_name("me")
+
+
+def test_an_advance_after_eof_is_never_attributed(conn, room_log):
+    conn.set_playlist_index(1, actor=AKI)
+    assert room_log(_index("me", 1)) == [f"{AKI} changed the playlist selection to 'b.mkv'"]
+
+    conn._last_local_playlist_index_change = 0.0
+    conn._advance_after_eof()
+    # aki picks the same item before the echo of the advance arrives.
+    conn.set_playlist_index(2, actor=AKI)
+
+    assert room_log(_index("me", 2), _index("me", 2)) == [
+        "me changed the playlist selection to 'c.mkv'"
+    ]
+
+
+def test_the_first_playlist_after_a_join_forgets_earlier_writes(conn, room_log):
+    _add(conn, "x.mkv", AKI)
+    conn.set_playlist_index(1, actor=AKI)
+    connection = conn.connection
+    conn._teardown_connection()
+    conn.connection = connection
+
+    assert room_log(_playlist("me", "a.mkv", "b.mkv"), _index("me", 0)) == [
+        "playlist loaded (2 items)",
+        "playlist → 'a.mkv'",
+    ]
+    files = ("a.mkv", "b.mkv", "c.mkv", "x.mkv")
+    conn.update_playlist(files)
+    conn.set_playlist_index(1)
+
+    assert room_log(_playlist("me", *files), _index("me", 1)) == [
+        "me added 2 items to the playlist",
+        "me changed the playlist selection to 'b.mkv'",
+    ]
+
+
+def test_an_attributed_edit_does_not_show_on_the_osd(conn, room_log, osd):
+    _add(conn, "x.mkv", AKI)
+
+    assert room_log(_playlist("me", "a.mkv", "b.mkv", "c.mkv", "x.mkv")) == [
+        f"{AKI} added 'x.mkv' to the playlist"
+    ]
+    assert osd == []
 
 
 def test_messages_of_a_torn_down_connection_are_dropped(conn, monkeypatch):

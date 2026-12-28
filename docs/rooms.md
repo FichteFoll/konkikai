@@ -188,6 +188,24 @@ where `<name>` is a sub-playlist:
 
 They are never shown on the OSD.
 
+Several people can change the playlist through one konkikai,
+which is a single member of the room.
+When the browser that made a change is logged in to AniList,
+the log names that AniList user, followed by "(AniList)",
+for example `aki (AniList) added 'x.mkv' to the playlist`.
+A room member who is also called aki stays plain `aki`.
+
+- This applies to adding, removing and moving entries of the room's playlist
+  and to selecting another item,
+  in the host UI and the remote UI,
+  whether or not the account gets progress updates.
+- Without an AniList login, the lines name konkikai's own name in the room.
+  So do changes that nobody requested, such as advancing at the end of a file,
+  and all pauses and seeks.
+- Only this konkikai's log names AniList users.
+  Other room members see konkikai's name in the room,
+  as Syncplay transmits no other.
+
 konkikai cannot send chat messages,
 but chat the server relays appears in the log
 with the sender's name in angle brackets,

@@ -27,9 +27,11 @@ class OpsMain(FakeMain):
     def __init__(self, fake: FakeSyncplay) -> None:
         super().__init__(fake, ROOM, "me", settled=True)
         self.ops: list[list] = []
+        self.actors: list[str | None] = []
 
-    def apply_playlist_ops(self, ops: list) -> list[str]:
+    def apply_playlist_ops(self, ops: list, *, actor: str | None = None) -> list[str]:
         self.ops.append(ops)
+        self.actors.append(actor)
         files, _ = apply_ops(self.playlist, ops)
         self.playlist = normalize_playlist(files)
         return list(self.playlist)

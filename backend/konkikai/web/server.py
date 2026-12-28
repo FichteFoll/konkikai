@@ -400,7 +400,7 @@ def update_syncplay_playlist():
         if isinstance(ops, list) and ops and _uses_lists(ops):
             return _apply_list_ops(ops)
         if isinstance(ops, list) and ops:
-            result = _sp().apply_playlist_ops(ops)
+            result = _sp().apply_playlist_ops(ops, actor=anilist_sync.request_actor())
             logger.info(
                 "playlist ops applied (%d ops → %d items)",
                 len(ops),
@@ -416,7 +416,7 @@ def update_syncplay_playlist():
             new_playlist = body["playlist"]
             if not isinstance(new_playlist, list):
                 return jsonify({"error": "playlist must be a list"}), 400
-            _sp().update_playlist(new_playlist)
+            _sp().update_playlist(new_playlist, actor=anilist_sync.request_actor())
             logger.info("playlist replaced (%d items)", len(new_playlist))
             return jsonify(
                 {
@@ -1338,7 +1338,7 @@ def set_syncplay_index():
         if _sp():
             if not 0 <= index < len(_sp().playlist):
                 return jsonify({"error": "Index out of range"}), 400
-            _sp().set_playlist_index(index)
+            _sp().set_playlist_index(index, actor=anilist_sync.request_actor())
             logger.debug("playlist index → %s", index)
             return jsonify({"message": "Playlist index changed successfully"}), 200
         return jsonify({"error": "Syncplay connection not initialized"}), 500

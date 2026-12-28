@@ -30,7 +30,8 @@ konkikai/
                      notification log
   mpv/               mpv process manager, JSON IPC client, audio devices, thumbnails
   syncplay/          Syncplay protocol client, reading syncplay.ini for the import,
-                     file matching, shared playlist markers, local-intent leases
+                     file matching, shared playlist markers, local-intent leases,
+                     the authors of own writes until their echo arrives (own_writes.py)
   subplaylists/      sub-playlists in hidden Syncplay rooms: metadata, entry matching, idle connections,
                      the manager, played moves, routes
   anilist/           AniList OAuth, sessions, title resolution and manual title mappings,
