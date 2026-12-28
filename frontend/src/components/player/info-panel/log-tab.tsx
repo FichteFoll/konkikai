@@ -1,3 +1,5 @@
+import { useEffect } from "react";
+import type { InfoPanelLayout } from "@/lib/player/info-tabs";
 import { useRoomLog } from "@/lib/player/use-room-log";
 import { useStickToBottom } from "@/lib/player/use-stick-to-bottom";
 import { cn } from "@/lib/utils";
@@ -7,13 +9,19 @@ const TIMESTAMP = /^\[[^\]]*\] /;
 
 /**
  * The room log, pinned to its newest line.
- * It takes the height of a panel that `fillsHeight`, and is capped otherwise,
- * so that it still scrolls by itself instead of growing the page.
+ * It always scrolls by itself instead of growing the page:
+ * it takes the free height on the host and on narrow remotes, where at least a few lines stay visible,
+ * and is capped in the wide column, which has no free height to take.
  */
-export function LogTab({ fillsHeight }: { fillsHeight: boolean }) {
+export function LogTab({ layout }: { layout: InfoPanelLayout }) {
   const log = useRoomLog();
   const logRef = useStickToBottom<HTMLDivElement>(log);
-  return (
+  useEffect(() => {
+    // On short screens the page is still taller than the viewport. Only the pinned controls
+    // follow the log, so the end of the page shows its newest line right above them.
+    if (layout === "narrow") window.scrollTo(0, document.documentElement.scrollHeight);
+  }, [layout]);
+  const scroller = (
     <div className="flex min-h-0 flex-1 flex-col p-3">
       <div
         ref={logRef}
@@ -21,11 +29,19 @@ export function LogTab({ fillsHeight }: { fillsHeight: boolean }) {
         data-room-log
         className={cn(
           "min-h-0 flex-1 overflow-y-auto focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring whitespace-pre-wrap font-mono text-[11px] leading-relaxed text-muted-foreground [contain:layout]",
-          !fillsHeight && "max-h-[50dvh]",
+          layout === "wide" && "max-h-[50dvh]",
         )}
       >
         {log.length ? log.map((line, i) => <LogLine key={i} line={line} />) : "—"}
       </div>
+    </div>
+  );
+  if (layout !== "narrow") return scroller;
+  // Out of the flow, as its lines would otherwise count towards the height of the page,
+  // which pushes the newest one below the pinned controls.
+  return (
+    <div className="relative min-h-32 flex-1">
+      <div className="absolute inset-0 flex flex-col">{scroller}</div>
     </div>
   );
 }

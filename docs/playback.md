@@ -143,8 +143,9 @@ Tabs that have nothing to show are dimmed.
     Switching them there can move the position for the whole room.
 - **Log** (the default in the host UI):
   the room log,
-  pinned to its newest line,
-  see [Rooms](rooms.md#the-room-in-the-host-ui-and-the-remote-ui).
+  pinned to its newest line.
+  On narrow pages it fills the space above the controls.
+  See [Rooms](rooms.md#the-room-in-the-host-ui-and-the-remote-ui).
 
 The browser remembers the last tab you picked.
 The wide layout has no Up next tab and shows Series instead,

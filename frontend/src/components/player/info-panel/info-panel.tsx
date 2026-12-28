@@ -31,7 +31,7 @@ const ARROW_STEPS: Record<string, number> = {
  * Only the active tab's content is mounted, so inactive tabs make no requests.
  * On the host, the panel takes the free height and its tab content scrolls;
  * in the remote views, the tab content grows the page or the wide column, which scrolls as a whole.
- * Only the log is capped in height there and scrolls by itself.
+ * Only the log scrolls by itself there: on narrow pages, it fills the space above the pinned controls.
  */
 export function InfoPanel({
   layout,
@@ -50,6 +50,7 @@ export function InfoPanel({
   const tabs = infoTabs(layout);
   const tab = resolveInfoTab(layout, choice);
   const fillsHeight = layout === "host";
+  const fillsPage = layout === "narrow" && tab === "log";
   const empty: Record<InfoTabId, boolean> = {
     "up-next": useUpNextIsEmpty(),
     series: useSeriesIsEmpty(anilistInfo),
@@ -91,12 +92,12 @@ export function InfoPanel({
       case "tracks":
         return <TracksTab />;
       case "log":
-        return <LogTab fillsHeight={fillsHeight} />;
+        return <LogTab layout={layout} />;
     }
   };
 
   return (
-    <div className={cn("flex flex-col", fillsHeight && "min-h-0 flex-1", className)}>
+    <div className={cn("flex flex-col", fillsHeight && "min-h-0 flex-1", fillsPage && "flex-1", className)}>
       <div
         role="tablist"
         aria-label="Now playing info"
@@ -137,7 +138,7 @@ export function InfoPanel({
         role="tabpanel"
         aria-labelledby={`${baseId}-tab-${tab}`}
         // A column, so that the log can take the panel's height and scroll by itself.
-        className={cn(fillsHeight && "flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain")}
+        className={cn(fillsPage && "flex flex-1 flex-col", fillsHeight && "flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain")}
       >
         {renderTab()}
       </div>
