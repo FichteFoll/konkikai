@@ -21,6 +21,8 @@ konkikai/
   __main__.py        CLI entry point (`konkikai`)
   backend.py         process lifecycle
   app_window.py      the host UI in a browser window of its own (`--app`)
+  winjob.py          Windows job object that ends mpv and the browser with konkikai
+  winwindow.py       noticing on Windows when the browser window is closed
   logutil.py         logging helpers
   config.py          settings in `config.toml`, read and written with tomlkit
   paths.py           XDG config, cache, data and state directories

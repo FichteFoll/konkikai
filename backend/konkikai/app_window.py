@@ -72,12 +72,13 @@ class AppWindow:
         self._on_close = on_close
         # A profile of its own keeps the browser from joining one that is already running,
         # whose processes would outlive the window.
-        profile = paths.data_dir() / "chromium-profile"
-        profile.mkdir(parents=True, exist_ok=True)
+        self._profile = paths.data_dir() / "chromium-profile"
+        self._profile.mkdir(parents=True, exist_ok=True)
+        self._window_closed = False
         self._process = subprocess.Popen(
             [
                 browser,
-                f"--user-data-dir={profile}",
+                f"--user-data-dir={self._profile}",
                 "--no-first-run",
                 "--no-default-browser-check",
                 "--disable-sync",
@@ -96,15 +97,47 @@ class AppWindow:
         self.watcher.start()
 
     def close(self) -> None:
+        if self._window_closed:
+            # The browser may still be saving its profile.
+            # If it stays in the background, the job object ends it together with konkikai.
+            return
         if self._process.poll() is None:
             self._process.terminate()
 
     def _watch(self) -> None:
+        # Edge and Chrome may keep running in the background without a window on Windows,
+        # so their exit comes late or never.
+        if sys.platform == "win32" and self._wait_for_closed_window(self._process.pid):
+            return
         code = self._process.wait()
         if code == 0 and time.monotonic() - self._opened_at < HANDOFF_S:
+            if sys.platform == "win32" and self._wait_for_handed_off_window():
+                return
             logger.warning(
                 "The browser exited right away, probably handing its window to a running one; "
                 "close mpv to stop konkikai"
             )
             return
         self._on_close(f"App window closed (code={code})")
+
+    def _wait_for_closed_window(self, pid: int) -> bool:
+        """Report the closed window of a browser; false if the browser exited without showing one."""
+        from konkikai import winwindow
+
+        if not winwindow.wait_for_closed_window(pid):
+            return False
+        self._window_closed = True
+        self._on_close("App window closed")
+        return True
+
+    def _wait_for_handed_off_window(self) -> bool:
+        """Like a window of our own; false if no browser is running with the profile."""
+        from konkikai import winwindow
+
+        pid = winwindow.profile_browser_pid(self._profile)
+        if pid is None:
+            return False
+        logger.info("The browser handed its window to the running process %d", pid)
+        if not self._wait_for_closed_window(pid):
+            self._on_close("The browser with the app window exited")
+        return True

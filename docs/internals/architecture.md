@@ -69,6 +69,12 @@ mpv and the backend share one lifetime:
   unless it exited with code 0 within 3 s (`HANDOFF_S`),
   which usually means it handed the window to a browser that was already running.
   Stopping the backend closes the window.
+- On Windows, Edge and Chrome may keep running in the background without a window.
+  There, `konkikai/winwindow.py` has Windows report the window changes of the browser process
+  (`SetWinEventHook`),
+  and the shutdown is requested once that process has had no visible window for half a second.
+  A window handed to a running browser is watched the same way,
+  in the process that uses konkikai's profile.
 
 ## Two listeners
 

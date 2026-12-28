@@ -6,6 +6,7 @@ import subprocess
 import sys
 import threading
 from importlib.metadata import version
+from types import SimpleNamespace
 
 import pytest
 
@@ -87,6 +88,8 @@ def browser(monkeypatch, tmp_path):
     if sys.platform == "win32":
         # The made-up pid may belong to a real process, which the job would end.
         monkeypatch.setattr("konkikai.winjob.assign_pid_to_job", lambda _: True)
+        monkeypatch.setattr("konkikai.winwindow.wait_for_closed_window", lambda _: False)
+        monkeypatch.setattr("konkikai.winwindow.profile_browser_pid", lambda _: None)
     monkeypatch.setattr(subprocess, "Popen", fake)
     monkeypatch.setattr(app_window, "find_browser", lambda: "chromium")
     return fake
@@ -132,6 +135,46 @@ def test_a_browser_that_hands_its_window_off_keeps_the_backend(backend, browser)
 
     assert not window.watcher.is_alive()
     assert not backend.shutdown_requested.is_set()
+
+
+@pytest.fixture
+def windows(monkeypatch, browser):
+    """Pretend to run on Windows, where the processes in `closing` close their window."""
+    fake = SimpleNamespace(closing=set(), profile_pid=None)
+    winwindow = SimpleNamespace(
+        wait_for_closed_window=lambda pid: pid in fake.closing,
+        profile_browser_pid=lambda _: fake.profile_pid,
+    )
+    winjob = SimpleNamespace(assign_pid_to_job=lambda _: True)
+    monkeypatch.setattr(app_window.sys, "platform", "win32")
+    for name, module in (("winwindow", winwindow), ("winjob", winjob)):
+        monkeypatch.setitem(sys.modules, f"konkikai.{name}", module)
+        monkeypatch.setattr(f"konkikai.{name}", module, raising=False)
+    return fake
+
+
+def test_closing_the_window_of_a_browser_that_keeps_running_stops_the_backend(
+    backend, browser, windows
+):
+    windows.closing.add(browser.pid)
+
+    assert main(["--app"]) == 0
+
+    assert backend.calls == ["start", "wait", "stop"]
+    # It may still be saving its profile.
+    assert not browser.exited.is_set()
+
+
+@pytest.mark.parametrize("keeps_running", [True, False])
+def test_closing_a_handed_off_window_stops_the_backend(backend, browser, windows, keeps_running):
+    windows.profile_pid = 4712
+    if keeps_running:
+        windows.closing.add(4712)
+    browser.exit(0)
+
+    assert main(["--app"]) == 0
+
+    assert backend.calls == ["start", "wait", "stop"]
 
 
 def test_the_app_window_closes_with_the_backend(backend, browser):
