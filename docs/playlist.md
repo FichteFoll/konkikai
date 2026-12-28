@@ -70,7 +70,7 @@ which stands still while playback is paused.
 Rows above the playing one have a dimmed title and [AniList status colour](#anilist-colours).
 When the show is matched on AniList,
 its cover is shown in a strip at the right end of the row,
-next to the menu button.
+fading out below the menu button.
 
 An episode number with a warning sign
 means that the episodes of this show are out of order in the playlist,

@@ -1,19 +1,19 @@
 import type { MediaItem } from "./types.ts";
 
-const COVER_CLASS =
-  "self-stretch bg-cover filter-[opacity(50%)] bg-[position:center_25%] [mask-image:linear-gradient(to_right,transparent_40%,black_80%)]";
+const COVER_CLASS = "self-stretch bg-cover filter-[opacity(50%)] bg-[position:center_25%]";
 
 /**
  * The AniList cover in its column: cropped near the top, fading in from the left.
  * In a narrow list the fade starts later, since the title extends into the column's start.
+ * In the playlist it also fades out to the right, below the menu button next to its column.
  *
  * Both lists change where the title has about 285px next to the full cover.
  * "Up next" gets there earlier, without grip and menu and with a narrower cover:
  * in the one-column layouts at a viewport width of 480px, the playlist at 512px.
  */
 export const ROW_COVER_CLASS = {
-  playlist: `${COVER_CLASS} @lg:[mask-image:linear-gradient(to_right,transparent,black_40%)]`,
-  upNext: `${COVER_CLASS} @min-[424px]:[mask-image:linear-gradient(to_right,transparent,black_40%)]`,
+  playlist: `${COVER_CLASS} -mr-8 [mask-image:linear-gradient(to_right,transparent_45px,black_90px,black_calc(100%-3rem),transparent)] @lg:[mask-image:linear-gradient(to_right,transparent,black_60px,black_calc(100%-3rem),transparent)]`,
+  upNext: `${COVER_CLASS} [mask-image:linear-gradient(to_right,transparent_40%,black_80%)] @min-[424px]:[mask-image:linear-gradient(to_right,transparent,black_40%)]`,
 };
 
 /** The columns of the text next to a cover, whose transparent start it takes in a narrow list. */
