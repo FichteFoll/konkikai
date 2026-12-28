@@ -573,7 +573,6 @@ so without those that play, move, edit or remove a row or add a marker.
 ## Other gestures
 
 - Long-press a row to copy its title and episode to the clipboard.
-- Hovering a row shows the gestures it supports.
 
 ## Filter and jump to the current row
 

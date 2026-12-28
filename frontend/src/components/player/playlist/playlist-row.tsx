@@ -474,10 +474,6 @@ export const PlaylistRow = memo(function PlaylistRow({
   const revealRow = { selected, queue: queueAction };
   const leftLabel = swipeRevealLabel(leftAction, revealRow);
   const rightLabel = swipeRevealLabel(rightAction, revealRow);
-  const swipeHints = [
-    rightAction !== "none" ? `Swipe right for ${rightLabel}` : "",
-    leftAction !== "none" ? `Swipe left for ${leftLabel}` : "",
-  ].filter(Boolean);
 
   const { handlers, resetSwipe, offset, animating } = useRowGestures({
     id: item.id,
@@ -661,26 +657,6 @@ export const PlaylistRow = memo(function PlaylistRow({
             queued && "opacity-50",
           )}
           {...handlers}
-          title={
-            marker
-              ? item.source
-              : selecting
-                ? [
-                    "Tap row to toggle",
-                    "Long-press for range select",
-                    ...swipeHints,
-                    "Clear exits multi-select",
-                  ].join(" · ")
-                : [
-                    inSubplaylist
-                      ? "Double-click for Queue, Play next or Play now"
-                      : "Double-click to play",
-                    ...swipeHints,
-                    "Long-press to copy title",
-                    "Shift+click to multi-select",
-                    "Right-click for the menu",
-                  ].join(" · ")
-          }
         >
           {marker ? (
             <MarkerLine

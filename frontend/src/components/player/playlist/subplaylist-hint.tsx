@@ -55,7 +55,7 @@ export function SubplaylistHint({
           )}
           tabIndex={interactive ? undefined : -1}
           aria-label={`Also in ${memberships.map(membershipLabel).join(", ")}`}
-          // Keeps the browser from showing the row's own tooltip as well.
+          // Keeps the browser from showing the tooltip of a wrapped title as well.
           title=""
           onPointerEnter={(e) => {
             if (e.pointerType !== "mouse") return;
