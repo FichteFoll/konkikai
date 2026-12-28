@@ -596,8 +596,7 @@ an arrow button in the header jumps back to it.
 ## Help
 
 The help button in the header, or the `?` key, opens the playlist help.
-It lists the gestures for touch or for mouse and keyboard,
-whichever fits your device, with a link to the other,
-including the swipe actions you have set,
-and the AniList colour legend.
+Its tabs list the gestures for touch, including the swipe actions you have set,
+those for the mouse with the keyboard shortcuts, and the AniList colour legend.
+It opens at the gestures that fit your device.
 All keyboard shortcuts are listed in [Playback](playback.md).

@@ -74,15 +74,12 @@ export function swipeRevealLabel(
 }
 
 const HELP: Record<SwipeActionId, string> = {
-  playNext:
-    "Plays the row next, or queues it above the separator line when it is below it. Rows of a sub-playlist are always queued. On a selected row, does this for the whole selection.",
+  playNext: "Plays the row or the selection next, or queues it.",
   toggleSelect: "Selects or deselects the row.",
-  remove:
-    "Removes the row, or the whole selection on a selected row. Sections with rows ask first. The toast offers Undo.",
+  remove: "Removes the row or the selection. The toast offers Undo.",
   playNow: "Plays it now.",
-  openAnilist: "Opens the show on AniList, when the row is matched.",
-  addNextEpisode:
-    "Adds the episode after the row's episode below the row, or at the end when the row was already played.",
+  openAnilist: "Opens the show on AniList.",
+  addNextEpisode: "Adds the episode after this one.",
   none: "Does nothing.",
 };
 
