@@ -34,7 +34,7 @@ import {
   restoreRows,
   type PlaylistState,
 } from "@/lib/player/playlist-edits";
-import { isQueueAction, isQueueActionForAppended } from "@/lib/player/playlist-markers";
+import { isQueueAction } from "@/lib/player/playlist-markers";
 import { startPlayerBackendSync } from "@/lib/player/backend-sync";
 import { usePlayerStore } from "@/lib/player/store";
 import { useShownList, useSubplaylistStore } from "@/lib/player/subplaylist-store";
@@ -371,7 +371,7 @@ export function AppShell() {
         onPlaySelectionNext={
           sub
             ? () => {
-                pullRows(playlistSelectedIds, "auto");
+                pullRows(playlistSelectedIds, "queue");
                 clearSelection();
               }
             : undefined
@@ -608,7 +608,7 @@ export function AppShell() {
           onOpenChange={setAddOpen}
           onAdd={(value) => editor.add(value)}
           targetName={sub ? (shownListName ?? "sub-playlist") : null}
-          onPullIntoRoom={sub ? (paths) => pullIntoMain(paths, "auto", true) : undefined}
+          onPullIntoRoom={sub ? (paths) => pullIntoMain(paths, "queue", true) : undefined}
           anilistUsername={anilist.username}
           anilistLoggedIn={anilist.loggedIn}
           anilistAccountName={anilist.accountName}
@@ -783,9 +783,7 @@ function pullIntoMain(paths: readonly string[], action: PullAction, quiet = fals
     return;
   }
   if (quiet) return;
-  const queue =
-    mode === "queue" ||
-    (mode === "auto" && isQueueActionForAppended(state.playlistPaths, state.currentIndex));
+  const queue = mode === "queue";
   const count = plan.add.length + plan.move.length;
   if (count === 1) toast(queue ? "Queued" : "Play next");
   else toast(queue ? `Queued ${count}` : `${count} play next`);
@@ -794,7 +792,7 @@ function pullIntoMain(paths: readonly string[], action: PullAction, quiet = fals
 /** Appends the sub-playlist entries the room's playlist lacks to its end. */
 function appendToMain(paths: readonly string[]): void {
   const state = usePlayerStore.getState();
-  const { add } = pullPlan(paths, state.playlistPaths, state.currentIndex, "auto");
+  const { add } = pullPlan(paths, state.playlistPaths, state.currentIndex, "queue");
   if (add.length === 0) {
     toast("Already in the room's playlist");
     return;

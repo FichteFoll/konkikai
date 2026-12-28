@@ -155,7 +155,7 @@ function MediaLinksMenuInner({
   untrustedDomain,
   onTrustDomain,
   playbackFirst = false,
-  queueAction = false,
+  onQueue,
   onPlayNext,
   onPlayNow,
   moveTargets = [],
@@ -216,11 +216,11 @@ function MediaLinksMenuInner({
   /** Untrusted domain of this entry's URL, offered to be trusted with `onTrustDomain`. */
   untrustedDomain?: string | null;
   onTrustDomain?: () => void;
-  /** Put "Play next" and "Play now" above the AniList and site links instead of below them. */
+  /** Put "Queue", "Play next" and "Play now" above the AniList and site links instead of below them. */
   playbackFirst?: boolean;
-  /** `onPlayNext` queues the row: "Queue" instead of "Play next". */
-  queueAction?: boolean;
-  /** Play the row after the playing one, or queue it. */
+  /** Play the row at the end of the playing row's region. */
+  onQueue?: () => void;
+  /** Play the row after the playing one. */
   onPlayNext?: () => void;
   /** Play the row now. */
   onPlayNow?: () => void;
@@ -312,13 +312,18 @@ function MediaLinksMenuInner({
 
   const username = (anilistUsername || "").trim();
 
-  const PlayNextIcon = queueAction ? ListEnd : ListPlus;
   const playback = (
     <MenuGroup>
+      {onQueue ? (
+        <DropdownMenuItem onSelect={onQueue} className="gap-2">
+          <ListEnd className="size-3.5 shrink-0" />
+          Queue
+        </DropdownMenuItem>
+      ) : null}
       {onPlayNext ? (
         <DropdownMenuItem onSelect={onPlayNext} className="gap-2">
-          <PlayNextIcon className="size-3.5 shrink-0" />
-          {queueAction ? "Queue" : "Play next"}
+          <ListPlus className="size-3.5 shrink-0" />
+          Play next
         </DropdownMenuItem>
       ) : null}
       {onPlayNow ? (

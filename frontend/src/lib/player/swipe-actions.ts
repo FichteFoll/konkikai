@@ -75,7 +75,7 @@ export function swipeRevealLabel(
 
 const HELP: Record<SwipeActionId, string> = {
   playNext:
-    "Plays the row next, or queues it above the separator line when it is below it. On a selected row, does this for the whole selection.",
+    "Plays the row next, or queues it above the separator line when it is below it. Rows of a sub-playlist are always queued. On a selected row, does this for the whole selection.",
   toggleSelect: "Selects or deselects the row.",
   remove:
     "Removes the row, or the whole selection on a selected row. Sections with rows ask first. The toast offers Undo.",

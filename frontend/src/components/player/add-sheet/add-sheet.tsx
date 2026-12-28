@@ -34,7 +34,7 @@ type AddSheetProps = {
   /** Name of the selected sub-playlist the entries go to; null for the room's playlist. */
   targetName?: string | null;
   /**
-   * Sub-playlist target: copies added entries into the room's playlist for "Add & Next/Queue".
+   * Sub-playlist target: copies added entries into the room's playlist for "Add & Queue".
    * Without it that action is left out for a sub-playlist.
    */
   onPullIntoRoom?: (paths: string[]) => void;
@@ -97,7 +97,8 @@ function AddSheetBody({
   const playNextMany = usePlayerStore((s) => s.playNextMany);
   const playlistPaths = usePlayerStore((s) => s.playlistPaths);
   const currentIndex = usePlayerStore((s) => s.currentIndex);
-  const queueOrNextLabel = isQueueActionForAppended(playlistPaths, currentIndex) ? "Queue" : "Next";
+  const queueOrNextLabel =
+    targetName != null || isQueueActionForAppended(playlistPaths, currentIndex) ? "Queue" : "Next";
 
   const tabs = addSheetTabs(anilistLoggedIn);
   const [requestedTab, setRequestedTab] = useState(() =>
@@ -155,9 +156,8 @@ function AddSheetBody({
       if (queue && targetName != null) {
         // Added to the sub-playlist, and copied from there into the room's playlist.
         onPullIntoRoom?.(added.map((i) => i.source));
-        const where = queueOrNextLabel === "Queue" ? "queued" : "playing next";
         const what = added.length === 1 ? "" : ` ${added.length} items`;
-        toast(`Added${what} to ${targetName}, ${where}${extra}`);
+        toast(`Added${what} to ${targetName}, queued${extra}`);
         vibrate(10);
         close();
         return;

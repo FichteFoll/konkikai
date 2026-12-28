@@ -205,6 +205,8 @@ they move to the end of the playing row's region,
 in front of the marker that ends it.
 Swipe labels, the row menu, the selection header and the add sheet
 all show "Queue" instead of "Next" when this applies.
+Entries of a sub-playlist are queued by default, with or without markers
+(see [Actions in a sub-playlist](#actions-in-a-sub-playlist)).
 
 The "Up next" tab of the info panel lists the rows that will play one after another
 and why playback will stop after them
@@ -435,14 +437,19 @@ so episodes 3 and 2 both get the warning for being out of order.
 The row menu, swipes, selection header and add sheet
 offer these actions on sub-playlist rows:
 
-- "Next" and "Queue" copy the entry into the room's playlist,
-  by the same rule as rows added from the add sheet (see [Next and Queue](#next-and-queue)).
+- "Queue" copies the entry into the room's playlist,
+  to the end of the playing row's region,
+  which is the end of the playlist when no marker follows (see [Next and Queue](#next-and-queue)).
+  The swipe "Play next / queue", the selection header and the add sheet always queue.
   The original stays in the sub-playlist, now queued.
   An entry that is already in the room's playlist at or after the playing row
   is moved there instead of being added a second time.
+- "Play next" copies the entry right after the playing row instead.
 - "Play now" copies the entry after the playing row and plays it.
+  The row menu does not offer it, only the popup below
+  and the swipe of that name, when set (see [Swipes](#swipes)).
 - Double-clicking or double-tapping a row opens a popup below the pointer
-  with "Play next", "Queue" and "Play now".
+  with "Queue", "Play next" and "Play now".
   The up and down arrow keys move between them and Enter chooses one.
   Escape or a click outside closes it without a change.
 - "Move to ..." moves the entry to another sub-playlist,
@@ -529,7 +536,8 @@ Some entries appear only when they apply:
 - **Play next** or **Queue**, and **Play now**:
   play the row after the playing one (see [Next and Queue](#next-and-queue)) or right away.
   Not on the playing row.
-  In a sub-playlist they copy the entry into the room's playlist,
+  In a sub-playlist the entries are **Queue** and **Play next**,
+  which copy the entry into the room's playlist,
   see [Actions in a sub-playlist](#actions-in-a-sub-playlist).
   These entries come first in the menu
   when neither swipe direction is set to "Play next / queue" (see [Swipes](#swipes)).

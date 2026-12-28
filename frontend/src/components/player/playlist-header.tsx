@@ -37,7 +37,7 @@ import {
 import { Input } from "@/components/ui/input";
 import type { ListEditor } from "@/lib/player/list-editor";
 import { playlistFilterCounts, type PlaylistTitleNames } from "@/lib/player/playlist-filter";
-import { isQueueAction, isQueueActionForAppended } from "@/lib/player/playlist-markers";
+import { isQueueAction } from "@/lib/player/playlist-markers";
 import { usePlayerStore } from "@/lib/player/store";
 import type { MediaItem } from "@/lib/player/types";
 import { cn } from "@/lib/utils";
@@ -83,7 +83,7 @@ export function PlaylistHeader({
   sub?: boolean;
   /** Editor of the shown list, for grouping the selection. */
   editor: ListEditor;
-  /** Sub-playlist: copies the selection into the room's playlist instead of the main play-next. */
+  /** Sub-playlist: queues copies of the selection in the room's playlist instead of the main play-next. */
   onPlaySelectionNext?: () => void;
   /** Sub-playlists "Move to ..." and "Copy to ..." offer; without any the buttons are left out. */
   moveTargets?: readonly { id: string; name: string }[];
@@ -95,10 +95,6 @@ export function PlaylistHeader({
   onSelectionMenuClose?: () => void;
 }) {
   const currentIndex = usePlayerStore((s) => s.currentIndex);
-  // A sub-playlist's rows go into the room's playlist like rows appended from the add sheet.
-  const subQueue = usePlayerStore(
-    (s) => sub && isQueueActionForAppended(s.playlistPaths, s.currentIndex),
-  );
   const playNextMany = usePlayerStore((s) => s.playNextMany);
   const playlistFilter = usePlayerStore((s) => s.playlistFilter);
   const playlistFilterOpen = usePlayerStore((s) => s.playlistFilterOpen);
@@ -132,13 +128,13 @@ export function PlaylistHeader({
   const filtering = playlistFilter.trim() !== "";
 
   const count = selectedIds.length;
-  const queue = sub
-    ? subQueue
-    : isQueueAction(
-        selectedIds.map((id) => items.findIndex((it) => it.id === id)).filter((i) => i >= 0),
-        items.map((it) => it.source),
-        currentIndex,
-      );
+  const queue =
+    sub ||
+    isQueueAction(
+      selectedIds.map((id) => items.findIndex((it) => it.id === id)).filter((i) => i >= 0),
+      items.map((it) => it.source),
+      currentIndex,
+    );
 
   const playSelectionNext = () => {
     if (onPlaySelectionNext) {

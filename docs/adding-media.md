@@ -50,6 +50,8 @@ With files selected, the bar at the bottom offers:
 - **Add & Next** or **Add & Queue**:
   appends them and moves them right after the playing row,
   or, when a marker follows the playing row, to the end of its region.
+  For a sub-playlist it is always **Add & Queue**,
+  which also queues them in the room's playlist.
   See [Next and Queue](playlist.md#next-and-queue).
 
 Adding files from SFTP also starts their downloads,

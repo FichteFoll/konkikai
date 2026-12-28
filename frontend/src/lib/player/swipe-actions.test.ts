@@ -147,10 +147,10 @@ describe("swipeActionHelp", () => {
     for (const id of IDS) assert.notEqual(swipeActionHelp(id), "");
   });
 
-  it("keeps today's playNext text and a plain none", () => {
+  it("explains when playNext queues, and a plain none", () => {
     assert.equal(
       swipeActionHelp("playNext"),
-      "Plays the row next, or queues it above the separator line when it is below it. On a selected row, does this for the whole selection.",
+      "Plays the row next, or queues it above the separator line when it is below it. Rows of a sub-playlist are always queued. On a selected row, does this for the whole selection.",
     );
     assert.equal(swipeActionHelp("none"), "Does nothing.");
   });

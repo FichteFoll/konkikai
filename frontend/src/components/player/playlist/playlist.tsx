@@ -63,7 +63,6 @@ import { playlistView } from "@/lib/player/playlist-filter";
 import {
   formatPlaylistMarker,
   isQueueAction,
-  isQueueActionForAppended,
   markerInsertIndex,
   parsePlaylistMarker,
   playlistSections,
@@ -156,7 +155,7 @@ export const Playlist = memo(function Playlist({
   /** Sub variant: the combined sequence that rates the AniList colours and order warnings. */
   toneSequence?: SubplaylistSequence;
   /**
-   * Sub variant: copies rows into the room's playlist ("Play next", "Queue", "Play now"),
+   * Sub variant: copies rows into the room's playlist ("Queue", "Play next", "Play now"),
    * which takes the place of playing them.
    */
   onPull?: (ids: string[], action: PullAction) => void;
@@ -311,6 +310,7 @@ export const Playlist = memo(function Playlist({
     (id: string, action: PullAction) => latestRef.current.onPull?.([id], action),
     [],
   );
+  const pullRowNext = useCallback((id: string) => pullRow(id, "next"), [pullRow]);
   const sendRowTo = useCallback(
     (id: string, to: string, copy: boolean) => latestRef.current.onSendTo?.([id], to, copy),
     [],
@@ -350,12 +350,12 @@ export const Playlist = memo(function Playlist({
     });
   }, []);
 
-  /** Plays a row next or queues it; a sub-playlist row is copied into the room's playlist for it. */
+  /** Plays a row next or queues it; a sub-playlist row is always queued, as a copy in the room's playlist. */
   const playRowNext = useCallback(
     (id: string) => {
       // play-next reorders rows; without this the scrollport jumps under the finger.
       preserveScroll(() => {
-        if (sub) pullRow(id, "auto");
+        if (sub) pullRow(id, "queue");
         else latestRef.current.onPlayNext(id);
       });
     },
@@ -390,7 +390,7 @@ export const Playlist = memo(function Playlist({
             ? items.filter((i) => selectedIds.has(i.id)).map((i) => i.id)
             : [id];
         if (sub) {
-          onPull?.(ids, "auto");
+          onPull?.(ids, "queue");
           onSharedSwipeOffset(0, false);
           exitSelect();
           return;
@@ -524,13 +524,9 @@ export const Playlist = memo(function Playlist({
     [items, currentId],
   );
   const toneCurrentIndex = toneSequence?.currentIndex ?? currentIndex;
-  // A sub-playlist's rows go into the room's playlist like rows appended from the add sheet.
-  const subQueue = usePlayerStore(
-    (s) => sub && isQueueActionForAppended(s.playlistPaths, s.currentIndex),
-  );
   const queueActions = useMemo(
-    () => (sub ? lines.map(() => subQueue) : queueActionsByRow(lines, currentIndex)),
-    [sub, subQueue, lines, currentIndex],
+    () => (sub ? lines.map(() => true) : queueActionsByRow(lines, currentIndex)),
+    [sub, lines, currentIndex],
   );
   const epPositionsByMedia = useMemo(
     () =>
@@ -651,6 +647,7 @@ export const Playlist = memo(function Playlist({
               onSwipeAction={runSwipeAction}
               inSubplaylist={sub}
               onPlayNext={playRowNext}
+              onPullNext={pullRowNext}
               onPlayNow={playRowNow}
               moveTargets={onSendTo ? moveTargets : NO_TARGETS}
               onSendTo={sendRowTo}
@@ -794,8 +791,8 @@ const PULL_CHOICES: {
   label: string;
   icon: ComponentType<{ className?: string }>;
 }[] = [
-  { action: "next", label: "Play next", icon: ListPlus },
   { action: "queue", label: "Queue", icon: ListEnd },
+  { action: "next", label: "Play next", icon: ListPlus },
   { action: "now", label: "Play now", icon: Play },
 ];
 

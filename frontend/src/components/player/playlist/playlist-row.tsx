@@ -71,7 +71,7 @@ const RowMenu = memo(function RowMenu({
   untrustedDomain,
   onTrustDomain,
   playbackFirst,
-  queueAction,
+  onQueue,
   onPlayNext,
   onPlayNow,
   moveTargets,
@@ -107,7 +107,7 @@ const RowMenu = memo(function RowMenu({
   untrustedDomain?: string | null;
   onTrustDomain?: () => void;
   playbackFirst: boolean;
-  queueAction: boolean;
+  onQueue?: () => void;
   onPlayNext?: () => void;
   onPlayNow?: () => void;
   moveTargets?: readonly { id: string; name: string }[];
@@ -149,7 +149,7 @@ const RowMenu = memo(function RowMenu({
       untrustedDomain={untrustedDomain}
       onTrustDomain={onTrustDomain}
       playbackFirst={playbackFirst}
-      queueAction={queueAction}
+      onQueue={onQueue}
       onPlayNext={onPlayNext}
       onPlayNow={onPlayNow}
       moveTargets={moveTargets}
@@ -302,6 +302,7 @@ export const PlaylistRow = memo(function PlaylistRow({
   onToggleSection,
   inSubplaylist,
   onPlayNext,
+  onPullNext,
   onPlayNow,
   moveTargets,
   onSendTo,
@@ -337,7 +338,7 @@ export const PlaylistRow = memo(function PlaylistRow({
   /** Configured swipe actions; the row resolves which of them apply to it. */
   swipeLeft: SwipeActionId;
   swipeRight: SwipeActionId;
-  /** Play next queues above the separator for this row: "Queue" instead of "Next". */
+  /** `onPlayNext` queues this row: "Queue" instead of "Next". */
   queueAction: boolean;
   onSwipeAction: (action: SwipeActionId, id: string) => void;
   sharedSwipeOffset?: number;
@@ -384,8 +385,11 @@ export const PlaylistRow = memo(function PlaylistRow({
   onToggleSection?: (index: number) => void;
   /** Playing the row copies its entry into the room's playlist, and a double-click asks how. */
   inSubplaylist: boolean;
-  /** Menu entries that play the row next (or queue it) and now. */
+  /** Menu entry that plays the row next, or queues it with `queueAction`. */
   onPlayNext: (id: string) => void;
+  /** Sub-playlist rows: menu entry that plays the row next instead of queueing it. */
+  onPullNext: (id: string) => void;
+  /** Menu entry that plays the row now; sub-playlist rows offer `onPullNext` in its place. */
   onPlayNow: (id: string) => void;
   /** Sub-playlists the row can be moved or copied to; empty hides "Move to ..." and "Copy to ...". */
   moveTargets?: readonly { id: string; name: string }[];
@@ -419,6 +423,7 @@ export const PlaylistRow = memo(function PlaylistRow({
   );
   const handleAddMarker = useCallback(() => onAddMarker(index), [onAddMarker, index]);
   const handlePlayNext = useCallback(() => onPlayNext(item.id), [onPlayNext, item.id]);
+  const handlePullNext = useCallback(() => onPullNext(item.id), [onPullNext, item.id]);
   const handlePlayNow = useCallback(() => onPlayNow(item.id), [onPlayNow, item.id]);
   const handleSendTo = useCallback(
     (to: string, copy: boolean) => onSendTo?.(item.id, to, copy),
@@ -430,6 +435,7 @@ export const PlaylistRow = memo(function PlaylistRow({
   );
   const marker = parsePlaylistMarker(item.source);
   const offersPlayback = !marker && !active;
+  const menuPlayNext = inSubplaylist ? handlePullNext : queueAction ? undefined : handlePlayNext;
   // A section moves or copies with its rows; the played section stays where it is.
   const transferable =
     !marker || (marker.kind === "section" && marker.name !== PLAYED_SECTION);
@@ -539,9 +545,9 @@ export const PlaylistRow = memo(function PlaylistRow({
       untrustedDomain={untrustedDomain}
       onTrustDomain={onTrustDomain ? handleTrustDomain : undefined}
       playbackFirst={rowMenuStartsWithPlayback({ left: swipeLeft, right: swipeRight })}
-      queueAction={queueAction}
-      onPlayNext={offersPlayback ? handlePlayNext : undefined}
-      onPlayNow={offersPlayback ? handlePlayNow : undefined}
+      onQueue={offersPlayback && queueAction ? handlePlayNext : undefined}
+      onPlayNext={offersPlayback ? menuPlayNext : undefined}
+      onPlayNow={offersPlayback && !inSubplaylist ? handlePlayNow : undefined}
       moveTargets={transferable ? moveTargets : undefined}
       onSendTo={onSendTo && transferable ? handleSendTo : undefined}
       onRemoveEverywhere={
@@ -647,7 +653,7 @@ export const PlaylistRow = memo(function PlaylistRow({
                   ].join(" · ")
                 : [
                     inSubplaylist
-                      ? "Double-click for Play next, Queue or Play now"
+                      ? "Double-click for Queue, Play next or Play now"
                       : "Double-click to play",
                     ...swipeHints,
                     "Long-press to copy title",

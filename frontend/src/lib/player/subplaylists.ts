@@ -7,7 +7,6 @@
 import type { ParseDisplay } from "./api.ts";
 import type { PlaylistOp } from "./list-editor.ts";
 import {
-  isQueueActionForAppended,
   parsePlaylistMarker,
   playlistRegion,
   sectionBlock,
@@ -281,8 +280,8 @@ export function actionErrorText(error: string): string {
   return ACTION_ERROR_TEXTS[error] ?? `The sub-playlist change failed (${error})`;
 }
 
-/** Where "Play next" or "Queue" puts a copy; `auto` queues like rows added from the add sheet. */
-export type PullMode = "next" | "queue" | "auto";
+/** Where "Play next" or "Queue" puts a copy. */
+export type PullMode = "next" | "queue";
 
 /** What a sub-playlist row's "Play next", "Queue" or "Play now" asks for. */
 export type PullAction = PullMode | "now";
@@ -303,9 +302,7 @@ export function subplaylistAppendIndex(
   mode: PullMode,
 ): number {
   if (current < 0 || current >= mainPaths.length) return mainPaths.length;
-  const queue =
-    mode === "queue" || (mode === "auto" && isQueueActionForAppended(mainPaths, current));
-  return queue ? playlistRegion(mainPaths, current)[1] : current + 1;
+  return mode === "queue" ? playlistRegion(mainPaths, current)[1] : current + 1;
 }
 
 /**

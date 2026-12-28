@@ -344,17 +344,12 @@ describe("subplaylistAppendIndex", () => {
 
   it("queues at the end of the playing row's region", () => {
     assert.equal(subplaylistAppendIndex(withMarker, 1, "queue"), 3);
-    assert.equal(subplaylistAppendIndex(plain, 1, "queue"), 3);
-  });
-
-  it("queues on auto only when a marker follows the playing row's region", () => {
-    assert.equal(subplaylistAppendIndex(withMarker, 1, "auto"), 3);
-    assert.equal(subplaylistAppendIndex(plain, 1, "auto"), 2);
-    assert.equal(subplaylistAppendIndex(withMarker, 4, "auto"), 5);
+    assert.equal(subplaylistAppendIndex(plain, 0, "queue"), 3);
+    assert.equal(subplaylistAppendIndex(withMarker, 4, "queue"), 5);
   });
 
   it("appends without a current row", () => {
-    for (const mode of ["next", "queue", "auto"] as const) {
+    for (const mode of ["next", "queue"] as const) {
       assert.equal(subplaylistAppendIndex(withMarker, -1, mode), 5);
       assert.equal(subplaylistAppendIndex(withMarker, 5, mode), 5);
       assert.equal(subplaylistAppendIndex([], 0, mode), 0);
@@ -367,7 +362,7 @@ describe("pullPlan", () => {
   const main = ["A.mkv", "B.mkv", "C.mkv", SEP, "D.mkv"];
 
   it("adds entries missing from the main playlist at the append index", () => {
-    assert.deepEqual(pullPlan(["/srv/X.mkv"], main, 1, "auto"), {
+    assert.deepEqual(pullPlan(["/srv/X.mkv"], main, 1, "queue"), {
       add: ["/srv/X.mkv"],
       at: 3,
       move: [],
@@ -381,7 +376,7 @@ describe("pullPlan", () => {
 
   it("moves an already queued copy instead of adding a second one", () => {
     // Counted in the main playlist without the moved row: A, B, C, SEP.
-    assert.deepEqual(pullPlan(["/srv/D.mkv"], main, 1, "auto"), {
+    assert.deepEqual(pullPlan(["/srv/D.mkv"], main, 1, "queue"), {
       add: [],
       at: 3,
       move: ["D.mkv"],
@@ -390,7 +385,7 @@ describe("pullPlan", () => {
 
   it("moves a copy above the current row as well, as the main playlist holds no duplicates", () => {
     // Without A, B is the current row at 0 and its region ends at the marker.
-    assert.deepEqual(pullPlan(["/srv/A.mkv"], main, 1, "auto"), {
+    assert.deepEqual(pullPlan(["/srv/A.mkv"], main, 1, "queue"), {
       add: [],
       at: 2,
       move: ["A.mkv"],
@@ -410,7 +405,7 @@ describe("pullPlan", () => {
   });
 
   it("splits a mixed selection, keeping the order of each part", () => {
-    assert.deepEqual(pullPlan(["/s/Y.mkv", "/srv/D.mkv", "/s/X.mkv"], main, 1, "auto"), {
+    assert.deepEqual(pullPlan(["/s/Y.mkv", "/srv/D.mkv", "/s/X.mkv"], main, 1, "queue"), {
       add: ["/s/Y.mkv", "/s/X.mkv"],
       at: 3,
       move: ["D.mkv"],
@@ -423,7 +418,7 @@ describe("pullPlan", () => {
       at: 5,
       move: [],
     });
-    assert.deepEqual(pullPlan(["/srv/X.mkv"], [], 0, "auto"), {
+    assert.deepEqual(pullPlan(["/srv/X.mkv"], [], 0, "queue"), {
       add: ["/srv/X.mkv"],
       at: 0,
       move: [],

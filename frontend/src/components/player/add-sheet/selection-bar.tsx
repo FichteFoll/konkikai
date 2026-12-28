@@ -9,7 +9,7 @@ export function SelectionBar({
   onAdd,
 }: {
   count: number;
-  /** "Queue" when a marker follows the playing row, else "Next". */
+  /** "Queue" for a sub-playlist or when a marker follows the playing row, else "Next". */
   queueLabel: string;
   /** Name of the sub-playlist the files go to, shown as "Add to <name>". */
   target?: string | null;
