@@ -622,6 +622,7 @@ export const PlaylistRow = memo(function PlaylistRow({
           className={cn(
             "self-stretch",
             !marker && anilistTitleToneClass && ANILIST_TONE_BAR_CLASS[anilistTitleToneClass],
+            played && "opacity-40",
           )}
           title={marker ? undefined : anilistTitleTooltip}
         />

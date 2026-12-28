@@ -67,7 +67,7 @@ The host of a URL stays visible, before the badges.
 The playing row is highlighted
 and shows a playing glyph in place of its drag handle,
 which stands still while playback is paused.
-Rows above the playing one have a dimmed title.
+Rows above the playing one have a dimmed title and [AniList status bar](#anilist-colours).
 When the show is matched on AniList,
 its cover is shown in a strip at the right end of the row,
 next to the menu button.
@@ -407,7 +407,7 @@ Then the entry moves from its sub-playlist
 into a section named `played` at the top of that sub-playlist.
 New played entries go to the end of the section.
 The section is collapsed by default, like any section (see [Markers and sections](#markers-and-sections)),
-and its rows have a dimmed title, like the rows above the playing one in the room's playlist.
+and its rows are dimmed like the rows above the playing one in the room's playlist.
 Every konkikai whose own mpv met the rule may do the move,
 one after the other, so that it happens once;
 the room log shows `Moved '<file>' to the played section of '<name>'`.
