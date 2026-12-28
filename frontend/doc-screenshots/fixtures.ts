@@ -290,6 +290,11 @@ export const ROOM_STATE: Payload<"room"> = {
     },
   ],
   last_pause: { by: "ren", position: 655, at: FIXED_TIME.getTime() / 1000 - 140 },
+  connected: true,
+};
+
+export const ROOM_LOG: Payload<"roomLog"> = {
+  ok: true,
   log: [
     `[21:02:11] Connected to ${SERVER.replace(/:8999$/, "")}/${ROOM} as ${SELF_NAME}`,
     "[21:02:11] Successfully connected to server",
@@ -303,7 +308,6 @@ export const ROOM_STATE: Payload<"room"> = {
     "[21:11:46] ren paused at 10:55",
     "[21:12:05] aki unpaused",
   ],
-  connected: true,
 };
 
 export const ROOM_SYNC: Payload<"roomSync"> = {

@@ -462,8 +462,13 @@ A call with the same item and reason as the previous call within 10 s is skipped
 
 `_log_line` keeps the last 200 lines (`_log_max`) with a timestamp
 and also writes them to the backend log.
-The `room` event topic carries the last 80 of them (`_room_payload(80)` in `web/server.py`),
-`GET /api/room` the last `log_limit`, 100 by default.
+`GET /api/room/log` returns the last `limit` of them, 100 by default.
+The `log` event topic carries only a counter (`log_seq`) that changes with every line,
+so that only pages that show the log request the lines:
+the "Log" tab reads the last 80 when it is selected and on every `log` event.
+All connections share the counter,
+so a replaced connection never repeats a value,
+which the event hub would drop as unchanged.
 `_log_and_show` additionally shows a line on the mpv OSD.
 
 ## Sub-playlists

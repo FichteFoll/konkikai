@@ -23,6 +23,7 @@ const STREAM_TOPICS = [
   "playlist",
   "anilist",
   "room",
+  "log",
   "sync",
   "downloads",
   "notifications",
@@ -37,6 +38,7 @@ const TOPIC_VALUES: Record<(typeof STREAM_TOPICS)[number], unknown> = {
   playlist: fixtures.PLAYLIST,
   anilist: { rev: 1, watchEnabled: true, listRev: 1, mappingRev: 1 },
   room: fixtures.ROOM_STATE,
+  log: { seq: 1 },
   sync: fixtures.ROOM_SYNC,
   downloads: fixtures.DOWNLOADS,
   notifications: { seq: fixtures.NOTIFICATIONS.seq },
@@ -87,6 +89,7 @@ function getRoutes(local: boolean): Record<string, () => unknown> {
     "/api/mpv/chapters": () => fixtures.CHAPTERS,
     "/api/mpv/tracks": () => fixtures.TRACKS,
     "/api/room": () => fixtures.ROOM_STATE,
+    "/api/room/log": () => fixtures.ROOM_LOG,
     "/api/room/sync": () => fixtures.ROOM_SYNC,
     "/api/lan": () => ({
       ok: true,

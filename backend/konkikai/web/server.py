@@ -211,11 +211,11 @@ def _playlist_event() -> dict:
     return {**_playlist_payload(), "current_item": sp.get_current_item() if sp else None}
 
 
-def _room_payload(limit: int) -> dict:
+def _room_payload() -> dict:
     """``/api/room`` body; also the ``room`` event stream topic."""
     sp = _sp()
     if not sp:
-        return {"ok": False, "error": "syncplay_not_connected", "users": [], "log": []}
+        return {"ok": False, "error": "syncplay_not_connected", "users": []}
     return {
         "ok": True,
         "room": getattr(sp, "room", None),
@@ -224,13 +224,18 @@ def _room_payload(limit: int) -> dict:
         "motd": getattr(sp, "motd", None),
         "users": sp.get_room_users(),
         "last_pause": sp.get_last_pause(),
-        "log": sp.get_log(limit),
         "connected": bool(
             getattr(sp, "connected", lambda: False)()
             if callable(getattr(sp, "connected", None))
             else getattr(sp, "_connected", False)
         ),
     }
+
+
+def _log_event() -> dict:
+    """Only a counter: pages that show the log then read ``/api/room/log``."""
+    sp = _sp()
+    return {"seq": sp.log_seq if sp else 0}
 
 
 def _sync_payload() -> dict:
@@ -254,7 +259,8 @@ def _register_event_topics() -> None:
             "mappingRev": anilist_overrides.revision(),
         },
     )
-    hub.register("room", lambda: _room_payload(80))
+    hub.register("room", _room_payload)
+    hub.register("log", _log_event)
     hub.register("sync", _sync_payload)
     hub.register("downloads", downloads.downloads_snapshot)
     hub.register("notifications", lambda: {"seq": notifications.latest_seq()})
@@ -1142,14 +1148,17 @@ def api_import_syncplay():
 
 @app.route("/api/room", methods=["GET"])
 def room_status():
-    """Users in the Syncplay room and recent log (for the room panels)."""
-    limit = 100
-    try:
-        limit = int(request.args.get("log_limit") or 100)
-    except TypeError, ValueError:
-        limit = 100
-    payload = _room_payload(limit)
+    """Users in the Syncplay room (for the room panels)."""
+    payload = _room_payload()
     return jsonify(payload), 200 if payload["ok"] else 503
+
+
+@app.route("/api/room/log", methods=["GET"])
+def room_log():
+    """The latest lines of the room log, oldest first."""
+    limit = request.args.get("limit", 100, type=int)
+    sp = _sp()
+    return jsonify({"ok": True, "log": sp.get_log(limit) if sp else []})
 
 
 @app.route("/api/room/sync", methods=["GET"])

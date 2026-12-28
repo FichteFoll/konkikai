@@ -204,7 +204,8 @@ Each topic is registered with a producer that returns the topic's current JSON v
 | `tracks` | video, audio and subtitle tracks and the qualities of links, as `GET /api/mpv/tracks` |
 | `chapters` | chapters, as `GET /api/mpv/chapters` |
 | `playlist` | the shared playlist, its current item and the display fields of its entries (`displays`), with the looked-up titles of links and the file names of direct links |
-| `room` | `_room_payload(80)`: room, server, users, MOTD, last pause and the last 80 log lines |
+| `room` | room, server, users, MOTD and last pause, as `GET /api/room` |
+| `log` | the counter `seq`, which changes with every room log line; pages that show the log then read `GET /api/room/log` |
 | `sync` | the latest Syncplay ping exchange (`get_sync_status`) |
 | `anilist` | revision counters of the AniList sessions, user lists and mappings, and whether progress updates are on |
 | `downloads` | `downloads.downloads_snapshot()` |
@@ -272,6 +273,7 @@ which matters on the LAN listener.
   Without the stream it polls `GET /api/subplaylists` every 12 s.
 - The other topics are consumed where they are shown:
   the room snapshot hook (`use-room-snapshot.ts`) for `room`,
+  the room log hook (`use-room-log.ts`) for `log`, only while the "Log" tab is selected,
   the room sync status for `sync`,
   the downloads button for `downloads`,
   the AniList hooks for `anilist`,
@@ -279,7 +281,7 @@ which matters on the LAN listener.
   the track selects for `tracks`,
   the AniList row info (`use-anilist-row-info.ts`)
   and the library settings tab (`library-tab.tsx`) for `parsing`.
-- The consumers of `room`, `sync`, `downloads` and `tracks`
+- The consumers of `room`, `log`, `sync`, `downloads` and `tracks`
   poll their REST route instead
   while the stream is closed or does not list their topic (`shouldPollTopic`),
   and stop polling while the page is hidden.

@@ -1,4 +1,4 @@
-import { useRoomSnapshot } from "@/lib/player/use-room-snapshot";
+import { useRoomLog } from "@/lib/player/use-room-log";
 import { useStickToBottom } from "@/lib/player/use-stick-to-bottom";
 
 /** The "[14:13:36] " prefix of a log line. */
@@ -6,7 +6,7 @@ const TIMESTAMP = /^\[[^\]]*\] /;
 
 /** The room log, pinned to its newest line. */
 export function LogTab() {
-  const { log } = useRoomSnapshot(true);
+  const log = useRoomLog();
   const logRef = useStickToBottom<HTMLDivElement>(log);
   return (
     <div className="flex min-h-0 flex-1 flex-col p-3">

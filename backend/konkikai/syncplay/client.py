@@ -1,5 +1,6 @@
 import contextlib
 import functools
+import itertools
 import json
 import logging
 import math
@@ -60,6 +61,10 @@ PLAYLIST_REJECTED_MESSAGE = (
 # The server truncates room names to its MAX_ROOM_NAME_LENGTH and
 # answers a rejected playlist change with the truncated name.
 _MAX_ROOM_NAME_LENGTH = 35
+
+# Shared by all connections, so that a replaced connection never repeats a value,
+# which the event hub would drop as unchanged.
+_log_counter = itertools.count(1)
 
 
 def _meta_number(value, kind):
@@ -167,6 +172,8 @@ class SyncplayConnection:
         # Ring buffer of human-readable log lines for the local UI
         self._log_lines: list[str] = []
         self._log_max = 200
+        # Changes with every log line, 0 until the first one.
+        self.log_seq = 0
         self.last_update = 0
         self.message_queue = queue.Queue()
         # Bumped on every teardown; queued messages carry the generation they were received in.
@@ -2125,7 +2132,8 @@ class SyncplayConnection:
             self._log_lines.append(line)
             if len(self._log_lines) > self._log_max:
                 self._log_lines = self._log_lines[-self._log_max :]
-        self._notify_ui("room")
+            self.log_seq = next(_log_counter)
+        self._notify_ui("room", "log")
         logger.info("%s", msg)
 
     @staticmethod
