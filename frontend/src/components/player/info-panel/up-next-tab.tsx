@@ -127,7 +127,6 @@ function UpNextItem({
           className="pr-2"
           title={title}
           titleClassName="font-bold"
-          titleTooltip={title}
           episode={
             item.episodeLabel ? (
               <span

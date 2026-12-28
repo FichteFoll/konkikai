@@ -61,7 +61,8 @@ Otherwise the badges move to the second line, after the host of a URL,
 and a title that is still too long wraps onto it,
 with the episode number at the end of the first line and the badges at the end of the second.
 A wrapped title takes the place of the episode title, the channel or other text in the second line,
-which then shows when hovering the title.
+which then shows when hovering the title,
+as does a title that is cut off even on two lines.
 The host of a URL stays visible, before the badges.
 The playing row is highlighted
 and shows a playing glyph in place of its drag handle,
@@ -114,9 +115,9 @@ so a file that was copied in by hand loses its badge on its own.
 While you are logged in to AniList,
 the episode number of each matched row is coloured after your AniList list,
 and a bar at the left edge of the row shows the show's list status.
-Hover over the episode number, the bar or the title
-to see the list status behind the colour,
+Hover over the episode number to see your progress and the list status behind the colour,
 for example "AniList: 3/12 (CURRENT)".
+The bar and the title show the list status too, unless it is Watching.
 The playlist help (see [Help](#help)) shows the same legend.
 
 Episode numbers, for shows on your list:

@@ -259,10 +259,13 @@ describe("anilistTitleTooltip", () => {
     );
   });
 
-  it("names the list status", () => {
+  it("stays empty for a show that is being watched", () => {
+    assert.equal(anilistTitleTooltip({ matched: true, inList: true, status: "CURRENT" }), undefined);
+  });
+
+  it("names any other list status", () => {
     const text = (status: string | null) =>
       anilistTitleTooltip({ matched: true, inList: true, status });
-    assert.equal(text("CURRENT"), "AniList: watching");
     assert.equal(text("REPEATING"), "AniList: rewatching");
     assert.equal(text("COMPLETED"), "AniList: completed");
     assert.equal(text("DROPPED"), "AniList: dropped");

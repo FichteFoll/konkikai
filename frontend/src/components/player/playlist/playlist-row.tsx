@@ -676,11 +676,7 @@ export const PlaylistRow = memo(function PlaylistRow({
                 titleState ? TITLE_STATE_CLASS[titleState] : "text-foreground",
                 titleState !== "played" && "font-bold",
               )}
-              titleTooltip={[
-                displayTitle,
-                displayTitle === item.title ? "" : item.title,
-                anilistTitleTooltip,
-              ]
+              titleDetails={[displayTitle === item.title ? "" : item.title, anilistTitleTooltip]
                 .filter(Boolean)
                 .join("\n")}
               episode={

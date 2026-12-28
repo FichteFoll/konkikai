@@ -244,7 +244,6 @@ export function anilistEpisodeTooltip(
 }
 
 const LIST_STATUS_LABEL: Record<string, string> = {
-  CURRENT: "watching",
   REPEATING: "rewatching",
   COMPLETED: "completed",
   DROPPED: "dropped",
@@ -252,11 +251,12 @@ const LIST_STATUS_LABEL: Record<string, string> = {
   PLANNING: "planning",
 };
 
-/** Tooltip text of a show title: the list status behind its color. */
+/** Tooltip text of a show title: its list status, unless that is the expected "watching". */
 export function anilistTitleTooltip(info: AnilistTooltipInfo | undefined): string | undefined {
   if (!info?.matched || info.inList === undefined) return undefined;
   if (!info.inList) return "AniList: not on your list";
   const status = info.status ?? "";
+  if (status === "CURRENT") return undefined;
   return `AniList: ${LIST_STATUS_LABEL[status] ?? (status.toLowerCase() || "unknown")}`;
 }
 
