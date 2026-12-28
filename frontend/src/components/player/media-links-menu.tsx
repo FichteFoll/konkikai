@@ -5,6 +5,7 @@ import {
   Link2,
   ListEnd,
   ListPlus,
+  ListStart,
   ListX,
   MoreVertical,
   Pencil,
@@ -24,6 +25,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { konkikaiApi } from "@/lib/player/api";
 import { AnilistIcon } from "@/components/player/anilist-icon";
+import { ListPlusEnd } from "@/components/player/list-plus-end-icon";
 import {
   MenuGroup,
   PointMenuTrigger,
@@ -135,6 +137,7 @@ function MediaLinksMenuInner({
   anilistNextRedundant = false,
   anilistNextEpisode,
   onAddPath,
+  addsAtEnd = false,
   onAddMarker,
   onEdit,
   onFixMatch,
@@ -185,6 +188,8 @@ function MediaLinksMenuInner({
   /** Episode "Add next from AniList list" adds, when known from the list status. */
   anilistNextEpisode?: number | null;
   onAddPath?: (path: string) => PathAdd;
+  /** `onAddPath` adds at the end of the list instead of below the row. */
+  addsAtEnd?: boolean;
   onAddMarker?: () => void;
   onEdit?: () => void;
   /** Open the dialog that corrects the AniList match of this entry's show. */
@@ -311,6 +316,8 @@ function MediaLinksMenuInner({
   };
 
   const username = (anilistUsername || "").trim();
+  const AddIcon = addsAtEnd ? ListPlusEnd : ListPlus;
+  const atEnd = addsAtEnd ? " at end" : "";
 
   const playback = (
     <MenuGroup>
@@ -322,7 +329,7 @@ function MediaLinksMenuInner({
       ) : null}
       {onPlayNext ? (
         <DropdownMenuItem onSelect={onPlayNext} className="gap-2">
-          <ListPlus className="size-3.5 shrink-0" />
+          <ListStart className="size-3.5 shrink-0" />
           Play next
         </DropdownMenuItem>
       ) : null}
@@ -418,8 +425,8 @@ function MediaLinksMenuInner({
               }}
               className="gap-2"
             >
-              <ListPlus className="size-3.5 shrink-0" />
-              {nextBusy ? "Next episode…" : `Add episode ${afterEpisode + 1}`}
+              <AddIcon className="size-3.5 shrink-0" />
+              {nextBusy ? "Next episode…" : `Add episode ${afterEpisode + 1}${atEnd}`}
             </DropdownMenuItem>
           ) : null}
           {showLookups && username && afterEpisode !== null && !anilistNextRedundant && onAddPath ? (
@@ -431,11 +438,11 @@ function MediaLinksMenuInner({
               }}
               className="gap-2"
             >
-              <ListPlus className="size-3.5 shrink-0" />
+              <AddIcon className="size-3.5 shrink-0" />
               {nextBusy
                 ? "Next episode…"
                 : anilistNextEpisode != null
-                  ? `Add episode ${anilistNextEpisode} (AniList)`
+                  ? `Add episode ${anilistNextEpisode} (AniList)${atEnd}`
                   : "Add next from AniList list"}
             </DropdownMenuItem>
           ) : null}

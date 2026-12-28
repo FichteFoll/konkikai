@@ -1,6 +1,6 @@
 import { memo, useCallback, useMemo, useRef, useState, type ComponentType } from "react";
 import { createPortal } from "react-dom";
-import { ListEnd, ListPlus, Play } from "lucide-react";
+import { ListEnd, ListStart, Play } from "lucide-react";
 import { useFtpConfigured } from "@/lib/player/use-ftp-configured";
 import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/player/confirm-dialog";
@@ -73,7 +73,7 @@ import { anilistMediaUrl } from "@/lib/player/external-links";
 import { openExternalSync } from "@/lib/player/open-external";
 import { addEpisodeAfter } from "@/lib/player/row-lookups";
 import type { ListEditor } from "@/lib/player/list-editor";
-import type { PathAdd } from "@/lib/player/playlist-edits";
+import { nextEpisodeGoesToEnd, type PathAdd } from "@/lib/player/playlist-edits";
 import { openScoreDialog } from "@/lib/player/score-dialog-request";
 import { usePlayerStore } from "@/lib/player/store";
 import {
@@ -587,6 +587,7 @@ export const Playlist = memo(function Playlist({
             info != null ? anilistTitleTone(info.inList, info.status, info.matched) : null;
           const markEpisode = anilistLoggedIn ? markWatchedTarget(info) : null;
           const selected = selectedIds.has(item.id);
+          const played = (currentIndex >= 0 && index < currentIndex) || playedIds.has(item.id);
           return (
             <PlaylistRow
               key={item.id}
@@ -594,7 +595,7 @@ export const Playlist = memo(function Playlist({
               index={index}
               active={item.id === currentId}
               playing={playing && item.id === currentId}
-              played={(currentIndex >= 0 && index < currentIndex) || playedIds.has(item.id)}
+              played={played}
               queued={queuedIds.has(item.id)}
               subplaylists={subplaylistMemberships.get(item.id)}
               selecting={selecting}
@@ -631,6 +632,7 @@ export const Playlist = memo(function Playlist({
               untrusted={isUntrusted(item.source)}
               onTrustDomain={isLocal ? trustRowDomain : undefined}
               onAddAfterRow={onAddAfterRow}
+              addsAtEnd={nextEpisodeGoesToEnd(index, played, items.length)}
               onAddMarker={setMarkerAfter}
               inSection={sections[index] != null}
               hidden={view.hiddenBy[index] !== null}
@@ -758,6 +760,7 @@ export const Playlist = memo(function Playlist({
               anilistUsername={anilistUsername}
               anilistLoggedIn={anilistLoggedIn}
               onAddAfterRow={onAddAfterRow}
+              addsAtEnd={menuItem === items.at(-1)}
               onFixMatch={setMappingItem}
               onMarkWatched={markRowWatched}
               missingLocal={menuMissing}
@@ -792,7 +795,7 @@ const PULL_CHOICES: {
   icon: ComponentType<{ className?: string }>;
 }[] = [
   { action: "queue", label: "Queue", icon: ListEnd },
-  { action: "next", label: "Play next", icon: ListPlus },
+  { action: "next", label: "Play next", icon: ListStart },
   { action: "now", label: "Play now", icon: Play },
 ];
 
@@ -1024,6 +1027,7 @@ export function CurrentItemHost({
               anilistUsername={anilistUsername}
               anilistLoggedIn={anilistLoggedIn}
               onAddAfterRow={onAddAfterRow}
+              addsAtEnd={menuItem === items.at(-1)}
               onFixMatch={setMappingItem}
               onMarkWatched={markRowWatched}
               missingLocal={menuMissing}
@@ -1052,6 +1056,7 @@ function CurrentItemMenu({
   anilistUsername,
   anilistLoggedIn,
   onAddAfterRow,
+  addsAtEnd,
   onFixMatch,
   onMarkWatched,
   missingLocal,
@@ -1068,6 +1073,8 @@ function CurrentItemMenu({
   anilistUsername: string;
   anilistLoggedIn: boolean;
   onAddAfterRow?: (id: string, path: string) => PathAdd;
+  /** The current item is the last one, so `onAddAfterRow` adds at the end of the list. */
+  addsAtEnd: boolean;
   onFixMatch: (item: MediaItem) => void;
   onMarkWatched: (item: MediaItem) => void;
   missingLocal: boolean;
@@ -1091,6 +1098,7 @@ function CurrentItemMenu({
       anilistNextRedundant={anilistLoggedIn && anilistNextRedundant(info)}
       anilistNextEpisode={anilistLoggedIn ? anilistNextEpisode(info) : null}
       onAddPath={onAddAfterRow ? (path) => onAddAfterRow(item.id, path) : undefined}
+      addsAtEnd={addsAtEnd}
       onFixMatch={canMatch(item) ? () => onFixMatch(item) : undefined}
       markWatchedEpisode={markWatchedEpisode ?? undefined}
       onMarkWatched={markWatchedEpisode == null ? undefined : () => onMarkWatched(item)}

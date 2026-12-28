@@ -7,7 +7,7 @@ import {
   FolderInput,
   Group,
   ListEnd,
-  ListPlus,
+  ListStart,
   ListX,
   Plus,
   Search,
@@ -154,7 +154,7 @@ export function PlaylistHeader({
     onClearSelection();
   };
 
-  const PlayNextIcon = queue ? ListEnd : ListPlus;
+  const PlayNextIcon = queue ? ListEnd : ListStart;
   const canPlayNext = !sub || onPlaySelectionNext != null;
 
   const jumpToCurrentRow = () => {

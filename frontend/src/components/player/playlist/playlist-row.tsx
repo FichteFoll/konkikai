@@ -8,8 +8,9 @@ import {
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import { Check, GripVertical, ListPlus, Play, Plus, Trash2 } from "lucide-react";
+import { Check, GripVertical, ListEnd, ListPlus, ListStart, Play, Trash2 } from "lucide-react";
 import { AnilistIcon } from "@/components/player/anilist-icon";
+import { ListPlusEnd } from "@/components/player/list-plus-end-icon";
 import { MediaLinksMenu } from "@/components/player/media-links-menu";
 import type { ClientPoint, MenuAnchor } from "@/components/player/menu-parts";
 import type { PathAdd } from "@/lib/player/playlist-edits";
@@ -60,6 +61,7 @@ const RowMenu = memo(function RowMenu({
   onRemove,
   onResetSwipe,
   onAddPath,
+  addsAtEnd,
   onAddMarker,
   isMarker,
   isSection,
@@ -96,6 +98,7 @@ const RowMenu = memo(function RowMenu({
   onRemove: () => void;
   onResetSwipe: () => void;
   onAddPath?: (path: string) => PathAdd;
+  addsAtEnd: boolean;
   onAddMarker: () => void;
   isMarker: boolean;
   isSection: boolean;
@@ -127,6 +130,7 @@ const RowMenu = memo(function RowMenu({
       anilistNextRedundant={anilistNextRedundant}
       anilistNextEpisode={anilistNextEpisode}
       onAddPath={onAddPath}
+      addsAtEnd={addsAtEnd}
       onAddMarker={onAddMarker}
       onEdit={onEdit}
       onFixMatch={onFixMatch}
@@ -168,14 +172,25 @@ const RowMenu = memo(function RowMenu({
 const COVER_CLASS =
   "self-stretch bg-cover bg-[position:center_25%] [mask-image:linear-gradient(to_right,transparent_40%,black_80%)] @lg:[mask-image:linear-gradient(to_right,transparent,black_40%)]";
 
-const SWIPE_ICONS: Record<Exclude<SwipeActionId, "none">, ComponentType<{ className?: string }>> = {
-  playNext: ListPlus,
-  toggleSelect: Check,
-  remove: Trash2,
-  playNow: Play,
-  openAnilist: AnilistIcon,
-  addNextEpisode: Plus,
-};
+function swipeIcon(
+  action: Exclude<SwipeActionId, "none">,
+  row: { queue: boolean; addsAtEnd: boolean },
+): ComponentType<{ className?: string }> {
+  switch (action) {
+    case "playNext":
+      return row.queue ? ListEnd : ListStart;
+    case "toggleSelect":
+      return Check;
+    case "remove":
+      return Trash2;
+    case "playNow":
+      return Play;
+    case "openAnilist":
+      return AnilistIcon;
+    case "addNextEpisode":
+      return row.addsAtEnd ? ListPlusEnd : ListPlus;
+  }
+}
 
 /** Panel uncovered by the sliding row: on the left side for a right swipe, and vice versa. */
 function SwipeReveal({
@@ -184,15 +199,19 @@ function SwipeReveal({
   offset,
   label,
   selected,
+  queue,
+  addsAtEnd,
 }: {
   action: SwipeActionId;
   side: "left" | "right";
   offset: number;
   label: string;
   selected: boolean;
+  queue: boolean;
+  addsAtEnd: boolean;
 }) {
   if (action === "none") return null;
-  const Icon = SWIPE_ICONS[action];
+  const Icon = swipeIcon(action, { queue, addsAtEnd });
   const shown = side === "left" ? offset > 24 : offset < -24;
   return (
     <div
@@ -294,6 +313,7 @@ export const PlaylistRow = memo(function PlaylistRow({
   untrusted = false,
   onTrustDomain,
   onAddAfterRow,
+  addsAtEnd = false,
   onAddMarker,
   inSection = false,
   hidden = false,
@@ -372,6 +392,8 @@ export const PlaylistRow = memo(function PlaylistRow({
   /** Add the domain of this row's URL to the trusted domains; unset for LAN clients. */
   onTrustDomain?: (domain: string) => void;
   onAddAfterRow?: (id: string, path: string) => PathAdd;
+  /** `onAddAfterRow` adds at the end of the list instead of below this row. */
+  addsAtEnd?: boolean;
   /** Open the add-marker dialog for the slot below `index`. */
   onAddMarker: (index: number) => void;
   /** Row sits inside a named playlist section. */
@@ -534,6 +556,7 @@ export const PlaylistRow = memo(function PlaylistRow({
       onResetSwipe={resetSwipe}
       anilistUsername={anilistUsername}
       onAddPath={onAddAfterRow ? handleAddPath : undefined}
+      addsAtEnd={addsAtEnd}
       onAddMarker={handleAddMarker}
       isMarker={marker != null}
       isSection={marker?.kind === "section"}
@@ -579,6 +602,8 @@ export const PlaylistRow = memo(function PlaylistRow({
         offset={offset}
         label={rightLabel}
         selected={selected}
+        queue={queueAction}
+        addsAtEnd={addsAtEnd}
       />
       <SwipeReveal
         action={leftAction}
@@ -586,6 +611,8 @@ export const PlaylistRow = memo(function PlaylistRow({
         offset={offset}
         label={leftLabel}
         selected={selected}
+        queue={queueAction}
+        addsAtEnd={addsAtEnd}
       />
 
       <div
