@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { defineConfig, type Plugin } from "vite";
 import viteReact from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
-import { appIcons } from "./app-icons";
+import { appIcons } from "./app-icons.ts";
 
 const root =
   typeof import.meta.dirname === "string"
