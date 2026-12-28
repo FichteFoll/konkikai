@@ -109,7 +109,7 @@ export function RowText({
       ref={badgesRef}
       className={cn(
         "flex items-center gap-1.5 self-center",
-        layout === "wrapped" ? "min-w-0 overflow-hidden" : "shrink-0",
+        layout === "wrapped" ? "min-w-0 overflow-x-clip" : "shrink-0",
         // Next to a host, `max-w-full` would be less than the row and shrink the badges' measured
         // width, which could switch the layout back and forth. They are clipped there instead.
         layout !== "wrapped" && !host && "max-w-full",
@@ -157,7 +157,8 @@ export function RowText({
   const badgesBelow = layout === "badges-below" ? badgeSlot : null;
   return (
     <div ref={rootRef} className={cn("min-w-0 text-left", className)}>
-      <div className="flex min-w-0 items-baseline gap-1.5 overflow-hidden">
+      {/* Clipped only sideways: the tap area of a badge may be higher than its line. */}
+      <div className="flex min-w-0 items-baseline gap-1.5 overflow-x-clip">
         <span
           ref={titleRef}
           className={cn("min-w-0 truncate text-[15px] leading-tight", titleClassName)}
@@ -172,7 +173,7 @@ export function RowText({
         <div className="flex min-w-0 items-center gap-1.5">
           {hostSlot}
           {badgesBelow || subtitle ? (
-            <div className="flex min-w-0 items-center gap-1.5 overflow-hidden">
+            <div className="flex min-w-0 items-center gap-1.5 overflow-x-clip">
               {badgesBelow}
               {subtitle ? (
                 <p

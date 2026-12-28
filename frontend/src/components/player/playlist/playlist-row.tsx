@@ -17,6 +17,7 @@ import type { PathAdd } from "@/lib/player/playlist-edits";
 import { openScoreDialog } from "@/lib/player/score-dialog-request";
 import { MarkerLine } from "@/components/player/playlist/marker-rows";
 import { RowText } from "@/components/player/playlist/row-text";
+import { SubplaylistHint } from "@/components/player/playlist/subplaylist-hint";
 import { SWIPE_THRESHOLD, useRowGestures } from "@/components/player/playlist/use-row-gestures";
 import {
   ANILIST_TONE_BAR_CLASS,
@@ -43,11 +44,7 @@ import {
   swipeRevealLabel,
   type SwipeActionId,
 } from "@/lib/player/swipe-actions";
-import {
-  PLAYED_SECTION,
-  subplaylistBadges,
-  type SubplaylistMembership,
-} from "@/lib/player/subplaylists";
+import { PLAYED_SECTION, type SubplaylistMembership } from "@/lib/player/subplaylists";
 import type { MediaItem } from "@/lib/player/types";
 import { seriesTitleForAnilist } from "@/lib/player/use-anilist-sync";
 import { cn } from "@/lib/utils";
@@ -525,8 +522,8 @@ export const PlaylistRow = memo(function PlaylistRow({
   const host = urlHost(item.source);
   const dur = item.duration > 0 ? formatTime(item.duration) : "";
   const sub = [rowDetails(item), dur].filter(Boolean).join(" · ");
-  const listBadges = subplaylistBadges(subplaylists ?? []);
-  const hasBadges = missingLocal || showPartial || queued || untrusted || listBadges.length > 0;
+  const hasBadges =
+    missingLocal || showPartial || queued || untrusted || Boolean(subplaylists?.length);
   const titleState = rowTitleState({
     network: isNetworkMediaPath(item.source) && !item.videoLink,
     played,
@@ -765,20 +762,6 @@ export const PlaylistRow = memo(function PlaylistRow({
                         in room
                       </span>
                     ) : null}
-                    {listBadges.map((badge) => (
-                      <span
-                        key={badge.played ? "played" : "unplayed"}
-                        className={cn(
-                          LOCAL_FILE_BADGE_CLASS,
-                          "min-w-0 max-w-32 shrink truncate normal-case",
-                          "border-muted-foreground/60 bg-card text-muted-foreground",
-                          badge.played && "border-dashed opacity-60",
-                        )}
-                        title={badge.title}
-                      >
-                        {badge.label}
-                      </span>
-                    ))}
                     {untrusted ? (
                       <span
                         className={cn(
@@ -789,6 +772,9 @@ export const PlaylistRow = memo(function PlaylistRow({
                       >
                         untrusted
                       </span>
+                    ) : null}
+                    {subplaylists?.length ? (
+                      <SubplaylistHint memberships={subplaylists} interactive={!selecting} />
                     ) : null}
                   </>
                 ) : null

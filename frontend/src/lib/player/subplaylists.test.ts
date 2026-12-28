@@ -11,7 +11,7 @@ import {
   resolveSelectedList,
   restoreRemovedOps,
   subplaylistAppendIndex,
-  subplaylistBadges,
+  membershipLabel,
   subplaylistMemberships,
   subRowStates,
   transferIndices,
@@ -158,42 +158,10 @@ describe("subplaylistMemberships", () => {
   });
 });
 
-describe("subplaylistBadges", () => {
-  const cozy = { id: "1", name: "Cozy", played: false };
-  const backlog = { id: "2", name: "Isekai backlog", played: false };
-  const later = { id: "3", name: "Later", played: false };
-
-  it("shows no badge without memberships", () => {
-    assert.deepEqual(subplaylistBadges([]), []);
-  });
-
-  it("names the one sub-playlist holding the entry", () => {
-    assert.deepEqual(subplaylistBadges([cozy]), [
-      { label: "Cozy", title: 'Also in the sub-playlist "Cozy"', played: false },
-    ]);
-  });
-
-  it("names the first sub-playlist and counts the others", () => {
-    assert.deepEqual(subplaylistBadges([cozy, backlog, later]), [
-      {
-        label: "Cozy +2",
-        title: 'Also in the sub-playlists "Cozy", "Isekai backlog", "Later"',
-        played: false,
-      },
-    ]);
-  });
-
-  it("puts the played sub-playlists into a second badge after the unplayed one", () => {
-    assert.deepEqual(subplaylistBadges([{ ...cozy, played: true }, backlog]), [
-      { label: "Isekai backlog", title: 'Also in the sub-playlist "Isekai backlog"', played: false },
-      { label: "Cozy", title: 'Played in the sub-playlist "Cozy"', played: true },
-    ]);
-  });
-
-  it("names every played sub-playlist in the played badge's title", () => {
-    assert.deepEqual(subplaylistBadges([{ ...cozy, played: true }, { ...later, played: true }]), [
-      { label: "Cozy +1", title: 'Played in the sub-playlists "Cozy", "Later"', played: true },
-    ]);
+describe("membershipLabel", () => {
+  it("is the name, marked when the entry is only in the played section", () => {
+    assert.equal(membershipLabel({ id: "1", name: "Cozy", played: false }), "Cozy");
+    assert.equal(membershipLabel({ id: "1", name: "Cozy", played: true }), "Cozy (played)");
   });
 });
 

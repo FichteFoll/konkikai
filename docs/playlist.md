@@ -91,19 +91,17 @@ also when their title is not looked up.
   the file is an unfinished download.
   Playing it resumes the download,
   and with SFTP set up the row menu offers "Resume download".
-- **sub-playlist name**, only in the room's playlist:
-  the entry is also in a [sub-playlist](#sub-playlists).
-  The badge shows the name of the first such sub-playlist in tab order,
-  followed by `+<n>` when more of them hold it.
-  A second, dimmed badge with a dashed border
-  names the sub-playlists that hold the entry only in their [played section](#the-played-section).
-  Hovering a badge lists all of its sub-playlists.
 - **untrusted**:
   the entry is a URL on a domain that is not trusted.
   It opens only when it is picked in konkikai,
   not when the room switches to it,
   and playback does not advance to it at the end of a file.
   See trusted domains in [Rooms and sync](rooms.md).
+- **layers icon**, only in the room's playlist:
+  the entry is also in a [sub-playlist](#sub-playlists).
+  Hovering or tapping the icon lists the names of all of them,
+  with "(played)" after those that hold the entry only in their [played section](#the-played-section).
+  The icon is fainter when that applies to all of them.
 
 URLs and marker lines never count as missing.
 konkikai checks the files again every 30 seconds,
