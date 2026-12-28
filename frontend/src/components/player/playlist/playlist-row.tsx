@@ -762,7 +762,7 @@ export const PlaylistRow = memo(function PlaylistRow({
           {marker || !anilistCoverUrl ? null : (
             <span
               aria-hidden
-              className={cn(ROW_COVER_CLASS.playlist, missingLocal && "opacity-45")}
+              className={cn(ROW_COVER_CLASS.playlist, played && "opacity-45")}
               style={{ backgroundImage: `url(${anilistCoverUrl})` }}
             />
           )}

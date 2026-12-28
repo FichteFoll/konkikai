@@ -67,7 +67,7 @@ The host of a URL stays visible, before the badges.
 The playing row is highlighted
 and shows a playing glyph in place of its drag handle,
 which stands still while playback is paused.
-Rows above the playing one have a dimmed title and [AniList status colour](#anilist-colours).
+Rows above the playing one have a dimmed title, cover and [AniList status colour](#anilist-colours).
 When the show is matched on AniList,
 its cover is shown in a strip at the right end of the row,
 fading out below the menu button.
@@ -83,7 +83,6 @@ also when their title is not looked up.
 
 - **missing**:
   the file is not found in the media directories.
-  The cover is dimmed as well.
   Playing it opens the download picker,
   which also opens by itself whenever the room switches to a missing entry,
   whoever switched.
