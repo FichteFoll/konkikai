@@ -253,7 +253,7 @@ and offers "Next" or "Queue", "Group" and "Delete".
 Delete asks first when several rows are selected.
 While the room has sub-playlists, it also offers "Move or copy",
 whose menu has "Move to ..." and "Copy to ..." as in the row menu,
-and "Remove, including sub-playlists"
+and, when a sub-playlist also holds a selected entry, "Remove everywhere"
 (see [Sub-playlists](#sub-playlists)).
 A right-click on a selected row opens a menu with the same actions at the pointer.
 The X in the header, deselecting the last row,
@@ -476,7 +476,7 @@ the room's playlist offers more:
   they leave the room's playlist and are added there when the target lacks them.
 - "Copy to ..." adds them to a sub-playlist that lacks them
   and keeps them in the room's playlist.
-- "Remove, including sub-playlists" removes the entry
+- "Remove everywhere" removes the entry
   from the room's playlist and from every sub-playlist that holds it,
   the played sections included.
   Its "Undo" toast restores all of them at their former positions.
@@ -542,12 +542,13 @@ Some entries appear only when they apply:
   These entries come first in the menu
   when neither swipe direction is set to "Play next / queue" (see [Swipes](#swipes)).
 - **Add episode N+1**: adds the file of the next episode from the library below the row,
-  or at the end when the row is in the played section.
+  or at the end when the row was already played.
+  The icon and "at end" in the label show which of the two it is.
   An episode that is already listed is moved there instead.
 - **Add episode N (AniList)** or **Add next from AniList list**:
   adds the episode after your AniList progress,
   when an AniList user name is set
-  and that is not the episode after this row.
+  and that is neither this row's episode nor the one after it.
 - **Download** or **Resume download**:
   for missing or partial files, when SFTP is set up
   (see [Downloads](downloads.md)).
@@ -559,8 +560,9 @@ Some entries appear only when they apply:
 - **Edit path**: edits the raw playlist line,
   or **Rename group** on a section marker.
 - **Remove**.
-- **Remove, including sub-playlists**:
-  in the room's playlist while the room has sub-playlists.
+- **Remove everywhere**:
+  in the room's playlist when a sub-playlist also holds the entry,
+  see [Sub-playlists](#sub-playlists).
 
 Marker rows only offer "Add marker below", "Edit path" or "Rename group", and "Remove",
 and sections also "Move to ..." and "Copy to ...".

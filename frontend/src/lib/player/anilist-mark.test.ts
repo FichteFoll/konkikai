@@ -2,7 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   anilistNextEpisode,
-  anilistNextFollowsRow,
+  anilistNextRedundant,
   MARK_WATCHED_CHOICE_LABEL,
   markWatchedErrorMessage,
   markWatchedQuestion,
@@ -127,10 +127,10 @@ describe("MARK_WATCHED_CHOICE_LABEL", () => {
   });
 });
 
-describe("anilistNextFollowsRow", () => {
+describe("anilistNextRedundant", () => {
   it("holds when the list progress is at the row's target episode", () => {
     assert.equal(
-      anilistNextFollowsRow({
+      anilistNextRedundant({
         matched: true,
         mediaId: 99,
         inList: true,
@@ -141,9 +141,22 @@ describe("anilistNextFollowsRow", () => {
     );
   });
 
+  it("holds when the row's target episode is the next one", () => {
+    assert.equal(
+      anilistNextRedundant({
+        matched: true,
+        mediaId: 99,
+        inList: true,
+        progress: 2,
+        effectiveEpisode: 3,
+      }),
+      true,
+    );
+  });
+
   it("does not hold when the list progress is elsewhere", () => {
     assert.equal(
-      anilistNextFollowsRow({
+      anilistNextRedundant({
         matched: true,
         mediaId: 42,
         inList: true,
@@ -156,24 +169,28 @@ describe("anilistNextFollowsRow", () => {
 
   it("treats a show off the list as progress 0", () => {
     assert.equal(
-      anilistNextFollowsRow({ matched: true, mediaId: 42, inList: false, effectiveEpisode: 0 }),
+      anilistNextRedundant({ matched: true, mediaId: 42, inList: false, effectiveEpisode: 0 }),
       true,
     );
     assert.equal(
-      anilistNextFollowsRow({ matched: true, mediaId: 42, inList: false, effectiveEpisode: 1 }),
+      anilistNextRedundant({ matched: true, mediaId: 42, inList: false, effectiveEpisode: 1 }),
+      true,
+    );
+    assert.equal(
+      anilistNextRedundant({ matched: true, mediaId: 42, inList: false, effectiveEpisode: 2 }),
       false,
     );
   });
 
   it("does not hold for an unmatched row, an unknown list status or no target episode", () => {
-    assert.equal(anilistNextFollowsRow(undefined), false);
-    assert.equal(anilistNextFollowsRow({ matched: true, mediaId: 42, effectiveEpisode: 0 }), false);
+    assert.equal(anilistNextRedundant(undefined), false);
+    assert.equal(anilistNextRedundant({ matched: true, mediaId: 42, effectiveEpisode: 0 }), false);
     assert.equal(
-      anilistNextFollowsRow({ matched: false, inList: true, progress: 3, effectiveEpisode: 3 }),
+      anilistNextRedundant({ matched: false, inList: true, progress: 3, effectiveEpisode: 3 }),
       false,
     );
     assert.equal(
-      anilistNextFollowsRow({ matched: true, mediaId: 42, inList: true, progress: 3 }),
+      anilistNextRedundant({ matched: true, mediaId: 42, inList: true, progress: 3 }),
       false,
     );
   });

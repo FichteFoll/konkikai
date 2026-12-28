@@ -6,6 +6,7 @@ import {
   moveRowsTo,
   moveRowsToEnd,
   listedPathIndex,
+  nextEpisodeGoesToEnd,
   nextEpisodeInsertIndex,
   playRowsNext,
   removeRows,
@@ -188,6 +189,17 @@ describe("nextEpisodeInsertIndex", () => {
 
   it("appends for a played row", () => {
     assert.equal(nextEpisodeInsertIndex(0, true, 6), 6);
+  });
+});
+
+describe("nextEpisodeGoesToEnd", () => {
+  it("holds for a played row and for the last one", () => {
+    assert.equal(nextEpisodeGoesToEnd(0, true, 6), true);
+    assert.equal(nextEpisodeGoesToEnd(5, false, 6), true);
+  });
+
+  it("does not hold for an unplayed row with others below it", () => {
+    assert.equal(nextEpisodeGoesToEnd(3, false, 6), false);
   });
 });
 

@@ -7,7 +7,7 @@ import {
   FolderInput,
   Group,
   ListEnd,
-  ListPlus,
+  ListStart,
   ListX,
   Plus,
   Search,
@@ -88,7 +88,7 @@ export function PlaylistHeader({
   /** Sub-playlists "Move to ..." and "Copy to ..." offer; without any the buttons are left out. */
   moveTargets?: readonly { id: string; name: string }[];
   onSendSelection?: (to: string, copy: boolean) => void;
-  /** "Remove, including sub-playlists" of the selection; left out when not given. */
+  /** "Remove everywhere" of the selection, sub-playlists included; left out when not given. */
   onRemoveSelectionEverywhere?: () => void;
   /** Where a selected row was right-clicked: opens the selection's actions as a menu there. */
   selectionMenuAnchor?: MenuAnchor | null;
@@ -154,7 +154,7 @@ export function PlaylistHeader({
     onClearSelection();
   };
 
-  const PlayNextIcon = queue ? ListEnd : ListPlus;
+  const PlayNextIcon = queue ? ListEnd : ListStart;
   const canPlayNext = !sub || onPlaySelectionNext != null;
 
   const jumpToCurrentRow = () => {
@@ -347,8 +347,8 @@ export function PlaylistHeader({
                   className="text-destructive hover:text-destructive"
                   disabled={count === 0}
                   onClick={onRemoveSelectionEverywhere}
-                  aria-label="Remove, including sub-playlists"
-                  title="Remove, including sub-playlists"
+                  aria-label="Remove everywhere"
+                  title="Remove everywhere, including sub-playlists"
                 >
                   <ListX className="size-4" />
                 </Button>
@@ -420,7 +420,7 @@ export function PlaylistHeader({
             <MenuGroup>
               {canPlayNext ? (
                 <DropdownMenuItem onSelect={playSelectionNext}>
-                  <PlayNextIcon className="size-3.5 shrink-0" />
+                  <PlayNextIcon />
                   {queue ? "Queue" : "Play next"}
                 </DropdownMenuItem>
               ) : null}
@@ -430,11 +430,11 @@ export function PlaylistHeader({
                 <SendToMenuItems targets={moveTargets} onSend={onSendSelection} />
               ) : null}
               <DropdownMenuItem onSelect={() => setGroupOpen(true)}>
-                <Group className="size-3.5 shrink-0" />
+                <Group />
                 Group
               </DropdownMenuItem>
               <DropdownMenuItem onSelect={onClearSelection}>
-                <X className="size-3.5 shrink-0" />
+                <X />
                 Clear selection
               </DropdownMenuItem>
             </MenuGroup>
@@ -443,7 +443,7 @@ export function PlaylistHeader({
                 onSelect={onDeleteSelection}
                 className="text-destructive focus:text-destructive"
               >
-                <Trash2 className="size-3.5 shrink-0" />
+                <Trash2 />
                 Delete
               </DropdownMenuItem>
               {onRemoveSelectionEverywhere ? (
@@ -451,8 +451,8 @@ export function PlaylistHeader({
                   onSelect={onRemoveSelectionEverywhere}
                   className="text-destructive focus:text-destructive"
                 >
-                  <ListX className="size-3.5 shrink-0" />
-                  Remove, including sub-playlists
+                  <ListX />
+                  Remove everywhere
                 </DropdownMenuItem>
               ) : null}
             </MenuGroup>

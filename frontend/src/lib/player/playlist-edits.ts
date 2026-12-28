@@ -38,6 +38,11 @@ export function nextEpisodeInsertIndex(rowIndex: number, played: boolean, length
   return played ? length : rowIndex + 1;
 }
 
+/** Whether the next episode of row `rowIndex` goes to the end of the list. */
+export function nextEpisodeGoesToEnd(rowIndex: number, played: boolean, length: number): boolean {
+  return nextEpisodeInsertIndex(rowIndex, played, length) === length;
+}
+
 function currentId(state: PlaylistState): string | undefined {
   return state.playlist[state.currentIndex]?.id;
 }

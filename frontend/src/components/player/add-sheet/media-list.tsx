@@ -196,6 +196,7 @@ export function MediaFileRow({
           imdbQuery={lookupQueryFromFilename(name)}
           anilistUsername={anilistUsername}
           onAddPath={onAddPath}
+          addsAtEnd
           triggerClassName="inline-flex size-10 items-center justify-center text-muted-foreground hover:bg-secondary hover:text-foreground"
         />
       </div>
