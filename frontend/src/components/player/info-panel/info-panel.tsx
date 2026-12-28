@@ -31,6 +31,7 @@ const ARROW_STEPS: Record<string, number> = {
  * Only the active tab's content is mounted, so inactive tabs make no requests.
  * On the host, the panel takes the free height and its tab content scrolls;
  * in the remote views, the tab content grows the page or the wide column, which scrolls as a whole.
+ * Only the log is capped in height there and scrolls by itself.
  */
 export function InfoPanel({
   layout,
@@ -90,7 +91,7 @@ export function InfoPanel({
       case "tracks":
         return <TracksTab />;
       case "log":
-        return <LogTab />;
+        return <LogTab fillsHeight={fillsHeight} />;
     }
   };
 
@@ -99,7 +100,7 @@ export function InfoPanel({
       <div
         role="tablist"
         aria-label="Now playing info"
-        className="flex shrink-0 gap-[18px] border-b border-border sm:gap-5"
+        className="flex shrink-0 gap-3 border-b border-border sm:gap-5"
         onKeyDown={onTabKeyDown}
       >
         {tabs.map(({ id, label }) => {

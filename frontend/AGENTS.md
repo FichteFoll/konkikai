@@ -29,7 +29,7 @@ At `md` and wider,
 the left column holds now-playing
 and the playlist sits next to it.
 Both views have a tabbed info panel
-(Up next, Series, Chapters, Room, Tracks; Up next only on narrow pages,
+(Up next, Series, Chapters, Room, Tracks, Log; Up next only on narrow pages,
 since the wide layout shows the playlist next to it),
 between the title and the controls on narrow pages
 and below the controls in the column.

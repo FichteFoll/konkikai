@@ -225,10 +225,11 @@ The host UI shows
 The remote UI shows the same room card in the "Room" tab of the info panel
 (see [Playback](playback.md)),
 with the room address in its head.
+Its "Log" tab shows the same lines of the room log as the host UI's.
 Neither card repeats your own file, which now playing shows,
 but both list the members whose file differs below the chips.
 It also shows a toast whenever the host joins another room or server or leaves the room.
-The message of the day and the room log are only shown in the host UI.
+The message of the day is only shown in the host UI.
 
 ## Sub-playlists and hidden rooms
 

@@ -141,9 +141,10 @@ Tabs that have nothing to show are dimmed.
     for the whole room.
   - The editions of other files, such as Matroska, are only in mpv's own menu.
     Switching them there can move the position for the whole room.
-- **Log** (host UI only, the default there):
+- **Log** (the default in the host UI):
   the room log,
-  see [Rooms](rooms.md).
+  pinned to its newest line,
+  see [Rooms](rooms.md#the-room-in-the-host-ui-and-the-remote-ui).
 
 The browser remembers the last tab you picked.
 The wide layout has no Up next tab and shows Series instead,
@@ -208,6 +209,6 @@ holding a key down does not repeat it.
 | P | Previous chapter, or the previous playlist item before the first chapter | Host and remote UI |
 | M | Mute or unmute | Host and remote UI |
 | Delete | Remove the selected playlist rows | Host and remote UI. Only while rows are selected, see [Playlist](playlist.md) |
-| Ctrl+F or Cmd+F | Open and focus the playlist filter | Host and remote UI. On narrow pages this opens the playlist sheet as well. Not while a dialog is open, and not while focus is in the host UI's log, where the browser's own find searches the log instead |
+| Ctrl+F or Cmd+F | Open and focus the playlist filter | Host and remote UI. On narrow pages this opens the playlist sheet as well. Not while a dialog is open, and not while focus is in the room log, where the browser's own find searches the log instead |
 | ? | Open the playlist help | Host and remote UI. Not while focus is in a text field or a dialog is open |
 | Escape | Close the topmost dialog or sheet, the playlist filter, or cancel a drag in progress | Host and remote UI |

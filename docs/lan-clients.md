@@ -126,7 +126,7 @@ The backend refuses these to LAN clients:
 - open links in the host's browser,
 - trust a domain from the playlist row menu.
 
-The remote UI also does not show the room log and the server's message of the day;
+The remote UI also does not show the server's message of the day;
 see [Rooms](rooms.md) for what it shows instead.
 How the remote UI differs from the host UI in layout
 is described in [Interface](interface.md).
