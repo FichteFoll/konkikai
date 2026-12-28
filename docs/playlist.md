@@ -82,7 +82,7 @@ also when their title is not looked up.
 
 - **missing**:
   the file is not found in the media directories.
-  The title is red and the cover is dimmed as well.
+  The cover is dimmed as well.
   Playing it opens the download picker,
   which also opens by itself whenever the room switches to a missing entry,
   whoever switched.

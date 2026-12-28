@@ -26,18 +26,16 @@ export const ROW_TEXT_BY_COVER_CLASS = {
 export const ROW_TEXT_ALONE_CLASS = "col-span-2";
 
 /** Why a playlist row's title is not shown in the default colour; `null` when it is. */
-export type RowTitleState = "missing" | "network" | "played" | null;
+export type RowTitleState = "network" | "played" | null;
 
 /**
  * The title colour state of a playlist row.
- * A missing file wins over a network URL, which wins over a played row.
+ * A network URL wins over a played row; a missing file only has its badge.
  */
 export function rowTitleState(row: {
-  missing: boolean;
   network: boolean;
   played: boolean;
 }): RowTitleState {
-  if (row.missing) return "missing";
   if (row.network) return "network";
   if (row.played) return "played";
   return null;

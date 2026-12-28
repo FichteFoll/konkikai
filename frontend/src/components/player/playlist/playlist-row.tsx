@@ -240,7 +240,6 @@ const LOCAL_FILE_BADGE_CLASS =
   "shrink-0 self-center rounded-[3px] border-[1.5px] px-1.5 text-[10px] font-semibold uppercase leading-4 tracking-wide";
 
 const TITLE_STATE_CLASS: Record<Exclude<RowTitleState, null>, string> = {
-  missing: "text-al-red",
   network: "text-purple-400",
   played: "text-muted-foreground font-medium",
 };
@@ -529,7 +528,6 @@ export const PlaylistRow = memo(function PlaylistRow({
   const listBadges = subplaylistBadges(subplaylists ?? []);
   const hasBadges = missingLocal || showPartial || queued || untrusted || listBadges.length > 0;
   const titleState = rowTitleState({
-    missing: missingLocal,
     network: isNetworkMediaPath(item.source) && !item.videoLink,
     played,
   });
