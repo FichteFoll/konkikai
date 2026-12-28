@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import logging
+
 import pytest
 
+from konkikai.anilist import sessions as anilist_sessions
 from konkikai.media import resolve_title
 from konkikai.mpv import client as mpv_client
 from konkikai.mpv import ipc as mpv_ipc
 from konkikai.mpv import thumbnail
 from konkikai.web import server
+from konkikai.web.dual_server import ENV_KEY
 
 CONTROL_ROUTES = [
     "/api/play",
@@ -44,6 +48,78 @@ def test_failing_mpv_command_answers_503(monkeypatch, route, error, body):
 
     assert response.status_code == 503
     assert response.get_json() == body
+
+
+@pytest.fixture
+def playback_log(monkeypatch, caplog):
+    """mpv accepts every command; the value returns the logged playback requests."""
+    monkeypatch.setattr(mpv_ipc, "_command", lambda command, **kwargs: {"error": "success"})
+    monkeypatch.setattr(mpv_ipc, "get_playback_state", lambda: {"available": True, "paused": True})
+    monkeypatch.setattr(mpv_ipc, "list_chapters", lambda fresh=False: {})
+    anilist_sessions.set_browser(
+        "phone", {"access_token": "t", "user_id": 1, "username": "aki", "local": False}
+    )
+    caplog.set_level(logging.DEBUG, logger=server.logger.name)
+    return lambda: [
+        record.getMessage()
+        for record in caplog.records
+        if record.getMessage().startswith("playback request:")
+    ]
+
+
+def _request_from_lan(method: str, path: str, browser: str = "phone", **kwargs):
+    return server.app.test_client().open(
+        path,
+        method=method,
+        headers={"X-Client-Id": browser, "X-Client-Device": "Pixel 8"},
+        environ_base={ENV_KEY: "lan", "REMOTE_ADDR": "192.168.1.20"},
+        **kwargs,
+    )
+
+
+@pytest.mark.parametrize(
+    ("method", "route", "body", "logged"),
+    [
+        ("GET", "/api/play", None, "/api/play"),
+        ("GET", "/api/pause", None, "/api/pause"),
+        ("GET", "/api/play-pause", None, "/api/play-pause"),
+        ("GET", "/api/seek/-10", None, "/api/seek/-10"),
+        ("GET", "/api/seek_absolute/30", None, "/api/seek_absolute/30"),
+        ("POST", "/api/mpv/chapter", {"delta": 1}, "/api/mpv/chapter delta=1"),
+        ("POST", "/api/mpv/chapter", {"index": "2\n"}, "/api/mpv/chapter index=2"),
+        ("POST", "/api/mpv/chapter", {"delta": None, "chapter": 0}, "/api/mpv/chapter index=0"),
+    ],
+)
+def test_a_playback_request_logs_who_asked(playback_log, method, route, body, logged):
+    response = _request_from_lan(method, route, json=body)
+
+    assert response.status_code == 200
+    assert playback_log() == [
+        f"playback request: {logged} by aki (AniList) from Pixel 8 (192.168.1.20)"
+    ]
+
+
+def test_a_playback_request_without_a_login_says_so(playback_log):
+    _request_from_lan("GET", "/api/pause", browser="tablet")
+
+    assert playback_log() == [
+        "playback request: /api/pause by no AniList login from Pixel 8 (192.168.1.20)"
+    ]
+
+
+def test_other_requests_log_no_playback_request(playback_log, monkeypatch):
+    assert _request_from_lan("GET", "/api/volume/0.5").status_code == 200
+    assert _request_from_lan("GET", "/api/next").status_code == 400
+    # Flask answers this without running the route, so the body was never checked.
+    assert _request_from_lan("OPTIONS", "/api/mpv/chapter", data="[").status_code == 200
+
+    def failing_command(command, **kwargs):
+        raise RuntimeError("property unavailable")
+
+    monkeypatch.setattr(mpv_ipc, "_command", failing_command)
+    assert _request_from_lan("GET", "/api/pause").status_code == 503
+
+    assert playback_log() == []
 
 
 @pytest.mark.parametrize("edition", [None, "off", -1])

@@ -12,6 +12,7 @@ export type StreamTopic =
   | "chapters"
   | "tracks"
   | "room"
+  | "log"
   | "sync"
   | "anilist"
   | "downloads"
@@ -25,6 +26,7 @@ const STREAM_TOPICS: readonly StreamTopic[] = [
   "chapters",
   "tracks",
   "room",
+  "log",
   "sync",
   "anilist",
   "downloads",

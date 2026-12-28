@@ -699,7 +699,7 @@ export const konkikaiApi = {
       server?: string;
     }>("/api/import_syncplay", {}),
 
-  room: (logLimit = 100) =>
+  room: () =>
     getJson<{
       ok: boolean;
       room?: string;
@@ -725,10 +725,13 @@ export const konkikaiApi = {
       motd?: string | null;
       /** Who paused playback last in this room; `at` is in epoch seconds. */
       last_pause?: { by: string; position: number; at: number } | null;
-      log: string[];
       connected?: boolean;
       server?: string;
-    }>(`/api/room?log_limit=${logLimit}`),
+    }>("/api/room"),
+
+  /** The latest `limit` lines of the room log, oldest first. */
+  roomLog: (limit: number) =>
+    getJson<{ ok: boolean; log: string[] }>("/api/room/log", { limit }),
 
   /** Room playhead and our reply of the latest Syncplay ping. */
   roomSync: () =>

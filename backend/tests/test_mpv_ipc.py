@@ -389,7 +389,7 @@ def test_load_file_on_windows_waits_for_the_path_event(monkeypatch):
     assert client.waits[0] <= 5.0
 
 
-def test_failed_time_pos_sample_reads_zero_without_a_second_round_trip(monkeypatch):
+def test_failed_time_pos_sample_has_no_position_and_no_second_round_trip(monkeypatch):
     class _TimingOutClient:
         connected = True
         socket_path = "/tmp/mpv.sock"
@@ -417,6 +417,6 @@ def test_failed_time_pos_sample_reads_zero_without_a_second_round_trip(monkeypat
 
     state = mpv_ipc.get_playback_state(fresh=True)
 
-    assert state["position"] == 0.0
+    assert state["position"] is None
     assert client.position_calls == 0
     assert client.commands == [["get_property", "time-pos"]]

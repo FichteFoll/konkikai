@@ -41,6 +41,7 @@ from konkikai.subplaylists.metadata import (
     sub_room,
     valid_name,
 )
+from konkikai.syncplay.own_writes import OwnWrites
 from konkikai.syncplay.playlist_diff import diff_playlists
 from konkikai.syncplay.playlist_markers import is_marker
 from konkikai.syncplay.playlist_ops import apply_ops, normalize_playlist
@@ -110,6 +111,9 @@ class _Pooled:
     pending: list[list[str]] = field(default_factory=list)
     # Those of `pending` that log a line of their own, so that their echo logs no diff.
     quiet: list[list[str]] = field(default_factory=list)
+    # Who made the own writes, to log their echoes. Unlike `pending`, a peer's change leaves it alone,
+    # as the echoes still follow. A failed write stays in it, as its connection is broken anyway.
+    authors: OwnWrites = field(default_factory=OwnWrites)
 
     def latest(self) -> list[str] | None:
         return list(self.pending[-1]) if self.pending else self.conn.playlist
@@ -122,9 +126,10 @@ class _Held:
     manager: SubplaylistManager
     entry: _Pooled
     files: list[str] = field(default_factory=list)
+    actor: str | None = None
 
     def write(self, files: list[str], *, quiet: bool = False) -> None:
-        self.manager._write(self.entry, files, quiet=quiet)
+        self.manager._write(self.entry, files, quiet=quiet, actor=self.actor)
         self.files = list(files)
 
 
@@ -387,7 +392,10 @@ class SubplaylistManager:
 
         events.get_hub().notify(TOPIC)
 
-    def _log(self, line: str) -> None:
+    def _log(self, line: str, actor: str | None = None) -> None:
+        """Log what was done, such as ``Created ...``, after the name of the ``actor`` if there is one."""
+        if actor is not None:
+            line = f"{actor} {line[0].lower()}{line[1:]}"
         with self._lock:
             main = self._target.main if self._target is not None else None
         if main is not None:
@@ -598,9 +606,12 @@ class SubplaylistManager:
             return self._room_locks.setdefault(room, threading.Lock())
 
     @contextmanager
-    def _editing(self, list_id: str, expected: _Target | None = None) -> Iterator[_Held]:
+    def _editing(
+        self, list_id: str, expected: _Target | None = None, *, actor: str | None = None
+    ) -> Iterator[_Held]:
         """Hold the list's sub-room for a read-modify-write against its latest playlist.
 
+        The room log names the ``actor`` for the writes.
         Raises ``SubplaylistUnavailable`` when the room is not held within ``LOAD_TIMEOUT_S``,
         and ``SubplaylistError(409)`` when the manager is not in the ``expected`` room.
         """
@@ -623,12 +634,14 @@ class SubplaylistManager:
                     raise SubplaylistUnavailable
                 with self._lock:
                     files = entry.latest()
-                yield _Held(self, entry, files)
+                yield _Held(self, entry, files, actor)
             finally:
                 with self._lock:
                     entry.busy -= 1
 
-    def _write(self, entry: _Pooled, files: list[str], *, quiet: bool = False) -> None:
+    def _write(
+        self, entry: _Pooled, files: list[str], *, quiet: bool = False, actor: str | None = None
+    ) -> None:
         logger.debug(
             "writing sub-playlist %s: %d lines%s",
             self._describe_list(entry.list_id),
@@ -639,6 +652,7 @@ class SubplaylistManager:
         with self._lock:
             # Before sending, as the echo can arrive before `set_playlist` returns.
             entry.pending.append(record)
+            entry.authors.add(record, actor)
             if quiet:
                 entry.quiet.append(record)
         try:
@@ -688,9 +702,11 @@ class SubplaylistManager:
                 )
                 entry.pending.clear()
             entry.quiet = [r for r in entry.quiet if any(r is p for p in entry.pending)]
+            # By user as well, as a peer may have made the same change.
+            actor = entry.authors.take(files) if user == entry.conn.user else None
             name = self._name_of_room_locked(room)
             if previous is not None and name is not None and not quiet:
-                lines = _change_lines(_editor(user), name, previous, files)
+                lines = _change_lines(actor or _editor(user), name, previous, files)
             main = self._target.main
         for line in lines:
             main.add_log_line(line)
@@ -707,6 +723,7 @@ class SubplaylistManager:
             # The connection holds the server's playlist again.
             entry.pending.clear()
             entry.quiet.clear()
+            entry.authors.drop_oldest()
         line = (
             f"The server rejected the change of sub-playlist {name!r},"
             " probably because the playlist is too long"
@@ -866,7 +883,7 @@ class SubplaylistManager:
 
     # Actions
 
-    def create(self, name: object) -> str:
+    def create(self, name: object, *, actor: str | None = None) -> str:
         def edit(meta: Metadata) -> tuple[str, str]:
             clean = _checked_name(name)
             list_id = new_id({item.id for item in meta.lists})
@@ -874,10 +891,10 @@ class SubplaylistManager:
             return list_id, clean
 
         list_id, clean = self._edit_meta(edit)
-        self._log(f"Created sub-playlist {clean!r}")
+        self._log(f"Created sub-playlist {clean!r}", actor)
         return list_id
 
-    def rename(self, list_id: object, name: object) -> None:
+    def rename(self, list_id: object, name: object, *, actor: str | None = None) -> None:
         def edit(meta: Metadata) -> tuple[str, str]:
             clean = _checked_name(name)
             index = _index_of(meta, list_id)
@@ -886,7 +903,7 @@ class SubplaylistManager:
             return old, clean
 
         old, new = self._edit_meta(edit)
-        self._log(f"Renamed sub-playlist {old!r} to {new!r}")
+        self._log(f"Renamed sub-playlist {old!r} to {new!r}", actor)
 
     def reorder(self, ids: object) -> None:
         def edit(meta: Metadata) -> None:
@@ -902,7 +919,7 @@ class SubplaylistManager:
 
         self._edit_meta(edit)
 
-    def delete(self, list_id: object) -> dict:
+    def delete(self, list_id: object, *, actor: str | None = None) -> dict:
         """Drop the list from the metadata and clear its room; the answer lets the UI undo it."""
         self._listed(list_id)
 
@@ -910,7 +927,7 @@ class SubplaylistManager:
             index = _index_of(meta, list_id)
             return meta.lists.pop(index).name, index
 
-        with self._editing(list_id) as held:
+        with self._editing(list_id, actor=actor) as held:
             former = held.files
             # The metadata first: when its write fails, the contents are still there.
             name, index = self._edit_meta(edit)
@@ -924,10 +941,18 @@ class SubplaylistManager:
                 )
         # The connection leaves, so that a persistent server forgets the empty room.
         self._close_list(list_id)
-        self._log(f"Deleted sub-playlist {name!r}")
+        self._log(f"Deleted sub-playlist {name!r}", actor)
         return {"name": name, "index": index, "playlist": former}
 
-    def restore(self, list_id: object, name: object, index: object, playlist: object) -> None:
+    def restore(
+        self,
+        list_id: object,
+        name: object,
+        index: object,
+        playlist: object,
+        *,
+        actor: str | None = None,
+    ) -> None:
         """Undo a delete: the list's contents first, then its metadata line at ``index``.
 
         The sub-room stays held until the line is written,
@@ -955,21 +980,21 @@ class SubplaylistManager:
                 raise SubplaylistError(409, "id_taken")
             meta.lists.insert(max(0, min(index, len(meta.lists))), SubList(list_id, clean))
 
-        with self._editing(list_id) as held:
+        with self._editing(list_id, actor=actor) as held:
             held.write(normalize_playlist(playlist))
             self._edit_meta(edit)
-        self._log(f"Restored sub-playlist {clean!r}")
+        self._log(f"Restored sub-playlist {clean!r}", actor)
 
-    def clear_played(self, list_id: object) -> int:
+    def clear_played(self, list_id: object, *, actor: str | None = None) -> int:
         """Drop the played section with its markers; returns the number of entries removed."""
         item = self._listed(list_id)
-        with self._editing(item.id) as held:
+        with self._editing(item.id, actor=actor) as held:
             files, removed = entries.clear_played(held.files)
             files = normalize_playlist(files)
             if files == held.files:
                 return removed
             held.write(files)
-        self._log(f"Cleared the played section of {item.name!r}")
+        self._log(f"Cleared the played section of {item.name!r}", actor)
         return removed
 
     def set_played_rule(self, position_percent: object, played_percent: object) -> None:
@@ -982,10 +1007,10 @@ class SubplaylistManager:
 
     # Edits of sub-playlists (`POST /api/syncplay_playlist`)
 
-    def apply_list_ops(self, list_id: str, ops: list) -> list[str]:
+    def apply_list_ops(self, list_id: str, ops: list, *, actor: str | None = None) -> list[str]:
         """Apply playlist ops to a sub-playlist as one write; returns its new playlist."""
         self._listed(list_id)
-        with self._editing(list_id) as held:
+        with self._editing(list_id, actor=actor) as held:
             files = normalize_playlist(apply_ops(held.files, ops)[0])
             if files != held.files:
                 held.write(files)
@@ -1002,24 +1027,30 @@ class SubplaylistManager:
             if self._target is None or self._target.main is not main:
                 raise SubplaylistError(409, "unavailable")
 
-    def send_back(self, main: Any, to: str, paths: list[str]) -> dict[str, list[str]]:
+    def send_back(
+        self, main: Any, to: str, paths: list[str], *, actor: str | None = None
+    ) -> dict[str, list[str]]:
         """Remove ``paths`` from the main playlist and append to ``to`` the entries it lacks.
 
         ``to`` is loaded before the main playlist changes, so that a failure loses nothing.
         Returns the sub-playlists written.
         """
         self._listed(to)
-        with self._editing(to) as held:
-            main.apply_playlist_ops([{"op": "remove", "paths": paths}])
+        with self._editing(to, actor=actor) as held:
+            main.apply_playlist_ops([{"op": "remove", "paths": paths}], actor=actor)
             return self._append_missing(held, to, paths)
 
-    def copy_to(self, to: str, paths: list[str]) -> dict[str, list[str]]:
+    def copy_to(
+        self, to: str, paths: list[str], *, actor: str | None = None
+    ) -> dict[str, list[str]]:
         """Append to ``to`` the entries of ``paths`` it lacks; returns the sub-playlists written."""
         self._listed(to)
-        with self._editing(to) as held:
+        with self._editing(to, actor=actor) as held:
             return self._append_missing(held, to, paths)
 
-    def move_to(self, source: str, to: str, paths: list[str]) -> dict[str, list[str]]:
+    def move_to(
+        self, source: str, to: str, paths: list[str], *, actor: str | None = None
+    ) -> dict[str, list[str]]:
         """Remove ``paths`` from ``source`` and append to ``to`` the entries it lacks.
 
         Both lists are loaded before either is written. Returns the sub-playlists written.
@@ -1031,7 +1062,7 @@ class SubplaylistManager:
         with ExitStack() as stack:
             # Room locks in a fixed order, so that opposite moves do not deadlock.
             held = {
-                list_id: stack.enter_context(self._editing(list_id))
+                list_id: stack.enter_context(self._editing(list_id, actor=actor))
                 for list_id in sorted((source, to))
             }
             written = {}
@@ -1043,7 +1074,7 @@ class SubplaylistManager:
             return written | self._append_missing(held[to], to, paths)
 
     def remove_everywhere(
-        self, main: Any, paths: list[str]
+        self, main: Any, paths: list[str], *, actor: str | None = None
     ) -> tuple[list[dict], dict[str, list[str]]]:
         """Remove the exact ``paths`` from the main playlist and their entries from every sub-playlist.
 
@@ -1059,7 +1090,7 @@ class SubplaylistManager:
             if path in exact
         ]
         if removed:
-            main.apply_playlist_ops([{"op": "remove", "paths": paths}])
+            main.apply_playlist_ops([{"op": "remove", "paths": paths}], actor=actor)
         keys = {entries.entry_key(path) for path in paths} - {None}
         found: dict[str, list[tuple[int, str]]] = {}
 
@@ -1067,7 +1098,7 @@ class SubplaylistManager:
             rest, found[item.id] = entries.remove_matching(files, keys)
             return normalize_playlist(rest) if found[item.id] else None
 
-        written = self._visit(remove)
+        written = self._visit(remove, actor=actor)
         removed += [
             {"list": list_id, "index": index, "path": path}
             for list_id in written
@@ -1081,6 +1112,7 @@ class SubplaylistManager:
         *,
         quiet: bool = False,
         expected: _Target | None = None,
+        actor: str | None = None,
     ) -> dict[str, list[str]]:
         """Apply ``edit`` to every listed sub-playlist in turn, through the sub-room connections.
 
@@ -1098,7 +1130,7 @@ class SubplaylistManager:
         written = {}
         for item in lists:
             try:
-                with self._editing(item.id, expected) as held:
+                with self._editing(item.id, expected, actor=actor) as held:
                     files = edit(item, held.files)
                     if files is None or files == held.files:
                         continue

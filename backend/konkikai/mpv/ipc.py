@@ -501,6 +501,9 @@ def get_playback_state(*, fresh: bool = True, timeout: float = 1.5) -> dict[str,
     fetches ``time-pos`` (with ``timeout``). Use that on the Syncplay State/ping
     path so a slow mpv (UNC open, cold seek) cannot delay the reply and get us
     kicked by the server.
+
+    ``position`` is ``None`` when mpv has none or does not answer in time,
+    which must not be mistaken for the start of the file.
     """
     client = mpv_client.get_mpv_client()
     # Prefer the live connection. discover_mpv_socket() used to probe-open the
@@ -521,9 +524,9 @@ def get_playback_state(*, fresh: bool = True, timeout: float = 1.5) -> dict[str,
     try:
         reply = client.command(["get_property", "time-pos"], timeout=timeout)
         data = reply.get("data") if reply.get("error") == "success" else None
-        out["position"] = float(data) if isinstance(data, (int, float)) else 0.0
+        out["position"] = float(data) if isinstance(data, (int, float)) else None
     except Exception:
-        out["position"] = 0.0
+        out["position"] = None
     dur = client.get("duration")
     out["duration"] = float(dur) if dur is not None else None
     vol = client.get("volume")

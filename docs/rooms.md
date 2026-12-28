@@ -178,6 +178,8 @@ where `<name>` is a sub-playlist:
   `Deleted sub-playlist '<name>'`,
   `Restored sub-playlist '<name>'` (after "Undo")
   and `Cleared the played section of '<name>'`.
+  With an AniList login they start with the user,
+  for example `aki (AniList) created sub-playlist '<name>'`.
 - `<editor> added ... to '<name>'`, `<editor> removed ... from '<name>'`
   and `<editor> moved ... in '<name>'`,
   with the file name or the number of items, for example `<editor> added 3 items to '<name>'`.
@@ -187,6 +189,29 @@ where `<name>` is a sub-playlist:
   which also comes as a notification.
 
 They are never shown on the OSD.
+
+Several people can change the playlist through one konkikai,
+which is a single member of the room.
+When the browser that made a change is logged in to AniList,
+the log names that AniList user, followed by "(AniList)",
+for example `aki (AniList) added 'x.mkv' to the playlist`.
+A room member who is also called aki stays plain `aki`.
+
+- This applies to adding, removing and moving entries
+  of the room's playlist and of sub-playlists,
+  to selecting another item,
+  and to creating, renaming, deleting and restoring a sub-playlist
+  and clearing its played section,
+  in the host UI and the remote UI,
+  whether or not the account gets progress updates.
+- Without an AniList login, the lines name konkikai's own name in the room.
+  So do changes that nobody requested, such as advancing at the end of a file,
+  and all pauses and seeks.
+  The lines about creating, renaming, deleting, restoring and clearing name nobody then,
+  and those about moves to the played section never do.
+- Only this konkikai's log names AniList users.
+  Other room members see konkikai's name in the room,
+  as Syncplay transmits no other.
 
 konkikai cannot send chat messages,
 but chat the server relays appears in the log
@@ -225,10 +250,11 @@ The host UI shows
 The remote UI shows the same room card in the "Room" tab of the info panel
 (see [Playback](playback.md)),
 with the room address in its head.
+Its "Log" tab shows the same lines of the room log as the host UI's.
 Neither card repeats your own file, which now playing shows,
 but both list the members whose file differs below the chips.
 It also shows a toast whenever the host joins another room or server or leaves the room.
-The message of the day and the room log are only shown in the host UI.
+The message of the day is only shown in the host UI.
 
 ## Sub-playlists and hidden rooms
 

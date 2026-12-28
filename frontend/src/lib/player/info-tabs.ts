@@ -28,8 +28,8 @@ const LABELS: Record<InfoTabId, string> = {
  * the host has no Room either, since it shows the room above the panel.
  */
 const LAYOUT_TABS: Record<InfoPanelLayout, readonly InfoTabId[]> = {
-  narrow: ["up-next", "series", "chapters", "room", "tracks"],
-  wide: ["series", "chapters", "room", "tracks"],
+  narrow: ["up-next", "series", "chapters", "room", "tracks", "log"],
+  wide: ["series", "chapters", "room", "tracks", "log"],
   host: ["log", "series", "chapters", "tracks"],
 };
 

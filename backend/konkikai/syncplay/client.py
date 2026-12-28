@@ -1,5 +1,6 @@
 import contextlib
 import functools
+import itertools
 import json
 import logging
 import math
@@ -19,6 +20,7 @@ from konkikai.mpv.client import MpvEvent
 from konkikai.syncplay import trusted_domains
 from konkikai.syncplay.file_match import same_duration, same_filename, same_filesize
 from konkikai.syncplay.local_leases import PAUSE, POSITION, LocalChangeGate
+from konkikai.syncplay.own_writes import OwnWrites
 from konkikai.syncplay.playlist_diff import diff_playlists
 from konkikai.syncplay.playlist_ops import apply_ops, normalize_playlist
 
@@ -61,6 +63,10 @@ PLAYLIST_REJECTED_MESSAGE = (
 # answers a rejected playlist change with the truncated name.
 _MAX_ROOM_NAME_LENGTH = 35
 
+# Shared by all connections, so that a replaced connection never repeats a value,
+# which the event hub would drop as unchanged.
+_log_counter = itertools.count(1)
+
 
 def _meta_number(value, kind):
     """Positive duration or size from a peer's file, or None (sizes may be hashed)."""
@@ -79,6 +85,8 @@ class SyncplayConnection:
         self._on_joined = on_joined
         self.original_name = name
         self.name = name
+        # Our name as the server's Hello reported it: it cuts long names and changes taken ones.
+        self._server_name: str | None = None
         self._pending_mpv_load = False
         self._owned_nudge_dir = 0  # -1 speedup, +1 slowdown, 0 none
         self._owned_nudge_hits = 0
@@ -156,6 +164,10 @@ class SyncplayConnection:
         self._room_playlist: list[str] | None = None
         # Basename of the item the room last selected, the baseline for logging selection changes
         self._room_selection: str | None = None
+        # The sent playlists (normalized) and indices whose echo has not arrived yet,
+        # guarded by self.lock.
+        self._own_playlists = OwnWrites()
+        self._own_indices = OwnWrites()
         self.current_item = None
         self.playlist_index = None
         # Last List/Set snapshot of room members: name -> {file, position, paused, ready, ...}
@@ -167,6 +179,8 @@ class SyncplayConnection:
         # Ring buffer of human-readable log lines for the local UI
         self._log_lines: list[str] = []
         self._log_max = 200
+        # Changes with every log line, 0 until the first one.
+        self.log_seq = 0
         self.last_update = 0
         self.message_queue = queue.Queue()
         # Bumped on every teardown; queued messages carry the generation they were received in.
@@ -270,6 +284,7 @@ class SyncplayConnection:
             self._eof_handled = False
             self._last_local_playlist_index_change = time.monotonic()
             self._pending_mpv_load = True
+            self._own_indices.add(next_idx, None)
         self._notify_ui("playlist")
         logger.debug("eof: advancing playlist %s → %s (%r)", from_idx, next_idx, nxt)
         self._log_line(f"Next after EOF → {self._syncplay_filename(nxt) or nxt!r}")
@@ -395,6 +410,7 @@ class SyncplayConnection:
             self._connected = False
         with self.lock:
             self.room_users = {}
+            self._server_name = None
             self.motd = None
             self.server_features = {}
             self.playlist = []
@@ -664,6 +680,7 @@ class SyncplayConnection:
             with self.lock:
                 if self._is_stale(generation):
                     return
+                self._server_name = hello.get("username") or None
                 self.motd = motd or None
                 features = hello.get("features")
                 self.server_features = dict(features) if isinstance(features, dict) else {}
@@ -691,10 +708,12 @@ class SyncplayConnection:
                     if rejected:
                         # The reply is the room's own list, so there is nothing to diff or converge.
                         self._room_playlist = list(files)
+                        self._own_playlists.drop_oldest()
                         self._log_line(PLAYLIST_REJECTED_MESSAGE)
                         rejected_room = self.room
                     else:
-                        osd_texts += self._log_playlist_change(user, files)
+                        actor = self._own_playlists.take(files) if self._is_own_name(user) else None
+                        osd_texts += self._log_playlist_change(user, files, actor=actor)
                     if files != raw_files and not rejected:
                         logger.info(
                             "playlistChange: normalized %s to %s entries",
@@ -703,6 +722,7 @@ class SyncplayConnection:
                         )
                         # Converge the room to the normalized list (dedupe as in
                         # the GUI's unique pass; without this peers keep the dups).
+                        self._own_playlists.add(files, None)
                         try:
                             self._send({"Set": {"playlistChange": {"files": files}}})
                         except Exception as e:
@@ -715,17 +735,21 @@ class SyncplayConnection:
                     idx = set_data["playlistIndex"].get("index")
                     user = set_data["playlistIndex"].get("user")
                     if isinstance(idx, int):
+                        # Taken even when the selected item stays the same.
+                        # An index naming the room answers a rejected playlist, not an index write.
+                        own = self._is_own_name(user)
+                        actor = self._own_indices.take(idx) if own else None
                         self.playlist_index = idx
                         self._last_local_playlist_index_change = time.monotonic()
                         self._eof_handled = False
                         # The server echoes our own switch, possibly before the
                         # loader ran: it must still open at 0:00 and announce doSeek.
-                        if user != self.name:
+                        if not own:
                             self._start_at_zero = False
                             self._user_picked_item = None
                         self._set_current_from_playlist(idx, user)
                         if 0 <= idx < len(self.playlist):
-                            self._log_room_selection(self.playlist[idx], user)
+                            self._log_room_selection(self.playlist[idx], actor or user)
                 features = set_data.get("features")
                 if isinstance(features, dict):
                     self.server_features = {**self.server_features, **features}
@@ -906,9 +930,15 @@ class SyncplayConnection:
         """The server answers a rejected playlist change to its sender, naming the room as the user."""
         return user is not None and user == self.room[:_MAX_ROOM_NAME_LENGTH]
 
-    def _log_playlist_change(self, who: str | None, files: list[str]) -> list[str]:
+    def _is_own_name(self, user: str | None) -> bool:
+        return user == (self._server_name or self.name)
+
+    def _log_playlist_change(
+        self, who: str | None, files: list[str], *, actor: str | None = None
+    ) -> list[str]:
         """Log what an inbound playlist changed against the last one the room confirmed.
 
+        ``who`` is the editor as named by the server, ``actor`` who made an own edit.
         Returns the logged lines for the OSD when a peer made the change.
         Diffing against ``self.playlist`` would miss our own edits, which update it
         before their echo arrives. Must run with self.lock held.
@@ -917,8 +947,11 @@ class SyncplayConnection:
         if previous is None:
             # The join playlist names the room's last state setter, not an editor.
             self._log_line(f"playlist loaded ({len(files)} items)")
+            # Writes from before the join, also those that failed to send, get no echo.
+            self._own_playlists.clear()
+            self._own_indices.clear()
             return []
-        editor = who or "Someone"
+        editor = actor or who or "Someone"
         diff = diff_playlists(previous, files)
         lines = []
         if len(diff.removed) == 1:
@@ -944,7 +977,7 @@ class SyncplayConnection:
             lines.append(f"{editor} moved {len(diff.moved)} items in the playlist")
         for line in lines:
             self._log_line(line)
-        return [] if who == self.name else lines
+        return [] if self._is_own_name(who) else lines
 
     def _upcoming_offset_suffix(self, files: list[str], index: int) -> str:
         """`` (+n)`` when ``index`` comes up within the next 9 entries after the current item."""
@@ -1672,6 +1705,15 @@ class SyncplayConnection:
                 return
         what = "seek" if local_seek else ("pause" if paused else "unpause")
         logger.debug("local %s pushed pos=%s", what, fmt_duration(pos))
+        self._log_local_change(local_pause, seek_from, pos, paused)
+
+    def _log_local_change(
+        self, local_pause: bool, seek_from: float | None, pos: float, paused: bool
+    ) -> None:
+        """Record and log what ``_detect_local_intent`` found, if anything.
+
+        Never waits for mpv: the ping path calls it under _mpv_state_lock.
+        """
         if local_pause:
             self._record_pause(self.name if paused else None, pos)
         if seek_from is not None:
@@ -1680,7 +1722,7 @@ class SyncplayConnection:
                 f"{self.name} seeked from {fmt_duration(seek_from)} to {fmt_duration(pos)}"
                 f" ({pos - seek_from:+.1f}s)"
             )
-        else:
+        elif local_pause:
             self._log_line(
                 f"{self.name} paused at {fmt_duration(pos)}" if paused else f"{self.name} unpaused"
             )
@@ -1727,13 +1769,18 @@ class SyncplayConnection:
         # Suppress local-intent until room State seen, join seek applied, and
         # mpv has accepted the room head (cold HD seek can take a long time).
         can_send = self._can_send_modifications(pos if sampled is not None else None)
-        if can_send and time.monotonic() >= float(
-            getattr(self, "_suppress_local_seek_until", 0) or 0
+        # Without a sample, there is nothing local to compare.
+        if (
+            sampled is not None
+            and can_send
+            and time.monotonic() >= float(getattr(self, "_suppress_local_seek_until", 0) or 0)
         ):
-            _, seek_from = self._detect_local_intent(
+            local_pause, seek_from = self._detect_local_intent(
                 pos, paused, other_name=other_name, do_seek=do_seek
             )
             local_seek = seek_from is not None
+            # This reply moves the baseline, so the mpv event of the change will find nothing.
+            self._log_local_change(local_pause, seek_from, pos, paused)
 
         # Close position lease only when *room* has caught up (inbound), not local echo
         if aged is not None and self._leases.is_open(POSITION):
@@ -2125,7 +2172,8 @@ class SyncplayConnection:
             self._log_lines.append(line)
             if len(self._log_lines) > self._log_max:
                 self._log_lines = self._log_lines[-self._log_max :]
-        self._notify_ui("room")
+            self.log_seq = next(_log_counter)
+        self._notify_ui("room", "log")
         logger.info("%s", msg)
 
     @staticmethod
@@ -2300,7 +2348,7 @@ class SyncplayConnection:
             path = st.get("path") or st.get("media_title")
             if not path and not st.get("duration"):
                 return False
-            before = float(st.get("position") or 0.0)
+            before = st.get("position")
             # mpv clamps a seek past the end to the end: compare against that, or a
             # room head beyond this file never counts as landed and every State retries.
             duration = st.get("duration")
@@ -2319,12 +2367,15 @@ class SyncplayConnection:
             mpv_ipc.set_pause(True, timeout=2.0)
             # A target of 0:00 needs a seek too: loadfile start= may have opened
             # the file at a stale head of the previous episode.
-            if abs(before - target) > 0.5:
+            if before is None or abs(before - target) > 0.5:
                 mpv_ipc.seek_absolute(target, timeout=10.0)
             mpv_ipc.set_pause(paused, timeout=2.0)
 
             st2 = mpv_ipc.get_playback_state(fresh=False, timeout=1.0)
-            cur = float(st2.get("position") or 0.0)
+            cur = st2.get("position")
+            if cur is None:
+                logger.debug("seek-to-room pending, mpv position unknown [%s]", reason or "-")
+                return False
             ok = abs(cur - target) <= 3.0
             if ok:
                 with self._mpv_state_lock:
@@ -2636,7 +2687,7 @@ class SyncplayConnection:
 
     @staticmethod
     def _sample_mpv() -> tuple[float, bool] | None:
-        """Return (position, paused) from managed mpv, or None if unavailable.
+        """Return (position, paused) from managed mpv, or None if unavailable or too slow to answer.
 
         Uses the observe cache + a short time-pos timeout so the Syncplay
         State/ping path never waits on a slow demuxer or UNC open. While a
@@ -2658,10 +2709,9 @@ class SyncplayConnection:
                     st.get("available"),
                     st.get("path"),
                 )
-            # Without a file, mpv has no time-pos, which get_playback_state reports as 0.0.
-            if not st.get("available") or not st.get("path"):
+            pos = st.get("position")
+            if not st.get("available") or not st.get("path") or pos is None:
                 return None
-            pos = float(st.get("position") or 0.0)
             paused = bool(st.get("paused", True))
             return pos, paused
         except Exception as e:
@@ -2780,19 +2830,28 @@ class SyncplayConnection:
         self.playlist_index = idx
         self.current_item = files[idx]
 
-    def update_playlist(self, new_playlist):
+    def update_playlist(self, new_playlist, *, actor: str | None = None):
+        """Replace the playlist; ``actor`` is who to name in the room log instead of us."""
         # Official setPlaylist only sends files (no user field).
         files = normalize_playlist(list(new_playlist))
         with self.lock:
             self.playlist = files
             self._rebind_playlist_index_locked()
             idx = self.playlist_index
+            self._remember_playlist_write_locked(files, idx, actor)
         self._notify_ui("playlist", "room")
         self._send({"Set": {"playlistChange": {"files": files}}})
         if isinstance(idx, int):
             self._send({"Set": {"playlistIndex": {"index": idx}}})
 
-    def apply_playlist_ops(self, ops: list) -> list:
+    def _remember_playlist_write_locked(
+        self, files: list[str], idx: int | None, actor: str | None
+    ) -> None:
+        self._own_playlists.add(files, actor)
+        if isinstance(idx, int):
+            self._own_indices.add(idx, actor)
+
+    def apply_playlist_ops(self, ops: list, *, actor: str | None = None) -> list:
         """
         Apply incremental playlist mutations to the *current* server playlist.
 
@@ -2806,6 +2865,8 @@ class SyncplayConnection:
           {"op": "move_paths", "paths": [...], "to": index_in_list_after_removal}
           {"op": "replace", "old": path, "new": path}
           {"op": "set", "files": [...]}   # full replace (legacy escape hatch)
+
+        ``actor`` is who to name in the room log instead of us.
         """
         if not isinstance(ops, list) or not ops:
             with self.lock:
@@ -2819,6 +2880,7 @@ class SyncplayConnection:
             self._rebind_playlist_index_locked()
             out = list(files)
             idx = self.playlist_index
+            self._remember_playlist_write_locked(out, idx, actor)
         self._notify_ui("playlist", "room")
 
         self._send({"Set": {"playlistChange": {"files": out}}})
@@ -2827,10 +2889,11 @@ class SyncplayConnection:
             self._send({"Set": {"playlistIndex": {"index": idx}}})
         return out
 
-    def set_playlist_index(self, index):
+    def set_playlist_index(self, index, *, actor: str | None = None):
         """Local UI / API: switch item and start at 0:00 (doSeek to room).
 
         Separators are not selectable as the current room item.
+        ``actor`` is who to name in the room log instead of us.
         """
         with self.lock:
             item = None
@@ -2852,6 +2915,7 @@ class SyncplayConnection:
             self._join_synced = False
             self._mpv_aligned = False
             self._last_local_playlist_index_change = time.monotonic()
+            self._own_indices.add(index, actor)
         self._notify_ui("playlist", "room")
         self._send({"Set": {"playlistIndex": {"index": index}}})
         if item:

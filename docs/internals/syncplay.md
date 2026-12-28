@@ -242,12 +242,18 @@ and must not be undone by a room state that was sent before the room saw it.
 - `_detect_local_intent` compares an mpv sample with the last reported state.
   A changed pause state is a local pause;
   a position more than 1.5 s away from the extrapolated last report is a local seek.
+  When mpv does not answer a ping's position request in time, there is no sample:
+  nothing is compared, and the reply carries the extrapolated playhead.
 - `_push_local_change` sends a `State` right away
   on mpv's `pause` property change and `playback-restart` event
   (`_LOCAL_INTENT_TRIGGERS`), as the official client does,
   with `doSeek` for a seek.
-  A local seek is logged and shown on the OSD
-  ("<name> seeked from ... to ... (+x s)").
+- A ping can notice the change before the mpv event is handled.
+  Whichever path runs first moves the last reported state,
+  so the other one finds no change.
+  Both therefore log it (`_log_local_change`), and it is logged once:
+  a pause or unpause in the room log only,
+  a seek also on the OSD ("<name> seeked from ... to ... (+x s)").
 - Each local change opens a lease in `syncplay/local_leases.py` `LocalChangeGate`:
   `PAUSE` with the default TTL from `_DEFAULT_TTL` (2.0 s),
   `POSITION` with 3.0 s for a local seek (`_detect_local_intent`)
@@ -302,6 +308,31 @@ Incoming changes are logged against the last list the room confirmed
 moves are the entries outside a longest common subsequence,
 so a dragged entry is one move.
 Changes by other users also go to the OSD.
+
+### Authors of own writes
+
+Own edits and selections are logged when the server echoes them,
+but the echo names only the connection's user.
+To log the AniList user who made a change
+(see [rooms](../rooms.md#messages-on-the-osd-and-in-the-room-log)),
+the routes pass `request_actor()` (`anilist/sync.py`) as `actor`
+to `apply_playlist_ops`, `update_playlist` and `set_playlist_index`.
+The connection keeps it in an `OwnWrites` (`syncplay/own_writes.py`) until the echo arrives,
+one for the sent playlists and one for the sent indices:
+
+- Every own write is added, with `None` when there is nobody to name,
+  as for the advance at the end of a file and a published normalised list,
+  so that its echo cannot pick up the author of another write.
+- An echo is our own when it names the user of the server's Hello (`_is_own_name`),
+  which differs from the name sent when the server shortened it or it was taken.
+- The server echoes the writes of one connection in order,
+  so an own echo takes the oldest write with its value and drops all older ones.
+  Changes by other users leave the pending writes alone.
+- A rejected playlist drops the oldest pending playlist.
+  The `playlistIndex` naming the room that comes with it drops nothing,
+  since the index sent after the rejected playlist is still echoed under our name.
+- The first playlist after a join clears both,
+  including writes that failed to send.
 
 ### Rejected playlist changes
 
@@ -462,8 +493,13 @@ A call with the same item and reason as the previous call within 10 s is skipped
 
 `_log_line` keeps the last 200 lines (`_log_max`) with a timestamp
 and also writes them to the backend log.
-The `room` event topic carries the last 80 of them (`_room_payload(80)` in `web/server.py`),
-`GET /api/room` the last `log_limit`, 100 by default.
+`GET /api/room/log` returns the last `limit` of them, 100 by default.
+The `log` event topic carries only a counter (`log_seq`) that changes with every line,
+so that only pages that show the log request the lines:
+the "Log" tab reads the last 80 when it is selected and on every `log` event.
+All connections share the counter,
+so a replaced connection never repeats a value,
+which the event hub would drop as unchanged.
 `_log_and_show` additionally shows a line on the mpv OSD.
 
 ## Sub-playlists
@@ -625,11 +661,14 @@ Read-modify-writes of a sub-room hold a lock per room.
 The actions log `Created sub-playlist '<name>'`, `Renamed sub-playlist '<old>' to '<new>'`,
 `Deleted sub-playlist '<name>'`, `Restored sub-playlist '<name>'`
 and `Cleared the played section of '<name>'` through `add_log_line`.
+With an `actor` (`request_actor()`, passed by the route),
+the line starts with it, as in `aki (AniList) created sub-playlist '<name>'`.
 Changes seen in a connected sub-room are diffed against the previous playlist
 the server sent on the same connection, like `_log_playlist_change`,
 and logged as `<editor> added '<file>' to '<name>'` (`removed ... from`, `moved ... in`,
 or `<n> items`), the editor's name without `.knk`, a list id and trailing `_`;
-own writes are logged this way too, when their echo arrives.
+own writes are logged this way too, when their echo arrives,
+with their `actor` as the editor if they have one (see [Editing sub-playlists](#editing-sub-playlists)).
 The first playlist after a join is not logged.
 A rejected change logs `The server rejected the change of sub-playlist '<name>', probably because the playlist is too long`
 and publishes it as a `playlist_rejected` notification.
@@ -684,12 +723,19 @@ Cross-list writes are not atomic.
 so an unknown or unavailable list changes nothing;
 the main playlist is written first, then the sub-playlists.
 Own writes are logged like any other edit when their echo arrives,
-under the main connection's name.
+under the AniList user who made them, or else under the main connection's name.
+As for the main playlist (see [Authors of own writes](#authors-of-own-writes)),
+an `OwnWrites` per sub-room connection (`_Pooled.authors`) keeps the `actor` of every write,
+quiet ones included, until its echo arrives.
+Only a playlist naming the connection's own user takes from it,
+so an identical change by someone else is logged under their name.
+A rejection drops the oldest write.
 
 A read-modify-write of a sub-room starts from the latest own write
 whose echo has not arrived yet, like the metadata writes,
 since the echo of an older write sets the connection's playlist back;
-a playlist from someone else or a rejection drops the pending writes.
+a playlist from someone else or a rejection drops the pending writes,
+but not the authors of those whose echo still follows.
 The echo of a quiet write (`_Pooled.quiet`, used by the played move below) logs no diff.
 
 ### The played move

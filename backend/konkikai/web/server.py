@@ -211,11 +211,11 @@ def _playlist_event() -> dict:
     return {**_playlist_payload(), "current_item": sp.get_current_item() if sp else None}
 
 
-def _room_payload(limit: int) -> dict:
+def _room_payload() -> dict:
     """``/api/room`` body; also the ``room`` event stream topic."""
     sp = _sp()
     if not sp:
-        return {"ok": False, "error": "syncplay_not_connected", "users": [], "log": []}
+        return {"ok": False, "error": "syncplay_not_connected", "users": []}
     return {
         "ok": True,
         "room": getattr(sp, "room", None),
@@ -224,13 +224,18 @@ def _room_payload(limit: int) -> dict:
         "motd": getattr(sp, "motd", None),
         "users": sp.get_room_users(),
         "last_pause": sp.get_last_pause(),
-        "log": sp.get_log(limit),
         "connected": bool(
             getattr(sp, "connected", lambda: False)()
             if callable(getattr(sp, "connected", None))
             else getattr(sp, "_connected", False)
         ),
     }
+
+
+def _log_event() -> dict:
+    """Only a counter: pages that show the log then read ``/api/room/log``."""
+    sp = _sp()
+    return {"seq": sp.log_seq if sp else 0}
 
 
 def _sync_payload() -> dict:
@@ -254,7 +259,8 @@ def _register_event_topics() -> None:
             "mappingRev": anilist_overrides.revision(),
         },
     )
-    hub.register("room", lambda: _room_payload(80))
+    hub.register("room", _room_payload)
+    hub.register("log", _log_event)
     hub.register("sync", _sync_payload)
     hub.register("downloads", downloads.downloads_snapshot)
     hub.register("notifications", lambda: {"seq": notifications.latest_seq()})
@@ -356,6 +362,39 @@ def _log_rejected_or_slow_request(response: Response) -> Response:
     return response
 
 
+# The routes that pause, unpause or seek. The chapter route is registered by `mpv/ipc.py`.
+_PLAYBACK_ENDPOINTS = frozenset({"api", "seek", "seek_absolute", "mpv_set_chapter"})
+
+
+@app.after_request
+def _log_playback_request(response: Response) -> Response:
+    """Log which browser requested a pause, unpause or seek, as the room log cannot tell."""
+    if request.endpoint not in _PLAYBACK_ENDPOINTS or response.status_code >= 400:
+        return response
+    # Flask answers OPTIONS itself, so nothing was requested of mpv.
+    if request.method == "OPTIONS" or not logger.isEnabledFor(logging.DEBUG):
+        return response
+    what = request.path
+    if request.endpoint == "mpv_set_chapter":
+        what = f"{what} {_chapter_target()}"
+    logger.debug(
+        "playback request: %s by %s from %s (%s)",
+        what,
+        anilist_sync.request_actor() or "no AniList login",
+        anilist_sync.request_device_label(),
+        logutil.client_ip_from_request(request),
+    )
+    return response
+
+
+def _chapter_target() -> str:
+    """What a successful chapter request asked for, read like the route reads its body."""
+    body = json_object()
+    key = "delta" if body.get("delta") is not None else "index"
+    # `int` as in the route, so that no other text from the request reaches the log.
+    return f"{key}={int(body.get(key, body.get('chapter')))}"
+
+
 def _note_request_exception(_sender, **_extra) -> None:
     g.request_exception = True
 
@@ -394,7 +433,7 @@ def update_syncplay_playlist():
         if isinstance(ops, list) and ops and _uses_lists(ops):
             return _apply_list_ops(ops)
         if isinstance(ops, list) and ops:
-            result = _sp().apply_playlist_ops(ops)
+            result = _sp().apply_playlist_ops(ops, actor=anilist_sync.request_actor())
             logger.info(
                 "playlist ops applied (%d ops → %d items)",
                 len(ops),
@@ -410,7 +449,7 @@ def update_syncplay_playlist():
             new_playlist = body["playlist"]
             if not isinstance(new_playlist, list):
                 return jsonify({"error": "playlist must be a list"}), 400
-            _sp().update_playlist(new_playlist)
+            _sp().update_playlist(new_playlist, actor=anilist_sync.request_actor())
             logger.info("playlist replaced (%d items)", len(new_playlist))
             return jsonify(
                 {
@@ -474,6 +513,7 @@ def _apply_list_ops(ops: list):
     if any(_cross_list_paths(op) is None for op in cross):
         return jsonify({"error": "invalid_op"}), 400
     manager, main = subplaylists.get_manager(), _sp()
+    actor = anilist_sync.request_actor()
     lists: dict[str, list[str]] = {}
     removed: list[dict] | None = None
     try:
@@ -482,19 +522,19 @@ def _apply_list_ops(ops: list):
             op, list_id = group[0], _op_list(group[0])
             kind = _op_kind(op)
             if kind == "send_back":
-                lists |= manager.send_back(main, op.get("to"), _cross_list_paths(op))
+                lists |= manager.send_back(main, op.get("to"), _cross_list_paths(op), actor=actor)
             elif kind == "move_to":
-                lists |= manager.move_to(list_id, op.get("to"), _cross_list_paths(op))
+                lists |= manager.move_to(list_id, op.get("to"), _cross_list_paths(op), actor=actor)
             elif kind == "copy_to":
-                lists |= manager.copy_to(op.get("to"), _cross_list_paths(op))
+                lists |= manager.copy_to(op.get("to"), _cross_list_paths(op), actor=actor)
             elif kind == "remove_everywhere":
-                found, written = manager.remove_everywhere(main, _cross_list_paths(op))
+                found, written = manager.remove_everywhere(main, _cross_list_paths(op), actor=actor)
                 removed = (removed or []) + found
                 lists |= written
             elif list_id == "main":
-                main.apply_playlist_ops(group)
+                main.apply_playlist_ops(group, actor=actor)
             else:
-                lists[list_id] = manager.apply_list_ops(list_id, group)
+                lists[list_id] = manager.apply_list_ops(list_id, group, actor=actor)
     except SubplaylistError as e:
         return jsonify({"error": e.error}), e.status
     answer = {
@@ -1142,14 +1182,17 @@ def api_import_syncplay():
 
 @app.route("/api/room", methods=["GET"])
 def room_status():
-    """Users in the Syncplay room and recent log (for the room panels)."""
-    limit = 100
-    try:
-        limit = int(request.args.get("log_limit") or 100)
-    except TypeError, ValueError:
-        limit = 100
-    payload = _room_payload(limit)
+    """Users in the Syncplay room (for the room panels)."""
+    payload = _room_payload()
     return jsonify(payload), 200 if payload["ok"] else 503
+
+
+@app.route("/api/room/log", methods=["GET"])
+def room_log():
+    """The latest lines of the room log, oldest first."""
+    limit = request.args.get("limit", 100, type=int)
+    sp = _sp()
+    return jsonify({"ok": True, "log": sp.get_log(limit) if sp else []})
 
 
 @app.route("/api/room/sync", methods=["GET"])
@@ -1329,7 +1372,7 @@ def set_syncplay_index():
         if _sp():
             if not 0 <= index < len(_sp().playlist):
                 return jsonify({"error": "Index out of range"}), 400
-            _sp().set_playlist_index(index)
+            _sp().set_playlist_index(index, actor=anilist_sync.request_actor())
             logger.debug("playlist index → %s", index)
             return jsonify({"message": "Playlist index changed successfully"}), 200
         return jsonify({"error": "Syncplay connection not initialized"}), 500

@@ -3,20 +3,21 @@ import assert from "node:assert/strict";
 import { defaultInfoTab, infoTabs, resolveInfoTab } from "./info-tabs.ts";
 
 describe("infoTabs", () => {
-  it("lists Up next, Series, Chapters, Room and Tracks in the narrow layout", () => {
+  it("lists Up next, Series, Chapters, Room, Tracks and Log in the narrow layout", () => {
     assert.deepEqual(infoTabs("narrow"), [
       { id: "up-next", label: "Up next" },
       { id: "series", label: "Series" },
       { id: "chapters", label: "Chapters" },
       { id: "room", label: "Room" },
       { id: "tracks", label: "Tracks" },
+      { id: "log", label: "Log" },
     ]);
   });
 
   it("leaves out Up next in the wide layout", () => {
     assert.deepEqual(
       infoTabs("wide").map((tab) => tab.id),
-      ["series", "chapters", "room", "tracks"],
+      ["series", "chapters", "room", "tracks", "log"],
     );
   });
 
@@ -46,12 +47,13 @@ describe("resolveInfoTab", () => {
   it("shows the stored tab when the layout has it", () => {
     assert.equal(resolveInfoTab("narrow", "up-next"), "up-next");
     assert.equal(resolveInfoTab("wide", "room"), "room");
+    assert.equal(resolveInfoTab("narrow", "log"), "log");
+    assert.equal(resolveInfoTab("wide", "log"), "log");
   });
 
   it("falls back to the default when the layout lacks the stored tab", () => {
     assert.equal(resolveInfoTab("wide", "up-next"), "series");
     assert.equal(resolveInfoTab("host", "room"), "log");
-    assert.equal(resolveInfoTab("narrow", "log"), "up-next");
   });
 
   it("falls back to the default for an unknown tab", () => {

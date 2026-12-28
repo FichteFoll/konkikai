@@ -355,6 +355,7 @@ def test_a_later_rank_waits_the_slots_of_the_lists_holding_the_entry(
 
     _wait_until(lambda: sum(line.startswith("Moved") for line in main.log) == 2)
     _moves_done()
+    _settled(manager)
     assert sleeps.waits == [2 * (PLAYED_SLOT_BASE_S + 2 * PLAYED_SLOT_PER_LIST_S)]
     for list_id, files in playlists.items():
         expected = move_to_played(files, ENTRY) or files

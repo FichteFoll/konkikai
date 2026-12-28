@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import threading
 import time
 from collections.abc import Callable, Iterator
 
@@ -636,6 +637,166 @@ def test_a_peer_edit_in_a_sub_room_is_logged(fake_syncplay, make_manager):
 
     _wait_until(lambda: len(main.log) == 3)
     assert main.log[1:] == ["peer added 'b.mkv' to 'Cozy'", "Bob removed 'a.mkv' from 'Cozy'"]
+
+
+# The authors of own writes in a sub-room
+
+AKI = "aki (AniList)"
+REN = "ren (AniList)"
+
+
+def _add(*paths: str) -> list[dict]:
+    return [{"op": "add", "paths": list(paths)}]
+
+
+def _remove(*paths: str) -> list[dict]:
+    return [{"op": "remove", "paths": list(paths)}]
+
+
+def _joined_list(
+    fake: FakeSyncplay, manager: SubplaylistManager, main: FakeMain, files: list[str]
+) -> str:
+    """A list ``Cozy`` holding ``files``, whose connection has seen them; empties the log."""
+    list_id = manager.create("Cozy")
+    fake.set_playlist(sub_room(ROOM, list_id), files)
+    manager.tick()
+    _wait_until(lambda: any(entry.seen_files == files for entry in manager._pool))
+    main.log.clear()
+    return list_id
+
+
+def _before_next_write(
+    monkeypatch, fake: FakeSyncplay, room: str, action: Callable[[], object]
+) -> None:
+    """Run ``action`` when the server receives the next write of ``room``, before it is handled."""
+    handle = fake._set_playlist_by
+    actions = [action]
+
+    def handle_after_action(watcher, files: list[str]) -> None:
+        if watcher.room == room and actions:
+            actions.pop()()
+        handle(watcher, files)
+
+    monkeypatch.setattr(fake, "_set_playlist_by", handle_after_action)
+
+
+def test_a_peer_change_between_a_write_and_its_echo_keeps_the_author(
+    fake_syncplay, make_manager, monkeypatch
+):
+    manager, main = make_manager(fake_syncplay)
+    _ready(manager)
+    cozy = _joined_list(fake_syncplay, manager, main, ["a.mkv"])
+    room = sub_room(ROOM, cozy)
+    _before_next_write(
+        monkeypatch,
+        fake_syncplay,
+        room,
+        lambda: fake_syncplay.set_playlist(room, ["a.mkv", "p.mkv"], user="aki"),
+    )
+
+    manager.apply_list_ops(cozy, _add("x.mkv"), actor=AKI)
+
+    # The own write was made without the peer's entry, and so removes it again.
+    _wait_until(lambda: len(main.log) >= 3)
+    assert main.log == [
+        "aki added 'p.mkv' to 'Cozy'",
+        "aki (AniList) removed 'p.mkv' from 'Cozy'",
+        "aki (AniList) added 'x.mkv' to 'Cozy'",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("suffix", "editor"),
+    [(None, "bob"), ("_", "me")],
+    ids=["another-name", "another-konkikai-of-the-same-name"],
+)
+def test_an_identical_peer_change_is_logged_under_the_peers_name(
+    fake_syncplay, make_manager, monkeypatch, suffix, editor
+):
+    manager, main = make_manager(fake_syncplay)
+    _ready(manager)
+    cozy = _joined_list(fake_syncplay, manager, main, ["a.mkv"])
+    room = sub_room(ROOM, cozy)
+    peer = f"me.knk{cozy}{suffix}" if suffix else "bob"
+    _before_next_write(
+        monkeypatch,
+        fake_syncplay,
+        room,
+        lambda: fake_syncplay.set_playlist(room, ["a.mkv", "x.mkv"], user=peer),
+    )
+
+    manager.apply_list_ops(cozy, _add("x.mkv"), actor=AKI)
+    # Its line shows that the echo before it, which changed nothing, was handled.
+    manager.apply_list_ops(cozy, _remove("a.mkv"), actor=REN)
+
+    _wait_until(lambda: len(main.log) >= 2)
+    assert main.log == [
+        f"{editor} added 'x.mkv' to 'Cozy'",
+        "ren (AniList) removed 'a.mkv' from 'Cozy'",
+    ]
+
+
+def test_pending_writes_keep_their_own_authors(fake_syncplay, make_manager, monkeypatch):
+    manager, main = make_manager(fake_syncplay)
+    _ready(manager)
+    cozy = _joined_list(fake_syncplay, manager, main, [])
+    all_written = threading.Event()
+    _before_next_write(
+        monkeypatch, fake_syncplay, sub_room(ROOM, cozy), lambda: all_written.wait(WAIT_S)
+    )
+
+    manager.apply_list_ops(cozy, _add("a.mkv"), actor=AKI)
+    manager.apply_list_ops(cozy, _add("b.mkv"))
+    manager.apply_list_ops(cozy, _add("c.mkv"), actor=REN)
+    # Back to the contents of the first write.
+    manager.apply_list_ops(cozy, _remove("b.mkv", "c.mkv"))
+    all_written.set()
+
+    _wait_until(lambda: len(main.log) >= 4)
+    assert main.log == [
+        "aki (AniList) added 'a.mkv' to 'Cozy'",
+        "me added 'b.mkv' to 'Cozy'",
+        "ren (AniList) added 'c.mkv' to 'Cozy'",
+        "me removed 2 items from 'Cozy'",
+    ]
+
+
+REJECTED = "The server rejected the change of sub-playlist 'Cozy', probably because the playlist is too long"
+
+
+def test_a_rejected_write_does_not_pass_its_author_on(make_server, make_manager):
+    fake = make_server(max_items=2)
+    manager, main = make_manager(fake)
+    _ready(manager)
+    cozy = _joined_list(fake, manager, main, ["a.mkv"])
+
+    manager.apply_list_ops(cozy, _add("b.mkv", "c.mkv"), actor=AKI)
+    _wait_until(lambda: main.log == [REJECTED])
+    fake.max_items = 3
+    manager.apply_list_ops(cozy, _add("b.mkv", "c.mkv"))
+
+    _wait_until(lambda: len(main.log) >= 2)
+    assert main.log == [REJECTED, "me added 2 items to 'Cozy'"]
+
+
+def test_a_rejected_quiet_write_leaves_the_author_of_a_later_one(
+    make_server, make_manager, monkeypatch
+):
+    fake = make_server(max_items=2)
+    manager, main = make_manager(fake)
+    _ready(manager)
+    cozy = _joined_list(fake, manager, main, ["a.mkv", "b.mkv"])
+    both_written = threading.Event()
+    _before_next_write(monkeypatch, fake, sub_room(ROOM, cozy), lambda: both_written.wait(WAIT_S))
+
+    # As a played move does, whose new markers can make the list too long.
+    with manager._editing(cozy) as held:
+        held.write(["a.mkv", "b.mkv", "c.mkv"], quiet=True)
+    manager.apply_list_ops(cozy, _remove("b.mkv", "c.mkv"), actor=AKI)
+    both_written.set()
+
+    _wait_until(lambda: len(main.log) >= 2)
+    assert main.log == [REJECTED, "aki (AniList) removed 'b.mkv' from 'Cozy'"]
 
 
 def test_log_messages_name_the_sub_playlist_of_a_room(fake_syncplay, make_manager, caplog):

@@ -184,6 +184,7 @@ def test_syncplay_topics_match_their_routes(monkeypatch):
         "playlist",
         "anilist",
         "room",
+        "log",
         "sync",
         "downloads",
         "notifications",
@@ -194,6 +195,7 @@ def test_syncplay_topics_match_their_routes(monkeypatch):
         "subplaylists",
     ]
     assert registering.options["room"] == {}
+    assert registering.options["log"] == {}
     assert registering.options["sync"] == {}
     assert registering.options["anilist"] == {}
     assert registering.options["downloads"] == {}
@@ -209,17 +211,70 @@ def test_syncplay_topics_match_their_routes(monkeypatch):
     client = server.app.test_client()
     playlist = client.get("/api/syncplay_playlist").get_json()
     current = client.get("/api/syncplay_current").get_json()
-    room = client.get("/api/room?log_limit=80").get_json()
+    room = client.get("/api/room").get_json()
     assert registering.producers["playlist"]() == {**playlist, **current}
     assert registering.producers["playlist"]()["playlist"] == ["a.mkv", "b.mkv"]
     assert set(registering.producers["playlist"]()["displays"]) == {"a.mkv", "b.mkv"}
     assert registering.producers["room"]() == room
-    assert len(room["log"]) == 80
+    assert "log" not in room
+    before = registering.producers["log"]()
+    assert before == {"seq": sp.log_seq}
+    sp._log_line("one more")
+    assert registering.producers["log"]() == {"seq": sp.log_seq}
+    assert sp.log_seq > before["seq"]
+    assert "log" in registering.notified
+    log = client.get("/api/room/log?limit=80").get_json()
+    assert log == {"ok": True, "log": sp.get_log(80)}
+    assert len(log["log"]) == 80
+    assert log["log"][-1].endswith("one more")
     assert (
         registering.producers["sync"]() == client.get("/api/room/sync").get_json() == {"ok": False}
     )
     assert registering.producers["downloads"]() == client.get("/api/ftp/downloads").get_json()
     assert registering.producers["subplaylists"]() == client.get("/api/subplaylists").get_json()
+
+
+def test_the_room_log_route_defaults_to_100_lines(monkeypatch):
+    import konkikai as app_module
+    from konkikai.syncplay.client import SyncplayConnection
+
+    sp = SyncplayConnection("127.0.0.1:1", "room", "me")
+    for i in range(120):
+        sp._log_line(f"line {i}")
+    monkeypatch.setattr(app_module, "syncplay_connection", sp)
+    client = server.app.test_client()
+
+    for query in ("", "?limit=", "?limit=x"):
+        assert client.get(f"/api/room/log{query}").get_json()["log"] == sp.get_log(100)
+
+
+def test_without_a_connection_the_room_log_is_empty(monkeypatch):
+    import konkikai as app_module
+
+    registering = _RegisteringHub()
+    monkeypatch.setattr(events, "get_hub", lambda: registering)
+    monkeypatch.setattr(mpv_client, "get_mpv_client", _FakeMpvClient)
+    monkeypatch.setattr(app_module, "syncplay_connection", None)
+    server._register_event_topics()
+
+    response = server.app.test_client().get("/api/room/log")
+
+    assert response.status_code == 200
+    assert response.get_json() == {"ok": True, "log": []}
+    assert registering.producers["log"]() == {"seq": 0}
+    assert "log" not in registering.producers["room"]()
+
+
+def test_a_replaced_connection_does_not_repeat_a_log_counter():
+    from konkikai.syncplay.client import SyncplayConnection
+
+    old = SyncplayConnection("127.0.0.1:1", "room", "me")
+    assert old.log_seq == 0
+    old._log_line("x")
+    new = SyncplayConnection("127.0.0.1:1", "room", "me")
+    new._log_line("x")
+
+    assert new.log_seq > old.log_seq
 
 
 def test_setting_the_room_before_syncplay_is_initialized_notifies(monkeypatch):
@@ -327,6 +382,7 @@ def test_mpv_topics_match_their_routes(monkeypatch, state):
         "playlist",
         "anilist",
         "room",
+        "log",
         "sync",
         "downloads",
         "notifications",
