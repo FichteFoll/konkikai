@@ -119,7 +119,8 @@ export function RowText({
     useRowTextLayout();
 
   const episodeSlot = episode ? (
-    <span ref={episodeRef} className="shrink-0">
+    // `leading-none`, as a taller line than the title's would leave the badges off its centre.
+    <span ref={episodeRef} className="shrink-0 leading-none">
       {episode}
     </span>
   ) : null;
@@ -129,6 +130,8 @@ export function RowText({
       className={cn(
         "flex items-center gap-1.5 self-center",
         layout === "wrapped" ? "min-w-0 overflow-x-clip" : "shrink-0",
+        // The title's letters sit slightly below the centre of their line.
+        layout === "inline" && "relative top-px",
         // Next to a host, `max-w-full` would be less than the row and shrink the badges' measured
         // width, which could switch the layout back and forth. They are clipped there instead.
         layout !== "wrapped" && !host && "max-w-full",
