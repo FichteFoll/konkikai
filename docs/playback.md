@@ -147,7 +147,8 @@ Tabs that have nothing to show are dimmed.
 - **Log** (the default in the host UI):
   the room log,
   pinned to its newest line.
-  On narrow pages it fills the space above the controls.
+  On narrow pages it fills the space above the controls,
+  but takes at least 40% of the screen height, for which the page scrolls if needed.
   See [Rooms](rooms.md#the-room-in-the-host-ui-and-the-remote-ui).
 
 The browser remembers the last tab you picked.

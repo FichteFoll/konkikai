@@ -10,7 +10,7 @@ const TIMESTAMP = /^\[[^\]]*\] /;
 /**
  * The room log, pinned to its newest line.
  * It always scrolls by itself instead of growing the page:
- * it takes the free height on the host and on narrow remotes, where at least a few lines stay visible,
+ * it takes the free height on the host and on narrow remotes, there at least a good part of the screen,
  * and is capped in the wide column, which has no free height to take.
  */
 export function LogTab({ layout }: { layout: InfoPanelLayout }) {
@@ -28,7 +28,7 @@ export function LogTab({ layout }: { layout: InfoPanelLayout }) {
         tabIndex={0}
         data-room-log
         className={cn(
-          "min-h-0 flex-1 overflow-y-auto focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring whitespace-pre-wrap font-mono text-[11px] leading-relaxed text-muted-foreground [contain:layout]",
+          "min-h-0 flex-1 overflow-y-auto focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring whitespace-pre-wrap wrap-anywhere font-mono text-[11px] leading-relaxed text-muted-foreground [contain:layout]",
           layout === "wide" && "max-h-[50dvh]",
         )}
       >
@@ -39,8 +39,9 @@ export function LogTab({ layout }: { layout: InfoPanelLayout }) {
   if (layout !== "narrow") return scroller;
   // Out of the flow, as its lines would otherwise count towards the height of the page,
   // which pushes the newest one below the pinned controls.
+  // `svh`, so that the height does not jump when the browser hides its address bar.
   return (
-    <div className="relative min-h-32 flex-1">
+    <div className="relative min-h-[max(8rem,40svh)] flex-1">
       <div className="absolute inset-0 flex flex-col">{scroller}</div>
     </div>
   );
