@@ -232,7 +232,7 @@ function MediaLinksMenuInner({
   /** Sub-playlists "Move to ..." and "Copy to ..." offer; both are left out without any. */
   moveTargets?: readonly { id: string; name: string }[];
   onSendTo?: (to: string, copy: boolean) => void;
-  /** "Remove, including sub-playlists". */
+  /** "Remove everywhere": from this list and all sub-playlists. */
   onRemoveEverywhere?: () => void;
   /** Shows the menu, already open, at this point instead of a button that opens it. */
   anchor?: MenuAnchor;
@@ -504,7 +504,7 @@ function MediaLinksMenuInner({
               className="gap-2 text-destructive focus:text-destructive"
             >
               <ListX />
-              Remove, including sub-playlists
+              Remove everywhere
             </DropdownMenuItem>
           ) : null}
         </MenuGroup>

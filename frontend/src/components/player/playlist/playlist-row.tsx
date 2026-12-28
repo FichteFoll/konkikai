@@ -416,7 +416,7 @@ export const PlaylistRow = memo(function PlaylistRow({
   /** Sub-playlists the row can be moved or copied to; empty hides "Move to ..." and "Copy to ...". */
   moveTargets?: readonly { id: string; name: string }[];
   onSendTo?: (id: string, to: string, copy: boolean) => void;
-  /** Main playlist rows while sub-playlists exist: "Remove, including sub-playlists". */
+  /** Main playlist rows: "Remove everywhere", offered when a sub-playlist also holds the entry. */
   onRemoveEverywhere?: (id: string) => void;
   /** Open the menu of the selection, for a right-click on one of its rows. */
   onSelectionMenu?: (anchor: MenuAnchor) => void;
@@ -574,7 +574,7 @@ export const PlaylistRow = memo(function PlaylistRow({
       moveTargets={transferable ? moveTargets : undefined}
       onSendTo={onSendTo && transferable ? handleSendTo : undefined}
       onRemoveEverywhere={
-        onRemoveEverywhere && !marker ? handleRemoveEverywhere : undefined
+        onRemoveEverywhere && subplaylists?.length ? handleRemoveEverywhere : undefined
       }
       anchor={at}
       onClose={at ? closeContextMenu : undefined}

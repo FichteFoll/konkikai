@@ -88,7 +88,7 @@ export function PlaylistHeader({
   /** Sub-playlists "Move to ..." and "Copy to ..." offer; without any the buttons are left out. */
   moveTargets?: readonly { id: string; name: string }[];
   onSendSelection?: (to: string, copy: boolean) => void;
-  /** "Remove, including sub-playlists" of the selection; left out when not given. */
+  /** "Remove everywhere" of the selection, sub-playlists included; left out when not given. */
   onRemoveSelectionEverywhere?: () => void;
   /** Where a selected row was right-clicked: opens the selection's actions as a menu there. */
   selectionMenuAnchor?: MenuAnchor | null;
@@ -347,8 +347,8 @@ export function PlaylistHeader({
                   className="text-destructive hover:text-destructive"
                   disabled={count === 0}
                   onClick={onRemoveSelectionEverywhere}
-                  aria-label="Remove, including sub-playlists"
-                  title="Remove, including sub-playlists"
+                  aria-label="Remove everywhere"
+                  title="Remove everywhere, including sub-playlists"
                 >
                   <ListX className="size-4" />
                 </Button>
@@ -452,7 +452,7 @@ export function PlaylistHeader({
                   className="text-destructive focus:text-destructive"
                 >
                   <ListX />
-                  Remove, including sub-playlists
+                  Remove everywhere
                 </DropdownMenuItem>
               ) : null}
             </MenuGroup>

@@ -379,7 +379,9 @@ export function AppShell() {
         moveTargets={moveTargets}
         onSendSelection={(to, copy) => sendRowsToList(playlistSelectedIds, to, copy)}
         onRemoveSelectionEverywhere={
-          !sub && hasSubLists ? () => removeRowsEverywhere(playlistSelectedIds) : undefined
+          !sub && playlistSelectedIds.some((id) => mainMemberships.has(id))
+            ? () => removeRowsEverywhere(playlistSelectedIds)
+            : undefined
         }
         selectionMenuAnchor={selectionMenuAnchor}
         onSelectionMenuClose={() => setSelectionMenuAnchor(null)}

@@ -163,7 +163,7 @@ export const Playlist = memo(function Playlist({
   moveTargets?: readonly MoveTarget[];
   /** Moves the rows `ids` to sub-playlist `to`, or copies them with `copy`. */
   onSendTo?: (ids: string[], to: string, copy: boolean) => void;
-  /** Main variant while sub-playlists exist: "Remove, including sub-playlists". */
+  /** Main variant while sub-playlists exist: "Remove everywhere". */
   onRemoveEverywhere?: (ids: string[]) => void;
   /** Rows dropped on a playlist tab, by the tab's list id. */
   onDropOnList?: (ids: string[], list: string) => void;
