@@ -27,7 +27,15 @@ import {
 import { formatTime, isNetworkMediaPath } from "@/lib/player/format";
 import { canMatch } from "@/lib/player/link-match";
 import { parsePlaylistMarker } from "@/lib/player/playlist-markers";
-import { rowTitleState, urlHost, type RowTitleState } from "@/lib/player/playlist-row-style";
+import {
+  ROW_COVER_CLASS,
+  ROW_TEXT_ALONE_CLASS,
+  ROW_TEXT_BY_COVER_CLASS,
+  rowDetails,
+  rowTitleState,
+  urlHost,
+  type RowTitleState,
+} from "@/lib/player/playlist-row-style";
 import { domainOf } from "@/lib/player/trusted-domains";
 import {
   rowMenuStartsWithPlayback,
@@ -164,13 +172,6 @@ const RowMenu = memo(function RowMenu({
     />
   );
 });
-
-/**
- * The AniList cover in the art column: cropped near the top, fading in from the left.
- * In a narrow list the fade starts later, since the title extends into the column's start.
- */
-const COVER_CLASS =
-  "self-stretch bg-cover filter-[opacity(50%)] bg-[position:center_25%] [mask-image:linear-gradient(to_right,transparent_40%,black_80%)] @lg:[mask-image:linear-gradient(to_right,transparent,black_40%)]";
 
 function swipeIcon(
   action: Exclude<SwipeActionId, "none">,
@@ -523,11 +524,8 @@ export const PlaylistRow = memo(function PlaylistRow({
   };
 
   const host = urlHost(item.source);
-  // `RowText` shows the host itself, which the subtitle of a URL holds as well.
-  const details = item.videoLink ? item.channel : item.subtitle || item.artist;
-  const meta = details && details !== host ? details : "";
   const dur = item.duration > 0 ? formatTime(item.duration) : "";
-  const sub = [meta, dur].filter(Boolean).join(" · ");
+  const sub = [rowDetails(item), dur].filter(Boolean).join(" · ");
   const listBadges = subplaylistBadges(subplaylists ?? []);
   const hasBadges = missingLocal || showPartial || queued || untrusted || listBadges.length > 0;
   const titleState = rowTitleState({
@@ -700,8 +698,7 @@ export const PlaylistRow = memo(function PlaylistRow({
             <RowText
               className={cn(
                 "relative z-10 pr-2",
-                // Without a cover the text takes its column, with one its transparent start.
-                anilistCoverUrl ? "-mr-11 @lg:mr-0" : "col-span-2",
+                anilistCoverUrl ? ROW_TEXT_BY_COVER_CLASS.playlist : ROW_TEXT_ALONE_CLASS,
               )}
               title={displayTitle}
               titleClassName={cn(
@@ -806,7 +803,7 @@ export const PlaylistRow = memo(function PlaylistRow({
           {marker || !anilistCoverUrl ? null : (
             <span
               aria-hidden
-              className={cn(COVER_CLASS, missingLocal && "opacity-45")}
+              className={cn(ROW_COVER_CLASS.playlist, missingLocal && "opacity-45")}
               style={{ backgroundImage: `url(${anilistCoverUrl})` }}
             />
           )}

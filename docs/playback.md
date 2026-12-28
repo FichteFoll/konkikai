@@ -106,6 +106,9 @@ Tabs that have nothing to show are dimmed.
   See [Playlist](playlist.md) for separators and sections.
   Each item shows the show's AniList status as a bar
   and its episode number coloured, both as in the playlist.
+  Long titles wrap and URLs show their host and channel
+  [as in the playlist](playlist.md#rows) too,
+  but the items have no badges.
 - **Series** (the default in the wide layout):
   the AniList entry the current item is matched to,
   with its cover, title, format, season and synopsis,
