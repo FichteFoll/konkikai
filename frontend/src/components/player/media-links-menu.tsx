@@ -132,7 +132,7 @@ function MediaLinksMenuInner({
   anilistMediaId,
   anilistUsername,
   afterEpisode,
-  anilistNextFollows = false,
+  anilistNextRedundant = false,
   anilistNextEpisode,
   onAddPath,
   onAddMarker,
@@ -180,8 +180,8 @@ function MediaLinksMenuInner({
    * the backend picks the episode from `anilistSource`.
    */
   afterEpisode?: number | null;
-  /** AniList's next episode is the one after `afterEpisode`: hides "Add next from AniList list". */
-  anilistNextFollows?: boolean;
+  /** AniList's next episode is the row's own or the one after it: hides "Add next from AniList list". */
+  anilistNextRedundant?: boolean;
   /** Episode "Add next from AniList list" adds, when known from the list status. */
   anilistNextEpisode?: number | null;
   onAddPath?: (path: string) => PathAdd;
@@ -422,7 +422,7 @@ function MediaLinksMenuInner({
               {nextBusy ? "Next episode…" : `Add episode ${afterEpisode + 1}`}
             </DropdownMenuItem>
           ) : null}
-          {showLookups && username && afterEpisode !== null && !anilistNextFollows && onAddPath ? (
+          {showLookups && username && afterEpisode !== null && !anilistNextRedundant && onAddPath ? (
             <DropdownMenuItem
               disabled={nextBusy}
               onSelect={(e) => {

@@ -547,7 +547,7 @@ Some entries appear only when they apply:
 - **Add episode N (AniList)** or **Add next from AniList list**:
   adds the episode after your AniList progress,
   when an AniList user name is set
-  and that is not the episode after this row.
+  and that is neither this row's episode nor the one after it.
 - **Download** or **Resume download**:
   for missing or partial files, when SFTP is set up
   (see [Downloads](downloads.md)).

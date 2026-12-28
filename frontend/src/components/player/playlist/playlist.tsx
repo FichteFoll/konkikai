@@ -40,7 +40,7 @@ import {
 import {
   markWatchedErrorMessage,
   anilistNextEpisode,
-  anilistNextFollowsRow,
+  anilistNextRedundant,
   markWatchedTarget,
   scoreTarget,
   type MarkWatchedChoice,
@@ -612,7 +612,7 @@ export const Playlist = memo(function Playlist({
               anilistUsername={anilistUsername}
               anilistMediaId={info?.mediaId ?? null}
               scoreMediaId={anilistLoggedIn ? scoreTarget(info) : null}
-              anilistNextFollows={anilistLoggedIn && anilistNextFollowsRow(info)}
+              anilistNextRedundant={anilistLoggedIn && anilistNextRedundant(info)}
               anilistNextEpisode={anilistLoggedIn ? anilistNextEpisode(info) : null}
               anilistCoverUrl={info?.coverImage ?? null}
               displayTitle={displayTitle(item.title, info?.names, anilistTitleLanguage)}
@@ -1088,7 +1088,7 @@ function CurrentItemMenu({
       anilistMediaId={info?.mediaId ?? null}
       anilistUsername={anilistUsername}
       afterEpisode={episodeNumberFromLabel(item.episodeLabel)}
-      anilistNextFollows={anilistLoggedIn && anilistNextFollowsRow(info)}
+      anilistNextRedundant={anilistLoggedIn && anilistNextRedundant(info)}
       anilistNextEpisode={anilistLoggedIn ? anilistNextEpisode(info) : null}
       onAddPath={onAddAfterRow ? (path) => onAddAfterRow(item.id, path) : undefined}
       onFixMatch={canMatch(item) ? () => onFixMatch(item) : undefined}

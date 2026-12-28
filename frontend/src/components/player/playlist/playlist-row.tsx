@@ -50,7 +50,7 @@ const RowMenu = memo(function RowMenu({
   anilistMediaId,
   anilistUsername,
   afterEpisode,
-  anilistNextFollows,
+  anilistNextRedundant,
   anilistNextEpisode,
   onEdit,
   onFixMatch,
@@ -86,7 +86,7 @@ const RowMenu = memo(function RowMenu({
   anilistMediaId?: number | null;
   anilistUsername?: string;
   afterEpisode?: number | null;
-  anilistNextFollows: boolean;
+  anilistNextRedundant: boolean;
   anilistNextEpisode: number | null;
   onEdit: () => void;
   onFixMatch?: () => void;
@@ -124,7 +124,7 @@ const RowMenu = memo(function RowMenu({
       anilistMediaId={anilistMediaId}
       anilistUsername={anilistUsername}
       afterEpisode={afterEpisode}
-      anilistNextFollows={anilistNextFollows}
+      anilistNextRedundant={anilistNextRedundant}
       anilistNextEpisode={anilistNextEpisode}
       onAddPath={onAddPath}
       onAddMarker={onAddMarker}
@@ -279,7 +279,7 @@ export const PlaylistRow = memo(function PlaylistRow({
   anilistUsername = "",
   anilistMediaId = null,
   scoreMediaId = null,
-  anilistNextFollows = false,
+  anilistNextRedundant = false,
   anilistNextEpisode = null,
   anilistCoverUrl = null,
   displayTitle = item.title,
@@ -349,8 +349,8 @@ export const PlaylistRow = memo(function PlaylistRow({
   anilistMediaId?: number | null;
   /** AniList media id this row's menu scores; unset when there is nothing to score. */
   scoreMediaId?: number | null;
-  /** The episode after the AniList progress is the one after this row. */
-  anilistNextFollows?: boolean;
+  /** The episode after the AniList progress is this row's or the one after it. */
+  anilistNextRedundant?: boolean;
   /** The episode after the AniList progress of this row's show, when known. */
   anilistNextEpisode?: number | null;
   anilistCoverUrl?: string | null;
@@ -523,7 +523,7 @@ export const PlaylistRow = memo(function PlaylistRow({
       imdbQuery={seriesTitleForAnilist(item)}
       anilistMediaId={anilistMediaId}
       afterEpisode={episodeNumberFromLabel(item.episodeLabel)}
-      anilistNextFollows={anilistNextFollows}
+      anilistNextRedundant={anilistNextRedundant}
       anilistNextEpisode={anilistNextEpisode}
       onEdit={handleEdit}
       onFixMatch={marker || !canMatch(item) ? undefined : handleFixMatch}

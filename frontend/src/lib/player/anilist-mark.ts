@@ -45,16 +45,16 @@ export function scoreTarget(info: MarkWatchedRowInfo | undefined): number | null
 }
 
 /**
- * Whether the episode after the AniList progress is the one after this row,
- * which "Add episode N+1" already adds.
+ * Whether adding the episode after the AniList progress is pointless for this row:
+ * it is the row's own episode, or the one after it, which "Add episode N+1" already adds.
  * False when the row's show, target episode or list status is unknown.
  */
-export function anilistNextFollowsRow(info: MarkWatchedRowInfo | undefined): boolean {
+export function anilistNextRedundant(info: MarkWatchedRowInfo | undefined): boolean {
   if (!info?.matched || info.inList == null) return false;
   const episode = info.effectiveEpisode;
   if (episode == null) return false;
-  const progress = info.inList ? (info.progress ?? 0) : 0;
-  return progress === episode;
+  const next = (info.inList ? (info.progress ?? 0) : 0) + 1;
+  return next === episode || next === episode + 1;
 }
 
 /**
