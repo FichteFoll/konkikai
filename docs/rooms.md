@@ -178,6 +178,8 @@ where `<name>` is a sub-playlist:
   `Deleted sub-playlist '<name>'`,
   `Restored sub-playlist '<name>'` (after "Undo")
   and `Cleared the played section of '<name>'`.
+  With an AniList login they start with the user,
+  for example `aki (AniList) created sub-playlist '<name>'`.
 - `<editor> added ... to '<name>'`, `<editor> removed ... from '<name>'`
   and `<editor> moved ... in '<name>'`,
   with the file name or the number of items, for example `<editor> added 3 items to '<name>'`.
@@ -195,13 +197,18 @@ the log names that AniList user, followed by "(AniList)",
 for example `aki (AniList) added 'x.mkv' to the playlist`.
 A room member who is also called aki stays plain `aki`.
 
-- This applies to adding, removing and moving entries of the room's playlist
-  and to selecting another item,
+- This applies to adding, removing and moving entries
+  of the room's playlist and of sub-playlists,
+  to selecting another item,
+  and to creating, renaming, deleting and restoring a sub-playlist
+  and clearing its played section,
   in the host UI and the remote UI,
   whether or not the account gets progress updates.
 - Without an AniList login, the lines name konkikai's own name in the room.
   So do changes that nobody requested, such as advancing at the end of a file,
   and all pauses and seeks.
+  The lines about creating, renaming, deleting, restoring and clearing name nobody then,
+  and those about moves to the played section never do.
 - Only this konkikai's log names AniList users.
   Other room members see konkikai's name in the room,
   as Syncplay transmits no other.

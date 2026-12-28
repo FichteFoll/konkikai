@@ -12,6 +12,7 @@ from fake_syncplay import FakeSyncplay, fake_syncplay_fixture  # ruff: ignore[un
 from test_subplaylists_manager import Clock, FakeMain, _ready, _wait_until
 
 from konkikai import subplaylists
+from konkikai.anilist import sessions as anilist_sessions
 from konkikai.subplaylists.entries import move_to_played
 from konkikai.subplaylists.manager import SubplaylistManager
 from konkikai.subplaylists.metadata import sub_room
@@ -55,9 +56,28 @@ class Room:
         room = sub_room(ROOM, list_id)
         return self.fake.playlist(room) if room in self.fake.rooms() else []
 
-    def post(self, ops: list) -> tuple[int, dict[str, Any]]:
-        response = self.client.post("/api/syncplay_playlist", json={"ops": ops})
+    def post(self, ops: list, browser: str | None = None) -> tuple[int, dict[str, Any]]:
+        headers = {"X-Client-Id": browser} if browser else {}
+        response = self.client.post("/api/syncplay_playlist", json={"ops": ops}, headers=headers)
         return response.status_code, response.get_json()
+
+    def act(self, action: str, browser: str, **body: Any) -> dict[str, Any]:
+        response = self.client.post(
+            "/api/subplaylists",
+            json={"action": action, **body},
+            headers={"X-Client-Id": browser},
+        )
+        assert response.status_code == 200, response.json
+        return response.get_json()
+
+    def wait_for_log(self, *expected: str) -> None:
+        """Wait for exactly these lines, in any order, besides the ones about ``create``."""
+
+        def lines() -> list[str]:
+            return sorted(line for line in self.main.log if not line.startswith("Created "))
+
+        _wait_until(lambda: len(lines()) >= len(expected))
+        assert lines() == sorted(expected)
 
     def sub_writes(self) -> list[list[str]]:
         """The playlists the sub-room connections sent."""
@@ -320,6 +340,110 @@ def test_an_own_edit_is_logged_with_the_main_name(room):
     room.post([{"op": "add", "paths": ["/media/x.mkv"], "list": cozy}])
 
     _wait_until(lambda: "me added 'x.mkv' to 'Cozy'" in room.main.log)
+
+
+@pytest.fixture
+def phone() -> str:
+    """The client id of a browser logged in to AniList as ``aki``."""
+    anilist_sessions.set_browser(
+        "phone", {"access_token": "t", "user_id": 1, "username": "aki", "local": False}
+    )
+    return "phone"
+
+
+def test_an_edit_of_a_sub_playlist_names_the_anilist_user(room, phone):
+    cozy = room.create("Cozy", ["a.mkv"])
+
+    room.post([{"op": "add", "paths": ["/media/x.mkv"], "list": cozy}], phone)
+
+    room.wait_for_log("aki (AniList) added 'x.mkv' to 'Cozy'")
+
+
+def test_a_main_group_next_to_a_sub_playlist_group_names_the_anilist_user(room, phone):
+    cozy = room.create("Cozy", ["a.mkv"])
+
+    room.post(
+        [
+            {"op": "add", "paths": ["m.mkv"], "list": "main"},
+            {"op": "remove", "paths": ["a.mkv"], "list": cozy},
+        ],
+        phone,
+    )
+
+    assert room.main.actors == ["aki (AniList)"]
+    room.wait_for_log("aki (AniList) removed 'a.mkv' from 'Cozy'")
+
+
+def test_send_back_names_the_anilist_user_in_both_playlists(room, phone):
+    cozy = room.create("Cozy", ["a.mkv"])
+    room.main.playlist = ["b.mkv"]
+
+    room.post([{"op": "send_back", "to": cozy, "paths": ["b.mkv"]}], phone)
+
+    assert room.main.actors == ["aki (AniList)"]
+    room.wait_for_log("aki (AniList) added 'b.mkv' to 'Cozy'")
+
+
+def test_remove_everywhere_names_the_anilist_user_in_every_playlist(room, phone):
+    cozy = room.create("Cozy", ["a.mkv", "b.mkv"])
+    backlog = room.create("Backlog", ["a.mkv", "c.mkv"])
+    room.main.playlist = ["a.mkv"]
+
+    _, answer = room.post([{"op": "remove_everywhere", "paths": ["a.mkv"]}], phone)
+
+    assert set(answer["lists"]) == {cozy, backlog}
+    assert room.main.actors == ["aki (AniList)"]
+    room.wait_for_log(
+        "aki (AniList) removed 'a.mkv' from 'Cozy'",
+        "aki (AniList) removed 'a.mkv' from 'Backlog'",
+    )
+
+
+def test_move_to_names_the_anilist_user_in_both_lists(room, phone):
+    cozy = room.create("Cozy", ["a.mkv", "b.mkv"])
+    backlog = room.create("Backlog", ["c.mkv"])
+
+    room.post([{"op": "move_to", "to": backlog, "paths": ["a.mkv"], "list": cozy}], phone)
+
+    room.wait_for_log(
+        "aki (AniList) removed 'a.mkv' from 'Cozy'",
+        "aki (AniList) added 'a.mkv' to 'Backlog'",
+    )
+
+
+def test_copy_to_names_the_anilist_user(room, phone):
+    cozy = room.create("Cozy", ["a.mkv"])
+    backlog = room.create("Backlog", ["c.mkv"])
+
+    room.post([{"op": "copy_to", "to": backlog, "paths": ["a.mkv"], "list": cozy}], phone)
+
+    room.wait_for_log("aki (AniList) added 'a.mkv' to 'Backlog'")
+
+
+def test_the_actions_name_the_anilist_user(room, phone):
+    cozy = room.act("create", phone, name="Cozy")["id"]
+    room.act("rename", phone, id=cozy, name="Cozy picks")
+    deleted = room.act("delete", phone, id=cozy)
+    room.act("restore", phone, id=cozy, name=deleted["name"], index=0, playlist=[])
+
+    assert room.main.log == [
+        "aki (AniList) created sub-playlist 'Cozy'",
+        "aki (AniList) renamed sub-playlist 'Cozy' to 'Cozy picks'",
+        "aki (AniList) deleted sub-playlist 'Cozy picks'",
+        "aki (AniList) restored sub-playlist 'Cozy picks'",
+    ]
+
+
+def test_clearing_the_played_section_names_the_anilist_user(room, phone):
+    cozy = room.create("Cozy", move_to_played(["a.mkv", "c.mkv"], "a.mkv"))
+
+    room.act("clear_played", phone, id=cozy)
+
+    # The echo of the write logs the diff as well.
+    room.wait_for_log(
+        "aki (AniList) cleared the played section of 'Cozy'",
+        "aki (AniList) removed 2 items from 'Cozy'",
+    )
 
 
 def test_a_write_keeps_an_earlier_own_write_whose_echo_is_late(room, monkeypatch):

@@ -655,11 +655,14 @@ Read-modify-writes of a sub-room hold a lock per room.
 The actions log `Created sub-playlist '<name>'`, `Renamed sub-playlist '<old>' to '<new>'`,
 `Deleted sub-playlist '<name>'`, `Restored sub-playlist '<name>'`
 and `Cleared the played section of '<name>'` through `add_log_line`.
+With an `actor` (`request_actor()`, passed by the route),
+the line starts with it, as in `aki (AniList) created sub-playlist '<name>'`.
 Changes seen in a connected sub-room are diffed against the previous playlist
 the server sent on the same connection, like `_log_playlist_change`,
 and logged as `<editor> added '<file>' to '<name>'` (`removed ... from`, `moved ... in`,
 or `<n> items`), the editor's name without `.knk`, a list id and trailing `_`;
-own writes are logged this way too, when their echo arrives.
+own writes are logged this way too, when their echo arrives,
+with their `actor` as the editor if they have one (see [Editing sub-playlists](#editing-sub-playlists)).
 The first playlist after a join is not logged.
 A rejected change logs `The server rejected the change of sub-playlist '<name>', probably because the playlist is too long`
 and publishes it as a `playlist_rejected` notification.
@@ -714,12 +717,19 @@ Cross-list writes are not atomic.
 so an unknown or unavailable list changes nothing;
 the main playlist is written first, then the sub-playlists.
 Own writes are logged like any other edit when their echo arrives,
-under the main connection's name.
+under the AniList user who made them, or else under the main connection's name.
+As for the main playlist (see [Authors of own writes](#authors-of-own-writes)),
+an `OwnWrites` per sub-room connection (`_Pooled.authors`) keeps the `actor` of every write,
+quiet ones included, until its echo arrives.
+Only a playlist naming the connection's own user takes from it,
+so an identical change by someone else is logged under their name.
+A rejection drops the oldest write.
 
 A read-modify-write of a sub-room starts from the latest own write
 whose echo has not arrived yet, like the metadata writes,
 since the echo of an older write sets the connection's playlist back;
-a playlist from someone else or a rejection drops the pending writes.
+a playlist from someone else or a rejection drops the pending writes,
+but not the authors of those whose echo still follows.
 The echo of a quiet write (`_Pooled.quiet`, used by the played move below) logs no diff.
 
 ### The played move

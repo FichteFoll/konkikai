@@ -480,6 +480,7 @@ def _apply_list_ops(ops: list):
     if any(_cross_list_paths(op) is None for op in cross):
         return jsonify({"error": "invalid_op"}), 400
     manager, main = subplaylists.get_manager(), _sp()
+    actor = anilist_sync.request_actor()
     lists: dict[str, list[str]] = {}
     removed: list[dict] | None = None
     try:
@@ -488,19 +489,19 @@ def _apply_list_ops(ops: list):
             op, list_id = group[0], _op_list(group[0])
             kind = _op_kind(op)
             if kind == "send_back":
-                lists |= manager.send_back(main, op.get("to"), _cross_list_paths(op))
+                lists |= manager.send_back(main, op.get("to"), _cross_list_paths(op), actor=actor)
             elif kind == "move_to":
-                lists |= manager.move_to(list_id, op.get("to"), _cross_list_paths(op))
+                lists |= manager.move_to(list_id, op.get("to"), _cross_list_paths(op), actor=actor)
             elif kind == "copy_to":
-                lists |= manager.copy_to(op.get("to"), _cross_list_paths(op))
+                lists |= manager.copy_to(op.get("to"), _cross_list_paths(op), actor=actor)
             elif kind == "remove_everywhere":
-                found, written = manager.remove_everywhere(main, _cross_list_paths(op))
+                found, written = manager.remove_everywhere(main, _cross_list_paths(op), actor=actor)
                 removed = (removed or []) + found
                 lists |= written
             elif list_id == "main":
-                main.apply_playlist_ops(group)
+                main.apply_playlist_ops(group, actor=actor)
             else:
-                lists[list_id] = manager.apply_list_ops(list_id, group)
+                lists[list_id] = manager.apply_list_ops(list_id, group, actor=actor)
     except SubplaylistError as e:
         return jsonify({"error": e.error}), e.status
     answer = {
