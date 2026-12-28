@@ -59,7 +59,7 @@ export const ANILIST_TONE_CLASS: Record<Exclude<AnilistListTone, null>, string> 
   blue: "text-al-blue",
 };
 
-/** Colors the show-status bar at the left edge of playlist and Up next rows. */
+/** Colors the show-status bar at the left edge of Up next rows, which have no grip to color. */
 export const ANILIST_TONE_BAR_CLASS: Record<Exclude<AnilistListTone, null>, string> = {
   red: "bg-al-red",
   orange: "bg-al-orange",

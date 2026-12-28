@@ -104,8 +104,9 @@ Tabs that have nothing to show are dimmed.
   at a separator, before or at the end of a section,
   at the end of the playlist, or before a URL on an untrusted domain.
   See [Playlist](playlist.md) for separators and sections.
-  Each item shows the show's AniList status as a bar
-  and its episode number coloured, both as in the playlist.
+  Each item shows the show's AniList status as a bar at its left edge
+  and its episode number coloured,
+  both in the [colours of the playlist](playlist.md#anilist-colours).
   Long titles wrap and URLs show their host and channel
   [as in the playlist](playlist.md#rows) too,
   but the items have no badges.

@@ -1,10 +1,10 @@
 import { useState, type ReactNode } from "react";
+import { GripVertical } from "lucide-react";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import {
   ANILIST_EPISODE_TONE_MEANING,
   ANILIST_TITLE_DEFAULT_MEANING,
   ANILIST_TITLE_TONE_MEANING,
-  ANILIST_TONE_BAR_CLASS,
   ANILIST_TONE_CLASS,
 } from "@/lib/player/anilist-tones";
 import { usePlayerStore } from "@/lib/player/store";
@@ -223,25 +223,30 @@ function AnilistLegend() {
         </ul>
       </div>
       <div className="space-y-1">
-        <h4 className="text-xs font-medium text-muted-foreground">Show status bar</h4>
+        <h4 className="text-xs font-medium text-muted-foreground">Drag handles (show status)</h4>
         <ul className="space-y-1 text-sm">
           {TITLE_TONES.map((tone) => (
             <LegendEntry
               key={tone}
-              swatch={<BarSwatch className={ANILIST_TONE_BAR_CLASS[tone]} />}
+              swatch={<GripSwatch className={ANILIST_TONE_CLASS[tone]} />}
               meaning={ANILIST_TITLE_TONE_MEANING[tone]}
             />
           ))}
-          <LegendEntry swatch={<BarSwatch />} meaning={ANILIST_TITLE_DEFAULT_MEANING} />
+          <LegendEntry swatch={<GripSwatch />} meaning={ANILIST_TITLE_DEFAULT_MEANING} />
         </ul>
       </div>
     </section>
   );
 }
 
-/** The status bar of a playlist row; without a class, the empty bar of a show you are watching. */
-function BarSwatch({ className }: { className?: string }) {
-  return <span className={cn("inline-block h-4 w-1.5", className)} />;
+/** The drag handle of a playlist row; without a class, the plain one of a show you are watching. */
+function GripSwatch({ className }: { className?: string }) {
+  return (
+    <GripVertical
+      className={cn("inline-block size-4 align-text-bottom text-muted-foreground", className)}
+      aria-hidden
+    />
+  );
 }
 
 function LegendEntry({

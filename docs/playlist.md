@@ -67,7 +67,7 @@ The host of a URL stays visible, before the badges.
 The playing row is highlighted
 and shows a playing glyph in place of its drag handle,
 which stands still while playback is paused.
-Rows above the playing one have a dimmed title and [AniList status bar](#anilist-colours).
+Rows above the playing one have a dimmed title and [AniList status colour](#anilist-colours).
 When the show is matched on AniList,
 its cover is shown in a strip at the right end of the row,
 next to the menu button.
@@ -114,10 +114,11 @@ so a file that was copied in by hand loses its badge on its own.
 
 While you are logged in to AniList,
 the episode number of each matched row is coloured after your AniList list,
-and a bar at the left edge of the row shows the show's list status.
+and the drag handle shows the show's list status.
+The playing row shows its glyph there instead, so only its tooltips tell the status.
 Hover over the episode number to see your progress and the list status behind the colour,
 for example "AniList: 3/12 (CURRENT)".
-The bar and the title show the list status too, unless it is Watching.
+The handle and the title show the list status too, unless it is Watching.
 The playlist help (see [Help](#help)) shows the same legend.
 
 Episode numbers, for shows on your list:
@@ -133,13 +134,13 @@ The current row is green when it is the next episode for AniList,
 yellow when it would skip unwatched episodes,
 and plain once AniList counts it as watched.
 
-Show status bar:
+Drag handles, for the status of the show:
 
 - **red**: Dropped.
 - **orange**: not on your list.
 - **yellow**: Completed.
 - **blue**: Paused or Planning.
-- no bar: Watching or Rewatching.
+- plain: Watching or Rewatching.
 
 How matching works and how to fix a wrong match is described in [AniList](anilist.md).
 

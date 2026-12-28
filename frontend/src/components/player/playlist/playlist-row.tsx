@@ -20,7 +20,6 @@ import { RowText } from "@/components/player/playlist/row-text";
 import { SubplaylistHint } from "@/components/player/playlist/subplaylist-hint";
 import { SWIPE_THRESHOLD, useRowGestures } from "@/components/player/playlist/use-row-gestures";
 import {
-  ANILIST_TONE_BAR_CLASS,
   ANILIST_TONE_CLASS,
   episodeNumberFromLabel,
   type AnilistListTone,
@@ -241,13 +240,13 @@ const TITLE_STATE_CLASS: Record<Exclude<RowTitleState, null>, string> = {
   played: "text-muted-foreground font-medium",
 };
 
-/** Height and columns of a row's sliding sheet: bar, grip, body (title and art), menu. */
+/** Height and columns of a row's sliding sheet: grip, body (title and art), menu. */
 function sheetLayout(marker: ReturnType<typeof parsePlaylistMarker>) {
   if (!marker) {
-    return "h-[52px] grid-cols-[5px_34px_minmax(0,1fr)_7rem_2rem] @lg:grid-cols-[5px_34px_minmax(0,1fr)_148px_32px]";
+    return "h-[52px] grid-cols-[34px_minmax(0,1fr)_7rem_2rem] @lg:grid-cols-[34px_minmax(0,1fr)_148px_32px]";
   }
   return cn(
-    "grid-cols-[5px_34px_minmax(0,1fr)_2rem]",
+    "grid-cols-[34px_minmax(0,1fr)_2rem]",
     marker.kind === "section" ? "h-10" : "h-[26px]",
   );
 }
@@ -525,6 +524,9 @@ export const PlaylistRow = memo(function PlaylistRow({
     played,
   });
 
+  // The grip shows the show's list status, except while its colour marks a selected row.
+  const gripTone = marker || (selecting && selected) ? null : anilistTitleToneClass;
+
   /** The row's menu behind its button or, with `at`, open at that point. */
   const rowMenu = (at?: MenuAnchor) => (
     <RowMenu
@@ -618,14 +620,6 @@ export const PlaylistRow = memo(function PlaylistRow({
                 : "bg-card",
         )}
       >
-        <span
-          className={cn(
-            "self-stretch",
-            !marker && anilistTitleToneClass && ANILIST_TONE_BAR_CLASS[anilistTitleToneClass],
-            played && "opacity-40",
-          )}
-          title={marker ? undefined : anilistTitleTooltip}
-        />
         <button
           type="button"
           className={cn(
@@ -640,13 +634,20 @@ export const PlaylistRow = memo(function PlaylistRow({
                 ? "Drag to move the section with its items. Long-press to select multiple."
                 : "Drag to reorder. Long-press to select multiple."
           }
+          title={marker ? undefined : anilistTitleTooltip}
           style={{ touchAction: "none" }}
           onPointerDown={(e) => onGripPointerDown(index, e)}
         >
           {active && !marker ? (
             <PlayingGlyph playing={playing} />
           ) : (
-            <GripVertical className={marker ? "size-4" : "size-5"} />
+            <GripVertical
+              className={cn(
+                marker ? "size-4" : "size-5",
+                gripTone && ANILIST_TONE_CLASS[gripTone],
+                gripTone && played && "opacity-50",
+              )}
+            />
           )}
         </button>
 
