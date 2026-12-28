@@ -103,7 +103,6 @@ export function NowPlaying({
             <button
               type="button"
               aria-expanded={titleExpanded}
-              title={track ? title : undefined}
               className="block w-full cursor-pointer text-left"
               onClick={() => setTitleExpanded((expanded) => !expanded)}
             >

@@ -51,11 +51,9 @@ export function MarkerLine({
  */
 export function SectionEndRow({
   index,
-  title,
   hidden,
 }: {
   index: number;
-  title: string;
   /** The section is collapsed. */
   hidden: boolean;
 }) {
@@ -64,7 +62,6 @@ export function SectionEndRow({
       data-playlist-index={index}
       data-section-end
       className={cn("h-0 select-none", hidden && "hidden")}
-      title={title}
     />
   );
 }

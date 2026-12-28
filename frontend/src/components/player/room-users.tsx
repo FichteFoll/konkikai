@@ -95,7 +95,6 @@ function UserChip({ chip }: { chip: RoomChip }) {
         "inline-flex h-7 items-center gap-1.5 rounded-sm border border-border px-2.5 text-[13px]",
         chip.otherFile && "border-al-red",
       )}
-      title={chip.otherFile ? "Plays another file" : undefined}
     >
       <span className={cn("font-bold", chip.otherFile && "text-al-red")}>
         {chip.name}

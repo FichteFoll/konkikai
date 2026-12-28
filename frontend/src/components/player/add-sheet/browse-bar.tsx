@@ -54,7 +54,6 @@ export function BrowseBar({
               "shrink-0 rounded-full px-2.5 py-1 text-xs",
               ftpTab ? "bg-secondary font-medium" : "text-muted-foreground",
             )}
-            title="Browse SFTP (one folder at a time); search uses search catalog"
           >
             SFTP
           </button>
