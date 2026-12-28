@@ -74,7 +74,7 @@ the switch "Update my list", "Log in" or "Log out",
 and a link to the settings.
 The button looks different per state:
 
-- **Teal outline**: logged in, and playback updates this account.
+- **Green icon with a faint outline**: logged in, and playback updates this account.
 - **Plain**: logged in, but updates are off for this account.
 - **Amber outline**: updates are off for every account,
   because "Update AniList from playback" is switched off on the host.

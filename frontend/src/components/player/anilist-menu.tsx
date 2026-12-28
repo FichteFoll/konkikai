@@ -17,7 +17,7 @@ const FEATURE_DESCRIPTION =
 type MenuState = "on" | "off" | "blocked" | "notice" | "loggedOut";
 
 const TRIGGER_TONE: Record<MenuState, string> = {
-  on: "border-2 border-al-teal bg-al-teal/15 text-al-teal hover:bg-al-teal/25",
+  on: "",
   off: "",
   blocked: "border-2 border-al-amber text-al-amber hover:bg-al-amber/10",
   notice: "border-2 border-al-red text-al-red hover:bg-al-red/10",
@@ -106,7 +106,7 @@ export function AnilistMenu({
       <PopoverTrigger asChild>
         <Button
           type="button"
-          variant="secondary"
+          variant={state === "on" ? "active" : "secondary"}
           size="icon"
           aria-label={label}
           title={label}

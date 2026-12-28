@@ -38,7 +38,6 @@
   --color-al-yellow: var(--al-yellow);
   --color-al-green: var(--al-green);
   --color-al-blue: var(--al-blue);
-  --color-al-teal: var(--al-teal);
   --color-al-amber: var(--al-amber);
   --color-warn: var(--warn);
 
@@ -77,7 +76,6 @@
   --al-yellow: #e9c84f;
   --al-green: #5fd6a4;
   --al-blue: #74a9ff;
-  --al-teal: #3dd6c6;
   --al-amber: #f0b43c;
   --warn: #e8a23c;
 
@@ -117,7 +115,6 @@
   --al-yellow: #a07c00;
   --al-green: #0f7a62;
   --al-blue: #2f63c9;
-  --al-teal: #0b8a80;
   --al-amber: #b37400;
   --warn: #a86200;
 }
