@@ -296,6 +296,24 @@ def test_a_local_pause_is_logged_before_the_peer_change_of_the_same_ping(conn, s
     assert conn.get_last_pause() is None
 
 
+def test_a_ping_that_cannot_read_the_position_reports_no_seek(conn, monkeypatch):
+    """A slow mpv must not send the room to 0:00."""
+    monkeypatch.setattr(conn, "_sample_mpv", SyncplayConnection._sample_mpv)
+    monkeypatch.setattr(
+        mpv_ipc,
+        "get_playback_state",
+        lambda **kwargs: {"available": True, "paused": False, "position": None, "path": "/a.mkv"},
+    )
+    conn._ps_initialized = True
+    conn._ps_pos = 100.0
+
+    reply = conn._handle_ping_owned_player(OWN_ROOM_STATE)
+
+    assert reply["position"] == pytest.approx(100.0, abs=0.5)
+    assert reply["doSeek"] is False
+    assert _logged(conn) == []
+
+
 def test_ping_reply_content(conn, monkeypatch):
     monkeypatch.setattr(syncplay_client.time, "time", lambda: 5000.0)
 
@@ -1761,6 +1779,23 @@ def test_realign_seeks_to_a_room_head_at_zero(conn, stub, mpv_writes, monkeypatc
 
     assert any(c[0] == "seek_absolute" and c[1] == 0.0 for c in mpv_writes)
     assert conn._mpv_aligned
+
+
+def test_an_unreadable_position_does_not_count_as_landed(conn, mpv_writes, monkeypatch):
+    monkeypatch.setattr(
+        mpv_ipc,
+        "get_playback_state",
+        lambda **kwargs: {"available": True, "path": "/media/b.mkv", "position": None},
+    )
+    conn._join_synced = conn._mpv_aligned = False
+    conn._room_pos = 0.0
+    conn._room_pos_mono = time.monotonic()
+    conn._room_paused = True
+
+    assert not conn._maybe_seek_to_room(reason="state")
+
+    assert any(c[0] == "seek_absolute" and c[1] == 0.0 for c in mpv_writes)
+    assert not conn._join_synced
 
 
 @pytest.fixture

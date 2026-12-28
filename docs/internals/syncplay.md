@@ -242,6 +242,8 @@ and must not be undone by a room state that was sent before the room saw it.
 - `_detect_local_intent` compares an mpv sample with the last reported state.
   A changed pause state is a local pause;
   a position more than 1.5 s away from the extrapolated last report is a local seek.
+  When mpv does not answer a ping's position request in time, there is no sample:
+  nothing is compared, and the reply carries the extrapolated playhead.
 - `_push_local_change` sends a `State` right away
   on mpv's `pause` property change and `playback-restart` event
   (`_LOCAL_INTENT_TRIGGERS`), as the official client does,

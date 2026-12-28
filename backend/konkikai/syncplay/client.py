@@ -1769,8 +1769,11 @@ class SyncplayConnection:
         # Suppress local-intent until room State seen, join seek applied, and
         # mpv has accepted the room head (cold HD seek can take a long time).
         can_send = self._can_send_modifications(pos if sampled is not None else None)
-        if can_send and time.monotonic() >= float(
-            getattr(self, "_suppress_local_seek_until", 0) or 0
+        # Without a sample, there is nothing local to compare.
+        if (
+            sampled is not None
+            and can_send
+            and time.monotonic() >= float(getattr(self, "_suppress_local_seek_until", 0) or 0)
         ):
             local_pause, seek_from = self._detect_local_intent(
                 pos, paused, other_name=other_name, do_seek=do_seek
@@ -2345,7 +2348,7 @@ class SyncplayConnection:
             path = st.get("path") or st.get("media_title")
             if not path and not st.get("duration"):
                 return False
-            before = float(st.get("position") or 0.0)
+            before = st.get("position")
             # mpv clamps a seek past the end to the end: compare against that, or a
             # room head beyond this file never counts as landed and every State retries.
             duration = st.get("duration")
@@ -2364,12 +2367,15 @@ class SyncplayConnection:
             mpv_ipc.set_pause(True, timeout=2.0)
             # A target of 0:00 needs a seek too: loadfile start= may have opened
             # the file at a stale head of the previous episode.
-            if abs(before - target) > 0.5:
+            if before is None or abs(before - target) > 0.5:
                 mpv_ipc.seek_absolute(target, timeout=10.0)
             mpv_ipc.set_pause(paused, timeout=2.0)
 
             st2 = mpv_ipc.get_playback_state(fresh=False, timeout=1.0)
-            cur = float(st2.get("position") or 0.0)
+            cur = st2.get("position")
+            if cur is None:
+                logger.debug("seek-to-room pending, mpv position unknown [%s]", reason or "-")
+                return False
             ok = abs(cur - target) <= 3.0
             if ok:
                 with self._mpv_state_lock:
@@ -2681,7 +2687,7 @@ class SyncplayConnection:
 
     @staticmethod
     def _sample_mpv() -> tuple[float, bool] | None:
-        """Return (position, paused) from managed mpv, or None if unavailable.
+        """Return (position, paused) from managed mpv, or None if unavailable or too slow to answer.
 
         Uses the observe cache + a short time-pos timeout so the Syncplay
         State/ping path never waits on a slow demuxer or UNC open. While a
@@ -2703,10 +2709,9 @@ class SyncplayConnection:
                     st.get("available"),
                     st.get("path"),
                 )
-            # Without a file, mpv has no time-pos, which get_playback_state reports as 0.0.
-            if not st.get("available") or not st.get("path"):
+            pos = st.get("position")
+            if not st.get("available") or not st.get("path") or pos is None:
                 return None
-            pos = float(st.get("position") or 0.0)
             paused = bool(st.get("paused", True))
             return pos, paused
         except Exception as e:
