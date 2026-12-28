@@ -836,7 +836,7 @@ function PullPopup({
             ref={index === 0 ? focusOnMount : undefined}
             onSelect={() => onChoose(action)}
           >
-            <Icon className="size-3.5 shrink-0" />
+            <Icon />
             {label}
           </DropdownMenuItem>
         ))}

@@ -54,7 +54,7 @@ export function SendToMenuItems({
   return ([false, true] as const).map((copy) => (
     <DropdownMenuSub key={copy ? "copy" : "move"}>
       <DropdownMenuSubTrigger className="gap-2">
-        {copy ? <Copy className="size-3.5" /> : <FolderInput className="size-3.5" />}
+        {copy ? <Copy /> : <FolderInput />}
         {copy ? "Copy to ..." : "Move to ..."}
       </DropdownMenuSubTrigger>
       {/* In a portal, so that the menu's clipping does not cut it off. */}

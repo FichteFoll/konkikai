@@ -420,7 +420,7 @@ export function PlaylistHeader({
             <MenuGroup>
               {canPlayNext ? (
                 <DropdownMenuItem onSelect={playSelectionNext}>
-                  <PlayNextIcon className="size-3.5 shrink-0" />
+                  <PlayNextIcon />
                   {queue ? "Queue" : "Play next"}
                 </DropdownMenuItem>
               ) : null}
@@ -430,11 +430,11 @@ export function PlaylistHeader({
                 <SendToMenuItems targets={moveTargets} onSend={onSendSelection} />
               ) : null}
               <DropdownMenuItem onSelect={() => setGroupOpen(true)}>
-                <Group className="size-3.5 shrink-0" />
+                <Group />
                 Group
               </DropdownMenuItem>
               <DropdownMenuItem onSelect={onClearSelection}>
-                <X className="size-3.5 shrink-0" />
+                <X />
                 Clear selection
               </DropdownMenuItem>
             </MenuGroup>
@@ -443,7 +443,7 @@ export function PlaylistHeader({
                 onSelect={onDeleteSelection}
                 className="text-destructive focus:text-destructive"
               >
-                <Trash2 className="size-3.5 shrink-0" />
+                <Trash2 />
                 Delete
               </DropdownMenuItem>
               {onRemoveSelectionEverywhere ? (
@@ -451,7 +451,7 @@ export function PlaylistHeader({
                   onSelect={onRemoveSelectionEverywhere}
                   className="text-destructive focus:text-destructive"
                 >
-                  <ListX className="size-3.5 shrink-0" />
+                  <ListX />
                   Remove, including sub-playlists
                 </DropdownMenuItem>
               ) : null}

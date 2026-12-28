@@ -97,8 +97,8 @@ function SiteLinksRow({
   onFollow: (event: MouseEvent<HTMLAnchorElement>) => void;
 }) {
   return (
-    <div className="-mx-1 flex items-center border-border pr-1 pl-3.5 not-first:mt-1 not-first:border-t not-first:pt-1 not-last:mb-1 not-last:border-b not-last:pb-1">
-      <Search className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+    <div className="-mx-1 flex items-center border-border pl-3.5 not-first:mt-1 not-first:border-t not-first:pt-1 not-last:mb-1 not-last:border-b not-last:pb-1">
+      <Search className="size-4 shrink-0 text-muted-foreground" aria-hidden />
       <div className="flex gap-1">
         {links.map(({ name, tooltip, Icon, href }) => (
           <DropdownMenuItem key={name} asChild className="size-8 justify-center p-0">
@@ -111,7 +111,7 @@ function SiteLinksRow({
               onClick={onFollow}
               onAuxClick={onFollow}
             >
-              <Icon className="size-4" />
+              <Icon />
             </a>
           </DropdownMenuItem>
         ))}
@@ -323,19 +323,19 @@ function MediaLinksMenuInner({
     <MenuGroup>
       {onQueue ? (
         <DropdownMenuItem onSelect={onQueue} className="gap-2">
-          <ListEnd className="size-3.5 shrink-0" />
+          <ListEnd />
           Queue
         </DropdownMenuItem>
       ) : null}
       {onPlayNext ? (
         <DropdownMenuItem onSelect={onPlayNext} className="gap-2">
-          <ListStart className="size-3.5 shrink-0" />
+          <ListStart />
           Play next
         </DropdownMenuItem>
       ) : null}
       {onPlayNow ? (
         <DropdownMenuItem onSelect={onPlayNow} className="gap-2">
-          <Play className="size-3.5 shrink-0" />
+          <Play />
           Play now
         </DropdownMenuItem>
       ) : null}
@@ -395,19 +395,19 @@ function MediaLinksMenuInner({
               {query ? <SiteLinksRow links={titleLookupLinks(query)} onFollow={followLink} /> : null}
               {onFixMatch ? (
                 <DropdownMenuItem onSelect={onFixMatch} className="gap-2">
-                  <Link2 className="size-3.5 shrink-0" />
+                  <Link2 />
                   Fix AniList match
                 </DropdownMenuItem>
               ) : null}
               {onMarkWatched ? (
                 <DropdownMenuItem onSelect={onMarkWatched} className="gap-2">
-                  <CheckCheck className="size-3.5 shrink-0" />
+                  <CheckCheck />
                   Mark ep {markWatchedEpisode} watched
                 </DropdownMenuItem>
               ) : null}
               {onScore ? (
                 <DropdownMenuItem onSelect={onScore} className="gap-2">
-                  <Star className="size-3.5 shrink-0" />
+                  <Star />
                   Score
                 </DropdownMenuItem>
               ) : null}
@@ -425,7 +425,7 @@ function MediaLinksMenuInner({
               }}
               className="gap-2"
             >
-              <AddIcon className="size-3.5 shrink-0" />
+              <AddIcon />
               {nextBusy ? "Next episode…" : `Add episode ${afterEpisode + 1}${atEnd}`}
             </DropdownMenuItem>
           ) : null}
@@ -438,7 +438,7 @@ function MediaLinksMenuInner({
               }}
               className="gap-2"
             >
-              <AddIcon className="size-3.5 shrink-0" />
+              <AddIcon />
               {nextBusy
                 ? "Next episode…"
                 : anilistNextEpisode != null
@@ -455,18 +455,18 @@ function MediaLinksMenuInner({
               }}
               className="gap-2"
             >
-              <Download className="size-3.5 shrink-0" />
+              <Download />
               {downloadBusy ? "Resume download…" : "Resume download"}
             </DropdownMenuItem>
           ) : showDownload && onDownload ? (
             <DropdownMenuItem onSelect={onDownload} className="gap-2">
-              <Download className="size-3.5 shrink-0" />
+              <Download />
               Download
             </DropdownMenuItem>
           ) : null}
           {untrustedDomain && onTrustDomain ? (
             <DropdownMenuItem onSelect={onTrustDomain} className="gap-2">
-              <ShieldPlus className="size-3.5 shrink-0" />
+              <ShieldPlus />
               <span className="truncate">Trust {untrustedDomain}</span>
             </DropdownMenuItem>
           ) : null}
@@ -474,7 +474,7 @@ function MediaLinksMenuInner({
         <MenuGroup>
           {onAddMarker ? (
             <DropdownMenuItem onSelect={onAddMarker} className="gap-2">
-              <SeparatorHorizontal className="size-3.5" />
+              <SeparatorHorizontal />
               Add marker below
             </DropdownMenuItem>
           ) : null}
@@ -483,7 +483,7 @@ function MediaLinksMenuInner({
           ) : null}
           {onEdit ? (
             <DropdownMenuItem onSelect={onEdit} className="gap-2">
-              <Pencil className="size-3.5" />
+              <Pencil />
               {editLabel}
             </DropdownMenuItem>
           ) : null}
@@ -494,7 +494,7 @@ function MediaLinksMenuInner({
               onSelect={onRemove}
               className="gap-2 text-destructive focus:text-destructive"
             >
-              <Trash2 className="size-3.5" />
+              <Trash2 />
               Remove
             </DropdownMenuItem>
           ) : null}
@@ -503,7 +503,7 @@ function MediaLinksMenuInner({
               onSelect={onRemoveEverywhere}
               className="gap-2 text-destructive focus:text-destructive"
             >
-              <ListX className="size-3.5" />
+              <ListX />
               Remove, including sub-playlists
             </DropdownMenuItem>
           ) : null}

@@ -491,7 +491,7 @@ export function PlaylistTabs() {
                   <DropdownMenuTrigger asChild>{button}</DropdownMenuTrigger>
                   <DropdownMenuContent align="start" className="w-44">
                     <DropdownMenuItem className="gap-2" onSelect={() => setRenaming(list)}>
-                      <Pencil className="size-3.5" />
+                      <Pencil />
                       Rename
                     </DropdownMenuItem>
                     <DropdownMenuItem
@@ -499,7 +499,7 @@ export function PlaylistTabs() {
                       disabled={position === 0}
                       onSelect={() => move(list.id, -1)}
                     >
-                      <ArrowLeft className="size-3.5" />
+                      <ArrowLeft />
                       Move left
                     </DropdownMenuItem>
                     <DropdownMenuItem
@@ -507,11 +507,11 @@ export function PlaylistTabs() {
                       disabled={position === ordered.length - 1}
                       onSelect={() => move(list.id, 1)}
                     >
-                      <ArrowRight className="size-3.5" />
+                      <ArrowRight />
                       Move right
                     </DropdownMenuItem>
                     <DropdownMenuItem className="gap-2" onSelect={() => clearPlayed(list)}>
-                      <Eraser className="size-3.5" />
+                      <Eraser />
                       Clear played
                     </DropdownMenuItem>
                     <DropdownMenuSeparator />
@@ -519,7 +519,7 @@ export function PlaylistTabs() {
                       className="gap-2 text-destructive focus:text-destructive"
                       onSelect={() => askToRemove(list)}
                     >
-                      <Trash2 className="size-3.5" />
+                      <Trash2 />
                       Delete
                     </DropdownMenuItem>
                   </DropdownMenuContent>
