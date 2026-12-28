@@ -4,6 +4,13 @@
 /* `dark:` follows the app theme (the `light` class on <html>), not the OS colour scheme. */
 @custom-variant dark (&:where(:root:not(.light), :root:not(.light) *));
 
+/* Devices with a mouse or touchpad and no touch screen, so that a right-click is always possible. */
+@custom-variant mouse-only {
+  @media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
+    @slot;
+  }
+}
+
 @theme {
   --font-sans: "Zen Kaku Gothic New", ui-sans-serif, system-ui, sans-serif;
   --font-display: "Zen Kaku Gothic New", ui-sans-serif, system-ui, sans-serif;

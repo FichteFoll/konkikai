@@ -21,11 +21,8 @@ type InputMode = "touch" | "mouse";
 const PLAY_ROW_EFFECT =
   "Plays it now. A file missing locally also opens its download picker. In a sub-playlist, asks whether to queue it, play it next or play it now in the room's playlist.";
 
-const MENU_HELP: HelpEntry = {
-  gesture: "⋮ menu",
-  effect:
-    "Opens the show on AniList when the row is matched, or looks it up on IMDb, AniDB, MyAnimeList and KeyFrame Staff List; fixes its AniList match, marks its episode as watched on AniList, sets your score, plays the row next (or queues it) or now (in a sub-playlist, queues it or plays it next), adds the next episode, or the one after your AniList progress when that differs, picks a file of the same episode to download or add below, adds a marker below it, moves or copies it to a sub-playlist, edits its path or removes it.",
-};
+const MENU_CONTENTS =
+  "look the show up on AniList and other sites, fix its AniList match, mark the episode as watched or set your score, play or queue the row, add another episode or a marker, download the file, and move, copy, edit or remove the row.";
 
 const TOUCH_HELP_BEFORE_SWIPES: HelpEntry[] = [
   {
@@ -62,7 +59,10 @@ const TOUCH_HELP_AFTER_SWIPES: HelpEntry[] = [
     gesture: "Tap outside the playlist",
     effect: "Leaves multi-select, like the X in the header.",
   },
-  MENU_HELP,
+  {
+    gesture: "⋮ button",
+    effect: `Opens the row's menu, to ${MENU_CONTENTS}`,
+  },
 ];
 
 const MOUSE_HELP: HelpEntry[] = [
@@ -77,7 +77,7 @@ const MOUSE_HELP: HelpEntry[] = [
   },
   {
     gesture: "Right-click a row",
-    effect: "Opens its ⋮ menu at the pointer, or the actions for the selection on a selected row.",
+    effect: `Opens its menu, to ${MENU_CONTENTS} On a selected row, opens the actions for the selection.`,
   },
   {
     gesture: "Drag the grip",
@@ -97,7 +97,6 @@ const MOUSE_HELP: HelpEntry[] = [
     gesture: "Click outside the playlist",
     effect: "Leaves multi-select, like the X in the header.",
   },
-  MENU_HELP,
   { gesture: "Space", effect: "Plays or pauses." },
   { gesture: "← / →", effect: "Seeks back or forward by the seek step." },
   { gesture: "↑ / ↓", effect: "Raises or lowers the volume." },
@@ -223,7 +222,7 @@ function AnilistLegend() {
         </ul>
       </div>
       <div className="space-y-1">
-        <h4 className="text-xs font-medium text-muted-foreground">Drag handles (show status)</h4>
+        <h4 className="text-xs font-medium text-muted-foreground">Grips (show status)</h4>
         <ul className="space-y-1 text-sm">
           {TITLE_TONES.map((tone) => (
             <LegendEntry

@@ -149,7 +149,8 @@ const RowMenu = memo(function RowMenu({
       menuSideOffset={0}
       // The trigger fills its cell, which clips an outer outline: the focus ring is inset.
       // `relative` puts it above the cover, which fades out below it.
-      triggerClassName="relative flex h-full w-full items-center justify-center text-muted-foreground hover:bg-foreground/10 hover:text-foreground data-[state=open]:bg-foreground data-[state=open]:text-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
+      // Where a right-click opens the menu, the button only shows for the keyboard.
+      triggerClassName="mouse-only:not-focus-visible:not-data-[state=open]:pointer-events-none mouse-only:not-focus-visible:not-data-[state=open]:opacity-0 relative flex h-full w-full items-center justify-center text-muted-foreground hover:bg-foreground/10 hover:text-foreground data-[state=open]:bg-foreground data-[state=open]:text-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
       missingLocal={missingLocal}
       sftpConfigured={sftpConfigured}
       partialLocal={partialLocal}

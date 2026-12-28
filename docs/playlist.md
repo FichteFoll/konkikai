@@ -70,7 +70,7 @@ which stands still while playback is paused.
 Rows above the playing one have a dimmed title, cover and [AniList status colour](#anilist-colours).
 When the show is matched on AniList,
 its cover is shown in a strip at the right end of the row,
-fading out below the menu button.
+fading out towards the edge.
 
 An episode number with a warning sign
 means that the episodes of this show are out of order in the playlist,
@@ -510,8 +510,9 @@ and says so: "Add to `<name>`"
 
 ## The row menu
 
-The menu button at the right end of each row opens its menu,
-and so does a right-click anywhere on the row, at the pointer.
+A right-click anywhere on a row opens its menu at the pointer.
+On devices with a touch screen, so does the menu button at the right end of the row.
+Without one the button is hidden, and only shows when it has the keyboard focus.
 While selecting, a right-click on a selected row
 opens the [actions for the selection](#selection) instead.
 Some entries appear only when they apply:
