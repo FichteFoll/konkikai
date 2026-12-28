@@ -210,7 +210,7 @@ def _tab_id() -> str | None:
     return tab or None
 
 
-def _request_device_label() -> str:
+def request_device_label() -> str:
     hint = (request.headers.get("X-Client-Device") or "").strip()
     if hint and not logutil._weak_device_hint(hint):
         return hint
@@ -253,7 +253,7 @@ def _store_login(sess: dict[str, Any]) -> dict[str, Any]:
     """Store a fresh login of this browser; a remote login holds its account on."""
     browser = client_identity.client_key()
     local = is_local_request()
-    sessions.set_browser(browser, {**sess, "local": local, "device": _request_device_label()})
+    sessions.set_browser(browser, {**sess, "local": local, "device": request_device_label()})
     tab = _tab_id()
     if not local and tab:
         sessions.hold(sess["user_id"], browser, tab)

@@ -353,6 +353,9 @@ mpv itself is started before that and does not see it.
 
 konkikai logs to standard error only and keeps no log file on Linux.
 `-v` and `-vv` raise the detail, see [Command-line flags](#command-line-flags).
+With `-v`, every pause, unpause and seek requested through the web UI or HTTP API is logged
+with the AniList name of the browser, if it is logged in,
+its device and its address.
 The Windows package writes its log to `konkikai.log` next to `konkikai.exe`,
 overwritten on every start.
 

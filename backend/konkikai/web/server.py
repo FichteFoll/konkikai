@@ -362,6 +362,39 @@ def _log_rejected_or_slow_request(response: Response) -> Response:
     return response
 
 
+# The routes that pause, unpause or seek. The chapter route is registered by `mpv/ipc.py`.
+_PLAYBACK_ENDPOINTS = frozenset({"api", "seek", "seek_absolute", "mpv_set_chapter"})
+
+
+@app.after_request
+def _log_playback_request(response: Response) -> Response:
+    """Log which browser requested a pause, unpause or seek, as the room log cannot tell."""
+    if request.endpoint not in _PLAYBACK_ENDPOINTS or response.status_code >= 400:
+        return response
+    # Flask answers OPTIONS itself, so nothing was requested of mpv.
+    if request.method == "OPTIONS" or not logger.isEnabledFor(logging.DEBUG):
+        return response
+    what = request.path
+    if request.endpoint == "mpv_set_chapter":
+        what = f"{what} {_chapter_target()}"
+    logger.debug(
+        "playback request: %s by %s from %s (%s)",
+        what,
+        anilist_sync.request_actor() or "no AniList login",
+        anilist_sync.request_device_label(),
+        logutil.client_ip_from_request(request),
+    )
+    return response
+
+
+def _chapter_target() -> str:
+    """What a successful chapter request asked for, read like the route reads its body."""
+    body = json_object()
+    key = "delta" if body.get("delta") is not None else "index"
+    # `int` as in the route, so that no other text from the request reaches the log.
+    return f"{key}={int(body.get(key, body.get('chapter')))}"
+
+
 def _note_request_exception(_sender, **_extra) -> None:
     g.request_exception = True
 
