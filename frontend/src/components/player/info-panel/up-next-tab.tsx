@@ -132,7 +132,7 @@ function UpNextItem({
         ) : null}
       </div>
       <span
-        className="self-stretch bg-cover"
+        className="self-stretch bg-cover filter-[opacity(50%)]"
         style={{
           backgroundImage: info?.coverImage ? `url(${info.coverImage})` : undefined,
           backgroundPosition: "center 25%",

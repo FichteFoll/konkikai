@@ -170,7 +170,7 @@ const RowMenu = memo(function RowMenu({
  * In a narrow list the fade starts later, since the title extends into the column's start.
  */
 const COVER_CLASS =
-  "self-stretch bg-cover bg-[position:center_25%] [mask-image:linear-gradient(to_right,transparent_40%,black_80%)] @lg:[mask-image:linear-gradient(to_right,transparent,black_40%)]";
+  "self-stretch bg-cover filter-[opacity(50%)] bg-[position:center_25%] [mask-image:linear-gradient(to_right,transparent_40%,black_80%)] @lg:[mask-image:linear-gradient(to_right,transparent,black_40%)]";
 
 function swipeIcon(
   action: Exclude<SwipeActionId, "none">,
