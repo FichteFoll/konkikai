@@ -1,6 +1,7 @@
 import { useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Search, X } from "lucide-react";
 import { toast } from "sonner";
+import { LARGE_SHEET_CLASS } from "@/components/player/layout";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -57,7 +58,7 @@ const ARROW_STEPS: Record<string, number> = {
 export function AddSheet({ open, ...props }: AddSheetProps & { open: boolean }) {
   return (
     <Sheet open={open} onOpenChange={props.onOpenChange}>
-      <SheetContent className="flex h-[85dvh] flex-col overflow-hidden md:h-[75dvh]">
+      <SheetContent className={LARGE_SHEET_CLASS}>
         {/* Mounted only while open, so every open starts from a clean state. */}
         <AddSheetBody {...props} />
       </SheetContent>

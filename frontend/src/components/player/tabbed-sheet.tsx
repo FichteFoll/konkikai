@@ -1,5 +1,5 @@
 import { useId, useRef, type KeyboardEvent, type ReactNode, type Ref } from "react";
-import { APP_MAX_WIDTH } from "@/components/player/layout";
+import { LARGE_SHEET_CLASS } from "@/components/player/layout";
 import { SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 
@@ -53,12 +53,7 @@ export function TabbedSheetContent<Id extends string>({
   };
 
   return (
-    <SheetContent
-      className={cn(
-        "mx-auto flex h-[85dvh] flex-col overflow-hidden md:h-[75dvh] min-[72rem]:max-xl:border-x min-[96rem]:border-x",
-        APP_MAX_WIDTH,
-      )}
-    >
+    <SheetContent className={LARGE_SHEET_CLASS}>
       <div ref={rootRef} className="flex min-h-0 flex-1 flex-col">
         <SheetHeader className="px-4 pb-3">
           <SheetTitle>{title}</SheetTitle>
