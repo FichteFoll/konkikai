@@ -63,6 +63,21 @@ function chipFor(user: RoomCardUser): RoomChip {
   };
 }
 
+/** Names of the users whose file differs from the room's current item. */
+export function mismatchedNames(users: RoomCardUser[]): Set<string> {
+  return new Set(users.filter((u) => u.file_matches === false).map((u) => u.name));
+}
+
+/** The users, with the mismatch of everyone not in `settled` turned into an unknown one. */
+export function hideUnsettledMismatches<User extends RoomCardUser>(
+  users: User[],
+  settled: ReadonlySet<string>,
+): User[] {
+  return users.map((u) =>
+    u.file_matches === false && !settled.has(u.name) ? { ...u, file_matches: null } : u,
+  );
+}
+
 /**
  * The chips and the users whose file differs from the room's current item, yours included.
  * Your own file is left out, since now playing shows it.

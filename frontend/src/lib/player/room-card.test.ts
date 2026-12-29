@@ -1,6 +1,13 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { formatFileFacts, ownFileFacts, roomCardModel, type RoomCardUser } from "./room-card.ts";
+import {
+  formatFileFacts,
+  hideUnsettledMismatches,
+  mismatchedNames,
+  ownFileFacts,
+  roomCardModel,
+  type RoomCardUser,
+} from "./room-card.ts";
 
 const FILE = "Example Show - 05.mkv";
 const GIB = 1024 ** 3;
@@ -131,6 +138,21 @@ describe("roomCardModel others", () => {
   it("skips users without a file", () => {
     const model = roomCardModel([peer("aki", { file: null, file_matches: false })]);
     assert.deepEqual(model.others, []);
+  });
+});
+
+describe("unsettled mismatches", () => {
+  const ren = peer("ren", { file: "Other.mkv", file_matches: false });
+  const mio = peer("mio", { file: "Third.mkv", file_matches: false });
+
+  it("names the users with another file", () => {
+    assert.deepEqual(mismatchedNames([self, ren, peer("aki"), mio]), new Set(["ren", "mio"]));
+  });
+
+  it("shows only settled ones in the chips and the list", () => {
+    const model = roomCardModel(hideUnsettledMismatches([self, ren, mio], new Set(["mio"])));
+    assert.deepEqual(model.chips.map((c) => c.otherFile), [false, false, true]);
+    assert.deepEqual(model.others.map((o) => o.name), ["mio"]);
   });
 });
 

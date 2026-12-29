@@ -237,6 +237,8 @@ The host UI shows
     as an amber note on that member's chip,
   - a member whose file differs from the room's current item
     as a red chip, with their file, its length and size listed below the chips,
+    once that has lasted 1.5 seconds,
+    so that not everyone turns red for a moment when the current item changes,
   - a footer with "Last paused by", naming who paused, at which position and when,
     and one line about the latest sync message from the server:
     the room's position and the member it was taken from,
