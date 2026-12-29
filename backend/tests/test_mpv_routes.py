@@ -107,6 +107,16 @@ def test_a_playback_request_without_a_login_says_so(playback_log):
     ]
 
 
+def test_a_playback_request_of_the_host_ui_names_no_login(playback_log):
+    server.app.test_client().get(
+        "/api/pause",
+        headers={"X-Client-Id": "phone", "X-Client-Device": "Desktop"},
+        environ_base={ENV_KEY: "local", "REMOTE_ADDR": "127.0.0.1"},
+    )
+
+    assert playback_log() == ["playback request: /api/pause by the host from Desktop (127.0.0.1)"]
+
+
 def test_other_requests_log_no_playback_request(playback_log, monkeypatch):
     assert _request_from_lan("GET", "/api/volume/0.5").status_code == 200
     assert _request_from_lan("GET", "/api/next").status_code == 400

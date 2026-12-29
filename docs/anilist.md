@@ -40,7 +40,7 @@ The login belongs to the browser, not to the device or the person:
 all tabs of a browser share it,
 and another browser or device logs in on its own,
 also to the same AniList account.
-The room log names the AniList user of the browser that changed the playlist,
+The room log names the AniList user of a remote browser that changed the playlist,
 see [Messages on the OSD and in the room log](rooms.md#messages-on-the-osd-and-in-the-room-log).
 The host keeps the access token of every login
 (see [file locations](configuration.md)).

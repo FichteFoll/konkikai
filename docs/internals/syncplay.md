@@ -313,7 +313,7 @@ Changes by other users also go to the OSD.
 
 Own edits and selections are logged when the server echoes them,
 but the echo names only the connection's user.
-To log the AniList user who made a change
+To log the AniList user who made a change in the remote UI
 (see [rooms](../rooms.md#messages-on-the-osd-and-in-the-room-log)),
 the routes pass `request_actor()` (`anilist/sync.py`) as `actor`
 to `apply_playlist_ops`, `update_playlist` and `set_playlist_index`.
@@ -661,7 +661,8 @@ Read-modify-writes of a sub-room hold a lock per room.
 The actions log `Created sub-playlist '<name>'`, `Renamed sub-playlist '<old>' to '<new>'`,
 `Deleted sub-playlist '<name>'`, `Restored sub-playlist '<name>'`
 and `Cleared the played section of '<name>'` through `add_log_line`.
-With an `actor` (`request_actor()`, passed by the route),
+With an `actor`, which the route passes
+(`request_actor()`, or `own_name()` of the manager for the host UI),
 the line starts with it, as in `aki (AniList) created sub-playlist '<name>'`.
 Changes seen in a connected sub-room are diffed against the previous playlist
 the server sent on the same connection, like `_log_playlist_change`,

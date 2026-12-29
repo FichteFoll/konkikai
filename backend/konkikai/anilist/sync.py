@@ -234,10 +234,10 @@ def request_actor() -> str | None:
     """Who made the current request, as named in the room log: ``aki (AniList)``.
 
     The suffix keeps an AniList user apart from a room member of the same name.
-    ``None`` without an AniList login, and for requests without ``X-Client-Id``:
-    looking those up would rebind the host's login to their address.
+    ``None`` without an AniList login, and for the host UI:
+    whoever sits at the host is the room member that konkikai joined as.
     """
-    if not (request.headers.get("X-Client-Id") or "").strip():
+    if is_local_request():
         return None
     try:
         sess = _get_session()

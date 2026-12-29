@@ -1,4 +1,4 @@
-"""AniList names in the room log, from the request that changes something to the log line."""
+"""Names in the room log, from the request that changes something to the log line."""
 
 from __future__ import annotations
 
@@ -78,8 +78,8 @@ def logins() -> None:
     ("browser", "listener", "name"),
     [
         ("phone", "lan", "aki (AniList)"),
-        ("host", "local", "mio (AniList)"),
-        ("host-after-restart", "local", "mio (AniList)"),
+        ("host", "local", "me"),
+        ("host-after-restart", "local", "me"),
         ("tablet", "lan", "me"),
         (None, "lan", "me"),
         (None, "local", "me"),
@@ -93,7 +93,9 @@ def logins() -> None:
     ],
     ids=["ops", "playlist"],
 )
-def test_a_playlist_edit_names_the_anilist_user_of_the_browser(room, body, browser, listener, name):
+def test_a_playlist_edit_names_the_anilist_user_of_a_remote_browser(
+    room, body, browser, listener, name
+):
     room.post("/api/syncplay_playlist", body, browser, listener)
 
     assert room.echo() == [f"{name} added 'x.mkv' to the playlist"]
@@ -113,6 +115,12 @@ def test_removing_and_moving_entries_name_the_anilist_user_too(room, op, change)
     assert room.echo() == [f"aki (AniList) {change}"]
 
 
+def test_a_selection_in_the_host_ui_names_the_room_user(room):
+    room.post("/api/syncplay_set_index", {"index": 1}, "host", "local")
+
+    assert room.echo() == ["me changed the playlist selection to 'b.mkv'"]
+
+
 def test_a_request_without_a_client_id_leaves_the_host_login_in_place(room):
     room.post(
         "/api/syncplay_playlist", {"ops": [{"op": "remove", "paths": ["b.mkv"]}]}, None, "local"
@@ -128,18 +136,18 @@ def test_a_selection_names_the_anilist_user_of_the_browser(room):
     assert room.echo() == ["aki (AniList) changed the playlist selection to 'b.mkv'"]
 
 
-def test_an_unwritable_session_store_does_not_fail_the_edit(room, monkeypatch):
-    def fail(data: dict[str, Any]) -> None:
+def test_an_unreadable_session_store_does_not_fail_the_edit(room, monkeypatch):
+    def fail(browser: str) -> None:
         raise OSError("read-only file system")
 
-    # A host browser with a new client id rebinds the login, which writes the store.
-    monkeypatch.setattr(anilist_sessions, "_save", fail)
+    # Looking up a login can write the store, to drop expired ones.
+    monkeypatch.setattr(anilist_sessions, "get_browser", fail)
 
     room.post(
         "/api/syncplay_playlist",
         {"ops": [{"op": "add", "paths": ["x.mkv"]}]},
-        "host-after-restart",
-        "local",
+        "phone",
+        "lan",
     )
 
     assert room.echo() == ["me added 'x.mkv' to the playlist"]

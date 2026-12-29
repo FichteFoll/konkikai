@@ -392,6 +392,11 @@ class SubplaylistManager:
 
         events.get_hub().notify(TOPIC)
 
+    def own_name(self) -> str | None:
+        """Our own name in the room, ``None`` while no room's sub-playlists are connected."""
+        with self._lock:
+            return self._target.name if self._target is not None else None
+
     def _log(self, line: str, actor: str | None = None) -> None:
         """Log what was done, such as ``Created ...``, after the name of the ``actor`` if there is one."""
         if actor is not None:

@@ -380,7 +380,7 @@ def _log_playback_request(response: Response) -> Response:
     logger.debug(
         "playback request: %s by %s from %s (%s)",
         what,
-        anilist_sync.request_actor() or "no AniList login",
+        "the host" if is_local_request() else anilist_sync.request_actor() or "no AniList login",
         anilist_sync.request_device_label(),
         logutil.client_ip_from_request(request),
     )
