@@ -508,7 +508,7 @@ def progress(monkeypatch):
             return state.media_list
         if query is user_lists.MEDIA_LIST_COLLECTION:
             return state.media_list_collection
-        state.saves.append(variables)
+        state.saves.append({k: v for k, v in variables.items() if k != "scoreFormat"})
         return {
             "SaveMediaListEntry": {"progress": variables["progress"], "media": state.saved_media}
         }

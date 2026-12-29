@@ -75,7 +75,7 @@ def anilist(monkeypatch):
         if query is anilist_sync.MEDIA_BY_ID:
             return {"Media": media(variables["id"])}
         if query is anilist_sync.SAVE_PROGRESS:
-            state.saves.append(variables)
+            state.saves.append({k: v for k, v in variables.items() if k != "scoreFormat"})
             if len(state.saves) == state.failing_save:
                 return None
             return {

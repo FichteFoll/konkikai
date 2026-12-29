@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from konkikai import paths
+from konkikai.anilist import sessions
 from konkikai.media import browser
 from konkikai.media import parse as _parse_media
 from konkikai.web import events
@@ -604,12 +605,13 @@ def try_match(query: str) -> dict[str, Any] | None:
 
 
 MEDIA_LIST_COLLECTION = """
-query ($userId: Int!) {
+query ($userId: Int!, $scoreFormat: ScoreFormat) {
   MediaListCollection(userId: $userId, type: ANIME) {
     lists {
       entries {
         status
         progress
+        score(format: $scoreFormat)
         media {
           id
           episodes
@@ -633,7 +635,11 @@ def ingest_user_lists(user_id: int, token: str, graphql_fn) -> dict[str, Any]:
     ``ok`` tells a failed fetch apart from an empty list, as both have no rows.
     """
     _load()
-    data = graphql_fn(MEDIA_LIST_COLLECTION, {"userId": int(user_id)}, token)
+    data = graphql_fn(
+        MEDIA_LIST_COLLECTION,
+        {"userId": int(user_id), "scoreFormat": sessions.score_format_of(int(user_id))},
+        token,
+    )
     ok = isinstance(data, dict) and isinstance(data.get("MediaListCollection"), dict)
     lists = ((data or {}).get("MediaListCollection") or {}).get("lists") or []
     n_media = 0
@@ -656,6 +662,7 @@ def ingest_user_lists(user_id: int, token: str, graphql_fn) -> dict[str, Any]:
             list_rows[mid] = {
                 "status": ent.get("status"),
                 "progress": ent.get("progress") if isinstance(ent.get("progress"), int) else 0,
+                "score": ent.get("score"),
                 "media": media,
             }
     if n_entries:

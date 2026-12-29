@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import re
 from types import SimpleNamespace
 
 import pytest
 
-from konkikai.anilist import sessions
+from konkikai.anilist import catalog, sessions, user_lists
 from konkikai.anilist import sync as anilist_sync
 from konkikai.anilist.scores import SCORE_FORMATS, normalize_format, validate_score
 from konkikai.web import server
@@ -35,9 +36,12 @@ def anilist(monkeypatch):
         media_list=None,
         saved=None,
         sent=[],
+        asked_formats=[],
     )
 
     def graphql(query, variables=None, token=None):
+        variables = dict(variables)
+        state.asked_formats.append(variables.pop("scoreFormat"))
         if query is anilist_sync.MEDIA_LIST_QUERY:
             return state.media_list
         if query is anilist_sync.SAVE_SCORE:
@@ -190,6 +194,48 @@ def test_score_format_falls_back_to_the_session_when_anilist_is_unreachable(clie
     response = _post_score(client, {"mediaId": 10, "score": 3, "scoreFormat": "POINT_5"})
     assert response.status_code == 200
     assert anilist.sent == [{"mediaId": 10, "score": 3}]
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        anilist_sync.MEDIA_LIST_QUERY,
+        anilist_sync.SAVE_PROGRESS,
+        anilist_sync.SAVE_SCORE,
+        user_lists.MEDIA_LIST_COLLECTION,
+        catalog.MEDIA_LIST_COLLECTION,
+    ],
+)
+def test_every_query_asks_for_the_score_in_a_format(query):
+    assert re.findall(r"^\s*score\b.*$", query, re.MULTILINE) == [
+        next(line for line in query.splitlines() if "score(format: $scoreFormat)" in line)
+    ]
+
+
+def test_scores_are_asked_for_in_the_refreshed_format(client, anilist):
+    anilist.score_format = "POINT_10_DECIMAL"
+    anilist.media_list = {"MediaList": {"id": 5, "status": "CURRENT", "score": 7}}
+    anilist.saved = _saved_entry(7.5)
+
+    assert _get_score(client, 10)["score"] == 7
+    _post_score(client, {"mediaId": 10, "score": 7.5, "scoreFormat": "POINT_10_DECIMAL"})
+
+    assert anilist.asked_formats == ["POINT_10_DECIMAL", "POINT_10_DECIMAL"]
+
+
+def test_the_score_format_is_shared_by_the_browsers_of_an_account():
+    for browser, user_id in (("b1", 1), ("b2", 1), ("b3", 2)):
+        entry = {"access_token": browser, "user_id": user_id, "score_format": "POINT_10"}
+        sessions.set_browser(browser, entry)
+
+    sessions.set_score_format(1, "POINT_5")
+
+    assert sessions.get_browser("b2")["score_format"] == "POINT_5"
+    assert [sessions.score_format_of(user) for user in (1, 2, 3)] == [
+        "POINT_5",
+        "POINT_10",
+        "POINT_100",
+    ]
 
 
 def test_a_rejected_token_answers_login_expired(client, anilist):
