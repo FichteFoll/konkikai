@@ -59,20 +59,18 @@ export function SettingsSheet({
   return (
     <Sheet open={open} onOpenChange={changeOpen}>
       {/* Mounted only while open, so every open loads afresh. */}
-      <SettingsBody rootRef={rootRef} onClose={() => changeOpen(false)} {...props} />
+      <SettingsBody rootRef={rootRef} {...props} />
     </Sheet>
   );
 }
 
 function SettingsBody({
   rootRef,
-  onClose,
   tab: requested,
   onTabChange,
   ...props
 }: Omit<SettingsSheetProps, "onOpenChange"> & {
   rootRef: RefObject<HTMLDivElement | null>;
-  onClose: () => void;
 }) {
   const isLocal = usePlayerStore((s) => s.isLocal);
   const hostPlatform = usePlayerStore((s) => s.hostPlatform);
@@ -87,12 +85,10 @@ function SettingsBody({
   return (
     <TabbedSheetContent
       title="Settings"
-      closeLabel="Close settings"
       tabsLabel="Settings sections"
       tabs={tabs}
       active={active.id}
       onSelect={select}
-      onClose={onClose}
       rootRef={rootRef}
     >
       <p className="text-xs text-muted-foreground">{active.caption}</p>

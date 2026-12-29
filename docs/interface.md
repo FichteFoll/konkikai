@@ -86,7 +86,7 @@ While the room has sub-playlists, it shows their number as well, after a layers 
 The sheet closes by:
 
 - the chevron button in its header ("Close playlist"),
-- swiping its header down,
+- swiping its header down or tapping the handle at its top,
 - Escape,
 - the browser's back button or back gesture.
 
@@ -129,6 +129,10 @@ See [Configuration](configuration.md) for what the import takes over.
 ## Settings
 
 The settings sheet slides up from the bottom.
+Like the add sheet and the playlist help,
+it closes by dragging its handle or title down,
+by a click or tap on the handle or outside the sheet, or with Escape.
+
 Its tabs group the settings by whom they affect;
 each tab names that scope at its top.
 

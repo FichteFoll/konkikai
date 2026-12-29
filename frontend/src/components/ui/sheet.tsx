@@ -5,13 +5,19 @@ import {
   useContext,
   useEffect,
   useId,
+  useRef,
   useState,
   type HTMLAttributes,
   type ReactNode,
 } from "react";
+import { SheetHandle } from "@/components/ui/sheet-handle";
 import { useBodyScrollLock } from "@/lib/use-body-scroll-lock";
+import { useDragToClose } from "@/lib/use-drag-to-close";
 import { useEscapeKey } from "@/lib/use-escape-key";
 import { cn } from "@/lib/utils";
+
+/** Matches the sheet's `duration-200` transition. */
+const SLIDE_MS = 200;
 
 type SheetCtx = {
   open: boolean;
@@ -52,13 +58,13 @@ export function Sheet({
   );
 }
 
+/** Slides up from the bottom; the handle and the `SheetHeader` drag it down to close it. */
 export function SheetContent({
-  side = "bottom",
   className,
   children,
-  ...rest
-}: HTMLAttributes<HTMLDivElement> & {
-  side?: "bottom" | "top";
+}: {
+  className?: string;
+  children: ReactNode;
 }) {
   const { onOpenChange, titleId, descriptionId } = useSheet();
   const [entered, setEntered] = useState(false);
@@ -70,6 +76,20 @@ export function SheetContent({
 
   const close = useCallback(() => onOpenChange(false), [onOpenChange]);
 
+  const [leaving, setLeaving] = useState(false);
+  const { drag, handlers } = useDragToClose("[data-sheet-drag]", () => setLeaving(true));
+
+  // A dragged sheet slides out from where it was released before it unmounts.
+  const closeRef = useRef(close);
+  closeRef.current = close;
+  useEffect(() => {
+    if (!leaving) return;
+    const id = window.setTimeout(() => closeRef.current(), SLIDE_MS);
+    return () => window.clearTimeout(id);
+  }, [leaving]);
+
+  const shown = entered && !leaving;
+
   // Portaled so that the overlay escapes ancestors that are transformed, hidden or inert,
   // such as the narrow layout's playlist sheet.
   // z-[60]: above the playlist sheet (z-55)
@@ -80,7 +100,7 @@ export function SheetContent({
         aria-label="Close"
         className={cn(
           "absolute inset-0 bg-black/50 transition-opacity duration-200",
-          entered ? "opacity-100" : "opacity-0",
+          shown ? "opacity-100" : "opacity-0",
         )}
         onClick={close}
       />
@@ -90,16 +110,15 @@ export function SheetContent({
         aria-labelledby={titleId}
         aria-describedby={descriptionId}
         className={cn(
-          "absolute inset-x-0 max-h-[90dvh] overflow-y-auto border-border bg-background p-4 shadow-xl transition-transform duration-200",
-          side === "bottom"
-            ? "bottom-0 rounded-t-2xl border-t pb-safe"
-            : "top-0 rounded-b-2xl border-b pt-safe",
-          entered ? "translate-y-0" : side === "bottom" ? "translate-y-full" : "-translate-y-full",
+          "absolute inset-x-0 bottom-0 max-h-[90dvh] overflow-y-auto rounded-t-2xl border-t border-border bg-background pb-safe shadow-xl",
+          drag == null && "transition-transform duration-200",
+          shown ? "translate-y-0" : "translate-y-full",
           className,
         )}
-        {...rest}
+        style={drag == null ? undefined : { translate: `0 ${drag}px` }}
+        {...handlers}
       >
-        <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-border" aria-hidden />
+        <SheetHandle data-sheet-drag aria-label="Close" className="w-full" onClick={close} />
         {children}
       </div>
     </div>,
@@ -108,7 +127,13 @@ export function SheetContent({
 }
 
 export function SheetHeader({ className, ...rest }: HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn("text-left", className)} {...rest} />;
+  return (
+    <div
+      data-sheet-drag
+      className={cn("touch-none text-left select-none", className)}
+      {...rest}
+    />
+  );
 }
 
 export function SheetTitle({ className, ...rest }: HTMLAttributes<HTMLHeadingElement>) {

@@ -99,24 +99,22 @@ export function PlaylistHelpSheet() {
         if (!next) closePlaylistHelp();
       }}
     >
-      <PlaylistHelpContent onClose={closePlaylistHelp} />
+      <PlaylistHelpContent />
     </Sheet>
   );
 }
 
-function PlaylistHelpContent({ onClose }: { onClose: () => void }) {
+function PlaylistHelpContent() {
   // Mounted per opening, so the first tab follows the current pointer each time.
   const [tab, setTab] = useState<HelpTabId>(() => (prefersTouch() ? "touch" : "desktop"));
 
   return (
     <TabbedSheetContent
       title="Playlist help"
-      closeLabel="Close help"
       tabsLabel="Help sections"
       tabs={HELP_TABS}
       active={tab}
       onSelect={setTab}
-      onClose={onClose}
     >
       <ActiveHelp tab={tab} />
     </TabbedSheetContent>

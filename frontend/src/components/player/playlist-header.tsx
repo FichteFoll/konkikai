@@ -35,6 +35,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
+import { SheetHandle } from "@/components/ui/sheet-handle";
 import type { ListEditor } from "@/lib/player/list-editor";
 import { playlistFilterCounts, type PlaylistTitleNames } from "@/lib/player/playlist-filter";
 import { isQueueAction } from "@/lib/player/playlist-markers";
@@ -175,14 +176,12 @@ export function PlaylistHeader({
         className={cn(
           "sticky top-0 z-20 flex flex-col gap-2 border-b border-border bg-background px-4 pb-2.5 md:px-6 md:pt-4",
           // The sheet covers the notch area (viewport-fit=cover) and drags by this header.
-          onCollapse ? "touch-none pt-safe" : "pt-4",
+          onCollapse ? "touch-none pt-[env(safe-area-inset-top)]" : "pt-4",
         )}
       >
         {onCollapse ? (
-          <span
-            aria-hidden="true"
-            className="absolute top-1.5 left-1/2 h-1 w-10 -translate-x-1/2 rounded-full bg-muted-foreground/30"
-          />
+          // Hidden from assistive technology, which has the close button below.
+          <SheetHandle aria-hidden tabIndex={-1} className="-mx-4 -mb-2" onClick={onCollapse} />
         ) : null}
         <PlaylistTabs />
         <div className="flex items-end justify-between gap-2">

@@ -1,7 +1,5 @@
 import { useId, useRef, type KeyboardEvent, type ReactNode, type Ref } from "react";
-import { X } from "lucide-react";
 import { APP_MAX_WIDTH } from "@/components/player/layout";
-import { Button } from "@/components/ui/button";
 import { SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 
@@ -18,23 +16,19 @@ const ARROW_STEPS: Record<string, number> = {
  */
 export function TabbedSheetContent<Id extends string>({
   title,
-  closeLabel,
   tabsLabel,
   tabs,
   active,
   onSelect,
-  onClose,
   rootRef,
   children,
 }: {
   title: string;
-  closeLabel: string;
   tabsLabel: string;
   tabs: readonly { id: Id; label: string }[];
   active: Id;
   /** Called only for another tab than the active one. */
   onSelect: (id: Id) => void;
-  onClose: () => void;
   rootRef?: Ref<HTMLDivElement>;
   /** The panel of the active tab. */
   children: ReactNode;
@@ -60,24 +54,14 @@ export function TabbedSheetContent<Id extends string>({
 
   return (
     <SheetContent
-      side="bottom"
       className={cn(
-        "mx-auto flex h-[85dvh] flex-col overflow-hidden p-0 pt-3 pb-safe md:h-[75dvh] min-[72rem]:max-xl:border-x min-[96rem]:border-x",
+        "mx-auto flex h-[85dvh] flex-col overflow-hidden md:h-[75dvh] min-[72rem]:max-xl:border-x min-[96rem]:border-x",
         APP_MAX_WIDTH,
       )}
     >
       <div ref={rootRef} className="flex min-h-0 flex-1 flex-col">
-        <SheetHeader className="flex items-center justify-between gap-2 px-4 pb-2">
+        <SheetHeader className="px-4 pb-3">
           <SheetTitle>{title}</SheetTitle>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            aria-label={closeLabel}
-            onClick={onClose}
-          >
-            <X className="size-5" />
-          </Button>
         </SheetHeader>
 
         <div className="flex min-h-0 flex-1 flex-col md:flex-row">
