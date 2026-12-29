@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 import threading
+from pathlib import Path
 
 import pytest
 
@@ -115,10 +116,15 @@ input()
 """
 
 
+# In a venv, sys.executable only launches the base interpreter as a child process,
+# so the window would belong to another process than the one that the tests watch.
+_BASE_PYTHON = Path(sys.base_prefix) / "python.exe"
+
+
 @pytest.fixture
 def browser():
     with subprocess.Popen(
-        [sys.executable, "-c", _BROWSER], stdin=subprocess.PIPE, text=True, bufsize=1
+        [_BASE_PYTHON, "-c", _BROWSER], stdin=subprocess.PIPE, text=True, bufsize=1
     ) as process:
         yield process
         process.kill()
