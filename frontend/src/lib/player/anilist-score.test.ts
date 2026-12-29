@@ -7,7 +7,16 @@ import {
   parseScoreInput,
   scoreControl,
   scoreErrorMessage,
+  stepBelow,
 } from "./anilist-score.ts";
+
+describe("stepBelow", () => {
+  it("rounds down to a half step", () => {
+    assert.equal(stepBelow(7.3), 7);
+    assert.equal(stepBelow(7.5), 7.5);
+    assert.equal(stepBelow(9.8), 9.5);
+  });
+});
 
 describe("normalizeScoreFormat", () => {
   it("accepts lower case and dashes", () => {

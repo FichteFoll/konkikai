@@ -362,6 +362,9 @@ It uses the score format set in your AniList profile:
 - 10-point decimal: buttons in steps of 0.5, plus a field for other values with one decimal,
 - 100-point: a slider plus a field.
 
+The dialog opens with the show's current score selected.
+A 10-point decimal score between two buttons, such as 7.3, shows a line between them.
+
 "Remove score" removes an existing score.
 If the score format was changed on AniList meanwhile,
 the dialog asks you to pick the score again.

@@ -10,6 +10,7 @@ import {
   scoreControl,
   scoreDecimals,
   scoreErrorMessage,
+  stepBelow,
   type ScoreFormat,
 } from "@/lib/player/anilist-score";
 import { konkikaiApi } from "@/lib/player/api";
@@ -200,6 +201,8 @@ function ScorePicker({
   // The slider keeps the last valid value while the text is being edited into another one
   const [sliderValue, setSliderValue] = useState(initial ?? 0);
   const [error, setError] = useState<string | null>(null);
+  /** The button below a score between two buttons, such as 7 for 7.3. */
+  const betweenFrom = value === null || HALF_STEPS.includes(value) ? null : stepBelow(value);
   const canSave = !busy && value !== null && value !== loaded.score;
 
   const select = (next: number) => {
@@ -292,14 +295,22 @@ function ScorePicker({
         ) : null}
         {control.kind === "half-buttons" ? (
           // Every button spans two of 21 columns and starts at twice its value,
-          // so each half step sits between its whole neighbours one row above
+          // so each half step sits between its whole neighbours one row above;
+          // the row between them marks a score that lies between two buttons
           <div className="grid grid-cols-21 gap-1">
             {HALF_STEPS.map((n) =>
               scoreButton(n, Number.isInteger(n) ? undefined : "text-xs", {
                 gridColumn: `${n * 2} / span 2`,
-                gridRow: Number.isInteger(n) ? 1 : 2,
+                gridRow: Number.isInteger(n) ? 1 : 3,
               }),
             )}
+            {/* From the middle of the button below the score to the middle of the one above it. */}
+            <span
+              data-between={betweenFrom ?? undefined}
+              className={cn("h-1 rounded-full", betweenFrom !== null && "bg-primary")}
+              style={{ gridColumn: `${(betweenFrom ?? 0) * 2 + 1} / span 1`, gridRow: 2 }}
+              aria-hidden
+            />
           </div>
         ) : null}
         {control.kind === "slider" ? (
