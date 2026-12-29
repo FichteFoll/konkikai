@@ -17,9 +17,9 @@ import type { PathAdd } from "@/lib/player/playlist-edits";
 import { openScoreDialog } from "@/lib/player/score-dialog-request";
 import { MarkerLine } from "@/components/player/playlist/marker-rows";
 import { RowText } from "@/components/player/playlist/row-text";
+import { SubplaylistHint } from "@/components/player/playlist/subplaylist-hint";
 import { SWIPE_THRESHOLD, useRowGestures } from "@/components/player/playlist/use-row-gestures";
 import {
-  ANILIST_TONE_BAR_CLASS,
   ANILIST_TONE_CLASS,
   episodeNumberFromLabel,
   type AnilistListTone,
@@ -27,7 +27,15 @@ import {
 import { formatTime, isNetworkMediaPath } from "@/lib/player/format";
 import { canMatch } from "@/lib/player/link-match";
 import { parsePlaylistMarker } from "@/lib/player/playlist-markers";
-import { rowTitleState, urlHost, type RowTitleState } from "@/lib/player/playlist-row-style";
+import {
+  ROW_COVER_CLASS,
+  ROW_TEXT_ALONE_CLASS,
+  ROW_TEXT_BY_COVER_CLASS,
+  rowDetails,
+  rowTitleState,
+  urlHost,
+  type RowTitleState,
+} from "@/lib/player/playlist-row-style";
 import { domainOf } from "@/lib/player/trusted-domains";
 import {
   rowMenuStartsWithPlayback,
@@ -35,11 +43,7 @@ import {
   swipeRevealLabel,
   type SwipeActionId,
 } from "@/lib/player/swipe-actions";
-import {
-  PLAYED_SECTION,
-  subplaylistBadges,
-  type SubplaylistMembership,
-} from "@/lib/player/subplaylists";
+import { PLAYED_SECTION, type SubplaylistMembership } from "@/lib/player/subplaylists";
 import type { MediaItem } from "@/lib/player/types";
 import { seriesTitleForAnilist } from "@/lib/player/use-anilist-sync";
 import { cn } from "@/lib/utils";
@@ -144,7 +148,9 @@ const RowMenu = memo(function RowMenu({
       // The trigger spans the row's height, so the menu opens right at the row's edge.
       menuSideOffset={0}
       // The trigger fills its cell, which clips an outer outline: the focus ring is inset.
-      triggerClassName="flex h-full w-full items-center justify-center border-l border-border text-muted-foreground hover:bg-secondary hover:text-foreground data-[state=open]:bg-foreground data-[state=open]:text-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
+      // `relative` puts it above the cover, which fades out below it.
+      // Where a right-click opens the menu, the button only shows for the keyboard.
+      triggerClassName="mouse-only:not-focus-visible:not-data-[state=open]:pointer-events-none mouse-only:not-focus-visible:not-data-[state=open]:opacity-0 relative flex h-full w-full items-center justify-center text-muted-foreground hover:bg-foreground/10 hover:text-foreground data-[state=open]:bg-foreground data-[state=open]:text-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
       missingLocal={missingLocal}
       sftpConfigured={sftpConfigured}
       partialLocal={partialLocal}
@@ -164,13 +170,6 @@ const RowMenu = memo(function RowMenu({
     />
   );
 });
-
-/**
- * The AniList cover in the art column: cropped near the top, fading in from the left.
- * In a narrow list the fade starts later, since the title extends into the column's start.
- */
-const COVER_CLASS =
-  "self-stretch bg-cover bg-[position:center_25%] [mask-image:linear-gradient(to_right,transparent_40%,black_80%)] @lg:[mask-image:linear-gradient(to_right,transparent,black_40%)]";
 
 function swipeIcon(
   action: Exclude<SwipeActionId, "none">,
@@ -239,18 +238,17 @@ const LOCAL_FILE_BADGE_CLASS =
   "shrink-0 self-center rounded-[3px] border-[1.5px] px-1.5 text-[10px] font-semibold uppercase leading-4 tracking-wide";
 
 const TITLE_STATE_CLASS: Record<Exclude<RowTitleState, null>, string> = {
-  missing: "text-al-red",
   network: "text-purple-400",
   played: "text-muted-foreground font-medium",
 };
 
-/** Height and columns of a row's sliding sheet: bar, grip, body (title and art), menu. */
+/** Height and columns of a row's sliding sheet: grip, body (title and art), menu. */
 function sheetLayout(marker: ReturnType<typeof parsePlaylistMarker>) {
   if (!marker) {
-    return "h-[52px] grid-cols-[5px_34px_minmax(0,1fr)_7rem_2rem] @lg:grid-cols-[5px_34px_minmax(0,1fr)_148px_32px]";
+    return "h-[52px] grid-cols-[34px_minmax(0,1fr)_7rem_2rem] @lg:grid-cols-[34px_minmax(0,1fr)_148px_32px]";
   }
   return cn(
-    "grid-cols-[5px_34px_minmax(0,1fr)_2rem]",
+    "grid-cols-[34px_minmax(0,1fr)_2rem]",
     marker.kind === "section" ? "h-10" : "h-[26px]",
   );
 }
@@ -477,10 +475,6 @@ export const PlaylistRow = memo(function PlaylistRow({
   const revealRow = { selected, queue: queueAction };
   const leftLabel = swipeRevealLabel(leftAction, revealRow);
   const rightLabel = swipeRevealLabel(rightAction, revealRow);
-  const swipeHints = [
-    rightAction !== "none" ? `Swipe right for ${rightLabel}` : "",
-    leftAction !== "none" ? `Swipe left for ${leftLabel}` : "",
-  ].filter(Boolean);
 
   const { handlers, resetSwipe, offset, animating } = useRowGestures({
     id: item.id,
@@ -523,18 +517,17 @@ export const PlaylistRow = memo(function PlaylistRow({
   };
 
   const host = urlHost(item.source);
-  // `RowText` shows the host itself, which the subtitle of a URL holds as well.
-  const details = item.videoLink ? item.channel : item.subtitle || item.artist;
-  const meta = details && details !== host ? details : "";
   const dur = item.duration > 0 ? formatTime(item.duration) : "";
-  const sub = [meta, dur].filter(Boolean).join(" · ");
-  const listBadges = subplaylistBadges(subplaylists ?? []);
-  const hasBadges = missingLocal || showPartial || queued || untrusted || listBadges.length > 0;
+  const sub = [rowDetails(item), dur].filter(Boolean).join(" · ");
+  const hasBadges =
+    missingLocal || showPartial || queued || untrusted || Boolean(subplaylists?.length);
   const titleState = rowTitleState({
-    missing: missingLocal,
     network: isNetworkMediaPath(item.source) && !item.videoLink,
     played,
   });
+
+  // The grip shows the show's list status, except while its colour marks a selected row.
+  const gripTone = marker || (selecting && selected) ? null : anilistTitleToneClass;
 
   /** The row's menu behind its button or, with `at`, open at that point. */
   const rowMenu = (at?: MenuAnchor) => (
@@ -629,13 +622,6 @@ export const PlaylistRow = memo(function PlaylistRow({
                 : "bg-card",
         )}
       >
-        <span
-          className={cn(
-            "self-stretch",
-            !marker && anilistTitleToneClass && ANILIST_TONE_BAR_CLASS[anilistTitleToneClass],
-          )}
-          title={marker ? undefined : anilistTitleTooltip}
-        />
         <button
           type="button"
           className={cn(
@@ -650,13 +636,20 @@ export const PlaylistRow = memo(function PlaylistRow({
                 ? "Drag to move the section with its items. Long-press to select multiple."
                 : "Drag to reorder. Long-press to select multiple."
           }
+          title={marker ? undefined : anilistTitleTooltip}
           style={{ touchAction: "none" }}
           onPointerDown={(e) => onGripPointerDown(index, e)}
         >
           {active && !marker ? (
             <PlayingGlyph playing={playing} />
           ) : (
-            <GripVertical className={marker ? "size-4" : "size-5"} />
+            <GripVertical
+              className={cn(
+                marker ? "size-4" : "size-5",
+                gripTone && ANILIST_TONE_CLASS[gripTone],
+                gripTone && played && "opacity-50",
+              )}
+            />
           )}
         </button>
 
@@ -668,26 +661,6 @@ export const PlaylistRow = memo(function PlaylistRow({
             queued && "opacity-50",
           )}
           {...handlers}
-          title={
-            marker
-              ? item.source
-              : selecting
-                ? [
-                    "Tap row to toggle",
-                    "Long-press for range select",
-                    ...swipeHints,
-                    "Clear exits multi-select",
-                  ].join(" · ")
-                : [
-                    inSubplaylist
-                      ? "Double-click for Queue, Play next or Play now"
-                      : "Double-click to play",
-                    ...swipeHints,
-                    "Long-press to copy title",
-                    "Shift+click to multi-select",
-                    "Right-click for the menu",
-                  ].join(" · ")
-          }
         >
           {marker ? (
             <MarkerLine
@@ -700,19 +673,14 @@ export const PlaylistRow = memo(function PlaylistRow({
             <RowText
               className={cn(
                 "relative z-10 pr-2",
-                // Without a cover the text takes its column, with one its transparent start.
-                anilistCoverUrl ? "-mr-11 @lg:mr-0" : "col-span-2",
+                anilistCoverUrl ? ROW_TEXT_BY_COVER_CLASS.playlist : ROW_TEXT_ALONE_CLASS,
               )}
               title={displayTitle}
               titleClassName={cn(
                 titleState ? TITLE_STATE_CLASS[titleState] : "text-foreground",
                 titleState !== "played" && "font-bold",
               )}
-              titleTooltip={[
-                displayTitle,
-                displayTitle === item.title ? "" : item.title,
-                anilistTitleTooltip,
-              ]
+              titleDetails={[displayTitle === item.title ? "" : item.title, anilistTitleTooltip]
                 .filter(Boolean)
                 .join("\n")}
               episode={
@@ -770,20 +738,6 @@ export const PlaylistRow = memo(function PlaylistRow({
                         in room
                       </span>
                     ) : null}
-                    {listBadges.map((badge) => (
-                      <span
-                        key={badge.played ? "played" : "unplayed"}
-                        className={cn(
-                          LOCAL_FILE_BADGE_CLASS,
-                          "min-w-0 max-w-32 shrink truncate normal-case",
-                          "border-muted-foreground/60 bg-card text-muted-foreground",
-                          badge.played && "border-dashed opacity-60",
-                        )}
-                        title={badge.title}
-                      >
-                        {badge.label}
-                      </span>
-                    ))}
                     {untrusted ? (
                       <span
                         className={cn(
@@ -794,6 +748,9 @@ export const PlaylistRow = memo(function PlaylistRow({
                       >
                         untrusted
                       </span>
+                    ) : null}
+                    {subplaylists?.length ? (
+                      <SubplaylistHint memberships={subplaylists} interactive={!selecting} />
                     ) : null}
                   </>
                 ) : null
@@ -806,7 +763,7 @@ export const PlaylistRow = memo(function PlaylistRow({
           {marker || !anilistCoverUrl ? null : (
             <span
               aria-hidden
-              className={cn(COVER_CLASS, missingLocal && "opacity-45")}
+              className={cn(ROW_COVER_CLASS.playlist, played && "opacity-45")}
               style={{ backgroundImage: `url(${anilistCoverUrl})` }}
             />
           )}

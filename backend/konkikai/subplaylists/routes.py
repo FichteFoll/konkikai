@@ -52,7 +52,9 @@ def register_subplaylists(app: Flask) -> None:
         if name == "played_rule" and not is_local_request():
             return jsonify({"ok": False, "error": "host_only"}), 403
         try:
-            answer = action(subplaylists.get_manager(), body, anilist_sync.request_actor())
+            manager = subplaylists.get_manager()
+            actor = manager.own_name() if is_local_request() else anilist_sync.request_actor()
+            answer = action(manager, body, actor)
         except SubplaylistError as e:
             return jsonify({"ok": False, "error": e.error}), e.status
         return jsonify({"ok": True, **answer})

@@ -234,10 +234,10 @@ def request_actor() -> str | None:
     """Who made the current request, as named in the room log: ``aki (AniList)``.
 
     The suffix keeps an AniList user apart from a room member of the same name.
-    ``None`` without an AniList login, and for requests without ``X-Client-Id``:
-    looking those up would rebind the host's login to their address.
+    ``None`` without an AniList login, and for the host UI:
+    whoever sits at the host is the room member that konkikai joined as.
     """
-    if not (request.headers.get("X-Client-Id") or "").strip():
+    if is_local_request():
         return None
     try:
         sess = _get_session()
@@ -254,6 +254,7 @@ def _store_login(sess: dict[str, Any]) -> dict[str, Any]:
     browser = client_identity.client_key()
     local = is_local_request()
     sessions.set_browser(browser, {**sess, "local": local, "device": request_device_label()})
+    sessions.set_score_format(sess["user_id"], sess["score_format"])
     tab = _tab_id()
     if not local and tab:
         sessions.hold(sess["user_id"], browser, tab)
@@ -459,12 +460,12 @@ query {
 """.strip()
 
 MEDIA_LIST_QUERY = """
-query ($userId: Int, $mediaId: Int) {
+query ($userId: Int, $mediaId: Int, $scoreFormat: ScoreFormat) {
   MediaList(userId: $userId, mediaId: $mediaId) {
     id
     status
     progress
-    score
+    score(format: $scoreFormat)
     repeat
     startedAt { year month day }
     completedAt { year month day }
@@ -499,6 +500,7 @@ mutation (
   $startedAt: FuzzyDateInput
   $completedAt: FuzzyDateInput
   $repeat: Int
+  $scoreFormat: ScoreFormat
 ) {
   SaveMediaListEntry(
     mediaId: $mediaId
@@ -511,7 +513,7 @@ mutation (
     id
     status
     progress
-    score
+    score(format: $scoreFormat)
     repeat
     startedAt { year month day }
     completedAt { year month day }
@@ -526,12 +528,12 @@ mutation (
 """.strip()
 
 SAVE_SCORE = """
-mutation ($mediaId: Int, $score: Float) {
+mutation ($mediaId: Int, $score: Float, $scoreFormat: ScoreFormat) {
   SaveMediaListEntry(mediaId: $mediaId, score: $score) {
     id
     status
     progress
-    score
+    score(format: $scoreFormat)
     media {
       id
       episodes
@@ -541,6 +543,11 @@ mutation ($mediaId: Int, $score: Float) {
   }
 }
 """.strip()
+
+
+def _with_score_format(user_id: int, variables: dict[str, Any]) -> dict[str, Any]:
+    """The variables of a query that reads a score, asking for it in the account's format."""
+    return {**variables, "scoreFormat": sessions.score_format_of(user_id)}
 
 
 def invalidate_user_media_list(user_id: int, media_id: int) -> None:
@@ -580,7 +587,11 @@ def get_user_media_list(
                     return payload
                 _list_cache.pop(key, None)
 
-    data = _graphql(MEDIA_LIST_QUERY, {"userId": user_id, "mediaId": media_id}, token=token)
+    data = _graphql(
+        MEDIA_LIST_QUERY,
+        _with_score_format(user_id, {"userId": user_id, "mediaId": media_id}),
+        token=token,
+    )
     if data is None:
         # Transport / hard GraphQL failure — do not cache as "not on list"
         raise ListFetchError(f"MediaList lookup failed for media {media_id}")
@@ -678,7 +689,7 @@ def _login_viewer(token: str) -> dict[str, Any] | None:
 
 
 def _refresh_score_format(sess: dict[str, Any]) -> str:
-    """The account's score format, read fresh from AniList and stored in this browser's session.
+    """The account's score format, read fresh from AniList and stored in the account's sessions.
 
     Falls back to the stored format when AniList could not be asked.
     """
@@ -687,7 +698,7 @@ def _refresh_score_format(sess: dict[str, Any]) -> str:
         return normalize_format(sess.get("score_format"))
     opts = viewer.get("mediaListOptions")
     fmt = normalize_format(opts.get("scoreFormat") if isinstance(opts, dict) else None)
-    sessions.update_browser(client_identity.client_key(), score_format=fmt)
+    sessions.set_score_format(int(sess["user_id"]), fmt)
     return fmt
 
 
@@ -972,7 +983,9 @@ def try_update_progress(
     except list_update.EpisodeBeyondTotal:
         return _beyond_total(_episodes_total(before))
 
-    data = _graphql(SAVE_PROGRESS, {"mediaId": media_id, **plan}, token=token)
+    data = _graphql(
+        SAVE_PROGRESS, _with_score_format(user_id, {"mediaId": media_id, **plan}), token=token
+    )
     if not data or not data.get("SaveMediaListEntry"):
         return {"ok": False, "error": "update_failed", "mediaId": media_id}
 
@@ -984,7 +997,11 @@ def try_update_progress(
         te = media.get("episodes")
         if isinstance(te, int) and te == episode:
             plan2 = list_update.plan_list_update(before, episode, total=te, today=_today())
-            data2 = _graphql(SAVE_PROGRESS, {"mediaId": media_id, **plan2}, token=token)
+            data2 = _graphql(
+                SAVE_PROGRESS,
+                _with_score_format(user_id, {"mediaId": media_id, **plan2}),
+                token=token,
+            )
             if data2 and data2.get("SaveMediaListEntry"):
                 saved = data2["SaveMediaListEntry"]
                 media = saved.get("media") if isinstance(saved, dict) else media
@@ -1434,7 +1451,7 @@ def register_anilist_sync(app: Flask) -> None:
                         opts.get("scoreFormat") if isinstance(opts, dict) else None
                     )
                     sess["score_format"] = fmt
-                    sessions.update_browser(browser, score_format=fmt)
+                    sessions.set_score_format(int(sess["user_id"]), fmt)
             except TokenRejected as e:
                 sessions.drop_token(e.token, "revoked")
                 return _logged_out_status(browser, rl)
@@ -1778,7 +1795,9 @@ def register_anilist_sync(app: Flask) -> None:
             sess.get("username"),
         )
         token = str(sess["access_token"])
-        data = _graphql(SAVE_SCORE, {"mediaId": media_id, "score": score}, token=token)
+        data = _graphql(
+            SAVE_SCORE, {"mediaId": media_id, "score": score, "scoreFormat": fmt}, token=token
+        )
         if not data or not data.get("SaveMediaListEntry"):
             return jsonify({"ok": False, "error": "update_failed"}), 502
         saved = data["SaveMediaListEntry"]
@@ -1871,7 +1890,11 @@ def register_anilist_sync(app: Flask) -> None:
         # Each write is cached as soon as it succeeded, so a rewatch whose
         # second write failed shows its first one, and a retry only sends the second.
         for write in writes:
-            data = _graphql(SAVE_PROGRESS, {"mediaId": media_id, **write}, token=token)
+            data = _graphql(
+                SAVE_PROGRESS,
+                _with_score_format(user_id, {"mediaId": media_id, **write}),
+                token=token,
+            )
             if not data or not data.get("SaveMediaListEntry"):
                 return _save_failed_answer()
             saved = data["SaveMediaListEntry"]

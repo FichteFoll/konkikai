@@ -9,8 +9,16 @@ import {
   type EpisodePosition,
 } from "@/lib/player/anilist-tones";
 import type { AnilistRowInfo } from "@/components/player/playlist/use-anilist-row-info";
+import { RowText } from "@/components/player/playlist/row-text";
 import { useUntrustedSources } from "@/components/player/playlist/use-untrusted-sources";
 import { displayTitle, type AnilistTitleLanguage } from "@/lib/player/anilist-title-language";
+import {
+  ROW_COVER_CLASS,
+  ROW_TEXT_ALONE_CLASS,
+  ROW_TEXT_BY_COVER_CLASS,
+  rowDetails,
+  urlHost,
+} from "@/lib/player/playlist-row-style";
 import { cn } from "@/lib/utils";
 import { usePlayerStore } from "@/lib/player/store";
 import type { MediaItem } from "@/lib/player/types";
@@ -59,7 +67,7 @@ export function UpNextTab({
   const untrustedNoteShown = end.kind === "untrusted" && more === 0;
   return (
     <div className="p-3">
-      <ol className="border-t border-border">
+      <ol className="@container border-t border-border">
         {indices.map((index) => {
           const item = playlist[index];
           if (!item) return null;
@@ -104,42 +112,45 @@ function UpNextItem({
   language: AnilistTitleLanguage;
   stopsBefore: boolean;
 }) {
-  const fade = "linear-gradient(to right, transparent, black 40%)";
+  const title = displayTitle(item.title, info?.names, language);
+  const cover = info?.coverImage;
   return (
     <li className="grid min-h-12 grid-cols-[5px_minmax(0,1fr)_7rem] items-center border-b border-border bg-card">
       <span className={cn("self-stretch", titleTone && ANILIST_TONE_BAR_CLASS[titleTone])} />
-      <div className="min-w-0 py-1.5 pl-3">
-        <div className="flex items-baseline gap-2">
-          <span className="min-w-0 flex-1 truncate text-[15px] font-bold">
-            {displayTitle(item.title, info?.names, language)}
-          </span>
-          {item.episodeLabel ? (
-            <span
-              className={cn(
-                "shrink-0 font-mono text-xs font-semibold tabular-nums",
-                episodeTone ? ANILIST_TONE_CLASS[episodeTone] : "text-muted-foreground",
-              )}
-            >
-              {item.episodeLabel}
-            </span>
-          ) : null}
-        </div>
-        {item.subtitle ? (
-          <p className="truncate text-xs text-muted-foreground">{item.subtitle}</p>
-        ) : null}
+      <div
+        className={cn(
+          "relative z-10 min-w-0 py-1.5 pl-3",
+          cover ? ROW_TEXT_BY_COVER_CLASS.upNext : ROW_TEXT_ALONE_CLASS,
+        )}
+      >
+        <RowText
+          className="pr-2"
+          title={title}
+          titleClassName="font-bold"
+          episode={
+            item.episodeLabel ? (
+              <span
+                className={cn(
+                  "font-mono text-xs font-semibold tabular-nums",
+                  episodeTone ? ANILIST_TONE_CLASS[episodeTone] : "text-muted-foreground",
+                )}
+              >
+                {item.episodeLabel}
+              </span>
+            ) : null
+          }
+          badges={null}
+          host={urlHost(item.source)}
+          subtitle={rowDetails(item)}
+          subtitleTooltip={item.source}
+        />
         {stopsBefore ? (
           <p className="text-xs text-muted-foreground">Playback stops before this untrusted URL</p>
         ) : null}
       </div>
-      <span
-        className="self-stretch bg-cover"
-        style={{
-          backgroundImage: info?.coverImage ? `url(${info.coverImage})` : undefined,
-          backgroundPosition: "center 25%",
-          maskImage: fade,
-          WebkitMaskImage: fade,
-        }}
-      />
+      {cover ? (
+        <span className={ROW_COVER_CLASS.upNext} style={{ backgroundImage: `url(${cover})` }} />
+      ) : null}
     </li>
   );
 }

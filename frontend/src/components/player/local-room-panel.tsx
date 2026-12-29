@@ -61,9 +61,8 @@ export function LocalRoomPanel({
           <Button
             type="button"
             size="sm"
-            variant="outline"
+            variant={lanRunning ? "active" : "outline"}
             aria-pressed={lanRunning}
-            className={cn(lanRunning && "bg-playing/15 text-playing hover:bg-playing/25")}
             onClick={toggleLan}
           >
             {lanRunning ? (

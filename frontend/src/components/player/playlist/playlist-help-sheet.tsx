@@ -1,10 +1,11 @@
 import { useState, type ReactNode } from "react";
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { GripVertical } from "lucide-react";
+import { TabbedSheetContent } from "@/components/player/tabbed-sheet";
+import { Sheet } from "@/components/ui/sheet";
 import {
   ANILIST_EPISODE_TONE_MEANING,
   ANILIST_TITLE_DEFAULT_MEANING,
   ANILIST_TITLE_TONE_MEANING,
-  ANILIST_TONE_BAR_CLASS,
   ANILIST_TONE_CLASS,
 } from "@/lib/player/anilist-tones";
 import { usePlayerStore } from "@/lib/player/store";
@@ -16,104 +17,24 @@ import {
 import { cn } from "@/lib/utils";
 
 type HelpEntry = { gesture: string; effect: string };
-type InputMode = "touch" | "mouse";
 
-const PLAY_ROW_EFFECT =
-  "Plays it now. A file missing locally also opens its download picker. In a sub-playlist, asks whether to queue it, play it next or play it now in the room's playlist.";
+const HELP_TABS = [
+  { id: "touch", label: "Touch" },
+  { id: "desktop", label: "Mouse and keyboard" },
+  { id: "anilist", label: "AniList" },
+] as const;
 
-const MENU_HELP: HelpEntry = {
-  gesture: "⋮ menu",
-  effect:
-    "Opens the show on AniList when the row is matched, or looks it up on IMDb, AniDB, MyAnimeList and KeyFrame Staff List; fixes its AniList match, marks its episode as watched on AniList, sets your score, plays the row next (or queues it) or now (in a sub-playlist, queues it or plays it next), adds the next episode, or the one after your AniList progress when that differs, picks a file of the same episode to download or add below, adds a marker below it, moves or copies it to a sub-playlist, edits its path or removes it.",
-};
+type HelpTabId = (typeof HELP_TABS)[number]["id"];
 
-const TOUCH_HELP_BEFORE_SWIPES: HelpEntry[] = [
-  {
-    gesture: "Drag the grip",
-    effect:
-      "Moves the row. A dashed line marks where it came from, to drop it back there. Dragging a group's header moves the group with its rows.",
-  },
-  {
-    gesture: 'Drop on "Drop here to cancel"',
-    effect: "Ends a drag without moving anything.",
-  },
-  {
-    gesture: "Long-press the grip",
-    effect:
-      "Starts multi-select. Tap rows to add or remove them, drag a selected grip to move all of them. The header then offers Queue or Next, Group and Delete.",
-  },
-];
+// The lists for touch and mouse share their order, so that they are easy to compare.
 
-const TOUCH_HELP_AFTER_SWIPES: HelpEntry[] = [
-  {
-    gesture: "Double-tap a row",
-    effect: PLAY_ROW_EFFECT,
-  },
-  {
-    gesture: "Long-press a row",
-    effect:
-      "Copies its title and episode. In multi-select, selects every row from the last selected one through this one.",
-  },
-  {
-    gesture: "Drop on a group's name",
-    effect: "Appends the dragged rows to that group, also when it is collapsed.",
-  },
-  {
-    gesture: "Tap outside the playlist",
-    effect: "Leaves multi-select, like the X in the header.",
-  },
-  MENU_HELP,
-];
-
-const MOUSE_HELP: HelpEntry[] = [
-  {
-    gesture: "Double-click a row",
-    effect: PLAY_ROW_EFFECT,
-  },
-  {
-    gesture: "Shift+click",
-    effect:
-      "Starts multi-select, then selects every row from the last selected one through the clicked one. While selecting, a plain click adds or removes a row.",
-  },
-  {
-    gesture: "Right-click a row",
-    effect: "Opens its ⋮ menu at the pointer, or the actions for the selection on a selected row.",
-  },
-  {
-    gesture: "Drag the grip",
-    effect:
-      "Moves the row, or the selection when dragging a selected grip. Drop on a group's name to append to that group.",
-  },
-  {
-    gesture: 'Esc, or drop on "Drop here to cancel"',
-    effect: "Cancels a drag without moving anything.",
-  },
-  {
-    gesture: "Long-press a row",
-    effect:
-      "Copies its title and episode. In multi-select, selects every row from the last selected one through this one.",
-  },
-  {
-    gesture: "Click outside the playlist",
-    effect: "Leaves multi-select, like the X in the header.",
-  },
-  MENU_HELP,
-  { gesture: "Space", effect: "Plays or pauses." },
-  { gesture: "← / →", effect: "Seeks back or forward by the seek step." },
-  { gesture: "↑ / ↓", effect: "Raises or lowers the volume." },
-  {
-    gesture: "N / P",
-    effect: "Next or previous chapter, or playlist item when there is no further chapter.",
-  },
-  { gesture: "M", effect: "Mutes or unmutes." },
-  { gesture: "Del", effect: "Removes the selected rows, asking first when there are several." },
-  {
-    gesture: "Ctrl+F / Cmd+F",
-    effect:
-      "Filters the playlist by title or file name. In the room log, the browser's own search.",
-  },
-  { gesture: "?", effect: "Opens this help." },
-];
+const PLAY_ROW_EFFECT = "Plays it. In a sub-playlist, asks how to add it to the room's playlist.";
+const DRAG_GRIP_EFFECT =
+  "Moves the row, a group with its rows, or the whole selection. Drop on a group's name to append to the group.";
+const CANCEL_DRAG_EFFECT = "Cancels the drag.";
+const COPY_ROW_EFFECT =
+  "Copies its title and episode. In multi-select, selects all rows from the last selected one to this one.";
+const LEAVE_SELECTION_EFFECT = "Leaves multi-select.";
 
 function touchHelp(swipes: Record<SwipeDirection, SwipeActionId>): HelpEntry[] {
   const swipeEntries: HelpEntry[] = [];
@@ -123,12 +44,44 @@ function touchHelp(swipes: Record<SwipeDirection, SwipeActionId>): HelpEntry[] {
   if (swipes.right !== "none") {
     swipeEntries.push({ gesture: "Swipe right", effect: swipeActionHelp(swipes.right) });
   }
-  return [...TOUCH_HELP_BEFORE_SWIPES, ...swipeEntries, ...TOUCH_HELP_AFTER_SWIPES];
+  return [
+    { gesture: "Double-tap a row", effect: PLAY_ROW_EFFECT },
+    { gesture: "⋮ button", effect: "Opens the row's menu." },
+    ...swipeEntries,
+    { gesture: "Drag the grip", effect: DRAG_GRIP_EFFECT },
+    { gesture: 'Drop on "Drop here to cancel"', effect: CANCEL_DRAG_EFFECT },
+    {
+      gesture: "Long-press the grip",
+      effect: "Starts multi-select. Tap rows to add or remove them.",
+    },
+    { gesture: "Long-press a row", effect: COPY_ROW_EFFECT },
+    { gesture: "Tap outside the playlist", effect: LEAVE_SELECTION_EFFECT },
+  ];
 }
 
-function helpEntries(mode: InputMode, swipes: Record<SwipeDirection, SwipeActionId>): HelpEntry[] {
-  return mode === "touch" ? touchHelp(swipes) : MOUSE_HELP;
-}
+const MOUSE_HELP: HelpEntry[] = [
+  { gesture: "Double-click a row", effect: PLAY_ROW_EFFECT },
+  { gesture: "Right-click a row", effect: "Opens the menu of the row or of the selection." },
+  { gesture: "Drag the grip", effect: DRAG_GRIP_EFFECT },
+  { gesture: 'Esc, or drop on "Drop here to cancel"', effect: CANCEL_DRAG_EFFECT },
+  {
+    gesture: "Shift+click a row",
+    effect: "Starts multi-select, or extends it to this row. Click rows to add or remove them.",
+  },
+  { gesture: "Long-press a row", effect: COPY_ROW_EFFECT },
+  { gesture: "Click outside the playlist", effect: LEAVE_SELECTION_EFFECT },
+];
+
+const KEYBOARD_HELP: HelpEntry[] = [
+  { gesture: "Space", effect: "Plays or pauses." },
+  { gesture: "← / →", effect: "Seeks back or forward." },
+  { gesture: "↑ / ↓", effect: "Raises or lowers the volume." },
+  { gesture: "M", effect: "Mutes or unmutes." },
+  { gesture: "N / P", effect: "Next or previous chapter, or playlist item if there is none." },
+  { gesture: "Del", effect: "Removes the selected rows." },
+  { gesture: "Ctrl+F / Cmd+F", effect: "Filters the playlist." },
+  { gesture: "?", effect: "Opens this help." },
+];
 
 function prefersTouch() {
   return window.matchMedia("(pointer: coarse)").matches;
@@ -146,48 +99,60 @@ export function PlaylistHelpSheet() {
         if (!next) closePlaylistHelp();
       }}
     >
-      <SheetContent className="mx-auto max-h-[85dvh] max-w-2xl overflow-y-auto pb-8 min-[42rem]:border-x">
-        <PlaylistHelpContent />
-      </SheetContent>
+      <PlaylistHelpContent />
     </Sheet>
   );
 }
 
 function PlaylistHelpContent() {
-  // Mounted per opening, so the list follows the current pointer each time.
-  const [mode, setMode] = useState<InputMode>(() => (prefersTouch() ? "touch" : "mouse"));
-  const other: InputMode = mode === "touch" ? "mouse" : "touch";
+  // Mounted per opening, so the first tab follows the current pointer each time.
+  const [tab, setTab] = useState<HelpTabId>(() => (prefersTouch() ? "touch" : "desktop"));
+
+  return (
+    <TabbedSheetContent
+      title="Playlist help"
+      tabsLabel="Help sections"
+      tabs={HELP_TABS}
+      active={tab}
+      onSelect={setTab}
+    >
+      <ActiveHelp tab={tab} />
+    </TabbedSheetContent>
+  );
+}
+
+function ActiveHelp({ tab }: { tab: HelpTabId }) {
   const swipeLeft = usePlayerStore((s) => s.swipeLeft);
   const swipeRight = usePlayerStore((s) => s.swipeRight);
 
-  return (
-    <div className="space-y-6">
-      <SheetHeader>
-        <SheetTitle>Playlist help</SheetTitle>
-      </SheetHeader>
-      <section className="space-y-2">
-        <div className="flex items-baseline justify-between gap-2">
-          <h3 className="text-sm font-medium">
-            {mode === "touch" ? "Touch" : "Mouse and keyboard"}
-          </h3>
-          <button
-            type="button"
-            className="text-xs font-medium text-playing hover:underline"
-            onClick={() => setMode(other)}
-          >
-            {other === "touch" ? "Show touch" : "Show mouse and keyboard"}
-          </button>
+  switch (tab) {
+    case "touch":
+      return <HelpList entries={touchHelp({ left: swipeLeft, right: swipeRight })} />;
+    case "desktop":
+      return (
+        <div className="space-y-5">
+          <section className="space-y-2">
+            <HelpHeading>Mouse</HelpHeading>
+            <HelpList entries={MOUSE_HELP} />
+          </section>
+          <section className="space-y-2">
+            <HelpHeading>Keyboard</HelpHeading>
+            <HelpList entries={KEYBOARD_HELP} />
+          </section>
         </div>
-        <HelpList entries={helpEntries(mode, { left: swipeLeft, right: swipeRight })} />
-      </section>
-      <AnilistLegend />
-    </div>
-  );
+      );
+    case "anilist":
+      return <AnilistLegend />;
+  }
+}
+
+function HelpHeading({ children }: { children: ReactNode }) {
+  return <h3 className="text-xs font-medium text-muted-foreground">{children}</h3>;
 }
 
 function HelpList({ entries }: { entries: HelpEntry[] }) {
   return (
-    <dl className="grid grid-cols-1 gap-x-4 gap-y-1 text-sm sm:grid-cols-[minmax(0,12rem)_1fr] sm:gap-y-2">
+    <dl className="grid grid-cols-1 gap-x-4 gap-y-1 text-sm sm:grid-cols-[minmax(0,12rem)_minmax(0,48rem)] lg:grid-cols-[17rem_minmax(0,48rem)] sm:gap-y-2">
       {entries.map(({ gesture, effect }) => (
         <div key={gesture} className="contents">
           <dt className="pt-1 font-medium sm:pt-0">{gesture}</dt>
@@ -207,10 +172,9 @@ const TITLE_TONES = Object.keys(ANILIST_TITLE_TONE_MEANING) as Array<
 
 function AnilistLegend() {
   return (
-    <section className="space-y-3">
-      <h3 className="text-sm font-medium">AniList colors</h3>
+    <div className="space-y-4">
       <div className="space-y-1">
-        <h4 className="text-xs font-medium text-muted-foreground">Episode numbers</h4>
+        <HelpHeading>Colors of episode numbers</HelpHeading>
         <ul className="space-y-1 text-sm">
           {EPISODE_TONES.map((tone) => (
             <LegendEntry
@@ -223,25 +187,30 @@ function AnilistLegend() {
         </ul>
       </div>
       <div className="space-y-1">
-        <h4 className="text-xs font-medium text-muted-foreground">Show status bar</h4>
+        <HelpHeading>Colors of grips (show status)</HelpHeading>
         <ul className="space-y-1 text-sm">
           {TITLE_TONES.map((tone) => (
             <LegendEntry
               key={tone}
-              swatch={<BarSwatch className={ANILIST_TONE_BAR_CLASS[tone]} />}
+              swatch={<GripSwatch className={ANILIST_TONE_CLASS[tone]} />}
               meaning={ANILIST_TITLE_TONE_MEANING[tone]}
             />
           ))}
-          <LegendEntry swatch={<BarSwatch />} meaning={ANILIST_TITLE_DEFAULT_MEANING} />
+          <LegendEntry swatch={<GripSwatch />} meaning={ANILIST_TITLE_DEFAULT_MEANING} />
         </ul>
       </div>
-    </section>
+    </div>
   );
 }
 
-/** The status bar of a playlist row; without a class, the empty bar of a show you are watching. */
-function BarSwatch({ className }: { className?: string }) {
-  return <span className={cn("inline-block h-4 w-1.5", className)} />;
+/** The drag handle of a playlist row; without a class, the plain one of a show you are watching. */
+function GripSwatch({ className }: { className?: string }) {
+  return (
+    <GripVertical
+      className={cn("inline-block size-4 align-text-bottom text-muted-foreground", className)}
+      aria-hidden
+    />
+  );
 }
 
 function LegendEntry({

@@ -40,7 +40,7 @@ The login belongs to the browser, not to the device or the person:
 all tabs of a browser share it,
 and another browser or device logs in on its own,
 also to the same AniList account.
-The room log names the AniList user of the browser that changed the playlist,
+The room log names the AniList user of a remote browser that changed the playlist,
 see [Messages on the OSD and in the room log](rooms.md#messages-on-the-osd-and-in-the-room-log).
 The host keeps the access token of every login
 (see [file locations](configuration.md)).
@@ -74,7 +74,7 @@ the switch "Update my list", "Log in" or "Log out",
 and a link to the settings.
 The button looks different per state:
 
-- **Teal outline**: logged in, and playback updates this account.
+- **Green icon with a faint outline**: logged in, and playback updates this account.
 - **Plain**: logged in, but updates are off for this account.
 - **Amber outline**: updates are off for every account,
   because "Update AniList from playback" is switched off on the host.
@@ -361,6 +361,9 @@ It uses the score format set in your AniList profile:
 - 10-point: buttons 1 to 10,
 - 10-point decimal: buttons in steps of 0.5, plus a field for other values with one decimal,
 - 100-point: a slider plus a field.
+
+The dialog opens with the show's current score selected.
+A 10-point decimal score between two buttons, such as 7.3, shows a line between them.
 
 "Remove score" removes an existing score.
 If the score format was changed on AniList meanwhile,

@@ -54,6 +54,7 @@ from pathlib import Path
 from typing import Any
 
 from konkikai import paths
+from konkikai.anilist.scores import normalize_format
 from konkikai.web import events
 
 _lock = threading.Lock()
@@ -331,6 +332,29 @@ def update_browser(browser_id: str, **fields: Any) -> None:
         entry.update(fields)
         _save(data)
         _changed()
+
+
+def set_score_format(user_id: int, score_format: str) -> None:
+    """Store the account's AniList score format for all of its browsers."""
+    with _lock:
+        data = _load_locked()
+        entries = [data["browsers"][b] for b in _browsers_of_locked(data, user_id)]
+        if all(entry.get("score_format") == score_format for entry in entries):
+            return
+        for entry in entries:
+            entry["score_format"] = score_format
+        _save(data)
+        _changed()
+
+
+def score_format_of(user_id: int) -> str:
+    """The account's score format as last stored; `POINT_100` when it is unknown."""
+    with _lock:
+        data = _load_locked()
+        formats = [
+            data["browsers"][b].get("score_format") for b in _browsers_of_locked(data, user_id)
+        ]
+    return normalize_format(next(filter(None, formats), None))
 
 
 def remove_browser(browser_id: str) -> None:

@@ -18,6 +18,7 @@ from konkikai.subplaylists.manager import SubplaylistManager
 from konkikai.subplaylists.metadata import sub_room
 from konkikai.syncplay.playlist_ops import apply_ops, normalize_playlist
 from konkikai.web import notifications, server
+from konkikai.web.dual_server import ENV_KEY
 
 ROOM = "R"
 
@@ -61,11 +62,14 @@ class Room:
         response = self.client.post("/api/syncplay_playlist", json={"ops": ops}, headers=headers)
         return response.status_code, response.get_json()
 
-    def act(self, action: str, browser: str, **body: Any) -> dict[str, Any]:
+    def act(
+        self, action: str, browser: str, *, listener: str = "lan", **body: Any
+    ) -> dict[str, Any]:
         response = self.client.post(
             "/api/subplaylists",
             json={"action": action, **body},
             headers={"X-Client-Id": browser},
+            environ_base={ENV_KEY: listener},
         )
         assert response.status_code == 200, response.json
         return response.get_json()
@@ -431,6 +435,16 @@ def test_the_actions_name_the_anilist_user(room, phone):
         "aki (AniList) renamed sub-playlist 'Cozy' to 'Cozy picks'",
         "aki (AniList) deleted sub-playlist 'Cozy picks'",
         "aki (AniList) restored sub-playlist 'Cozy picks'",
+    ]
+
+
+def test_the_actions_of_the_host_ui_name_the_room_user(room, phone):
+    cozy = room.act("create", phone, listener="local", name="Cozy")["id"]
+    room.act("rename", phone, listener="local", id=cozy, name="Cozy picks")
+
+    assert room.main.log == [
+        "me created sub-playlist 'Cozy'",
+        "me renamed sub-playlist 'Cozy' to 'Cozy picks'",
     ]
 
 

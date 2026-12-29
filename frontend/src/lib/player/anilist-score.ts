@@ -46,6 +46,11 @@ export function scoreDecimals(format: ScoreFormat): number {
   return format === "POINT_10_DECIMAL" ? 1 : 0;
 }
 
+/** The half step at or below a score, e.g. 7 for 7.3. */
+export function stepBelow(score: number): number {
+  return Math.floor(score * 2) / 2;
+}
+
 /** Parses a typed score from 1 to the format's maximum; 0 ("no score") is not selectable. */
 export function parseScoreInput(raw: string, format: ScoreFormat): ScoreInput {
   const { max } = scoreControl(format);

@@ -192,7 +192,7 @@ They are never shown on the OSD.
 
 Several people can change the playlist through one konkikai,
 which is a single member of the room.
-When the browser that made a change is logged in to AniList,
+When a browser that uses the remote UI makes a change and is logged in to AniList,
 the log names that AniList user, followed by "(AniList)",
 for example `aki (AniList) added 'x.mkv' to the playlist`.
 A room member who is also called aki stays plain `aki`.
@@ -202,13 +202,14 @@ A room member who is also called aki stays plain `aki`.
   to selecting another item,
   and to creating, renaming, deleting and restoring a sub-playlist
   and clearing its played section,
-  in the host UI and the remote UI,
   whether or not the account gets progress updates.
-- Without an AniList login, the lines name konkikai's own name in the room.
-  So do changes that nobody requested, such as advancing at the end of a file,
-  and all pauses and seeks.
-  The lines about creating, renaming, deleting, restoring and clearing name nobody then,
-  and those about moves to the played section never do.
+- Changes made in the host UI always name konkikai's own name in the room,
+  whichever AniList account it is logged in to.
+- In a remote browser without an AniList login, the lines name konkikai's own name as well,
+  except those about creating, renaming, deleting, restoring and clearing, which name nobody.
+- Changes that nobody requested, such as advancing at the end of a file,
+  and all pauses and seeks name konkikai's own name.
+  Moves to the played section name nobody.
 - Only this konkikai's log names AniList users.
   Other room members see konkikai's name in the room,
   as Syncplay transmits no other.
@@ -236,6 +237,8 @@ The host UI shows
     as an amber note on that member's chip,
   - a member whose file differs from the room's current item
     as a red chip, with their file, its length and size listed below the chips,
+    once that has lasted 1.5 seconds,
+    so that not everyone turns red for a moment when the current item changes,
   - a footer with "Last paused by", naming who paused, at which position and when,
     and one line about the latest sync message from the server:
     the room's position and the member it was taken from,

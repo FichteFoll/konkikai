@@ -4,6 +4,13 @@
 /* `dark:` follows the app theme (the `light` class on <html>), not the OS colour scheme. */
 @custom-variant dark (&:where(:root:not(.light), :root:not(.light) *));
 
+/* Devices with a mouse or touchpad and no touch screen, so that a right-click is always possible. */
+@custom-variant mouse-only {
+  @media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
+    @slot;
+  }
+}
+
 @theme {
   --font-sans: "Zen Kaku Gothic New", ui-sans-serif, system-ui, sans-serif;
   --font-display: "Zen Kaku Gothic New", ui-sans-serif, system-ui, sans-serif;
@@ -38,7 +45,6 @@
   --color-al-yellow: var(--al-yellow);
   --color-al-green: var(--al-green);
   --color-al-blue: var(--al-blue);
-  --color-al-teal: var(--al-teal);
   --color-al-amber: var(--al-amber);
   --color-warn: var(--warn);
 
@@ -77,7 +83,6 @@
   --al-yellow: #e9c84f;
   --al-green: #5fd6a4;
   --al-blue: #74a9ff;
-  --al-teal: #3dd6c6;
   --al-amber: #f0b43c;
   --warn: #e8a23c;
 
@@ -117,7 +122,6 @@
   --al-yellow: #a07c00;
   --al-green: #0f7a62;
   --al-blue: #2f63c9;
-  --al-teal: #0b8a80;
   --al-amber: #b37400;
   --warn: #a86200;
 }

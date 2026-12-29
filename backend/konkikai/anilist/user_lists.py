@@ -24,19 +24,20 @@ import time
 from collections.abc import Callable
 from typing import Any
 
+from konkikai.anilist import sessions
 from konkikai.web import events
 
 GraphqlFn = Callable[[str, dict[str, Any], str], Any]
 
 MEDIA_LIST_COLLECTION = """
-query ($userId: Int) {
+query ($userId: Int, $scoreFormat: ScoreFormat) {
   MediaListCollection(userId: $userId, type: ANIME) {
     lists {
       entries {
         mediaId
         status
         progress
-        score
+        score(format: $scoreFormat)
         media {
           id
           episodes
@@ -161,9 +162,8 @@ def refresh(user_id: int, token: str, graphql_fn: GraphqlFn, *, since: float | N
                 return user_id in _lists
             _fetching.add(user_id)
         try:
-            parsed = _parse_collection(
-                graphql_fn(MEDIA_LIST_COLLECTION, {"userId": user_id}, token)
-            )
+            variables = {"userId": user_id, "scoreFormat": sessions.score_format_of(user_id)}
+            parsed = _parse_collection(graphql_fn(MEDIA_LIST_COLLECTION, variables, token))
             if parsed is None:
                 with _lock:
                     _last_failure[user_id] = time.monotonic()

@@ -572,7 +572,6 @@ export const Playlist = memo(function Playlist({
               <SectionEndRow
                 key={item.id}
                 index={index}
-                title={item.source}
                 hidden={view.hiddenBy[index] !== null}
               />
             );

@@ -3,6 +3,7 @@ import type { konkikaiApi } from "@/lib/player/api";
 import { formatTime } from "@/lib/player/format";
 import { formatRoomAddress } from "@/lib/player/room-address";
 import { formatFileFacts, rawFactsTitle, roomCardModel, type RoomChip } from "@/lib/player/room-card";
+import { useSettledMismatches } from "@/lib/player/use-settled-mismatches";
 import { cn } from "@/lib/utils";
 
 type RoomPayload = Awaited<ReturnType<typeof konkikaiApi.room>>;
@@ -25,7 +26,7 @@ export function RoomCard({
   lastPause: LastPause | null;
   location?: { server: string | undefined; room: string; connected: boolean };
 }) {
-  const model = roomCardModel(users);
+  const model = roomCardModel(useSettledMismatches(users));
   return (
     <div className="shrink-0 rounded-md border border-border bg-card">
       <div className="flex items-baseline gap-2 px-3.5 py-2.5">
@@ -95,7 +96,6 @@ function UserChip({ chip }: { chip: RoomChip }) {
         "inline-flex h-7 items-center gap-1.5 rounded-sm border border-border px-2.5 text-[13px]",
         chip.otherFile && "border-al-red",
       )}
-      title={chip.otherFile ? "Plays another file" : undefined}
     >
       <span className={cn("font-bold", chip.otherFile && "text-al-red")}>
         {chip.name}

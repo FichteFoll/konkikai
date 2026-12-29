@@ -104,8 +104,12 @@ Tabs that have nothing to show are dimmed.
   at a separator, before or at the end of a section,
   at the end of the playlist, or before a URL on an untrusted domain.
   See [Playlist](playlist.md) for separators and sections.
-  Each item shows the show's AniList status as a bar
-  and its episode number coloured, both as in the playlist.
+  Each item shows the show's AniList status as a bar at its left edge
+  and its episode number coloured,
+  both in the [colours of the playlist](playlist.md#anilist-colours).
+  Long titles wrap and URLs show their host and channel
+  [as in the playlist](playlist.md#rows) too,
+  but the items have no badges.
 - **Series** (the default in the wide layout):
   the AniList entry the current item is matched to,
   with its cover, title, format, season and synopsis,
@@ -144,7 +148,8 @@ Tabs that have nothing to show are dimmed.
 - **Log** (the default in the host UI):
   the room log,
   pinned to its newest line.
-  On narrow pages it fills the space above the controls.
+  On narrow pages it fills the space above the controls,
+  but takes at least 40% of the screen height, for which the page scrolls if needed.
   See [Rooms](rooms.md#the-room-in-the-host-ui-and-the-remote-ui).
 
 The browser remembers the last tab you picked.

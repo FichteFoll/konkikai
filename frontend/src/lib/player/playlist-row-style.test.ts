@@ -1,26 +1,38 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { rowTextLayout, rowTitleState, urlHost } from "./playlist-row-style.ts";
+import { rowDetails, rowTextLayout, rowTitleState, urlHost } from "./playlist-row-style.ts";
 
 describe("rowTitleState", () => {
   it("is null without any flag", () => {
-    assert.equal(rowTitleState({ missing: false, network: false, played: false }), null);
+    assert.equal(rowTitleState({ network: false, played: false }), null);
   });
 
   it("reports each flag on its own", () => {
-    assert.equal(rowTitleState({ missing: true, network: false, played: false }), "missing");
-    assert.equal(rowTitleState({ missing: false, network: true, played: false }), "network");
-    assert.equal(rowTitleState({ missing: false, network: false, played: true }), "played");
-  });
-
-  it("prefers missing over network and played", () => {
-    assert.equal(rowTitleState({ missing: true, network: true, played: true }), "missing");
-    assert.equal(rowTitleState({ missing: true, network: false, played: true }), "missing");
-    assert.equal(rowTitleState({ missing: true, network: true, played: false }), "missing");
+    assert.equal(rowTitleState({ network: true, played: false }), "network");
+    assert.equal(rowTitleState({ network: false, played: true }), "played");
   });
 
   it("prefers network over played", () => {
-    assert.equal(rowTitleState({ missing: false, network: true, played: true }), "network");
+    assert.equal(rowTitleState({ network: true, played: true }), "network");
+  });
+});
+
+describe("rowDetails", () => {
+  const source = "https://www.example.com/watch";
+
+  it("is the channel of a video link", () => {
+    const item = { source, artist: "", videoLink: true, subtitle: "example.com · Some Channel" };
+    assert.equal(rowDetails({ ...item, channel: "Some Channel" }), "Some Channel");
+    assert.equal(rowDetails(item), "");
+  });
+
+  it("is the subtitle, else the artist", () => {
+    assert.equal(rowDetails({ source: "a.mkv", artist: "B", subtitle: "Pilot" }), "Pilot");
+    assert.equal(rowDetails({ source: "a.mkv", artist: "B" }), "B");
+  });
+
+  it("leaves out a subtitle that repeats the host", () => {
+    assert.equal(rowDetails({ source, artist: "", subtitle: "example.com" }), "");
   });
 });
 

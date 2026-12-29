@@ -133,7 +133,7 @@ def test_rows_fetch_once_within_max_age(clock):
     assert len(gql.calls) == 1
     query, variables, token = gql.calls[0]
     assert query is user_lists.MEDIA_LIST_COLLECTION
-    assert variables == {"userId": UID}
+    assert variables == {"userId": UID, "scoreFormat": "POINT_100"}
     assert token == TOKEN
 
     clock.now += 2

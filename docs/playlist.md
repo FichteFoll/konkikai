@@ -61,15 +61,16 @@ Otherwise the badges move to the second line, after the host of a URL,
 and a title that is still too long wraps onto it,
 with the episode number at the end of the first line and the badges at the end of the second.
 A wrapped title takes the place of the episode title, the channel or other text in the second line,
-which then shows when hovering the title.
+which then shows when hovering the title,
+as does a title that is cut off even on two lines.
 The host of a URL stays visible, before the badges.
 The playing row is highlighted
 and shows a playing glyph in place of its drag handle,
 which stands still while playback is paused.
-Rows above the playing one have a dimmed title.
+Rows above the playing one have a dimmed title, cover and [AniList status colour](#anilist-colours).
 When the show is matched on AniList,
 its cover is shown in a strip at the right end of the row,
-next to the menu button.
+fading out towards the edge.
 
 An episode number with a warning sign
 means that the episodes of this show are out of order in the playlist,
@@ -82,7 +83,6 @@ also when their title is not looked up.
 
 - **missing**:
   the file is not found in the media directories.
-  The title is red and the cover is dimmed as well.
   Playing it opens the download picker,
   which also opens by itself whenever the room switches to a missing entry,
   whoever switched.
@@ -91,19 +91,17 @@ also when their title is not looked up.
   the file is an unfinished download.
   Playing it resumes the download,
   and with SFTP set up the row menu offers "Resume download".
-- **sub-playlist name**, only in the room's playlist:
-  the entry is also in a [sub-playlist](#sub-playlists).
-  The badge shows the name of the first such sub-playlist in tab order,
-  followed by `+<n>` when more of them hold it.
-  A second, dimmed badge with a dashed border
-  names the sub-playlists that hold the entry only in their [played section](#the-played-section).
-  Hovering a badge lists all of its sub-playlists.
 - **untrusted**:
   the entry is a URL on a domain that is not trusted.
   It opens only when it is picked in konkikai,
   not when the room switches to it,
   and playback does not advance to it at the end of a file.
   See trusted domains in [Rooms and sync](rooms.md).
+- **layers icon**, only in the room's playlist:
+  the entry is also in a [sub-playlist](#sub-playlists).
+  Hovering or tapping the icon lists the names of all of them,
+  with "(played)" after those that hold the entry only in their [played section](#the-played-section).
+  The icon is fainter when that applies to all of them.
 
 URLs and marker lines never count as missing.
 konkikai checks the files again every 30 seconds,
@@ -115,10 +113,11 @@ so a file that was copied in by hand loses its badge on its own.
 
 While you are logged in to AniList,
 the episode number of each matched row is coloured after your AniList list,
-and a bar at the left edge of the row shows the show's list status.
-Hover over the episode number, the bar or the title
-to see the list status behind the colour,
+and the drag handle shows the show's list status.
+The playing row shows its glyph there instead, so only its tooltips tell the status.
+Hover over the episode number to see your progress and the list status behind the colour,
 for example "AniList: 3/12 (CURRENT)".
+The handle and the title show the list status too, unless it is Watching.
 The playlist help (see [Help](#help)) shows the same legend.
 
 Episode numbers, for shows on your list:
@@ -134,13 +133,13 @@ The current row is green when it is the next episode for AniList,
 yellow when it would skip unwatched episodes,
 and plain once AniList counts it as watched.
 
-Show status bar:
+Drag handles, for the status of the show:
 
 - **red**: Dropped.
 - **orange**: not on your list.
 - **yellow**: Completed.
 - **blue**: Paused or Planning.
-- no bar: Watching or Rewatching.
+- plain: Watching or Rewatching.
 
 How matching works and how to fix a wrong match is described in [AniList](anilist.md).
 
@@ -408,7 +407,7 @@ Then the entry moves from its sub-playlist
 into a section named `played` at the top of that sub-playlist.
 New played entries go to the end of the section.
 The section is collapsed by default, like any section (see [Markers and sections](#markers-and-sections)),
-and its rows have a dimmed title, like the rows above the playing one in the room's playlist.
+and its rows are dimmed like the rows above the playing one in the room's playlist.
 Every konkikai whose own mpv met the rule may do the move,
 one after the other, so that it happens once;
 the room log shows `Moved '<file>' to the played section of '<name>'`.
@@ -511,8 +510,9 @@ and says so: "Add to `<name>`"
 
 ## The row menu
 
-The menu button at the right end of each row opens its menu,
-and so does a right-click anywhere on the row, at the pointer.
+A right-click anywhere on a row opens its menu at the pointer.
+On devices with a touch screen, so does the menu button at the right end of the row.
+Without one the button is hidden, and only shows when it has the keyboard focus.
 While selecting, a right-click on a selected row
 opens the [actions for the selection](#selection) instead.
 Some entries appear only when they apply:
@@ -575,7 +575,6 @@ so without those that play, move, edit or remove a row or add a marker.
 ## Other gestures
 
 - Long-press a row to copy its title and episode to the clipboard.
-- Hovering a row shows the gestures it supports.
 
 ## Filter and jump to the current row
 
@@ -597,8 +596,7 @@ an arrow button in the header jumps back to it.
 ## Help
 
 The help button in the header, or the `?` key, opens the playlist help.
-It lists the gestures for touch or for mouse and keyboard,
-whichever fits your device, with a link to the other,
-including the swipe actions you have set,
-and the AniList colour legend.
+Its tabs list the gestures for touch, including the swipe actions you have set,
+those for the mouse with the keyboard shortcuts, and the AniList colour legend.
+It opens at the gestures that fit your device.
 All keyboard shortcuts are listed in [Playback](playback.md).

@@ -11,6 +11,8 @@ const buttonVariants = cva(
         default:
           "bg-primary text-primary-foreground shadow-[var(--shadow-border)] hover:opacity-90",
         secondary: "border border-border bg-card text-foreground hover:bg-secondary",
+        /** Something that is switched on, without asking for attention. */
+        active: "border-2 border-playing/40 bg-card text-playing hover:bg-secondary",
         outline: "bg-transparent shadow-[var(--shadow-border)] hover:bg-secondary",
         ghost: "hover:bg-secondary",
         destructive: "bg-destructive text-primary-foreground hover:opacity-90",

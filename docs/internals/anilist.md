@@ -459,13 +459,14 @@ seeding the list caches from it when the fetch succeeded.
 an unknown format counts as `POINT_100`.
 Scores travel in the account's own format end to end:
 `SaveMediaListEntry(score:)` stores the value in that format,
-and `MediaList.score` answers in it.
+and every query of `MediaList.score` names it in the `format` argument,
+because AniList may answer in another scale without it (70 for a 7).
 `validate_score` accepts 0 up to the format's maximum,
 with one decimal for `POINT_10_DECIMAL` and none otherwise;
 0 means "no score".
 
 `GET /api/anilist/score` and `POST /api/anilist/score` read the account's format
-fresh from AniList's `Viewer` and store it in the browser's session.
+fresh from AniList's `Viewer` and store it in the sessions of all browsers of the account.
 A `POST` whose `scoreFormat` differs from the fresh format is refused
 (`409 score_format_changed`),
 so a score is never stored in another scale.

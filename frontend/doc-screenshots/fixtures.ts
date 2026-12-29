@@ -108,7 +108,7 @@ const PLAYED_END = `${"-".repeat(25)}[/played]${"-".repeat(26)}`;
 /**
  * The `GET /api/subplaylists` snapshot with two lists set up; the main tab is selected.
  * Example Show X 6 after the playing row is also in "Cozy", and Paper Lantern Days 2 above it
- * in the played section of "Isekai backlog", so the main playlist shows both badge styles.
+ * in the played section of "Isekai backlog", so the main playlist shows both icon styles.
  * The entries are named through `ENTRIES`, as `PLAYLIST_FILES` is declared further down.
  */
 export const SUBPLAYLISTS = {

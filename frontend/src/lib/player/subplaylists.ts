@@ -230,27 +230,9 @@ export function subplaylistMemberships(
   });
 }
 
-export type SubplaylistBadge = { label: string; title: string; played: boolean };
-
-function membershipBadge(names: readonly string[], played: boolean): SubplaylistBadge {
-  const more = names.length > 1 ? ` +${names.length - 1}` : "";
-  const lists = names.length > 1 ? "sub-playlists" : "sub-playlist";
-  const quotedNames = names.map((name) => `"${name}"`).join(", ");
-  return {
-    label: `${names[0]}${more}`,
-    title: `${played ? "Played" : "Also"} in the ${lists} ${quotedNames}`,
-    played,
-  };
-}
-
-/** The badges of a main playlist row: the unplayed memberships first, the played ones second. */
-export function subplaylistBadges(
-  memberships: readonly SubplaylistMembership[],
-): SubplaylistBadge[] {
-  return [false, true].flatMap((played) => {
-    const names = memberships.filter((m) => m.played === played).map((m) => m.name);
-    return names.length > 0 ? [membershipBadge(names, played)] : [];
-  });
+/** The name of the sub-playlist, marked when it holds the entry only in its played section. */
+export function membershipLabel({ name, played }: SubplaylistMembership): string {
+  return played ? `${name} (played)` : name;
 }
 
 /**

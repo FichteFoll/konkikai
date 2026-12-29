@@ -2,8 +2,10 @@
 
 Scores travel in the account's own format end to end:
 ``SaveMediaListEntry(score:)`` stores the value in that format,
-and ``MediaList.score`` without a ``format`` argument answers in it
+and every query of ``MediaList.score`` names it in the ``format`` argument
 (sending 60 for 6/10 on a `POINT_10` account was stored as 10/10).
+Without that argument AniList does not answer reliably in the account's format:
+a 7 of a `POINT_10_DECIMAL` account came back as 70.
 0 means "no score" in every format.
 """
 

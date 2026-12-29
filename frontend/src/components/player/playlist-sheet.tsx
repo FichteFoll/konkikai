@@ -1,19 +1,10 @@
-import {
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type PointerEvent,
-  type ReactNode,
-} from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { centerCurrentRow } from "@/components/player/playlist/use-follow-current-row";
-import { verticalSwipe } from "@/lib/player/vertical-swipe";
+import { useDragToClose } from "@/lib/use-drag-to-close";
 import { cn } from "@/lib/utils";
 
 /** Matches the sheet's `duration-200` transition. */
 const SLIDE_MS = 200;
-
-type Gesture = { x: number; y: number; time: number };
 
 /**
  * Full-screen playlist of narrow remote clients; it is the playlist's scroll container.
@@ -35,9 +26,8 @@ export function PlaylistSheet({
   /** Whether the closed sheet has finished sliding out (or was mounted closed). */
   const [slidOut, setSlidOut] = useState(!open);
   if (open && slidOut) setSlidOut(false);
-  /** Distance in px the open sheet is dragged down by its header. */
-  const [drag, setDrag] = useState<number | null>(null);
-  const gesture = useRef<Gesture | null>(null);
+  // Only the sticky header drags, outside its controls and the tab row, which scrolls sideways.
+  const { drag, handlers } = useDragToClose("[data-playlist-sticky]", onClose);
 
   useEffect(() => {
     if (open) return;
@@ -58,42 +48,6 @@ export function PlaylistSheet({
   if (dragging) transform = `translateY(${drag}px)`;
   else if (open) transform = "none";
 
-  const endDrag = () => {
-    gesture.current = null;
-    setDrag(null);
-  };
-
-  const onPointerDown = (e: PointerEvent<HTMLElement>) => {
-    const target = e.target as Element;
-    // Only the sticky header drags, outside its controls and the tab row, which scrolls sideways.
-    // React events also bubble up from portaled content (dialogs, the item menu),
-    // which is not inside the sheet's DOM.
-    if (
-      !e.isPrimary ||
-      !e.currentTarget.contains(target) ||
-      !target.closest("[data-playlist-sticky]") ||
-      target.closest("button, input, [role='menu'], [data-playlist-tabs]")
-    ) {
-      return;
-    }
-    e.currentTarget.setPointerCapture(e.pointerId);
-    gesture.current = { x: e.clientX, y: e.clientY, time: e.timeStamp };
-  };
-
-  const onPointerMove = (e: PointerEvent<HTMLElement>) => {
-    const start = gesture.current;
-    if (!start) return;
-    setDrag(Math.max(0, e.clientY - start.y));
-  };
-
-  const onPointerUp = (e: PointerEvent<HTMLElement>) => {
-    const start = gesture.current;
-    endDrag();
-    if (!start) return;
-    const swipe = verticalSwipe(e.clientX - start.x, e.clientY - start.y, e.timeStamp - start.time);
-    if (swipe === "down") onClose();
-  };
-
   return (
     <section
       ref={sectionRef}
@@ -106,10 +60,7 @@ export function PlaylistSheet({
         !dragging && "transition-transform duration-200 ease-out",
       )}
       style={{ transform, visibility: !open && slidOut ? "hidden" : undefined }}
-      onPointerDown={onPointerDown}
-      onPointerMove={onPointerMove}
-      onPointerUp={onPointerUp}
-      onPointerCancel={endDrag}
+      {...handlers}
     >
       {children}
     </section>

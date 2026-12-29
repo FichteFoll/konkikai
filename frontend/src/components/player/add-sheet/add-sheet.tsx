@@ -1,6 +1,7 @@
 import { useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Search, X } from "lucide-react";
 import { toast } from "sonner";
+import { LARGE_SHEET_CLASS } from "@/components/player/layout";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -57,10 +58,7 @@ const ARROW_STEPS: Record<string, number> = {
 export function AddSheet({ open, ...props }: AddSheetProps & { open: boolean }) {
   return (
     <Sheet open={open} onOpenChange={props.onOpenChange}>
-      <SheetContent
-        side="bottom"
-        className="flex h-[85dvh] flex-col overflow-hidden p-0 pb-safe md:h-[75dvh]"
-      >
+      <SheetContent className={LARGE_SHEET_CLASS}>
         {/* Mounted only while open, so every open starts from a clean state. */}
         <AddSheetBody {...props} />
       </SheetContent>
@@ -512,14 +510,14 @@ function AddSheetBody({
         {targetName == null ? (
           <SheetTitle className="sr-only">Add files</SheetTitle>
         ) : (
-          <SheetTitle className="truncate px-4 pt-3 text-base">{`Add to ${targetName}`}</SheetTitle>
+          <SheetTitle className="truncate px-4 pb-3 text-base">{`Add to ${targetName}`}</SheetTitle>
         )}
       </SheetHeader>
 
       <div
         role="tablist"
         aria-label="Add from"
-        className="flex shrink-0 gap-2 overflow-x-auto border-b border-border px-4 pt-2 pb-3"
+        className="flex shrink-0 gap-2 overflow-x-auto border-b border-border px-4 pb-3"
         onKeyDown={onTabKeyDown}
       >
         {tabs.map(({ id, label }) => {
