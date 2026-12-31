@@ -256,7 +256,7 @@ and, when a sub-playlist also holds a selected entry, "Remove everywhere"
 (see [Sub-playlists](#sub-playlists)).
 A right-click on a selected row opens a menu with the same actions at the pointer.
 The X in the header, deselecting the last row,
-or a tap or click outside the playlist leaves multi-select.
+a tap or click outside the playlist, or Escape leaves multi-select.
 
 ## Drag and drop
 

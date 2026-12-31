@@ -227,6 +227,8 @@ export function AppShell() {
   const sheetOpen = playlistOpen && narrowRemote;
   useHistoryLayer(sheetOpen, closePlaylist);
   useEscapeKey(closePlaylist, sheetOpen);
+  // Cancel multi-select before the sheet (or any older layer) reacts to Escape.
+  useEscapeKey(clearSelection, playlistSelecting);
   useBodyScrollLock(sheetOpen);
 
   // The filter shortcut (Ctrl/Cmd+F) also opens the closed sheet.
