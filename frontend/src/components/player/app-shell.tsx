@@ -64,6 +64,7 @@ import { useBodyScrollLock } from "@/lib/use-body-scroll-lock";
 import { useEscapeKey } from "@/lib/use-escape-key";
 import { useHistoryLayer } from "@/lib/use-history-layer";
 import { useMediaQuery } from "@/lib/use-media-query";
+import { suppressPlaylistMenuOpens } from "@/components/player/playlist/playlist-menus";
 
 const NO_ITEMS: MediaItem[] = [];
 const noop = () => {};
@@ -214,6 +215,9 @@ export function AppShell() {
   const clearSelection = useCallback(() => setSelectionClearEpoch((e) => e + 1), []);
 
   const closePlaylist = useCallback(() => {
+    // Before the sheet uncovers the now-playing … control: block trailing events from
+    // the back gesture so they cannot open that menu (Firefox mobile).
+    suppressPlaylistMenuOpens();
     setPlaylistOpen(false);
     clearSelection();
   }, [clearSelection]);

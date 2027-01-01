@@ -1113,6 +1113,7 @@ function CurrentItemMenu({
       onTrustDomain={
         onTrustDomain && untrustedDomain ? () => onTrustDomain(untrustedDomain) : undefined
       }
+      pageMenu
     />
   );
 }

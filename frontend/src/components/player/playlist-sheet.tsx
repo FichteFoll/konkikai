@@ -1,5 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { centerCurrentRow } from "@/components/player/playlist/use-follow-current-row";
+import {
+  MENU_SUPPRESS_MS,
+  PlaylistMenusContext,
+  playlistMenuOpensAllowed,
+} from "@/components/player/playlist/playlist-menus";
 import { useDragToClose } from "@/lib/use-drag-to-close";
 import { cn } from "@/lib/utils";
 
@@ -28,10 +33,30 @@ export function PlaylistSheet({
   if (open && slidOut) setSlidOut(false);
   // Only the sticky header drags, outside its controls and the tab row, which scrolls sideways.
   const { drag, handlers } = useDragToClose("[data-playlist-sticky]", onClose);
+  const wasOpen = useRef(open);
+  /** Mirrors `playlistMenuOpensAllowed` so React re-renders when the suppress window ends. */
+  const [allowOpen, setAllowOpen] = useState(true);
 
   useEffect(() => {
     if (open) return;
     const id = window.setTimeout(() => setSlidOut(true), SLIDE_MS);
+    return () => window.clearTimeout(id);
+  }, [open]);
+
+  // When the sheet closes, force row menus shut and keep allowOpen false for the suppress
+  // window started synchronously in closePlaylist (covers the current-item menu too).
+  useLayoutEffect(() => {
+    const closed = wasOpen.current && !open;
+    wasOpen.current = open;
+    if (open) {
+      setAllowOpen(true);
+      return;
+    }
+    if (!closed) return;
+    setAllowOpen(false);
+    const id = window.setTimeout(() => {
+      setAllowOpen(playlistMenuOpensAllowed());
+    }, MENU_SUPPRESS_MS + 20);
     return () => window.clearTimeout(id);
   }, [open]);
 
@@ -49,20 +74,22 @@ export function PlaylistSheet({
   else if (open) transform = "none";
 
   return (
-    <section
-      ref={sectionRef}
-      data-playlist-root
-      role="dialog"
-      aria-label="Playlist"
-      inert={!open}
-      className={cn(
-        "fixed inset-0 z-[55] flex flex-col overflow-y-auto overscroll-contain bg-background pb-[max(1rem,env(safe-area-inset-bottom))] [overflow-anchor:none]",
-        !dragging && "transition-transform duration-200 ease-out",
-      )}
-      style={{ transform, visibility: !open && slidOut ? "hidden" : undefined }}
-      {...handlers}
-    >
-      {children}
-    </section>
+    <PlaylistMenusContext.Provider value={{ sheetOpen: open, allowOpen: open || allowOpen }}>
+      <section
+        ref={sectionRef}
+        data-playlist-root
+        role="dialog"
+        aria-label="Playlist"
+        inert={!open}
+        className={cn(
+          "fixed inset-0 z-[55] flex flex-col overflow-y-auto overscroll-contain bg-background pb-[max(1rem,env(safe-area-inset-bottom))] [overflow-anchor:none]",
+          !dragging && "transition-transform duration-200 ease-out",
+        )}
+        style={{ transform, visibility: !open && slidOut ? "hidden" : undefined }}
+        {...handlers}
+      >
+        {children}
+      </section>
+    </PlaylistMenusContext.Provider>
   );
 }

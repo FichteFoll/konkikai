@@ -1,4 +1,4 @@
-import { useState, type ComponentType, type MouseEvent } from "react";
+import { useEffect, useState, type ComponentType, type MouseEvent } from "react";
 import {
   CheckCheck,
   Download,
@@ -32,6 +32,7 @@ import {
   SendToMenuItems,
   type MenuAnchor,
 } from "@/components/player/menu-parts";
+import { usePlaylistMenusGate } from "@/components/player/playlist/playlist-menus";
 import { AnidbIcon, ImdbIcon, KeyframeIcon, MyAnimeListIcon } from "@/components/player/site-icons";
 import {
   anidbSearchUrl,
@@ -166,6 +167,7 @@ function MediaLinksMenuInner({
   onRemoveEverywhere,
   anchor,
   onClose,
+  pageMenu = false,
 }: {
   /** Accessible name for the trigger (usually the filename or title). */
   label: string;
@@ -238,13 +240,27 @@ function MediaLinksMenuInner({
   anchor?: MenuAnchor;
   /** The menu at `anchor` was closed; it stays open until the caller stops rendering it. */
   onClose?: () => void;
+  /**
+   * Menu of the current item on the now-playing page: stays available while the playlist
+   * sheet is closed, but still respects the brief suppress after a back gesture.
+   */
+  pageMenu?: boolean;
 }) {
   const [buttonOpen, setButtonOpen] = useState(false);
-  const open = anchor != null || buttonOpen;
+  const gate = usePlaylistMenusGate();
+  // Row menus need the sheet open; the now-playing menu only needs the post-close suppress.
+  const permitted = gate.allowOpen && (pageMenu || gate.sheetOpen);
+  const open = permitted && (anchor != null || buttonOpen);
   const setOpen = (next: boolean) => {
+    if (next && !permitted) return;
     if (!anchor) setButtonOpen(next);
     else if (!next) onClose?.();
   };
+  useEffect(() => {
+    if (permitted) return;
+    setButtonOpen(false);
+    if (anchor) onClose?.();
+  }, [permitted, anchor, onClose]);
   const [nextBusy, setNextBusy] = useState(false);
   const [downloadBusy, setDownloadBusy] = useState(false);
   // Parent missingLocal is the same flag as the row's "missing" badge (basename under media dirs).
