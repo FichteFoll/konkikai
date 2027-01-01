@@ -253,7 +253,17 @@ def test_setter_does_not_resend_after_a_timeout(monkeypatch):
 
 
 def test_playback_state_without_socket(monkeypatch):
+    # get_playback_state prefers a live client over rediscovering the socket
+    # (opening the Windows pipe a second time breaks the only client slot).
+    class _Disconnected:
+        connected = False
+        socket_path = None
+
+        def ensure_connected(self, timeout: float = 1.0) -> bool:
+            return False
+
     monkeypatch.setattr(mpv_ipc, "discover_mpv_socket", lambda *a, **k: None)
+    monkeypatch.setattr(mpv_client, "get_mpv_client", lambda: _Disconnected())
 
     assert mpv_ipc.get_playback_state() == {"available": False}
 
