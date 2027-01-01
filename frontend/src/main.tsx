@@ -30,6 +30,13 @@ if (!el) {
   throw new Error("konkikai: #root missing from index.html");
 }
 
+// Touch capability of the device, not of the current pointer. A stylus on a phone
+// can make (pointer: fine) match and would hide the playlist … buttons under the
+// old mouse-only media query even though fingers (and no reliable right-click) remain.
+if (navigator.maxTouchPoints > 0) {
+  document.documentElement.classList.add("has-touch");
+}
+
 document
   .querySelector<HTMLLinkElement>("link[rel=icon]")
   ?.setAttribute("href", faviconHref(new Date()));

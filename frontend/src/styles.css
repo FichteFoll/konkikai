@@ -4,10 +4,17 @@
 /* `dark:` follows the app theme (the `light` class on <html>), not the OS colour scheme. */
 @custom-variant dark (&:where(:root:not(.light), :root:not(.light) *));
 
-/* Devices with a mouse or touchpad and no touch screen, so that a right-click is always possible. */
+/*
+ * Devices with a mouse or touchpad and no touch screen, so a right-click is always
+ * available. `has-touch` is set from maxTouchPoints in main.tsx: a phone with a
+ * stylus can report (pointer: fine) and omit (any-pointer: coarse) while the finger
+ * is still there, and must keep the playlist … buttons.
+ */
 @custom-variant mouse-only {
-  @media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
-    @slot;
+  @media (hover: hover) and (pointer: fine) {
+    :root:not(.has-touch) & {
+      @slot;
+    }
   }
 }
 
